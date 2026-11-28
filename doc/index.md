@@ -1,9 +1,16 @@
 # Porelo Planner
 
-The planner keeps a project's plan for the Porelo window: its stories, the larger pieces of work, and the issues
-each story is made of. A person sees the plan in the window and moves work along there; agents ask the planner what
-to do next. For example, a person opens the board, sees that a story waits in Backlog, and moves it to Build; the
-planner writes that move straight to the project's tracker, such as its GitHub project, with the person's own login.
+The planner is no issue tracker and replaces none, neither Jira nor GitHub Issues. The project's stories, the larger
+pieces of work, and the issues each story is made of stay in its tracker, such as GitHub Issues and a GitHub project,
+where people keep writing and reading them as before. The planner is the bridge between that tracker and the agents
+that do the work: it reads the tracker's stories and issues, plans which tasks run, in which order and by which agent,
+and writes back to the tracker what happened.
+
+For example, a person opens the board in the Porelo window, sees a story waiting in Backlog and asks for its work.
+The planner reads the story's issues from GitHub and proposes, by the project's work rules, which issue is built
+first and by which agent and model; the window starts those tasks in Porelo. As each task ends, the planner moves its
+issue on in GitHub, for example to Review, with the person's own login, so the tracker always shows where the work
+stands.
 
 The window shows the plan in two views:
 
