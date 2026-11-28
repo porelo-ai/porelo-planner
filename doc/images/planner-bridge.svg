@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="t d">
+  <title id="t">The planner between the issue tracker and Porelo's tasks</title>
+  <desc id="d">On the left the issue tracker, such as GitHub Issues with a GitHub project, keeps the stories and issues. In the middle the planner reads them and plans which task runs when, in which order and with which agent. On the right Porelo runs each task in its own container. The planner offers each task and the Porelo window starts it; the planner takes back what each task did and writes the new state of each issue back to the tracker.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6472"/>
+    </marker>
+    <style>
+      .box { stroke-width: 2; }
+      .title { font: 600 20px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #1f2933; }
+      .sub { font: 400 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #3e4c59; }
+      .label { font: 400 13px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #3e4c59; }
+      .line { stroke: #5b6472; stroke-width: 2; fill: none; }
+      .item { font: 400 13px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; fill: #1f2933; }
+    </style>
+  </defs>
+
+  <!-- Issue tracker -->
+  <rect class="box" x="20" y="60" width="240" height="280" rx="14" fill="#eef2f7" stroke="#8a99ad"/>
+  <text class="title" x="140" y="96" text-anchor="middle">Issue tracker</text>
+  <text class="sub" x="140" y="118" text-anchor="middle">GitHub Issues and Projects</text>
+  <rect x="44" y="140" width="204" height="40" rx="8" fill="#ffffff" stroke="#c3ccd8"/>
+  <text class="item" x="58" y="165">Story</text>
+  <rect x="60" y="190" width="188" height="32" rx="8" fill="#ffffff" stroke="#c3ccd8"/>
+  <text class="item" x="74" y="211">Issue · Backlog</text>
+  <rect x="60" y="230" width="188" height="32" rx="8" fill="#ffffff" stroke="#c3ccd8"/>
+  <text class="item" x="74" y="251">Issue · Implementing</text>
+  <rect x="60" y="270" width="188" height="32" rx="8" fill="#ffffff" stroke="#c3ccd8"/>
+  <text class="item" x="74" y="291">Issue · Review</text>
+  <text class="label" x="140" y="328" text-anchor="middle">keeps stories and issues</text>
+
+  <!-- Planner -->
+  <rect class="box" x="360" y="40" width="240" height="320" rx="14" fill="#e6f4f1" stroke="#2f8f7f"/>
+  <text class="title" x="480" y="78" text-anchor="middle">Planner</text>
+  <text class="sub" x="480" y="100" text-anchor="middle">the bridge</text>
+  <text class="label" x="384" y="140">plans the work of a story:</text>
+  <text class="label" x="396" y="166">• which issue next</text>
+  <text class="label" x="396" y="190">• in which order</text>
+  <text class="label" x="396" y="214">• with which agent and model</text>
+  <text class="label" x="396" y="238">• under the work rules</text>
+  <text class="label" x="384" y="276">shows it on the board and</text>
+  <text class="label" x="384" y="298">in Open work; keeps no</text>
+  <text class="label" x="384" y="320">issues of its own</text>
+
+  <!-- Porelo tasks -->
+  <rect class="box" x="700" y="60" width="240" height="280" rx="14" fill="#f4eefa" stroke="#7d5ba6"/>
+  <text class="title" x="820" y="96" text-anchor="middle">Porelo tasks</text>
+  <text class="sub" x="820" y="118" text-anchor="middle">one container per task</text>
+  <rect x="724" y="140" width="192" height="44" rx="8" fill="#ffffff" stroke="#cbbbe0"/>
+  <text class="item" x="738" y="160">Task · author</text>
+  <text class="label" x="738" y="177">Claude Code</text>
+  <rect x="724" y="194" width="192" height="44" rx="8" fill="#ffffff" stroke="#cbbbe0"/>
+  <text class="item" x="738" y="214">Task · reviewer</text>
+  <text class="label" x="738" y="231">Codex</text>
+  <rect x="724" y="248" width="192" height="44" rx="8" fill="#ffffff" stroke="#cbbbe0"/>
+  <text class="item" x="738" y="268">Task · author</text>
+  <text class="label" x="738" y="285">Pi</text>
+  <text class="label" x="820" y="328" text-anchor="middle">agents do the work</text>
+
+  <!-- Tracker <-> planner -->
+  <path class="line" d="M262,170 L356,170" marker-end="url(#arrow)"/>
+  <text class="label" x="309" y="158" text-anchor="middle">reads</text>
+  <path class="line" d="M356,250 L262,250" marker-end="url(#arrow)"/>
+  <text class="label" x="309" y="272" text-anchor="middle">writes back</text>
+  <text class="label" x="309" y="288" text-anchor="middle">each state</text>
+
+  <!-- Planner <-> tasks -->
+  <path class="line" d="M602,170 L696,170" marker-end="url(#arrow)"/>
+  <text class="label" x="649" y="142" text-anchor="middle">offers; the</text>
+  <text class="label" x="649" y="158" text-anchor="middle">window starts</text>
+  <path class="line" d="M696,250 L602,250" marker-end="url(#arrow)"/>
+  <text class="label" x="649" y="272" text-anchor="middle">what each</text>
+  <text class="label" x="649" y="288" text-anchor="middle">task did</text>
+</svg>

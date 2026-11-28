@@ -6,6 +6,8 @@ where people keep writing and reading them as before. The planner is the bridge 
 that do the work: it reads the tracker's stories and issues, plans which tasks run, in which order and by which agent,
 and writes back to the tracker what happened.
 
+![The planner between the issue tracker and Porelo's tasks](images/planner-bridge.svg)
+
 For example, a person opens the board in the Porelo window, sees a story waiting in Backlog and asks for its work.
 The planner reads the story's issues from GitHub and proposes, by the project's work rules, which issue is built
 first and by which agent and model; the window starts those tasks in Porelo. As each task ends, the planner moves its
