@@ -3,6 +3,9 @@ docs_dir: doc
 strict: true
 nav:
     - Overview: index.md
+    - The board: board.md
+    - Open work: open-work.md
+    - How the planner works: how-it-works.md
     - Stories and issues in GitHub Issues: github-issues.md
     - Task roles in the work rules: task-roles.md
     - Decisions: decisions.md

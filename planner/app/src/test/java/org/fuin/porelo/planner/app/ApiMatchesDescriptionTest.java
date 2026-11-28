@@ -445,7 +445,8 @@ class ApiMatchesDescriptionTest {
                 .as("the refused call's answer")
                 .contains(bounds);
         assertThat(
-                        java.nio.file.Files.readString(java.nio.file.Path.of("../../doc/index.md"))
+                        java.nio.file.Files.readString(
+                                        java.nio.file.Path.of("../../doc/how-it-works.md"))
                                 .replaceAll("\\s+", " "))
                 .as("the planner's document")
                 .contains(bounds);
