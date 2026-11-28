@@ -3,6 +3,22 @@
 The planner is the part of Porelo that knows stories and issues. The Porelo window shows a project's board from it,
 and moves stories and issues through it; Porelo itself only runs tasks, which the window starts.
 
+## What the window shows from it
+
+**The board** shows the project's stories by stage, from ideas to done, each with its open issues, what they are
+waiting for and the time left by velocity.
+
+[![The board: the project's stories in columns by stage, each card with its priority, open issues and time left](images/planner-board.png){ width="400" }](images/planner-board.png)
+
+*The board: stories by stage. Select it to see it in full size.*
+
+**Open work** lists the stories by what is left to build, the most first, with their open issues by size and what
+each story holds.
+
+[![Open work: a table of the stories by what is left to build, with priority, open issues, their states and time left](images/planner-open-work.png){ width="400" }](images/planner-open-work.png)
+
+*Open work: stories by what is left to build. Select it to see it in full size.*
+
 ## What it does
 
 - **It reads the planning store:** the stories of the project repository and the issues, with their sub-issues, of
