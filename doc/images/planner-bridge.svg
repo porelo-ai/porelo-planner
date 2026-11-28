@@ -1,74 +1,184 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 460" width="1040" height="460" role="img" aria-labelledby="t d">
   <title id="t">The planner between the issue tracker and Porelo's tasks</title>
-  <desc id="d">On the left the issue tracker, such as GitHub Issues with a GitHub project, keeps the stories and issues. In the middle the planner reads them and plans which task runs when, in which order and with which agent. On the right Porelo runs each task in its own container. The planner offers each task and the Porelo window starts it; the planner takes back what each task did and writes the new state of each issue back to the tracker.</desc>
+  <desc id="d">On the left the issue tracker, GitHub Issues with a GitHub project, keeps the stories and issues. In the middle the planner reads them and plans which issue is worked next, in which order and by which agent. On the right Porelo runs each task in a sealed container of its own. The planner offers each planned task and the Porelo window starts it; the planner takes back what each task did, and writes the new state of each issue back to the tracker.</desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#5b6472"/>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#1e293b" flood-opacity="0.12"/>
+    </filter>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#1e293b" flood-opacity="0.10"/>
+    </filter>
+    <linearGradient id="gTracker" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#64748b"/><stop offset="1" stop-color="#475569"/>
+    </linearGradient>
+    <linearGradient id="gPlanner" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14b8a6"/><stop offset="1" stop-color="#0f766e"/>
+    </linearGradient>
+    <linearGradient id="gTasks" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#6d28d9"/>
+    </linearGradient>
+    <linearGradient id="gFlowR" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#94a3b8"/><stop offset="1" stop-color="#0f766e"/>
+    </linearGradient>
+    <linearGradient id="gFlowL" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#0f766e"/><stop offset="1" stop-color="#94a3b8"/>
+    </linearGradient>
+    <linearGradient id="gFlowR2" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0f766e"/><stop offset="1" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="gFlowL2" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#7c3aed"/><stop offset="1" stop-color="#0f766e"/>
+    </linearGradient>
+    <marker id="tipTeal" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M1,1 L11,6 L1,11 Q4,6 1,1 z" fill="#0f766e"/>
+    </marker>
+    <marker id="tipSlate" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M1,1 L11,6 L1,11 Q4,6 1,1 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="tipViolet" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M1,1 L11,6 L1,11 Q4,6 1,1 z" fill="#7c3aed"/>
     </marker>
     <style>
-      .box { stroke-width: 2; }
-      .title { font: 600 20px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #1f2933; }
-      .sub { font: 400 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #3e4c59; }
-      .label { font: 400 13px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #3e4c59; }
-      .line { stroke: #5b6472; stroke-width: 2; fill: none; }
-      .item { font: 400 13px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; fill: #1f2933; }
+      text { font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+      .h { font-size: 19px; font-weight: 700; fill: #ffffff; }
+      .hs { font-size: 12.5px; font-weight: 500; fill: #ffffff; fill-opacity: 0.85; }
+      .t { font-size: 13px; fill: #1e293b; }
+      .m { font-size: 12px; fill: #64748b; }
+      .pill { font-size: 11px; font-weight: 600; }
+      .flow { font-size: 12.5px; font-weight: 600; fill: #334155; }
+      .num { font-size: 12px; font-weight: 700; fill: #ffffff; }
     </style>
   </defs>
 
-  <!-- Issue tracker -->
-  <rect class="box" x="20" y="60" width="240" height="280" rx="14" fill="#eef2f7" stroke="#8a99ad"/>
-  <text class="title" x="140" y="96" text-anchor="middle">Issue tracker</text>
-  <text class="sub" x="140" y="118" text-anchor="middle">GitHub Issues and Projects</text>
-  <rect x="44" y="140" width="204" height="40" rx="8" fill="#ffffff" stroke="#c3ccd8"/>
-  <text class="item" x="58" y="165">Story</text>
-  <rect x="60" y="190" width="188" height="32" rx="8" fill="#ffffff" stroke="#c3ccd8"/>
-  <text class="item" x="74" y="211">Issue · Backlog</text>
-  <rect x="60" y="230" width="188" height="32" rx="8" fill="#ffffff" stroke="#c3ccd8"/>
-  <text class="item" x="74" y="251">Issue · Implementing</text>
-  <rect x="60" y="270" width="188" height="32" rx="8" fill="#ffffff" stroke="#c3ccd8"/>
-  <text class="item" x="74" y="291">Issue · Review</text>
-  <text class="label" x="140" y="328" text-anchor="middle">keeps stories and issues</text>
+  <!-- ============ Issue tracker ============ -->
+  <g filter="url(#shadow)">
+    <rect x="24" y="70" width="260" height="320" rx="18" fill="#ffffff"/>
+  </g>
+  <path d="M24,88 a18,18 0 0 1 18,-18 h224 a18,18 0 0 1 18,18 v44 h-260 z" fill="url(#gTracker)"/>
+  <!-- icon: list -->
+  <g transform="translate(46,88)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round">
+    <rect x="0" y="0" width="26" height="28" rx="5"/>
+    <path d="M7,9 h12 M7,15 h12 M7,21 h8"/>
+  </g>
+  <text class="h" x="86" y="106">Issue tracker</text>
+  <text class="hs" x="86" y="124">GitHub Issues and Projects</text>
 
-  <!-- Planner -->
-  <rect class="box" x="360" y="40" width="240" height="320" rx="14" fill="#e6f4f1" stroke="#2f8f7f"/>
-  <text class="title" x="480" y="78" text-anchor="middle">Planner</text>
-  <text class="sub" x="480" y="100" text-anchor="middle">the bridge</text>
-  <text class="label" x="384" y="140">plans the work of a story:</text>
-  <text class="label" x="396" y="166">• which issue next</text>
-  <text class="label" x="396" y="190">• in which order</text>
-  <text class="label" x="396" y="214">• with which agent and model</text>
-  <text class="label" x="396" y="238">• under the work rules</text>
-  <text class="label" x="384" y="276">shows it on the board and</text>
-  <text class="label" x="384" y="298">in Open work; keeps no</text>
-  <text class="label" x="384" y="320">issues of its own</text>
+  <g filter="url(#soft)">
+    <rect x="44" y="152" width="220" height="38" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  </g>
+  <rect x="44" y="152" width="5" height="38" rx="2.5" fill="#475569"/>
+  <text class="t" x="60" y="176" font-weight="600">Story</text>
+  <text class="m" x="252" y="176" text-anchor="end">3 issues</text>
 
-  <!-- Porelo tasks -->
-  <rect class="box" x="700" y="60" width="240" height="280" rx="14" fill="#f4eefa" stroke="#7d5ba6"/>
-  <text class="title" x="820" y="96" text-anchor="middle">Porelo tasks</text>
-  <text class="sub" x="820" y="118" text-anchor="middle">one container per task</text>
-  <rect x="724" y="140" width="192" height="44" rx="8" fill="#ffffff" stroke="#cbbbe0"/>
-  <text class="item" x="738" y="160">Task · author</text>
-  <text class="label" x="738" y="177">Claude Code</text>
-  <rect x="724" y="194" width="192" height="44" rx="8" fill="#ffffff" stroke="#cbbbe0"/>
-  <text class="item" x="738" y="214">Task · reviewer</text>
-  <text class="label" x="738" y="231">Codex</text>
-  <rect x="724" y="248" width="192" height="44" rx="8" fill="#ffffff" stroke="#cbbbe0"/>
-  <text class="item" x="738" y="268">Task · author</text>
-  <text class="label" x="738" y="285">Pi</text>
-  <text class="label" x="820" y="328" text-anchor="middle">agents do the work</text>
+  <g filter="url(#soft)">
+    <rect x="60" y="200" width="204" height="34" rx="9" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="60" y="242" width="204" height="34" rx="9" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="60" y="284" width="204" height="34" rx="9" fill="#ffffff" stroke="#e2e8f0"/>
+  </g>
+  <text class="t" x="74" y="222">Issue #12</text>
+  <rect x="164" y="208" width="94" height="18" rx="9" fill="#e0f2fe"/>
+  <text class="pill" x="211" y="221" text-anchor="middle" fill="#0369a1">Backlog</text>
+  <text class="t" x="74" y="264">Issue #13</text>
+  <rect x="164" y="250" width="94" height="18" rx="9" fill="#fef3c7"/>
+  <text class="pill" x="211" y="263" text-anchor="middle" fill="#b45309">Implementing</text>
+  <text class="t" x="74" y="306">Issue #14</text>
+  <rect x="164" y="292" width="94" height="18" rx="9" fill="#dcfce7"/>
+  <text class="pill" x="211" y="305" text-anchor="middle" fill="#15803d">Review</text>
 
-  <!-- Tracker <-> planner -->
-  <path class="line" d="M262,170 L356,170" marker-end="url(#arrow)"/>
-  <text class="label" x="309" y="158" text-anchor="middle">reads</text>
-  <path class="line" d="M356,250 L262,250" marker-end="url(#arrow)"/>
-  <text class="label" x="309" y="272" text-anchor="middle">writes back</text>
-  <text class="label" x="309" y="288" text-anchor="middle">each state</text>
+  <text class="m" x="154" y="360" text-anchor="middle">keeps your stories and issues</text>
 
-  <!-- Planner <-> tasks -->
-  <path class="line" d="M602,170 L696,170" marker-end="url(#arrow)"/>
-  <text class="label" x="649" y="142" text-anchor="middle">offers; the</text>
-  <text class="label" x="649" y="158" text-anchor="middle">window starts</text>
-  <path class="line" d="M696,250 L602,250" marker-end="url(#arrow)"/>
-  <text class="label" x="649" y="272" text-anchor="middle">what each</text>
-  <text class="label" x="649" y="288" text-anchor="middle">task did</text>
+  <!-- ============ Planner ============ -->
+  <g filter="url(#shadow)">
+    <rect x="390" y="40" width="260" height="380" rx="20" fill="#ffffff"/>
+  </g>
+  <path d="M390,60 a20,20 0 0 1 20,-20 h220 a20,20 0 0 1 20,20 v56 h-260 z" fill="url(#gPlanner)"/>
+  <!-- icon: bridge -->
+  <g transform="translate(414,62)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0,24 h34"/>
+    <path d="M2,24 Q17,2 32,24"/>
+    <path d="M9,24 v-10 M17,24 v-14 M25,24 v-10"/>
+  </g>
+  <text class="h" x="458" y="80" font-size="22">Planner</text>
+  <text class="hs" x="458" y="100">the bridge in between</text>
+
+  <text class="m" x="410" y="146">plans the work of a story</text>
+
+  <!-- plan steps -->
+  <g filter="url(#soft)">
+    <rect x="410" y="158" width="220" height="44" rx="11" fill="#f0fdfa" stroke="#99f6e4"/>
+    <rect x="410" y="210" width="220" height="44" rx="11" fill="#f0fdfa" stroke="#99f6e4"/>
+    <rect x="410" y="262" width="220" height="44" rx="11" fill="#f0fdfa" stroke="#99f6e4"/>
+  </g>
+  <circle cx="432" cy="180" r="11" fill="#0f766e"/><text class="num" x="432" y="184" text-anchor="middle">1</text>
+  <text class="t" x="452" y="177">#12 write the change</text>
+  <text class="m" x="452" y="194">Claude Code</text>
+  <circle cx="432" cy="232" r="11" fill="#0f766e"/><text class="num" x="432" y="236" text-anchor="middle">2</text>
+  <text class="t" x="452" y="229">#12 review it</text>
+  <text class="m" x="452" y="246">Codex</text>
+  <circle cx="432" cy="284" r="11" fill="#0f766e"/><text class="num" x="432" y="288" text-anchor="middle">3</text>
+  <text class="t" x="452" y="281">#13 next, then #14</text>
+  <text class="m" x="452" y="298">by the work rules</text>
+
+  <text class="m" x="520" y="340" text-anchor="middle">which issue, in which order,</text>
+  <text class="m" x="520" y="357" text-anchor="middle">with which agent and model</text>
+  <rect x="452" y="376" width="136" height="24" rx="12" fill="#f1f5f9"/>
+  <text class="pill" x="520" y="392" text-anchor="middle" fill="#475569">keeps no issues itself</text>
+
+  <!-- ============ Porelo tasks ============ -->
+  <g filter="url(#shadow)">
+    <rect x="756" y="70" width="260" height="320" rx="18" fill="#ffffff"/>
+  </g>
+  <path d="M756,88 a18,18 0 0 1 18,-18 h224 a18,18 0 0 1 18,18 v44 h-260 z" fill="url(#gTasks)"/>
+  <!-- icon: container -->
+  <g transform="translate(778,88)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linejoin="round">
+    <path d="M14,0 L28,7 L28,21 L14,28 L0,21 L0,7 z"/>
+    <path d="M0,7 L14,14 L28,7 M14,14 V28"/>
+  </g>
+  <text class="h" x="818" y="106">Porelo tasks</text>
+  <text class="hs" x="818" y="124">a sealed container each</text>
+
+  <g filter="url(#soft)">
+    <rect x="776" y="152" width="220" height="50" rx="11" fill="#faf5ff" stroke="#e9d5ff"/>
+    <rect x="776" y="212" width="220" height="50" rx="11" fill="#faf5ff" stroke="#e9d5ff"/>
+    <rect x="776" y="272" width="220" height="50" rx="11" fill="#faf5ff" stroke="#e9d5ff"/>
+  </g>
+  <circle cx="800" cy="177" r="13" fill="#d97757"/><text class="num" x="800" y="181" text-anchor="middle">C</text>
+  <text class="t" x="822" y="174" font-weight="600">Claude Code</text>
+  <text class="m" x="822" y="191">writes #12</text>
+  <circle cx="800" cy="237" r="13" fill="#10a37f"/><text class="num" x="800" y="241" text-anchor="middle">X</text>
+  <text class="t" x="822" y="234" font-weight="600">Codex</text>
+  <text class="m" x="822" y="251">reviews #12</text>
+  <circle cx="800" cy="297" r="13" fill="#6366f1"/><text class="num" x="800" y="301" text-anchor="middle">π</text>
+  <text class="t" x="822" y="294" font-weight="600">Pi</text>
+  <text class="m" x="822" y="311">waits for #13</text>
+  <!-- lock -->
+  <g transform="translate(972,170)" fill="none" stroke="#a78bfa" stroke-width="1.6">
+    <rect x="0" y="6" width="12" height="9" rx="2"/><path d="M3,6 V3.5 a3,3 0 0 1 6,0 V6"/>
+  </g>
+  <g transform="translate(972,230)" fill="none" stroke="#a78bfa" stroke-width="1.6">
+    <rect x="0" y="6" width="12" height="9" rx="2"/><path d="M3,6 V3.5 a3,3 0 0 1 6,0 V6"/>
+  </g>
+  <g transform="translate(972,290)" fill="none" stroke="#a78bfa" stroke-width="1.6">
+    <rect x="0" y="6" width="12" height="9" rx="2"/><path d="M3,6 V3.5 a3,3 0 0 1 6,0 V6"/>
+  </g>
+
+  <text class="m" x="886" y="360" text-anchor="middle">the agents do the work</text>
+
+  <!-- ============ flows ============ -->
+  <path d="M290,178 C320,160 352,160 382,170" fill="none" stroke="url(#gFlowR)" stroke-width="3" stroke-linecap="round" marker-end="url(#tipTeal)"/>
+  <rect x="306" y="134" width="64" height="22" rx="11" fill="#ffffff" stroke="#e2e8f0"/>
+  <text class="flow" x="338" y="149" text-anchor="middle">reads</text>
+
+  <path d="M382,292 C352,304 320,304 292,290" fill="none" stroke="url(#gFlowL)" stroke-width="3" stroke-linecap="round" marker-end="url(#tipSlate)"/>
+  <rect x="298" y="312" width="80" height="22" rx="11" fill="#ffffff" stroke="#e2e8f0"/>
+  <text class="flow" x="338" y="327" text-anchor="middle">writes back</text>
+
+  <path d="M658,170 C688,160 720,160 750,178" fill="none" stroke="url(#gFlowR2)" stroke-width="3" stroke-linecap="round" marker-end="url(#tipViolet)"/>
+  <rect x="654" y="120" width="100" height="40" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+  <text class="flow" x="704" y="138" text-anchor="middle">offers</text>
+  <text class="m" x="704" y="153" text-anchor="middle" style="font-size:10px">the window starts</text>
+
+  <path d="M750,290 C720,304 688,304 660,292" fill="none" stroke="url(#gFlowL2)" stroke-width="3" stroke-linecap="round" marker-end="url(#tipTeal)"/>
+  <rect x="666" y="312" width="76" height="22" rx="11" fill="#ffffff" stroke="#e2e8f0"/>
+  <text class="flow" x="704" y="327" text-anchor="middle">reports</text>
 </svg>
