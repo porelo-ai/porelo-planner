@@ -379,6 +379,52 @@ class StoryRulesTest {
                 .containsExactly(Map.entry("ST1", "High"));
     }
 
+    @Test
+    void theLeastPriorityTheFloorsTheHighestOpenIssueAndTheOpenIssuesAgreeOnOneBoard() {
+        // Harm: four copies of "open before review" drift apart, so the window is offered a
+        // priority
+        // the planner refuses, or a story is warned about an issue the planner would not raise it
+        // for.
+        final Board board =
+                board(
+                        List.of(
+                                story("ST1", "Low", "Implementing", "PL1", "PL2"),
+                                story("ST2", "Medium", "Implementing", "PL3"),
+                                story("ST3", "Low", "Implementing", "PL6")),
+                        issue("PL1", "Medium", "Backlog"),
+                        sub("PL1.1", "PL1", "Implementing", "High"),
+                        issue("PL2", "Highest", "Review"),
+                        issue("PL3", "Highest", "Finished"),
+                        issue("PL6", "High", "Backlog"));
+
+        final Map<String, String> least = StoryRules.leastPriorities(board);
+        final Map<String, StoryRules.Floor> floors = StoryRules.floors(board);
+
+        for (final Story story : board.stories()) {
+            final var highest = StoryRules.highestOpen(board, story.id());
+            assertThat(least.get(story.id()))
+                    .as("least priority of %s as the highest open issue", story.id())
+                    .isEqualTo(highest.map(StoryRules.Floor::priority).orElse(null));
+            final var floor = floors.get(story.id());
+            final boolean below =
+                    highest.isPresent()
+                            && StoryRules.rank(story.priority()).getAsInt()
+                                    > StoryRules.rank(highest.get().priority()).getAsInt();
+            assertThat(floor != null).as("%s below its open issue", story.id()).isEqualTo(below);
+            for (final String id : StoryRules.openIssues(board, story.id())) {
+                assertThat(
+                                StoryRules.openBeforeReview(
+                                        board.workflow(), board.issue(id).orElseThrow().state()))
+                        .as("%s is open before review as the one definition says", id)
+                        .isTrue();
+            }
+        }
+        assertThat(StoryRules.openIssues(board, "ST1"))
+                .as("an issue in review is no open work")
+                .containsExactly("PL1", "PL1.1");
+        assertThat(least).containsExactly(Map.entry("ST1", "High"), Map.entry("ST3", "High"));
+    }
+
     private static List<String> spelled(final List<StoryRules.Breach> breaches) {
         return breaches.stream().map(b -> b.item() + " " + b.rule().spelled()).toList();
     }

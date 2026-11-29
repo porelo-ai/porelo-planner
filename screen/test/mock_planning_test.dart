@@ -24,6 +24,49 @@ void main() {
     expect((story['issues'] as List).map((dynamic issue) => (issue as Map)['id']), ['I1', 'B900']);
   });
 
+  // Harm: the window's tests run against a board the planner never answers: an issue above its story joins the
+  // story and the mock leaves the story below it, with no least priority told.
+  test('a mock story is raised and its least priority named when an issue above it joins', () async {
+    final source = MockPlanningSource();
+    addTearDown(source.end);
+    final data = smallBoard();
+    (data['stories'] as List)[1]['priority'] = 'Low';
+    (data['stories'] as List)[1]['state'] = 'Backlog';
+    ((data['stories'] as List)[1]['issues'] as List).first['state'] = 'Backlog';
+    source.boards['demo'] = {
+      ...data,
+      'issues': [
+        {'id': 'B900', 'state': 'Backlog', 'priority': 'High'},
+      ],
+    };
+
+    await source.setStoryIssues('demo', 'S2', ['I2', 'B900'], seenOn(source.board('demo')));
+
+    final story = mockPlanningStory(source.board('demo'), 'S2')!;
+    expect(story['priority'], 'High', reason: 'raised to the issue that joined');
+    expect(story['leastPriority'], 'High', reason: 'the least it may be set to now');
+  });
+
+  // Harm: finished work asks its story for nothing, as the planner reads it.
+  test('a mock story is not raised by a closed issue', () async {
+    final source = MockPlanningSource();
+    addTearDown(source.end);
+    final data = smallBoard();
+    (data['stories'] as List)[1]['priority'] = 'Low';
+    source.boards['demo'] = {
+      ...data,
+      'issues': [
+        {'id': 'B901', 'state': 'Finished', 'priority': 'Highest'},
+      ],
+    };
+
+    await source.setStoryIssues('demo', 'S2', ['I2', 'B901'], seenOn(source.board('demo')));
+
+    final story = mockPlanningStory(source.board('demo'), 'S2')!;
+    expect(story['priority'], 'Low');
+    expect(story['leastPriority'], isNull);
+  });
+
   // Harm: a story whose issues were never reported reads as a known empty list.
   test('a mock story without an issue list reads its list as unreported, never as empty', () async {
     final source = MockPlanningSource();

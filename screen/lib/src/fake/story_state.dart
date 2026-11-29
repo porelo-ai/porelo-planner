@@ -101,6 +101,13 @@ class PlanningStoryRule {
 
   int _place(String state) => state == rejecting ? -1 : _states.indexOf(state);
 
+  /// Whether an issue in [state] stands in R or later, where it is built and waits for review or is closed; a state
+  /// the workflow lacks and the rejecting one are not.
+  bool reviewOrLater(String state) {
+    final at = _place(state);
+    return at >= 0 && _reviewOrLater(at);
+  }
+
   bool _reviewOrLater(int at) => _closed.contains(_states[at]) || (at >= _review && !_built.contains(at));
 
   bool _building(int at) => _built.contains(at);

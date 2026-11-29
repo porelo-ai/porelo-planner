@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import '../client.dart' show planningTopicLabelOf, planningTopicLabels;
+import '../client.dart' show planningPriorities, planningTopicLabelOf, planningTopicLabels;
 import '../models.dart';
 import 'planning_data.dart';
 import 'refusal.dart';
@@ -136,6 +136,7 @@ Map<String, dynamic> applyPlanningMove(Map<String, dynamic> source, Map<String, 
     write();
   }
   settleStoryStates(board);
+  settleStoryPriorities(board);
   board['revision'] = '${source['revision']}:moved';
   // The fake does not judge the stories' rules, so a change shows none of the breaches it named.
   board.remove('rules');
@@ -423,6 +424,57 @@ void settleStoryStates(Map<String, dynamic> board) {
   }
 }
 
+/// Names each story's least priority and raises a story that stands below it, as the planner does: the highest
+/// priority of the story's open issues before review, sub-issues included, whatever the story's own priority is. An
+/// issue in review or later, or closed, asks its story for nothing; a story with no such issue has no least priority.
+void settleStoryPriorities(Map<String, dynamic> board) {
+  final states = (board['states'] as List).cast<Map<String, dynamic>>();
+  final rule = PlanningStoryRule.of(states);
+  bool open(Object? state) {
+    final known = states.where((each) => each['name'] == state).firstOrNull;
+    if (known == null || known['kind'] == 'CLOSED') return false;
+    return !(rule?.reviewOrLater(state as String) ?? false);
+  }
+
+  final all = <String, Map<String, dynamic>>{};
+  for (final issue in (board['issues'] as List? ?? const []).whereType<Map<String, dynamic>>()) {
+    all.putIfAbsent(issue['id'] as String, () => issue);
+  }
+  for (final story in (board['stories'] as List).whereType<Map<String, dynamic>>()) {
+    for (final issue in (story['issues'] as List? ?? const []).whereType<Map<String, dynamic>>()) {
+      all.putIfAbsent(issue['id'] as String, () => issue);
+    }
+  }
+  final children = <String, List<String>>{};
+  for (final issue in all.values) {
+    if (issue['parent'] case final String parent) children.putIfAbsent(parent, () => []).add(issue['id'] as String);
+  }
+  for (final story in (board['stories'] as List).whereType<Map<String, dynamic>>()) {
+    final pending = [
+      for (final issue in (story['issues'] as List? ?? const []).whereType<Map<String, dynamic>>())
+        issue['id'] as String,
+    ];
+    final seen = <String>{};
+    var best = planningPriorities.length;
+    while (pending.isNotEmpty) {
+      final id = pending.removeLast();
+      if (!seen.add(id)) continue;
+      pending.addAll(children[id] ?? const []);
+      final issue = all[id];
+      if (issue == null || !open(issue['state'])) continue;
+      final at = planningPriorities.indexOf('${issue['priority']}');
+      if (at >= 0 && at < best) best = at;
+    }
+    if (best == planningPriorities.length) {
+      story.remove('leastPriority');
+      continue;
+    }
+    story['leastPriority'] = planningPriorities[best];
+    final own = planningPriorities.indexOf('${story['priority']}');
+    if (own > best) story['priority'] = planningPriorities[best];
+  }
+}
+
 /// Whether a run works [issue], at work on it or recorded for a story holding it or its parent, as the planner's work
 /// record holds runs per story.
 bool _runHolds(List<Map<String, dynamic>> stories, Map<String, dynamic> issue) =>
@@ -532,6 +584,7 @@ Map<String, dynamic> applyPlanningStoryIssues(
       if (!ids.contains(entry.key) && !elsewhere.contains(entry.key)) entry.value,
   ];
   settleStoryStates(board);
+  settleStoryPriorities(board);
   board['revision'] = '${source['revision']}:issues';
   // The fake does not judge the stories' rules, so a change shows none of the breaches it named.
   board.remove('rules');

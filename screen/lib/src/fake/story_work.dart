@@ -309,6 +309,7 @@ class MockStoryWork {
 
     void publish() {
       settleStoryStates(board);
+      settleStoryPriorities(board);
       board['revision'] = '${board['revision']}:work-${++_revision}';
       if (!deferEcho) changed(project, board);
     }

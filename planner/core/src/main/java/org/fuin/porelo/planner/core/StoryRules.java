@@ -75,13 +75,10 @@ public final class StoryRules {
      */
     public static List<Breach> of(final Board board) {
         final Workflow workflow = board.workflow();
-        final Map<String, Issue> issues = new HashMap<>();
-        board.issues().forEach(issue -> issues.put(issue.id(), issue));
-        final Map<String, List<String>> children = children(board);
-        final Optional<StoryState> rule = StoryState.of(workflow, List.of());
+        final Index index = Index.of(board);
         final List<Breach> breaches = new ArrayList<>();
         for (final Story story : board.stories()) {
-            belowIssue(story, issues, children, workflow, rule).ifPresent(breaches::add);
+            belowIssue(story, index).ifPresent(breaches::add);
         }
         if (board.stories().stream().anyMatch(story -> !story.issuesWhole())) {
             // A story whose issues are not all known may name any issue, so none is in no story.
@@ -161,15 +158,10 @@ public final class StoryRules {
      * @return the stories below their issues, by id, in the board's order
      */
     public static Map<String, Floor> floors(final Board board) {
-        final Workflow workflow = board.workflow();
-        final Map<String, Issue> issues = new HashMap<>();
-        board.issues().forEach(issue -> issues.put(issue.id(), issue));
-        final Map<String, List<String>> children = children(board);
-        final Optional<StoryState> rule = StoryState.of(workflow, List.of());
+        final Index index = Index.of(board);
         final Map<String, Floor> floors = new java.util.LinkedHashMap<>();
         for (final Story story : board.stories()) {
-            floor(story, issues, children, workflow, rule)
-                    .ifPresent(floor -> floors.put(story.id(), floor));
+            floor(story, index).ifPresent(floor -> floors.put(story.id(), floor));
         }
         return floors;
     }
@@ -257,23 +249,11 @@ public final class StoryRules {
      *     that has a priority is left out
      */
     public static Map<String, String> leastPriorities(final Board board) {
-        final Workflow workflow = board.workflow();
-        final Map<String, Issue> issues = new HashMap<>();
-        board.issues().forEach(issue -> issues.put(issue.id(), issue));
-        final Map<String, List<String>> children = children(board);
-        final Optional<StoryState> rule = StoryState.of(workflow, List.of());
+        final Index index = Index.of(board);
         final Map<String, String> least = new java.util.LinkedHashMap<>();
         for (final Story story : board.stories()) {
-            int best = Story.PRIORITIES.size();
-            for (final String id : withSubIssues(story.issues(), children)) {
-                final Issue issue = issues.get(id);
-                if (issue != null && !builtOrClosed(issue, workflow, rule)) {
-                    best = Math.min(best, rank(issue.priority()).orElse(best));
-                }
-            }
-            if (best < Story.PRIORITIES.size()) {
-                least.put(story.id(), Story.PRIORITIES.get(best));
-            }
+            index.highest(story.issues())
+                    .ifPresent(floor -> least.put(story.id(), floor.priority()));
         }
         return least;
     }
@@ -286,21 +266,16 @@ public final class StoryRules {
      * @return the issues' ids, the story's own and their sub-issues, open and before review
      */
     public static Set<String> openIssues(final Board board, final String story) {
-        final Workflow workflow = board.workflow();
-        final Optional<StoryState> rule = StoryState.of(workflow, List.of());
-        final Map<String, Issue> issues = new HashMap<>();
-        board.issues().forEach(issue -> issues.put(issue.id(), issue));
+        final Index index = Index.of(board);
         final Set<String> open = new LinkedHashSet<>();
         board.story(story)
                 .ifPresent(
                         held ->
-                                withSubIssues(held.issues(), children(board))
+                                withSubIssues(held.issues(), index.children)
                                         .forEach(
                                                 id -> {
-                                                    final Issue issue = issues.get(id);
-                                                    if (issue != null
-                                                            && !builtOrClosed(
-                                                                    issue, workflow, rule)) {
+                                                    final Issue issue = index.issues.get(id);
+                                                    if (issue != null && index.open(issue)) {
                                                         open.add(id);
                                                     }
                                                 }));
@@ -326,26 +301,7 @@ public final class StoryRules {
      * @return the priority and the first issue that has it, or empty when no open issue has one
      */
     public static Optional<Floor> highestOpen(final Board board, final List<String> issueIds) {
-        final Workflow workflow = board.workflow();
-        final Optional<StoryState> rule = StoryState.of(workflow, List.of());
-        final Map<String, Issue> issues = new HashMap<>();
-        board.issues().forEach(issue -> issues.put(issue.id(), issue));
-        @Nullable String highest = null;
-        int best = Integer.MAX_VALUE;
-        for (final String id : withSubIssues(issueIds, children(board))) {
-            final Issue issue = issues.get(id);
-            if (issue == null || builtOrClosed(issue, workflow, rule)) {
-                continue;
-            }
-            final OptionalInt rank = rank(issue.priority());
-            if (rank.isPresent() && rank.getAsInt() < best) {
-                best = rank.getAsInt();
-                highest = id;
-            }
-        }
-        return highest == null
-                ? Optional.empty()
-                : Optional.of(new Floor(Story.PRIORITIES.get(best), highest));
+        return Index.of(board).highest(issueIds);
     }
 
     /**
@@ -356,10 +312,15 @@ public final class StoryRules {
      * @return false for a closed state, for review or later, and for a state the workflow lacks
      */
     public static boolean openBeforeReview(final Workflow workflow, final String state) {
-        if (!workflow.states().contains(state) || workflow.closed().contains(state)) {
-            return false;
-        }
-        return !StoryState.of(workflow, List.of()).map(r -> r.reviewOrLater(state)).orElse(false);
+        return openBeforeReview(workflow, StoryState.of(workflow, List.of()), state);
+    }
+
+    /** The one definition of open before review, for a caller that holds the story state rule. */
+    private static boolean openBeforeReview(
+            final Workflow workflow, final Optional<StoryState> rule, final String state) {
+        return workflow.states().contains(state)
+                && !workflow.closed().contains(state)
+                && !rule.map(r -> r.reviewOrLater(state)).orElse(false);
     }
 
     /**
@@ -464,48 +425,66 @@ public final class StoryRules {
         return now;
     }
 
-    /** An issue in review or later is built, and a closed one is done: neither asks for more. */
-    private static boolean builtOrClosed(
-            final Issue issue, final Workflow workflow, final Optional<StoryState> rule) {
-        return workflow.closed().contains(issue.state())
-                || rule.map(r -> r.reviewOrLater(issue.state())).orElse(false);
+    /**
+     * What the rules read of a board once: its issues by id, its sub-issues, the workflow and the
+     * story state rule. The one place that says which issue is open before review, and which open
+     * issue stands highest.
+     */
+    private record Index(
+            Workflow workflow,
+            Map<String, Issue> issues,
+            Map<String, List<String>> children,
+            Optional<StoryState> rule) {
+
+        static Index of(final Board board) {
+            final Map<String, Issue> issues = new HashMap<>();
+            board.issues().forEach(issue -> issues.put(issue.id(), issue));
+            return new Index(
+                    board.workflow(),
+                    issues,
+                    StoryRules.children(board),
+                    StoryState.of(board.workflow(), List.of()));
+        }
+
+        /**
+         * An issue in review or later is built, and a closed one is done: neither asks for more.
+         */
+        boolean open(final Issue issue) {
+            return openBeforeReview(workflow, rule, issue.state());
+        }
+
+        /** The highest priority among the open issues of the list and their sub-issues. */
+        Optional<Floor> highest(final List<String> ids) {
+            @Nullable String highest = null;
+            int best = Integer.MAX_VALUE;
+            for (final String id : withSubIssues(ids, children)) {
+                final Issue issue = issues.get(id);
+                if (issue == null || !open(issue)) {
+                    continue;
+                }
+                final OptionalInt rank = rank(issue.priority());
+                if (rank.isPresent() && rank.getAsInt() < best) {
+                    best = rank.getAsInt();
+                    highest = id;
+                }
+            }
+            return highest == null
+                    ? Optional.empty()
+                    : Optional.of(new Floor(Story.PRIORITIES.get(best), highest));
+        }
     }
 
-    private static Optional<Floor> floor(
-            final Story story,
-            final Map<String, Issue> issues,
-            final Map<String, List<String>> children,
-            final Workflow workflow,
-            final Optional<StoryState> rule) {
+    private static Optional<Floor> floor(final Story story, final Index index) {
         final OptionalInt own = rank(story.priority());
         if (own.isEmpty()) {
             return Optional.empty();
         }
-        @Nullable String highest = null;
-        int best = own.getAsInt();
-        for (final String id : withSubIssues(story.issues(), children)) {
-            final Issue issue = issues.get(id);
-            if (issue == null || builtOrClosed(issue, workflow, rule)) {
-                continue;
-            }
-            final OptionalInt rank = rank(issue.priority());
-            if (rank.isPresent() && rank.getAsInt() < best) {
-                best = rank.getAsInt();
-                highest = id;
-            }
-        }
-        return highest == null
-                ? Optional.empty()
-                : Optional.of(new Floor(Story.PRIORITIES.get(best), highest));
+        return index.highest(story.issues())
+                .filter(floor -> rank(floor.priority()).orElseThrow() < own.getAsInt());
     }
 
-    private static Optional<Breach> belowIssue(
-            final Story story,
-            final Map<String, Issue> issues,
-            final Map<String, List<String>> children,
-            final Workflow workflow,
-            final Optional<StoryState> rule) {
-        return floor(story, issues, children, workflow, rule)
+    private static Optional<Breach> belowIssue(final Story story, final Index index) {
+        return floor(story, index)
                 .map(
                         floor ->
                                 new Breach(
