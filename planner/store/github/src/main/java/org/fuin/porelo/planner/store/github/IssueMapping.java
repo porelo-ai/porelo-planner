@@ -769,6 +769,30 @@ public final class IssueMapping {
         };
     }
 
+    /**
+     * The state of an open story with no issue left to follow: its own Status field when that names
+     * a state before building, otherwise the first state, told when the field names another state.
+     */
+    private static String own(
+            final ItemView item, final Workflow workflow, final List<Warning> warnings) {
+        final String named = item.fields().getOrDefault(FieldNames.STATUS, "");
+        if (workflow.beforeBuilding(named)) {
+            return named;
+        }
+        return first(item, workflow, warnings);
+    }
+
+    /** The workflow's first state, told when the story's own Status field names another. */
+    private static String first(
+            final ItemView item, final Workflow workflow, final List<Warning> warnings) {
+        final String named = item.fields().getOrDefault(FieldNames.STATUS, "");
+        final String first = workflow.states().get(0);
+        if (!named.isEmpty() && !named.equals(first)) {
+            warnings.add(Warning.noState());
+        }
+        return first;
+    }
+
     private static Story story(
             final String id,
             final ItemView item,
@@ -873,8 +897,18 @@ public final class IssueMapping {
                     state = "";
                     warnings.add(Warning.noState());
                 } else {
-                    // With no issue left it is new, the workflow's first state.
-                    state = followed != null ? followed : workflow.states().get(0);
+                    // With no issue left the story stands in its own state when that comes before
+                    // building, as a move of it writes, else in the workflow's first state. A
+                    // story whose issue list is not whole, or that names an issue the board
+                    // lacks, has one left for all the board knows, as Board.noIssueLeft says: it
+                    // keeps the first state and is told.
+                    if (followed != null) {
+                        state = followed;
+                    } else if (whole && heldIssues.size() == own.size()) {
+                        state = own(item, workflow, warnings);
+                    } else {
+                        state = first(item, workflow, warnings);
+                    }
                 }
                 if (followed != null) {
                     states.behind(followed, heldIssues.stream().map(Issue::id).toList(), held)

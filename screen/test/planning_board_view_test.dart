@@ -500,6 +500,40 @@ void main() {
     );
   });
 
+  // Harm: a story whose only issue is Rejected says "no issues yet", as if nothing existed.
+  testWidgets('a story card counts its rejected issues and says no issues yet only without any', (tester) async {
+    final (backend, boards) = await _showBoard(tester);
+    final data = backend.boards['checkout']!;
+    data['stories'] = [
+      {
+        'id': 'StoryOne',
+        'title': 'A story',
+        'state': 'Ready',
+        'issues': [
+          {'id': 'OT1', 'repository': 'own', 'title': 'Dropped', 'state': 'Rejected'},
+        ],
+      },
+      {'id': 'StoryTwo', 'title': 'Another story', 'state': 'Ready', 'issues': <Map<String, dynamic>>[]},
+    ];
+    backend.push('checkout', data);
+    await settle(tester);
+
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('planning-issues StoryOne')),
+        matching: find.text('1 issue · 1 Rejected'),
+      ),
+      findsOneWidget,
+      reason: 'the card counts the rejected issue',
+    );
+    expect(
+      find.descendant(of: find.byKey(const Key('planning-issues StoryTwo')), matching: find.text('no issues yet')),
+      findsOneWidget,
+      reason: 'a story without any issue still says so',
+    );
+    expect(boards.selected, isNotNull);
+  });
+
   // Harm: one card's save that went unanswered keeps every column from taking another card, so the board is stuck.
   testWidgets('while one card\'s save is unanswered, another card dropped on a column is moved', (tester) async {
     final (backend, boards) = await _showBoard(tester);

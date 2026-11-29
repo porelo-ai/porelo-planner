@@ -1259,6 +1259,150 @@ class IssueMappingTest {
     }
 
     @Test
+    void anOpenStoryWithNoIssueLeftStandsInItsOwnStateBeforeBuilding() {
+        // Harm: a story whose issues are all rejected, or that has none, shown in the workflow's
+        // first state while its tracker, its page and a move of it say Backlog.
+        final Item rejected =
+                new Item("example-project", 1).story().field(FieldNames.STATUS, "Backlog");
+        final Item dropped =
+                new Item("example-project", 2)
+                        .field(FieldNames.STATUS, "Finished")
+                        .closedAs("NOT_PLANNED", Instant.parse("2026-02-03T04:05:06Z"));
+        rejected.sub(dropped);
+        final Item empty =
+                new Item("example-project", 3).story().field(FieldNames.STATUS, "Backlog");
+        final Item building =
+                new Item("example-project", 4).story().field(FieldNames.STATUS, "Implementing");
+        final Item unset = new Item("example-project", 5).story();
+        // A story whose list is not whole may hold an issue the board does not see.
+        final Item unseen =
+                new Item("example-project", 6)
+                        .story()
+                        .field(FieldNames.STATUS, "Backlog")
+                        .subNode("I_elsewhere_9");
+        final Item droppedAlso =
+                new Item("example-project", 7)
+                        .field(FieldNames.STATUS, "Finished")
+                        .closedAs("NOT_PLANNED", Instant.parse("2026-02-03T04:05:06Z"));
+        unseen.sub(droppedAlso);
+        // A closed state is no state before building, so the story is told.
+        final Item closing =
+                new Item("example-project", 8).story().field(FieldNames.STATUS, "Rejected");
+
+        final IssueMapping.Mapped mapped =
+                IssueMapping.read(
+                        java.util.stream.Stream.of(
+                                        rejected,
+                                        dropped,
+                                        empty,
+                                        building,
+                                        unset,
+                                        unseen,
+                                        droppedAlso,
+                                        closing)
+                                .map(Item::view)
+                                .toList(),
+                        new ProjectConfig(
+                                URI.create("https://github.com"),
+                                new ProjectRef("example-org", 7),
+                                "c0ffee0",
+                                REVIEWED,
+                                BUILDING,
+                                org.fuin.porelo.planner.store.ProjectRepository.named(
+                                        List.of("example-project", "example-lib")),
+                                Map.of(),
+                                Map.of()),
+                        RULED);
+
+        assertThat(mapped.stories())
+                .as("the own state before building, else the first state, told when it is another")
+                .extracting(
+                        Story::id,
+                        Story::state,
+                        story -> story.warnings().contains(Warning.noState()))
+                .containsExactlyInAnyOrder(
+                        Tuple.tuple("example-project#1", "Backlog", false),
+                        Tuple.tuple("example-project#3", "Backlog", false),
+                        Tuple.tuple("example-project#4", "Idea", true),
+                        Tuple.tuple("example-project#5", "Idea", false),
+                        Tuple.tuple("example-project#6", "Idea", true),
+                        Tuple.tuple("example-project#8", "Idea", true));
+    }
+
+    @Test
+    void theReadAndTheWriteSideAgreeWhichStoryHasNoIssueLeft() {
+        // Harm: a story shown in its own state that a move then refuses, or one moved by its own
+        // state that the board shows in the state of an issue.
+        final Item rejected =
+                new Item("example-project", 1).story().field(FieldNames.STATUS, "Backlog");
+        final Item dropped =
+                new Item("example-project", 2)
+                        .field(FieldNames.STATUS, "Finished")
+                        .closedAs("NOT_PLANNED", Instant.parse("2026-02-03T04:05:06Z"));
+        rejected.sub(dropped);
+        final Item empty =
+                new Item("example-project", 3).story().field(FieldNames.STATUS, "Backlog");
+        final Item unseen =
+                new Item("example-project", 4)
+                        .story()
+                        .field(FieldNames.STATUS, "Backlog")
+                        .subNode("I_elsewhere_9");
+        final Item droppedAlso =
+                new Item("example-project", 5)
+                        .field(FieldNames.STATUS, "Finished")
+                        .closedAs("NOT_PLANNED", Instant.parse("2026-02-03T04:05:06Z"));
+        unseen.sub(droppedAlso);
+        final Item left =
+                new Item("example-project", 6).story().field(FieldNames.STATUS, "Backlog");
+        final Item reviewing = new Item("example-project", 7).field(FieldNames.STATUS, "Review");
+        left.sub(reviewing);
+        final ProjectConfig config =
+                new ProjectConfig(
+                        URI.create("https://github.com"),
+                        new ProjectRef("example-org", 7),
+                        "c0ffee0",
+                        REVIEWED,
+                        BUILDING,
+                        org.fuin.porelo.planner.store.ProjectRepository.named(
+                                List.of("example-project", "example-lib")),
+                        Map.of(),
+                        Map.of());
+
+        final IssueMapping.Mapped mapped =
+                IssueMapping.read(
+                        java.util.stream.Stream.of(
+                                        rejected,
+                                        dropped,
+                                        empty,
+                                        unseen,
+                                        droppedAlso,
+                                        left,
+                                        reviewing)
+                                .map(Item::view)
+                                .toList(),
+                        config,
+                        RULED);
+        final org.fuin.porelo.planner.store.Board board =
+                new org.fuin.porelo.planner.store.Board(
+                        new org.fuin.porelo.planner.store.Revision("r"),
+                        REVIEWED,
+                        mapped.stories(),
+                        mapped.issues(),
+                        BUILDING,
+                        config.repositories(),
+                        List.of());
+
+        assertThat(mapped.stories())
+                .as("the stories the read side shows in their own state, as the write side says")
+                .extracting(Story::id, Story::state, story -> board.noIssueLeft(story.id()))
+                .containsExactlyInAnyOrder(
+                        Tuple.tuple("example-project#1", "Backlog", true),
+                        Tuple.tuple("example-project#3", "Backlog", true),
+                        Tuple.tuple("example-project#4", "Idea", false),
+                        Tuple.tuple("example-project#6", "Review", false));
+    }
+
+    @Test
     void theBoardIsOrderedByThePriorityAndRankWrittenToTheFields() {
         // Harm: work started in another order than the person set, after a priority or rank is
         // saved.

@@ -2260,9 +2260,10 @@ class _BoardViewState extends State<_BoardView> {
                           Icon(open ? Icons.expand_more : Icons.chevron_right, size: PlanningStyle.mark),
                           Expanded(
                             child: Text(
-                              story.workIssues.isEmpty
+                              story.issues.isEmpty
                                   ? 'no issues yet'
-                                  : '${story.workIssues.length} ${story.workIssues.length == 1 ? 'issue' : 'issues'}',
+                                  : '${story.issues.length} ${story.issues.length == 1 ? 'issue' : 'issues'}'
+                                        '${story.rejectedIssues > 0 ? ' · ${story.rejectedIssues} Rejected' : ''}',
                             ),
                           ),
                           if (story.workIssues.isNotEmpty && story.completedIssues != null) ...[

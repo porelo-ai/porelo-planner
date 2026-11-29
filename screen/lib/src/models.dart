@@ -886,6 +886,9 @@ class PlanStory {
       if (issue.state != 'Rejected') issue,
   ];
 
+  /// The number of issues rejected, which the card counts beside the story's other issues.
+  int get rejectedIssues => issues.length - workIssues.length;
+
   /// The number of [workIssues] in Review or Finished, when the list and every issue state were reported.
   int? get completedIssues => issuesReported && issues.every((issue) => issue.state.isNotEmpty)
       ? issues.where((issue) => issue.state == 'Review' || issue.state == 'Finished').length

@@ -1,0 +1,2 @@
+title: A story card counts its rejected issues too, and a story with no issue left stands in its own state before building, not in the first state.
+type: fixed
