@@ -19,8 +19,13 @@ final class CopyWriter {
     /** Held while a job runs, so the jobs run one at a time in the order they were taken. */
     private final Object running = new Object();
 
-    /** Whether the store retired, after which no job is taken. */
-    private volatile boolean finished;
+    /**
+     * Makes the check of {@code finished} and the hand-in of a job one step, as finishing is one.
+     */
+    private final Object gate = new Object();
+
+    /** Whether the store retired, after which no job is taken; guarded by {@code gate}. */
+    private boolean finished;
 
     /**
      * Makes the writer.
@@ -38,10 +43,14 @@ final class CopyWriter {
      * @return false when the writer is finished and the job is not taken
      */
     boolean offer(final Runnable job) {
-        if (finished) {
-            return false;
+        final boolean start;
+        synchronized (gate) {
+            if (finished) {
+                return false;
+            }
+            start = next.getAndSet(job) == null;
         }
-        if (next.getAndSet(job) == null) {
+        if (start) {
             executor.execute(this::drain);
         }
         return true;
@@ -52,7 +61,9 @@ final class CopyWriter {
      * after it.
      */
     void finish() {
-        finished = true;
+        synchronized (gate) {
+            finished = true;
+        }
         drain();
     }
 
