@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Serves the edits a person, or an agent acting for them, keeps the board with as {@code
  * openapi/planner.yaml} describes them: a story made with its issues, an issue's fields, a story's
  * issues, an issue's blockers, a story's or an issue's title and text, and a comment. Each checks
- * the request, reads it into its record, calls {@link BoardEdits} once and answers what it
+ * the request, reads it into its record, calls {@link BoardService} once and answers what it
  * answered; the core's and the store's refusals are answered by {@link Problems}.
  */
 @RestController
@@ -30,14 +30,14 @@ public class EditsController {
     private static final String FROM_ISSUES_NOT_OFFERED =
             "This planner does not make a story from issues that stand.";
 
-    private final BoardEdits edits;
+    private final BoardService edits;
 
     /**
      * Makes the controller.
      *
      * @param edits the edits' use cases
      */
-    public EditsController(final BoardEdits edits) {
+    public EditsController(final BoardService edits) {
         this.edits = edits;
     }
 
@@ -61,7 +61,7 @@ public class EditsController {
                                 throw notOffered(name, FROM_ISSUES_NOT_OFFERED);
                             }
                         });
-        final BoardEdits.Added added;
+        final BoardService.Added added;
         try {
             added =
                     switch (read) {
@@ -256,7 +256,7 @@ public class EditsController {
      * Makes a story over issues that stand; a store's refusal of one issue is a fault of the field
      * that named it, as the description says every fault starts with its field.
      */
-    private BoardEdits.Added fromIssues(final String name, final EditRequests.FromIssues body) {
+    private BoardService.Added fromIssues(final String name, final EditRequests.FromIssues body) {
         final List<String> existing = body.request().existing();
         try {
             return offered(
@@ -280,7 +280,7 @@ public class EditsController {
     }
 
     /** Maps the saved snapshot without another store read. */
-    private static EditSaved answer(final BoardEdits.Saved saved) {
+    private static EditSaved answer(final BoardService.Saved saved) {
         return new EditSaved(saved.revision(), saved.versions());
     }
 

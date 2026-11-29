@@ -251,8 +251,7 @@ class BoardChangeEndpointTest {
                                 new BoardChangeController(
                                         projects,
                                         changes,
-                                        window,
-                                        new BoardEdits(projects, changes)))
+                                        new BoardService(projects, changes, Problems.ITEMS)))
                         .setControllerAdvice(new Problems(projects))
                         .build();
         mvc.perform(put("/projects/alpha").contentType(MediaType.APPLICATION_JSON).content(SOURCE))

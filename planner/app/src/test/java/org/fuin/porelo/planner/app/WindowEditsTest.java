@@ -69,7 +69,7 @@ class WindowEditsTest {
 
     private ChangesRegistry changes;
 
-    private BoardEdits edits;
+    private BoardService edits;
 
     /** ST1 holds AB1 and AB2; AB4 stands in no story; an issue made outside is offered. */
     private static Board board(final String revision) {
@@ -227,7 +227,7 @@ class WindowEditsTest {
                                     ? chosen.apply(group)
                                     : new DirectQueue(given).submit(group);
                         };
-        edits = new BoardEdits(projects, changes, queues);
+        edits = new BoardService(projects, changes, queues, Problems.ITEMS);
         mvc =
                 MockMvcBuilders.standaloneSetup(new EditsController(edits))
                         .setControllerAdvice(new Problems(projects))
@@ -265,7 +265,7 @@ class WindowEditsTest {
                         current.work(),
                         current.repositories());
         answer = group -> new CommandOutcome.Done(saved, Map.of());
-        final BoardEdits.Saved result =
+        final BoardService.Saved result =
                 edits.setFields(
                         "alpha",
                         "AB1",
@@ -418,7 +418,7 @@ class WindowEditsTest {
                                         group.commands().getFirst().id(),
                                         new CommandOutcome.Created("ST7", List.of("AB8"))));
 
-        final BoardEdits.Added added =
+        final BoardService.Added added =
                 edits.createStory(
                         "alpha",
                         Basis.of(current),
@@ -455,7 +455,7 @@ class WindowEditsTest {
                                         group.commands().getFirst().id(),
                                         new CommandOutcome.Created("ST7", List.of("AB4"))));
 
-        final BoardEdits.Added added =
+        final BoardService.Added added =
                 edits.createStoryFromIssues(
                         "alpha",
                         Basis.of(current),

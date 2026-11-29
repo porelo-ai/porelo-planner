@@ -1,0 +1,2009 @@
+package org.fuin.porelo.planner.app;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import org.fuin.porelo.planner.app.answers.BatchSaved;
+import org.fuin.porelo.planner.app.answers.ChangedItem;
+import org.fuin.porelo.planner.app.answers.CorrectionPreview;
+import org.fuin.porelo.planner.app.answers.CorrectionSaved;
+import org.fuin.porelo.planner.app.answers.ItemResult;
+import org.fuin.porelo.planner.app.answers.LabelCall;
+import org.fuin.porelo.planner.app.answers.MoveWarning;
+import org.fuin.porelo.planner.app.answers.Moved;
+import org.fuin.porelo.planner.app.answers.MovedIssue;
+import org.fuin.porelo.planner.app.answers.MovedStory;
+import org.fuin.porelo.planner.app.answers.PrioritySaved;
+import org.fuin.porelo.planner.app.answers.Problem;
+import org.fuin.porelo.planner.app.answers.StoppedRun;
+import org.fuin.porelo.planner.app.answers.StoppedTask;
+import org.fuin.porelo.planner.app.answers.Target;
+import org.fuin.porelo.planner.core.Corrections;
+import org.fuin.porelo.planner.core.Edits;
+import org.fuin.porelo.planner.core.MoveIssues;
+import org.fuin.porelo.planner.core.MovePreview;
+import org.fuin.porelo.planner.core.Moves;
+import org.fuin.porelo.planner.core.NewIdeas;
+import org.fuin.porelo.planner.core.NewIssues;
+import org.fuin.porelo.planner.core.Operation;
+import org.fuin.porelo.planner.core.Priorities;
+import org.fuin.porelo.planner.core.Rules;
+import org.fuin.porelo.planner.core.StoryRules;
+import org.fuin.porelo.planner.core.Targets;
+import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.Workers;
+import org.fuin.porelo.planner.core.WrittenVersions;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.Fields;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.NewIssue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.RepositoryWarning;
+import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.StoryFromIssues;
+import org.fuin.porelo.planner.store.TextEdit;
+import org.fuin.porelo.planner.store.Writes;
+import org.fuin.porelo.planner.store.git.LogText;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+/**
+ * The edits a person, or an agent acting for them, keeps a project's board with by hand, each a
+ * whole use case: the project's lock, the check of the versions seen and of core's rule, the
+ * store's write and the windows told of it. It knows no HTTP; every refusal is the core's or the
+ * store's.
+ */
+@Service
+public class BoardService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(BoardService.class);
+
+    /** A preview's digest as the planner answers it. */
+    private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
+
+    private final Projects projects;
+
+    private final ChangesRegistry changes;
+
+    private final CommandQueues queues;
+
+    private final ItemProblems items;
+
+    /**
+     * How one refused item of a batch is answered, exactly as the call alone would answer it. The
+     * entry points give it, so the service knows no HTTP type.
+     */
+    public interface ItemProblems {
+
+        /**
+         * Answers an item's refusal by the rules or by the planner.
+         *
+         * @param refusal the refusal
+         * @return the problem
+         * @throws RuntimeException the refusal itself when it is none of the rules' or the
+         *     planner's refusals, so a fault is never answered as an item's refusal
+         */
+        Problem refused(RuntimeException refusal);
+
+        /**
+         * Answers an item the store refused or failed.
+         *
+         * @param failure the store's refusal
+         * @return the problem
+         */
+        Problem failed(StoreException failure);
+
+        /**
+         * Answers an item the store refused or failed, an ItemChanged refusal showing the items it
+         * names as the board holds them now.
+         *
+         * @param failure the store's refusal
+         * @param changed the items an ItemChanged refusal names, as the board holds them now
+         * @return the problem
+         */
+        Problem failed(
+                StoreException failure,
+                Function<StoreException.Changed, List<ChangedItem>> changed);
+
+        /**
+         * Answers an item of which a step stands and a later one failed.
+         *
+         * @param issue the item's id
+         * @param repository the repository the item is kept in
+         * @param steps the steps that stand, in the order written
+         * @param failure the refusal of the step that failed
+         * @return the problem
+         */
+        Problem partlySaved(String issue, String repository, List<String> steps, Problem failure);
+    }
+
+    /**
+     * Makes the service, its edits written by calling each project's store directly.
+     *
+     * @param projects the projects the window has given
+     * @param changes tells a followed project's windows of a save
+     * @param items answers a refused item of a batch as the call alone would
+     */
+    public BoardService(
+            final Projects projects, final ChangesRegistry changes, final ItemProblems items) {
+        this(projects, changes, CommandQueues.DIRECT, items);
+    }
+
+    /**
+     * Makes the service.
+     *
+     * @param projects the projects the window has given
+     * @param changes tells a followed project's windows of a save
+     * @param queues gives each project's edits the queue that writes their commands
+     * @param items answers a refused item of a batch as the call alone would
+     */
+    @Autowired
+    public BoardService(
+            final Projects projects,
+            final ChangesRegistry changes,
+            final CommandQueues queues,
+            final ItemProblems items) {
+        this.projects = projects;
+        this.changes = changes;
+        this.queues = queues;
+        this.items = items;
+    }
+
+    /**
+     * Hands one edit to the project's queue as a command of its own, under the lock its path holds,
+     * and answers what it wrote.
+     */
+    private CommandGroups.Written written(
+            final String project,
+            final PlanningStore store,
+            final Function<String, Command> command) {
+        return CommandGroups.one(queues.queue(project, store), store, command);
+    }
+
+    /**
+     * As {@link #written}, with the stories the edit raises written in the same group, each judged
+     * on the version {@code versions} holds of it.
+     */
+    private CommandGroups.Written written(
+            final String project,
+            final PlanningStore store,
+            final Function<String, Command> command,
+            final Map<String, String> raised,
+            final Basis versions) {
+        return CommandGroups.one(queues.queue(project, store), store, command, raised, versions);
+    }
+
+    /**
+     * A saved edit and the versions its targets hold after it, including their holding stories.
+     *
+     * @param board the board the save returned, or the current board for an equal edit
+     * @param versions the versions for the caller's next write
+     * @param raised the stories raised with the edit in the same save, by id
+     */
+    public record Saved(Board board, Map<String, String> versions, Set<String> raised) {
+
+        /** Copies the raised stories. */
+        public Saved {
+            raised = Set.copyOf(raised);
+        }
+
+        /**
+         * A saved edit that raised no story.
+         *
+         * @param board the board the save returned
+         * @param versions the versions for the caller's next write
+         */
+        public Saved(final Board board, final Map<String, String> versions) {
+            this(board, versions, Set.of());
+        }
+
+        /**
+         * Answers the revision of the saved board.
+         *
+         * @return the revision
+         */
+        public String revision() {
+            return board.revision().value();
+        }
+    }
+
+    /**
+     * A created story, its issues and their versions, including the stories the issues left.
+     *
+     * @param story the story's id
+     * @param issues its issues' ids
+     * @param board the board the save returned
+     * @param versions the versions for the caller's next write
+     */
+    public record Added(
+            String story, List<String> issues, Board board, Map<String, String> versions) {}
+
+    /** Includes the created ids beside the operation's targets, using only the saved board. */
+    private static Added added(
+            final Board before,
+            final Set<String> targets,
+            final CommandGroups.Written written,
+            final Basis seen) {
+        final CommandOutcome.Created made = written.made();
+        final Board after = written.afterCreate();
+        final Set<String> ids = new LinkedHashSet<>(targets);
+        ids.add(made.item());
+        ids.addAll(made.issues());
+        return new Added(
+                made.item(), made.issues(), after, WrittenVersions.of(before, after, ids, seen));
+    }
+
+    /** Keeps the board and versions together so no controller reads again after a save. */
+    private static Saved saved(
+            final Board before, final Board after, final Operation operation, final Basis seen) {
+        return new Saved(
+                after, WrittenVersions.of(before, after, Targets.of(before, operation), seen));
+    }
+
+    /** A missing read-back must never turn the store's held versions into fresh ones. */
+    private static Saved saved(
+            final Board before,
+            final CommandGroups.Written written,
+            final PlanningStore store,
+            final Operation operation,
+            final Basis seen) {
+        return saved(before, written, store, operation, seen, Set.of());
+    }
+
+    /** As above, the stories raised with the edit counted among the items written. */
+    private static Saved saved(
+            final Board before,
+            final CommandGroups.Written written,
+            final PlanningStore store,
+            final Operation operation,
+            final Basis seen,
+            final Set<String> raised) {
+        final Board after = written.judged(store);
+        final Set<String> targets = new LinkedHashSet<>(Targets.of(before, operation));
+        targets.addAll(raised);
+        return new Saved(
+                after,
+                written.board() == null
+                        ? Map.of()
+                        : WrittenVersions.of(before, after, targets, seen),
+                raised);
+    }
+
+    /**
+     * Makes a story with its issues from an idea, which changes no item that stands, so the
+     * versions seen are not checked.
+     *
+     * @param project the project's checked name
+     * @param seen the versions the caller saw
+     * @param idea the idea, each member null where it is missing
+     * @param shape the faults of the idea's shape its reader found
+     * @return the story's and its issues' ids and the board after the save
+     * @throws org.fuin.porelo.planner.core.WorkRefusal {@code IdeaRefused} for a malformed idea,
+     *     {@code WorkRunning} while a task of a gone story's run still works
+     * @throws UnsupportedOperationException when the store adds no ideas
+     */
+    public Added createStory(
+            final String project,
+            final Basis seen,
+            final NewIdeas.Idea idea,
+            final List<String> shape) {
+        final Projects.Given given = projects.given(project);
+        try {
+            final Added added =
+                    given.work()
+                            .newStory(
+                                    board -> {
+                                        Edits.unchanged(
+                                                board,
+                                                seen,
+                                                Targets.of(board, new Operation.StoryFromIdea()));
+                                        return NewIdeas.check(board, idea, shape);
+                                    },
+                                    (board, checked) ->
+                                            added(
+                                                    board,
+                                                    Targets.of(
+                                                            board, new Operation.StoryFromIdea()),
+                                                    written(
+                                                            project,
+                                                            given.store(),
+                                                            id ->
+                                                                    new Command.CreateIdea(
+                                                                            id,
+                                                                            checked,
+                                                                            seen,
+                                                                            Recheck.none())),
+                                                    seen));
+            LOG.info(
+                    "Made story {} in project {} as revision {}",
+                    LogText.of(added.story()),
+                    LogText.of(project),
+                    LogText.of(added.board().revision().value()));
+            return added;
+        } finally {
+            changes.saved(project);
+        }
+    }
+
+    /**
+     * Answers whether the project's store makes a story over issues that stand.
+     *
+     * @param project the project's checked name
+     * @return true when it does
+     */
+    public boolean makesStoriesFromIssues(final String project) {
+        return projects.store(project).makesStoriesFromIssues();
+    }
+
+    /**
+     * Makes a story over issues that stand on the board, against the versions the caller saw of
+     * them and of the story an earlier attempt made; a started task at work on one of them refuses
+     * it.
+     *
+     * @param project the project's checked name
+     * @param seen the versions the caller saw
+     * @param story the story, each member null where it is missing; null when it is no object
+     * @param existing the issues' checked ids, in the story's order
+     * @param shape the faults of the story's shape its reader found
+     * @return the story's and its issues' ids and the board after the save
+     * @throws org.fuin.porelo.planner.core.WorkRefusal {@code IdeaRefused} naming each issue that
+     *     cannot be taken, {@code IssueInStory} for one another story holds, {@code WorkRunning}
+     *     while a task works one of them, naming it, or a gone story's run
+     * @throws UnsupportedOperationException when the store makes no story from issues
+     */
+    public Added createStoryFromIssues(
+            final String project,
+            final Basis seen,
+            final NewIdeas.@Nullable Story story,
+            final List<String> existing,
+            final List<String> shape) {
+        final Projects.Given given = projects.given(project);
+        try {
+            final Added added =
+                    given.work()
+                            .newStory(
+                                    existing,
+                                    board -> {
+                                        final StoryFromIssues checked =
+                                                NewIdeas.checkFromIssues(
+                                                        board, story, existing, shape);
+                                        Edits.unchanged(
+                                                board,
+                                                seen,
+                                                Targets.of(
+                                                        board,
+                                                        new Operation.CreateStoryFromIssues(
+                                                                checked)));
+                                        return checked;
+                                    },
+                                    (board, checked) ->
+                                            added(
+                                                    board,
+                                                    Targets.of(
+                                                            board,
+                                                            new Operation.CreateStoryFromIssues(
+                                                                    checked)),
+                                                    written(
+                                                            project,
+                                                            given.store(),
+                                                            id ->
+                                                                    new Command.CreateStory(
+                                                                            id,
+                                                                            checked,
+                                                                            seen,
+                                                                            Recheck.none())),
+                                                    seen));
+            LOG.info(
+                    "Made story {} of {} issues in project {} as revision {}",
+                    LogText.of(added.story()),
+                    added.issues().size(),
+                    LogText.of(project),
+                    LogText.of(added.board().revision().value()));
+            return added;
+        } finally {
+            changes.saved(project);
+        }
+    }
+
+    /**
+     * Sets an issue's fields, against the version the caller saw of it.
+     *
+     * @param project the project's checked name
+     * @param issue the issue's checked id
+     * @param seen the versions the caller saw
+     * @param fields the fields to set
+     * @return the saved board and versions
+     */
+    public Saved setFields(
+            final String project, final String issue, final Basis seen, final Fields fields) {
+        return setFields(projects.given(project), project, issue, seen, fields);
+    }
+
+    /**
+     * As {@link #setFields} on the entry of the project the caller took once, so a change of
+     * several steps reads one store.
+     *
+     * @param given the project's entry, taken once by the caller
+     * @return the saved board and versions
+     */
+    public Saved setFields(
+            final Projects.Given given,
+            final String project,
+            final String issue,
+            final Basis seen,
+            final Fields fields) {
+        try {
+            return given.work()
+                    .alone(
+                            () -> {
+                                final PlanningStore store = given.store();
+                                final Board board = store.board();
+                                Edits.unchanged(
+                                        board,
+                                        seen,
+                                        Targets.of(board, new Operation.SetFields(issue)));
+                                Edits.fields(board, issue, fields);
+                                final Map<String, String> raised =
+                                        Edits.raisedByFields(board, issue, fields);
+                                final Saved saved =
+                                        saved(
+                                                board,
+                                                written(
+                                                        project,
+                                                        given.store(),
+                                                        id ->
+                                                                new Command.SetFields(
+                                                                        id,
+                                                                        issue,
+                                                                        fields,
+                                                                        seen,
+                                                                        Recheck.none()),
+                                                        raised,
+                                                        Basis.of(board)),
+                                                store,
+                                                new Operation.SetFields(issue),
+                                                seen,
+                                                raised.keySet());
+                                saved("the fields of issue", issue, project, saved.revision());
+                                return saved;
+                            });
+        } finally {
+            changes.saved(project);
+        }
+    }
+
+    /**
+     * Sets a story's whole issue list, against the versions the caller saw of the story and of
+     * every issue it gains or loses; a list equal to the story's writes nothing.
+     *
+     * @param project the project's checked name
+     * @param story the story's checked id
+     * @param seen the versions the caller saw
+     * @param issues the issues' checked ids, in the story's order
+     * @return the saved board and versions, current when nothing changed
+     */
+    public Saved setStoryIssues(
+            final String project, final String story, final Basis seen, final List<String> issues) {
+        return setStoryIssues(projects.given(project), project, story, seen, issues);
+    }
+
+    /**
+     * As {@link #setStoryIssues} on the entry of the project the caller took once, so a change of
+     * several steps reads one store.
+     *
+     * @param given the project's entry, taken once by the caller
+     * @return the saved board and versions
+     */
+    public Saved setStoryIssues(
+            final Projects.Given given,
+            final String project,
+            final String story,
+            final Basis seen,
+            final List<String> issues) {
+        try {
+            return given.work()
+                    .storyIssues(
+                            story,
+                            issues,
+                            board -> {
+                                Edits.unchanged(
+                                        board,
+                                        seen,
+                                        Targets.of(
+                                                board,
+                                                new Operation.SetStoryIssues(story, issues)));
+                                Edits.storyIssues(board, story, issues);
+                            },
+                            board -> {
+                                if (board.story(story)
+                                        .map(Story::issues)
+                                        .orElseThrow()
+                                        .equals(issues)) {
+                                    return saved(
+                                            board,
+                                            board,
+                                            new Operation.SetStoryIssues(story, issues),
+                                            seen);
+                                }
+                                final Map<String, String> raised =
+                                        Edits.raisedByStoryIssues(board, story, issues);
+                                final CommandGroups.Written wrote =
+                                        written(
+                                                project,
+                                                given.store(),
+                                                id ->
+                                                        new Command.SetStoryIssues(
+                                                                id,
+                                                                story,
+                                                                issues,
+                                                                seen,
+                                                                Recheck.none()),
+                                                raised,
+                                                Basis.of(board));
+                                final Saved saved =
+                                        saved(
+                                                board,
+                                                wrote,
+                                                given.store(),
+                                                new Operation.SetStoryIssues(story, issues),
+                                                seen,
+                                                raised.keySet());
+                                saved("the issues of story", story, project, saved.revision());
+                                return saved;
+                            });
+        } finally {
+            changes.saved(project);
+        }
+    }
+
+    /**
+     * Sets an issue's whole list of blockers, against the version the caller saw of it; whether the
+     * blockers lead back to it is checked again on the blockers the store reads at the write. A
+     * list equal to the issue's writes nothing.
+     *
+     * @param project the project's checked name
+     * @param issue the issue's checked id
+     * @param seen the versions the caller saw
+     * @param blockedBy the blockers' checked ids
+     * @return the saved board and versions, current when nothing changed
+     */
+    public Saved setBlockedBy(
+            final String project,
+            final String issue,
+            final Basis seen,
+            final List<String> blockedBy) {
+        return setBlockedBy(projects.given(project), project, issue, seen, blockedBy);
+    }
+
+    /**
+     * As {@link #setBlockedBy} on the entry of the project the caller took once, so a change of
+     * several steps reads one store.
+     *
+     * @param given the project's entry, taken once by the caller
+     * @return the saved board and versions
+     */
+    public Saved setBlockedBy(
+            final Projects.Given given,
+            final String project,
+            final String issue,
+            final Basis seen,
+            final List<String> blockedBy) {
+        try {
+            return given.work()
+                    .alone(
+                            () -> {
+                                final PlanningStore store = given.store();
+                                final Board board = store.board();
+                                Edits.unchanged(
+                                        board,
+                                        seen,
+                                        Targets.of(board, new Operation.SetBlockedBy(issue)));
+                                if (!Edits.blockedBy(board, issue, blockedBy)) {
+                                    return saved(
+                                            board, board, new Operation.SetBlockedBy(issue), seen);
+                                }
+                                final Recheck blockers =
+                                        new Recheck(
+                                                Set.of(Recheck.Need.BLOCKERS),
+                                                Set.of(issue),
+                                                dependencies ->
+                                                        Rules.blockedBy(
+                                                                dependencies, issue, blockedBy));
+                                final Saved saved =
+                                        saved(
+                                                board,
+                                                written(
+                                                        project,
+                                                        given.store(),
+                                                        id ->
+                                                                new Command.SetBlockers(
+                                                                        id, issue, blockedBy, seen,
+                                                                        blockers)),
+                                                store,
+                                                new Operation.SetBlockedBy(issue),
+                                                seen);
+                                saved("the blockers of issue", issue, project, saved.revision());
+                                return saved;
+                            });
+        } finally {
+            changes.saved(project);
+        }
+    }
+
+    /**
+     * Sets a story's or an issue's title and named parts, against the version the caller saw of it;
+     * a text equal to the item's writes nothing. A task at work on the issue does not refuse it.
+     *
+     * @param project the project's checked name
+     * @param id the item's checked id
+     * @param seen the versions the caller saw
+     * @param edit the change
+     * @return the saved board and versions, current when nothing changed
+     * @throws org.fuin.porelo.planner.core.Moves.Refused {@code EditNotAllowed} for a change core
+     *     or the store refuses
+     */
+    public Saved setText(
+            final String project, final String id, final Basis seen, final TextEdit edit) {
+        return setText(projects.given(project), project, id, seen, edit);
+    }
+
+    /**
+     * As {@link #setText} on the entry of the project the caller took once, so a change of several
+     * steps reads one store.
+     *
+     * @param given the project's entry, taken once by the caller
+     * @return the saved board and versions
+     */
+    public Saved setText(
+            final Projects.Given given,
+            final String project,
+            final String id,
+            final Basis seen,
+            final TextEdit edit) {
+        try {
+            return given.work()
+                    .alone(
+                            () -> {
+                                final PlanningStore store = given.store();
+                                final Board board = store.board();
+                                Edits.unchanged(
+                                        board,
+                                        seen,
+                                        Targets.of(
+                                                board,
+                                                edit.kind() == TextEdit.Kind.STORY
+                                                        ? new Operation.SetStoryText(id)
+                                                        : new Operation.SetIssueText(id)));
+                                final TextEdit checked = Edits.text(board, id, edit);
+                                final Saved saved;
+                                try {
+                                    saved =
+                                            saved(
+                                                    board,
+                                                    written(
+                                                            project,
+                                                            given.store(),
+                                                            command ->
+                                                                    new Command.SetText(
+                                                                            command,
+                                                                            id,
+                                                                            checked,
+                                                                            seen,
+                                                                            Recheck.none())),
+                                                    store,
+                                                    edit.kind() == TextEdit.Kind.STORY
+                                                            ? new Operation.SetStoryText(id)
+                                                            : new Operation.SetIssueText(id),
+                                                    seen);
+                                } catch (final TextEdit.Refused refused) {
+                                    throw Edits.refused(refused, "");
+                                }
+                                saved(
+                                        edit.kind() == TextEdit.Kind.STORY
+                                                ? "the text of story"
+                                                : "the text of issue",
+                                        id,
+                                        project,
+                                        saved.revision());
+                                return saved;
+                            });
+        } finally {
+            changes.saved(project);
+        }
+    }
+
+    /**
+     * Adds an issue made outside the project from the board's offer, against the version the caller
+     * saw of it. A store that adds none is asked first, so it is refused as not offered for any
+     * issue; then core checks the offer, and the store checks it again under its save's lock.
+     *
+     * @param project the project's checked name
+     * @param issue the issue's checked tracker reference
+     * @param seen the versions the caller saw
+     * @return the saved board and versions
+     * @throws UnsupportedOperationException when the store adds no issue made outside the project
+     * @throws org.fuin.porelo.planner.core.Moves.Refused {@code NotUnlisted} for an issue the board
+     *     does not offer or the tracker no longer holds, {@code EditNotAllowed} for one the board
+     *     could not hold once added
+     */
+    public Saved addUnlistedIssue(final String project, final String issue, final Basis seen) {
+        final Projects.Given given = projects.given(project);
+        try {
+            return given.work()
+                    .alone(
+                            () -> {
+                                final PlanningStore store = given.store();
+                                if (!store.addsUnlistedIssues()) {
+                                    throw new UnsupportedOperationException(
+                                            PlanningStore.NOT_OFFERED);
+                                }
+                                final Board board = store.board();
+                                Edits.unlisted(board, issue);
+                                Edits.unchanged(
+                                        board,
+                                        seen,
+                                        Targets.of(board, new Operation.AddUnlistedIssue(issue)));
+                                final Saved saved;
+                                try {
+                                    saved =
+                                            saved(
+                                                    board,
+                                                    written(
+                                                            project,
+                                                            given.store(),
+                                                            id ->
+                                                                    new Command.AddUnlisted(
+                                                                            id,
+                                                                            issue,
+                                                                            seen,
+                                                                            Recheck.none())),
+                                                    store,
+                                                    new Operation.AddUnlistedIssue(issue),
+                                                    seen);
+                                } catch (final StoreException.NoSuchIssue gone) {
+                                    throw Edits.notUnlisted(issue);
+                                } catch (final StoreException.NotSavable refused) {
+                                    // The store's words are fixed and never repeat the tracker's.
+                                    throw Edits.refused(
+                                            issue, "issue", String.valueOf(refused.getMessage()));
+                                }
+                                saved(
+                                        "the issue made outside the project",
+                                        issue,
+                                        project,
+                                        saved.revision());
+                                return saved;
+                            });
+        } finally {
+            changes.saved(project);
+        }
+    }
+
+    /**
+     * Writes a comment on an issue with the person's own access; the board shows no comment, so no
+     * version is checked and the windows are told nothing.
+     *
+     * @param project the project's checked name
+     * @param issue the issue's checked id
+     * @param text the comment's text
+     */
+    public void comment(final String project, final String issue, final String text) {
+        final Projects.Given given = projects.given(project);
+        given.work()
+                .alone(
+                        () -> {
+                            final PlanningStore store = given.store();
+                            Edits.comment(store.board(), issue, text);
+                            written(
+                                    project,
+                                    given.store(),
+                                    id -> new Command.Comment(id, issue, text));
+                            // Its words are the person's, so only that it was written is logged.
+                            LOG.info(
+                                    "Wrote a comment on issue {} of project {}",
+                                    LogText.of(issue),
+                                    LogText.of(project));
+                            return issue;
+                        });
+    }
+
+    private static void saved(
+            final String what, final String item, final String project, final String revision) {
+        LOG.info(
+                "Saved {} {} of project {} as revision {}",
+                what,
+                LogText.of(item),
+                LogText.of(project),
+                LogText.of(revision));
+    }
+
+    /**
+     * Hands a save to the project's queue as one command per item, each judged on the version seen
+     * of it, and answers the board after it.
+     */
+    private Board submitted(
+            final String name,
+            final PlanningStore store,
+            final Writes writes,
+            final Basis seen,
+            final Recheck recheck) {
+        return CommandGroups.saved(
+                queues.queue(name, store).submit(CommandGroups.of(writes, seen, recheck)), store);
+    }
+
+    /**
+     * Keeps a failed read-back distinct from the store's older held board. The versions answered
+     * are those of the targets and, of a story that holds a written issue, only one the caller's
+     * own versions seen name.
+     */
+    private BoardService.Saved submitted(
+            final String name,
+            final PlanningStore store,
+            final Writes writes,
+            final Basis seen,
+            final Recheck recheck,
+            final Board before,
+            final Set<String> targets,
+            final Basis named) {
+        final var done =
+                CommandGroups.done(
+                        queues.queue(name, store).submit(CommandGroups.of(writes, seen, recheck)),
+                        store);
+        final @Nullable Board after = done.board();
+        return new BoardService.Saved(
+                after == null ? store.board() : after,
+                after == null ? Map.of() : WrittenVersions.of(before, after, targets, named));
+    }
+
+    /**
+     * Answers what a batch of moves would do and what it can do harm by, writing nothing.
+     *
+     * @param name the project's checked name
+     * @param moves the checked moves, in order
+     * @return the preview with its digest
+     */
+    public org.fuin.porelo.planner.app.answers.MovePreview previewMoves(
+            final String name, final List<Moves.Move> moves) {
+        final Projects.Given given = projects.given(name);
+        refuseReasons(given.store(), moves);
+        final MovePreview preview;
+        try {
+            preview = given.work().preview(moves);
+        } catch (final UnsupportedOperationException e) {
+            throw movesNotOffered(name);
+        }
+        return new org.fuin.porelo.planner.app.answers.MovePreview(
+                preview.revision(),
+                preview.digest(given.repository(), given.branch()),
+                targets(preview.targets()),
+                preview.issues().stream().map(BoardService::movedIssue).toList(),
+                preview.stories().stream()
+                        .map(story -> new MovedStory(story.id(), story.from(), story.to()))
+                        .toList(),
+                preview.warnings().stream().map(BoardService::warning).toList());
+    }
+
+    /**
+     * Saves a batch of moves, all or none, and only the batch whose preview the person saw, under
+     * the project's lock, and tells the project's windows of it.
+     *
+     * @param name the project's checked name
+     * @param moves the checked moves, in order
+     * @param basis the versions the person saw
+     * @param digest the digest of the batch's preview, or null for a batch that confirms every
+     *     warning, which the planner's own preview then stands for
+     * @param confirm whether a story may stand where its issues do not fit
+     * @return the revision after the save, the issues moved and the runs it stopped
+     */
+    public Moved saveMoves(
+            final String name,
+            final List<Moves.Move> moves,
+            final Basis basis,
+            final @Nullable String digest,
+            final boolean confirm) {
+        final Projects.Given given = projects.given(name);
+        refuseReasons(given.store(), moves);
+        if (digest == null && !confirm || digest != null && !DIGEST.matcher(digest).matches()) {
+            throw WorkRefusal.moveNotAllowed("", "", "", "The body names no preview's digest.");
+        }
+        final String judged;
+        try {
+            // A caller that confirms every warning needs no preview of its own; the planner's
+            // preview of the same moves stands for it.
+            judged =
+                    digest != null
+                            ? digest
+                            : given.work()
+                                    .preview(moves)
+                                    .digest(given.repository(), given.branch());
+        } catch (final UnsupportedOperationException e) {
+            throw movesNotOffered(name);
+        }
+        try {
+            final WorkRun.MoveSaved<Moved> saved =
+                    given.work()
+                            .moves(
+                                    moves,
+                                    basis,
+                                    judged,
+                                    confirm,
+                                    given.repository(),
+                                    given.branch(),
+                                    (board, runs) ->
+                                            new Moved(
+                                                    board.revision().value(),
+                                                    Moves.check(board, moves, runs).moved(),
+                                                    List.of()),
+                                    runs -> saveMoves(name, given.store(), basis, moves, runs));
+            final Moved moved = saved.saved();
+            return new Moved(moved.revision(), moved.moved(), stopped(saved.stopped()));
+        } catch (final UnsupportedOperationException e) {
+            throw movesNotOffered(name);
+        } finally {
+            changes.saved(name);
+        }
+    }
+
+    /**
+     * Answers what the correction of one warning would write, writing nothing.
+     *
+     * @param name the project's checked name
+     * @param asked the checked correction
+     * @return the preview with its digest
+     */
+    public CorrectionPreview previewCorrection(final String name, final Corrections.Asked asked) {
+        final Projects.Given given = projects.given(name);
+        final Corrections.Preview preview;
+        try {
+            preview = given.work().correctionPreview(asked);
+        } catch (final UnsupportedOperationException e) {
+            throw correctionNotOffered(name);
+        }
+        return new CorrectionPreview(
+                preview.revision(),
+                preview.digest(given.repository(), given.branch()),
+                targets(preview.targets()),
+                asked.story() ? asked.id() : null,
+                asked.story() ? null : asked.id(),
+                null,
+                asked.warning(),
+                preview.from(),
+                asked.choice(),
+                List.of());
+    }
+
+    /**
+     * Saves the correction of one warning whose preview the person confirmed, under the project's
+     * writer lock, writing nothing for a stale, changed or repeated confirm; it writes no state, so
+     * it stops no run. The project's windows are told of it.
+     *
+     * @param name the project's checked name
+     * @param asked the checked correction
+     * @param basis the versions the person saw
+     * @param digest the preview's digest, checked for its form
+     * @return the revision after the save and the versions of its targets
+     */
+    public CorrectionSaved saveCorrection(
+            final String name,
+            final Corrections.Asked asked,
+            final Basis basis,
+            final String digest) {
+        final Projects.Given given = projects.given(name);
+        try {
+            final BoardService.Saved saved =
+                    given.work()
+                            .correction(
+                                    asked,
+                                    basis,
+                                    digest,
+                                    given.repository(),
+                                    given.branch(),
+                                    (before, after) ->
+                                            new BoardService.Saved(
+                                                    after == null ? given.store().board() : after,
+                                                    after == null
+                                                            ? Map.of()
+                                                            : WrittenVersions.of(
+                                                                    before,
+                                                                    after,
+                                                                    Targets.of(
+                                                                            before,
+                                                                            new Operation.Correct(
+                                                                                    asked)),
+                                                                    basis)));
+            LOG.info(
+                    "Saved a correction of {} in project {} as revision {}",
+                    LogText.of(asked.id()),
+                    LogText.of(name),
+                    LogText.of(saved.revision()));
+            return new CorrectionSaved(saved.revision(), saved.versions());
+        } catch (final StoreException.NotSavable e) {
+            throw WorkRefusal.moveNotAllowed(
+                    e.subject(), "", asked.choice(), String.valueOf(e.getMessage()));
+        } catch (final UnsupportedOperationException e) {
+            throw correctionNotOffered(name);
+        } finally {
+            changes.saved(name);
+        }
+    }
+
+    /**
+     * Moves many issues to their states in one call, as {@link #moveMany(String, List)} does, and
+     * tells the project's windows of it.
+     *
+     * @param name the project's checked name
+     * @param asks the moves
+     * @return the revision after the call and what became of each move
+     */
+    public BatchSaved moveIssues(final String name, final List<MoveIssues.Ask> asks) {
+        try {
+            return moveMany(name, asks).answer();
+        } finally {
+            changes.saved(name);
+        }
+    }
+
+    /**
+     * Adds an issue with its requested placement, as {@link #addIssue(String,
+     * WorkRequests.IssueRequest)} does, and tells the project's windows of it.
+     *
+     * @param name the project's checked name
+     * @param body the new issue
+     * @return the new issue's id and the board after the save
+     */
+    public AddedIssue createIssue(final String name, final WorkRequests.IssueRequest body) {
+        try {
+            return addIssue(name, body);
+        } finally {
+            changes.saved(name);
+        }
+    }
+
+    /**
+     * Sets who works an issue, as {@link #workerOf(String, String, WorkRequests.WorkerRequest)}
+     * does, and tells the project's windows of it.
+     *
+     * @param name the project's checked name
+     * @param issue the issue's checked id
+     * @param body the new worker and the versions seen
+     * @return the revision after the save, unchanged when the issue had that worker already
+     */
+    public BoardService.Saved setWorker(
+            final String name, final String issue, final WorkRequests.WorkerRequest body) {
+        try {
+            return workerOf(name, issue, body);
+        } finally {
+            changes.saved(name);
+        }
+    }
+
+    /**
+     * Sets a story's priority, saved as a move is saved, under the project's lock: the priority
+     * touches no issue, so a running work does not hold it back. The project's windows are told of
+     * it.
+     *
+     * @param name the project's checked name
+     * @param story the story's checked id
+     * @param body the new priority and the versions seen
+     * @return the revision after the save, unchanged when the story had that priority already
+     */
+    public PrioritySaved setPriority(
+            final String name, final String story, final WorkRequests.PriorityRequest body) {
+        try {
+            final Projects.Given given = projects.given(name);
+            return given.work().alone(() -> savePriority(name, given.store(), story, body));
+        } finally {
+            changes.saved(name);
+        }
+    }
+
+    /**
+     * Gives the planner a project.
+     *
+     * @param name the project's checked name
+     * @param repository its own repository's clone URL
+     * @param branch its branch, or null for the remote's default
+     */
+    public void giveProject(
+            final String name, final String repository, final @Nullable String branch) {
+        projects.put(name, repository, branch);
+        // The repository's address may carry a credential; the project's name says which it is.
+        LOG.info("The window gave project {}", LogText.of(name));
+    }
+
+    /**
+     * Reads one issue, or one story with its issues, from the tracker anew and tells every stream
+     * of the project the board with it, also after a refusal, since an item found gone is dropped
+     * from the board the streams show.
+     *
+     * @param name the project's checked name
+     * @param item the issue's or story's checked id
+     */
+    public void refreshItem(final String name, final String item) {
+        final Projects.Given given = projects.given(name);
+        try {
+            given.store().refreshItem(item);
+        } catch (final UnsupportedOperationException e) {
+            throw WorkRefusal.notOffered(
+                    name,
+                    "This planner reads no single item anew; refreshProject reads the project"
+                            + " whole.");
+        } finally {
+            changes.saved(name);
+        }
+    }
+
+    /** The targets a preview found, each with its version, in their order. */
+    private static List<Target> targets(final Map<String, String> targets) {
+        return targets.entrySet().stream()
+                .map(target -> new Target(target.getKey(), target.getValue()))
+                .toList();
+    }
+
+    private static MovedIssue movedIssue(final MovePreview.MovedIssue issue) {
+        return new MovedIssue(issue.id(), issue.repository(), issue.from(), issue.to());
+    }
+
+    private static MoveWarning warning(final MovePreview.Warning warning) {
+        return new MoveWarning(
+                MoveWarning.KindEnum.fromValue(warning.kind()),
+                warning.item(),
+                warning.from(),
+                warning.to(),
+                warning.run(),
+                warning.tasks(),
+                warning.offers(),
+                warning.issues().stream().map(BoardService::movedIssue).toList(),
+                warning.skipped());
+    }
+
+    /** The runs a confirmed save stopped, as the window ends their tasks. */
+    private static List<StoppedRun> stopped(final List<WorkRun.StoppedRun> runs) {
+        return runs.stream()
+                .map(
+                        run ->
+                                new StoppedRun(
+                                        run.story(),
+                                        run.run(),
+                                        run.tasks().stream()
+                                                .map(t -> new StoppedTask(t.task(), t.container()))
+                                                .toList()))
+                .toList();
+    }
+
+    /**
+     * Refuses a batch carrying a reason on a store that keeps none, in its preview and before its
+     * save's digest, so a window that offered one anyway learns it before anything is asked.
+     */
+    private static void refuseReasons(final PlanningStore store, final List<Moves.Move> moves) {
+        if (store.keepsReasons()) {
+            return;
+        }
+        for (final Moves.Move move : moves) {
+            if (move.reason() != null) {
+                throw new StoreException.NotSavable(move.id(), "this store keeps no reason");
+            }
+        }
+    }
+
+    /**
+     * Answers the calls a repository's correction would make, writing nothing.
+     *
+     * @param name the project's checked name
+     * @param asked the repository's correction
+     * @return the preview with its digest
+     */
+    public CorrectionPreview previewLabels(final String name, final Corrections.Repository asked) {
+        final Projects.Given given = projects.given(name);
+        final Corrections.Labels preview;
+        try {
+            preview = given.work().labelsPreview(asked);
+        } catch (final UnsupportedOperationException e) {
+            throw correctionNotOffered(name);
+        }
+        return new CorrectionPreview(
+                preview.revision(),
+                preview.digest(given.repository(), given.branch()),
+                List.of(),
+                null,
+                null,
+                asked.repository(),
+                asked.warning(),
+                "",
+                "",
+                preview.calls().stream().map(BoardService::labelCall).toList());
+    }
+
+    /**
+     * Makes the calls of a repository's correction whose preview the person confirmed, and tells
+     * the project's windows of it.
+     *
+     * @param name the project's checked name
+     * @param asked the repository's correction
+     * @param digest the preview's digest, checked for its form
+     * @return the revision after the calls
+     */
+    public CorrectionSaved saveLabels(
+            final String name, final Corrections.Repository asked, final String digest) {
+        final Projects.Given given = projects.given(name);
+        try {
+            final Board saved =
+                    given.work().labels(asked, digest, given.repository(), given.branch());
+            LOG.info(
+                    "Set the labels of repository {} right in project {}",
+                    LogText.of(asked.repository()),
+                    LogText.of(name));
+            return new CorrectionSaved(saved.revision().value(), Map.of());
+        } catch (final StoreException.NotSavable e) {
+            throw WorkRefusal.moveNotAllowed(e.subject(), "", "", String.valueOf(e.getMessage()));
+        } catch (final UnsupportedOperationException e) {
+            throw correctionNotOffered(name);
+        } finally {
+            changes.saved(name);
+        }
+    }
+
+    private static LabelCall labelCall(final RepositoryWarning.Call call) {
+        return new LabelCall(
+                LabelCall.ActionEnum.fromValue(call.action().spelled()),
+                call.label(),
+                call.color(),
+                call.description());
+    }
+
+    private static WorkRefusal correctionNotOffered(final String name) {
+        return WorkRefusal.notOffered(
+                name, "This planner offers no such correction of the warning.");
+    }
+
+    private static WorkRefusal movesNotOffered(final String name) {
+        return WorkRefusal.notOffered(name, "This planner does not save moves.");
+    }
+
+    private Moved saveMoves(
+            final String name,
+            final PlanningStore store,
+            final Basis basis,
+            final List<Moves.Move> moves,
+            final Moves.Runs runs) {
+        final Board board = store.board();
+        final Moves.Planned planned;
+        final Board saved;
+        try {
+            planned = Moves.check(board, moves, runs);
+            if (planned.none()) {
+                // Nothing changes, so no repository is locked or asked.
+                return new Moved(board.revision().value(), planned.moved(), List.of());
+            }
+            // The store checks the targets again where it saves, and the moves' rules on the
+            // parents and stories' issues it reads there, so a change between this check and the
+            // save refuses it.
+            final Set<String> from = new java.util.TreeSet<>(Moves.touched(board, moves));
+            from.addAll(Moves.stories(board, moves));
+            saved =
+                    submitted(
+                            name,
+                            store,
+                            planned.writes(),
+                            basis,
+                            new Recheck(
+                                    Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
+                                    from,
+                                    dependencies -> Rules.moves(dependencies, moves, runs)));
+        } catch (final StoreException.PartlySaved e) {
+            // The repositories pushed first hold the save, and every window shows what they hold.
+            throw e;
+        } catch (final StoreException.NotSavable e) {
+            final String item = e.subject();
+            throw WorkRefusal.moveNotAllowed(
+                    item,
+                    board.issue(item)
+                            .map(Issue::state)
+                            .or(() -> board.story(item).map(Story::state))
+                            .orElse(""),
+                    moves.stream()
+                            .filter(move -> move.id().equals(item))
+                            .map(Moves.Move::to)
+                            .findFirst()
+                            .orElse(""),
+                    String.valueOf(e.getMessage()));
+        } catch (final UnsupportedOperationException e) {
+            throw movesNotOffered(name);
+        }
+        LOG.info(
+                "Saved {} moves of project {} as revision {}",
+                moves.size(),
+                LogText.of(name),
+                LogText.of(saved.revision().value()));
+        return new Moved(saved.revision().value(), planned.moved(), List.of());
+    }
+
+    /**
+     * Moves many issues as {@code moveIssues} does, without announcing the save.
+     *
+     * @param name the project's checked name
+     * @param asks the moves
+     * @return the revision after the call and what became of each move
+     */
+    SavedMoves moveMany(final String name, final List<MoveIssues.Ask> asks) {
+        return moveMany(name, projects.given(name), asks);
+    }
+
+    /**
+     * Moves many issues on the entry of the project the caller took once.
+     *
+     * @param name the project's checked name
+     * @param given the project's entry
+     * @param asks the moves
+     * @return the revision after the call and what became of each move
+     */
+    SavedMoves moveMany(
+            final String name, final Projects.Given given, final List<MoveIssues.Ask> asks) {
+        try {
+            return given.work()
+                    .movingIssues(
+                            (running, runs) ->
+                                    asks.stream().allMatch(ask -> ask.through().isEmpty())
+                                            ? movedIssues(name, given.store(), asks, running, runs)
+                                            : staged(name, given.store(), asks, running, runs));
+        } catch (final UnsupportedOperationException e) {
+            throw movesNotOffered(name);
+        }
+    }
+
+    /**
+     * Moves issues through their stages: the whole batch is judged first, every step of each move
+     * on the board the steps before it leave, so a step the rules refuse saves nothing of its
+     * issue; then each issue's stages are saved one after another as moves of their own, so the
+     * store's history shows each, and the targets last in one batch. A step the store fails after
+     * an earlier one of the issue stood answers the issue as PartlySaved, and the issues after it
+     * are not tried against that store.
+     */
+    private SavedMoves staged(
+            final String name,
+            final PlanningStore store,
+            final List<MoveIssues.Ask> asks,
+            final MovePreview.Running running,
+            final Moves.Runs runs) {
+        final Board board = store.board();
+        final MoveIssues.Judged judged =
+                MoveIssues.judge(board, asks, store.keepsReasons(), running, runs);
+        final Map<Integer, ItemResult> answered = new java.util.HashMap<>();
+        final Map<Integer, List<String>> stood = new java.util.HashMap<>();
+        final Map<String, String> versions = new java.util.TreeMap<>();
+        final List<MoveIssues.Ask> targets = new ArrayList<>();
+        final List<Integer> targetAt = new ArrayList<>();
+        @Nullable Problem stopped = null;
+        for (int at = 0; at < asks.size(); at++) {
+            final MoveIssues.Ask ask = asks.get(at);
+            final MoveIssues.Item item = judged.items().get(at);
+            if (item.refusal() != null) {
+                answered.put(at, itemResult(item, Map.of()));
+                continue;
+            }
+            if (stopped != null) {
+                answered.put(at, refused(ask.issue(), stopped));
+                continue;
+            }
+            final List<String> steps = new ArrayList<>();
+            stood.put(at, steps);
+            final String repository = board.issue(ask.issue()).map(Issue::repository).orElse("");
+            @Nullable Problem failed = null;
+            for (final String state : ask.through()) {
+                try {
+                    final SavedMoves step =
+                            movedIssues(
+                                    name,
+                                    store,
+                                    List.of(new MoveIssues.Ask(ask.issue(), state, null)),
+                                    running,
+                                    runs);
+                    final ItemResult result = step.answer().results().getFirst();
+                    if (result.refusal() != null) {
+                        failed = result.refusal();
+                        break;
+                    }
+                    versions.putAll(step.answer().versions());
+                    steps.add(state);
+                } catch (final StoreException failure) {
+                    failed = items.failed(failure);
+                    stopped = failed;
+                    break;
+                }
+            }
+            if (failed == null) {
+                targets.add(new MoveIssues.Ask(ask.issue(), ask.to(), ask.reason()));
+                targetAt.add(at);
+            } else {
+                answered.put(
+                        at, refused(ask.issue(), partly(ask.issue(), repository, steps, failed)));
+                unknown(versions, store, ask.issue());
+            }
+        }
+        SavedMoves last = null;
+        if (!targets.isEmpty() && stopped == null) {
+            try {
+                last = movedIssues(name, store, targets, running, runs);
+                versions.putAll(last.answer().versions());
+            } catch (final StoreException failure) {
+                stopped = items.failed(failure);
+            }
+        }
+        final List<ItemResult> results = new ArrayList<>();
+        for (int at = 0; at < asks.size(); at++) {
+            final @Nullable ItemResult early = answered.get(at);
+            if (early != null) {
+                results.add(early);
+                continue;
+            }
+            final MoveIssues.Ask ask = asks.get(at);
+            final List<String> steps = stood.getOrDefault(at, List.of());
+            final String repository = board.issue(ask.issue()).map(Issue::repository).orElse("");
+            final @Nullable ItemResult result =
+                    last == null ? null : last.answer().results().get(targetAt.indexOf(at));
+            final @Nullable Problem refusal = result == null ? stopped : result.refusal();
+            if (refusal == null && result != null) {
+                results.add(result);
+            } else {
+                results.add(
+                        refused(
+                                ask.issue(),
+                                partly(
+                                        ask.issue(),
+                                        repository,
+                                        steps,
+                                        java.util.Objects.requireNonNull(refusal))));
+                unknown(versions, store, ask.issue());
+            }
+        }
+        final Board after = last == null ? store.board() : last.board();
+        return new SavedMoves(
+                after, new BatchSaved(after.revision().value(), results, Map.copyOf(versions)));
+    }
+
+    /** A refusal of an issue some steps of which stood is PartlySaved, naming those steps. */
+    private Problem partly(
+            final String issue,
+            final String repository,
+            final List<String> steps,
+            final Problem failure) {
+        return steps.isEmpty() || "PartlySaved".equals(failure.title())
+                ? failure
+                : items.partlySaved(issue, repository, steps, failure);
+    }
+
+    private static ItemResult refused(final String issue, final Problem refusal) {
+        return new ItemResult(
+                issue, null, ItemResult.OutcomeEnum.REFUSED, null, null, null, refusal);
+    }
+
+    /**
+     * Leaves an issue whose move stopped part way out of the versions answered, with every story
+     * that holds it, since what stands of them is not known from a completed save.
+     */
+    private static void unknown(
+            final Map<String, String> versions, final PlanningStore store, final String issue) {
+        versions.remove(issue);
+        for (final Story story : store.board().stories()) {
+            if (story.issues().contains(issue)) {
+                versions.remove(story.id());
+            }
+        }
+    }
+
+    /** Judges and saves a batch, judging it again once on the board a change left. */
+    private SavedMoves movedIssues(
+            final String name,
+            final PlanningStore store,
+            final List<MoveIssues.Ask> asks,
+            final MovePreview.Running running,
+            final Moves.Runs runs) {
+        Board board = store.board();
+        for (int attempt = 0; ; attempt++) {
+            final MoveIssues.Judged judged =
+                    MoveIssues.judge(board, asks, store.keepsReasons(), running, runs);
+            final MovePreview preview = judged.preview();
+            if (preview == null) {
+                // Nothing changes, so no repository is locked or asked.
+                return new SavedMoves(board, batch(board, board, judged));
+            }
+            final List<Moves.Move> moves = judged.moves();
+            final Set<String> from = new java.util.TreeSet<>(Moves.touched(board, moves));
+            from.addAll(Moves.stories(board, moves));
+            try {
+                final BoardService.Saved saved =
+                        submitted(
+                                name,
+                                store,
+                                judged.planned().writes(),
+                                preview.basis(),
+                                new Recheck(
+                                        Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
+                                        from,
+                                        dependencies -> Rules.moves(dependencies, moves, runs)),
+                                board,
+                                moveTargets(judged),
+                                Basis.none());
+                LOG.info(
+                        "Moved {} issues of project {} as revision {}",
+                        moves.size(),
+                        LogText.of(name),
+                        LogText.of(saved.revision()));
+                return new SavedMoves(
+                        saved.board(), batch(saved.board(), judged, saved.versions()));
+            } catch (final StoreException.Changed changed) {
+                if (attempt > 0) {
+                    throw changed;
+                }
+            } catch (final Moves.Refused changed) {
+                // The store's own check of the rules, on the board it holds now, found what the
+                // judging did not: the board changed since it was read.
+                if (attempt > 0) {
+                    throw new StoreException.Changed(List.copyOf(from));
+                }
+            }
+            board = store.board();
+        }
+    }
+
+    /**
+     * A batch's saved snapshot kept beside its HTTP answer for composed board changes.
+     *
+     * @param board the saved board, current when nothing changed
+     * @param answer the batch's answer
+     */
+    record SavedMoves(Board board, BatchSaved answer) {}
+
+    /** Every moved target and each accepted no-op that needs a version for its next write. */
+    private static Set<String> moveTargets(final MoveIssues.Judged judged) {
+        final Set<String> targets =
+                new java.util.LinkedHashSet<>(judged.planned().writes().targets());
+        judged.items().stream()
+                .filter(item -> item.refusal() == null)
+                .forEach(item -> targets.add(item.issue()));
+        return targets;
+    }
+
+    /** Answers a batch that changed nothing from the board it was judged on. */
+    private BatchSaved batch(
+            final Board before, final Board after, final MoveIssues.Judged judged) {
+        return batch(
+                after,
+                judged,
+                WrittenVersions.of(before, after, moveTargets(judged), Basis.none()));
+    }
+
+    /** Answers only the versions known from the completed save. */
+    private BatchSaved batch(
+            final Board after, final MoveIssues.Judged judged, final Map<String, String> versions) {
+        return new BatchSaved(
+                after.revision().value(),
+                judged.items().stream()
+                        .map(item -> itemResult(after, judged, item, versions))
+                        .toList(),
+                versions);
+    }
+
+    /** An item judged but not saved, so no story was raised with it. */
+    private ItemResult itemResult(final MoveIssues.Item item, final Map<String, String> versions) {
+        final @Nullable RuntimeException refusal = item.refusal();
+        return new ItemResult(
+                item.issue(),
+                null,
+                ItemResult.OutcomeEnum.valueOf(item.outcome().name()),
+                item.state(),
+                refusal == null ? versions.get(item.issue()) : null,
+                null,
+                refusal == null ? null : items.refused(refusal));
+    }
+
+    private ItemResult itemResult(
+            final Board after,
+            final MoveIssues.Judged judged,
+            final MoveIssues.Item item,
+            final Map<String, String> versions) {
+        final @Nullable RuntimeException refusal = item.refusal();
+        final List<String> raised =
+                refusal != null || !judged.planned().issues().containsKey(item.issue())
+                        ? List.of()
+                        : judged.planned().priorities().keySet().stream()
+                                .filter(
+                                        story ->
+                                                StoryRules.openIssues(after, story)
+                                                        .contains(item.issue()))
+                                .toList();
+        return new ItemResult(
+                item.issue(),
+                null,
+                ItemResult.OutcomeEnum.valueOf(item.outcome().name()),
+                item.state(),
+                refusal == null ? versions.get(item.issue()) : null,
+                raised.isEmpty() ? null : raised,
+                refusal == null ? null : items.refused(refusal));
+    }
+
+    /**
+     * A new issue and the versions known after its placement was saved.
+     *
+     * @param id the issue's id
+     * @param board the saved board
+     * @param versions the versions known from the save
+     */
+    record AddedIssue(String id, Board board, Map<String, String> versions, List<String> raised) {}
+
+    /**
+     * Adds an issue as {@code createIssue} does, without announcing the save, for a caller that
+     * adds several in one call.
+     *
+     * @param name the project's checked name
+     * @param body the new issue
+     * @return the new issue's id and the board after the save
+     */
+    AddedIssue addIssue(final String name, final WorkRequests.IssueRequest body) {
+        if (body.seen() == null) {
+            // The body is judged before the project is looked up, as ever.
+            throw NewIssues.refused("seen", "The body names no versions seen.");
+        }
+        return addIssue(name, projects.given(name), body);
+    }
+
+    /**
+     * Adds an issue on the entry of the project the caller took once.
+     *
+     * @param name the project's checked name
+     * @param given the project's entry
+     * @param body the new issue
+     * @return the new issue's id and the board after the save
+     */
+    AddedIssue addIssue(
+            final String name, final Projects.Given given, final WorkRequests.IssueRequest body) {
+        final Basis seen = body.seen();
+        if (seen == null) {
+            throw NewIssues.refused("seen", "The body names no versions seen.");
+        }
+        try {
+            return given.work()
+                    .withRuns(runs -> createIssue(name, given.store(), seen, body, runs));
+        } catch (final StoreException.NotSavable e) {
+            throw NewIssues.refused(e.field(), String.valueOf(e.getMessage()));
+        } catch (final UnsupportedOperationException e) {
+            throw WorkRefusal.notOffered(name, "This planner does not add issues.");
+        }
+    }
+
+    private AddedIssue createIssue(
+            final String name,
+            final PlanningStore store,
+            final Basis seen,
+            final WorkRequests.IssueRequest body,
+            final Moves.Runs runs) {
+        final Board board = store.board();
+        final NewIssue issue =
+                NewIssues.check(
+                        board,
+                        body.repository(),
+                        body.title(),
+                        body.mustBeTrue(),
+                        body.size(),
+                        body.worker(),
+                        body.task());
+        final String priority = body.priority();
+        if (priority != null && !Story.PRIORITIES.contains(priority)) {
+            throw NewIssues.refused("priority", "The priority must be Highest to Lowest.");
+        }
+        if (!body.labels().isEmpty() && !store.setsLabels()) {
+            // Refused before anything is made, so no issue stands without the labels asked.
+            throw WorkRefusal.notOffered(name, "This planner does not set labels.");
+        }
+        final String story = body.story();
+        Edits.unchanged(board, seen, Targets.of(board, new Operation.CreateIssue(story)));
+        if (story != null && board.holdsWork(story).isPresent()) {
+            // Its words name both stories for an id named twice, else the warnings holding it.
+            throw NewIssues.refused("story", board.holdsWork(story).get());
+        }
+        if (story != null && board.story(story).isEmpty()) {
+            throw NewIssues.refused("story", "The story is no story of the project.");
+        }
+        final String state = body.state();
+        // Refused on every store before anything is made, so no answer ever repeats it.
+        if (state != null && !board.workflow().states().contains(state)) {
+            throw NewIssues.notAnInitialState(board);
+        }
+        final boolean createsInState = store.createsInState();
+        if (createsInState) {
+            checkInitialState(board, issue, story, state, body.confirm(), store, runs);
+        }
+        final NewIssue asked =
+                new NewIssue(
+                        issue.repository(),
+                        issue.title(),
+                        issue.mustBeTrue(),
+                        issue.size(),
+                        issue.worker(),
+                        issue.task(),
+                        priority,
+                        story,
+                        createsInState ? state : null,
+                        body.labels());
+        // An open issue made above its story's priority raises the story in the same save.
+        final Map<String, String> raised =
+                Edits.raisedByNewIssue(board, story, priority, createsInState ? state : null);
+        final CommandGroups.Written written =
+                CommandGroups.one(
+                        queues.queue(name, store),
+                        store,
+                        id -> new Command.CreateIssue(id, asked, seen, Recheck.none()),
+                        raised,
+                        Basis.of(board));
+        final Board created = written.afterCreate();
+        final Set<String> targets =
+                new java.util.LinkedHashSet<>(Targets.of(board, new Operation.CreateIssue(story)));
+        targets.add(written.made().item());
+        final AddedIssue added =
+                new AddedIssue(
+                        written.made().item(),
+                        created,
+                        WrittenVersions.of(board, created, targets, seen),
+                        List.copyOf(raised.keySet()));
+        LOG.info(
+                "Added issue {} to project {} as revision {}",
+                LogText.of(added.id()),
+                LogText.of(name),
+                LogText.of(added.board().revision().value()));
+        final Board made = added.board();
+        if (createsInState
+                || state == null
+                || made.issue(added.id()).map(Issue::state).filter(state::equals).isPresent()) {
+            return added;
+        }
+        // A new issue has no task at work, so its move is saved as the window's move without
+        // a preview.
+        final BoardService.Saved moved;
+        try {
+            final List<Moves.Move> move = List.of(new Moves.Move(false, added.id(), state));
+            final Moves.Planned planned = Moves.check(made, move, runs);
+            // Judged on the new issue's version on the board its create answered, as a window's
+            // move is judged on the versions it saw, never on the board's revision.
+            final Basis judged =
+                    new Basis(Map.of(added.id(), made.issue(added.id()).orElseThrow().version()));
+            judged.unchanged(store.board(), Set.of(added.id()));
+            final Set<String> from = new java.util.TreeSet<>(Moves.touched(made, move));
+            from.addAll(Moves.stories(made, move));
+            moved =
+                    submitted(
+                            name,
+                            store,
+                            new Writes(planned.issues(), planned.stories()),
+                            judged,
+                            new Recheck(
+                                    Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
+                                    from,
+                                    dependencies -> Rules.moves(dependencies, move, runs)),
+                            made,
+                            targets,
+                            seen);
+        } catch (final RuntimeException e) {
+            final String stands = made.issue(added.id()).map(Issue::state).orElse("");
+            throw new StoreException.PartlySaved(
+                    issue.repository(),
+                    List.of(issue.repository()),
+                    List.of(stands.isEmpty() ? added.id() : added.id() + "=" + stands),
+                    added.id()
+                            + " was added in state "
+                            + made.issue(added.id()).map(Issue::state).orElse("")
+                            + "; its move to "
+                            + state
+                            + " was not saved: "
+                            + e.getMessage());
+        }
+        LOG.info(
+                "Moved new issue {} of project {} to {} as revision {}",
+                LogText.of(added.id()),
+                LogText.of(name),
+                LogText.of(state),
+                LogText.of(moved.revision()));
+        return new AddedIssue(added.id(), moved.board(), moved.versions(), added.raised());
+    }
+
+    private static void checkInitialState(
+            final Board board,
+            final NewIssue issue,
+            final @Nullable String storyId,
+            final @Nullable String state,
+            final boolean confirm,
+            final PlanningStore store,
+            final Moves.Runs runs) {
+        final String first = board.workflow().states().get(0);
+        if (state == null) {
+            return;
+        }
+        if (board.workflow().closed().contains(state)) {
+            throw NewIssues.notAnInitialState(board);
+        }
+        if (first.equals(state)) {
+            return;
+        }
+        // A valid id absent from all board items lets the move rules judge an issue not saved yet.
+        final java.util.Set<String> taken = new java.util.HashSet<>();
+        board.issues().forEach(i -> taken.add(i.id()));
+        board.stories().forEach(s -> taken.add(s.id()));
+        board.unlisted().forEach(i -> taken.add(i.id()));
+        int number = 1;
+        while (taken.contains(issue.repository() + "#" + number)) {
+            number++;
+        }
+        final String placeholder = issue.repository() + "#" + number;
+        final List<Issue> issues = new ArrayList<>(board.issues());
+        issues.add(
+                new Issue(
+                        placeholder,
+                        issue.repository(),
+                        issue.title(),
+                        first,
+                        issue.size(),
+                        List.of(),
+                        null,
+                        null,
+                        "",
+                        issue.worker(),
+                        Risk.ORDINARY));
+        final List<Story> stories =
+                board.stories().stream()
+                        .map(
+                                story -> {
+                                    if (!story.id().equals(storyId)) {
+                                        return story;
+                                    }
+                                    final List<String> under = new ArrayList<>(story.issues());
+                                    under.add(placeholder);
+                                    return new Story(
+                                            story.id(),
+                                            story.title(),
+                                            story.state(),
+                                            story.priority(),
+                                            story.size(),
+                                            under,
+                                            story.description(),
+                                            story.link(),
+                                            story.issuesWhole(),
+                                            story.warnings());
+                                })
+                        .toList();
+        final Board withNew =
+                new Board(
+                        board.revision(),
+                        board.workflow(),
+                        stories,
+                        issues,
+                        board.work(),
+                        board.repositories(),
+                        board.faults(),
+                        board.owner(),
+                        board.unlisted());
+        try {
+            Moves.check(withNew, List.of(new Moves.Move(false, placeholder, state)), runs);
+        } catch (final Moves.Refused refused) {
+            final Map<String, String> parameters = new LinkedHashMap<>(refused.parameters());
+            parameters.put("item", "");
+            throw new Moves.Refused(
+                    refused.name(), String.valueOf(refused.getMessage()), parameters);
+        }
+    }
+
+    /**
+     * Sets who works an issue as {@code setWorker} does, without announcing the save.
+     *
+     * @param name the project's checked name
+     * @param issue the issue's checked id
+     * @param body the new worker and the versions seen
+     * @return the revision after the save, unchanged when the issue had that worker already
+     */
+    BoardService.Saved workerOf(
+            final String name, final String issue, final WorkRequests.WorkerRequest body) {
+        return workerOf(name, projects.given(name), issue, body);
+    }
+
+    /**
+     * Sets who works an issue on the entry of the project the caller took once.
+     *
+     * @param name the project's checked name
+     * @param given the project's entry
+     * @param issue the issue's checked id
+     * @param body the new worker and the versions seen
+     * @return the revision after the save
+     */
+    BoardService.Saved workerOf(
+            final String name,
+            final Projects.Given given,
+            final String issue,
+            final WorkRequests.WorkerRequest body) {
+        return given.work().worker(issue, () -> saveWorker(name, given.store(), issue, body));
+    }
+
+    private BoardService.Saved saveWorker(
+            final String name,
+            final PlanningStore store,
+            final String issue,
+            final WorkRequests.WorkerRequest body) {
+        final Board board = store.board();
+        Edits.unchanged(board, body.seen(), Targets.of(board, new Operation.SetWorker(issue)));
+        final Writes writes = Workers.check(board, issue, body.worker());
+        if (writes.none()) {
+            // Nothing changes, so no repository is locked or asked.
+            return new BoardService.Saved(
+                    board, WrittenVersions.of(board, board, Set.of(issue), body.seen()));
+        }
+        try {
+            final BoardService.Saved saved =
+                    submitted(
+                            name,
+                            store,
+                            writes,
+                            body.seen(),
+                            Rules.workerRecheck(issue, body.worker()),
+                            board,
+                            Set.of(issue),
+                            body.seen());
+            LOG.info(
+                    "Saved the worker of issue {} of project {} as revision {}",
+                    LogText.of(issue),
+                    LogText.of(name),
+                    LogText.of(saved.revision()));
+            return saved;
+        } catch (final UnsupportedOperationException e) {
+            throw WorkRefusal.notOffered(name, "This planner does not save workers.");
+        }
+    }
+
+    private PrioritySaved savePriority(
+            final String name,
+            final PlanningStore store,
+            final String story,
+            final WorkRequests.PriorityRequest body) {
+        final Board board = store.board();
+        Edits.unchanged(
+                board, body.seen(), Targets.of(board, new Operation.SetStoryPriority(story)));
+        final Writes writes = Priorities.check(board, story, body.priority());
+        if (writes.none()) {
+            // Nothing changes, so no repository is locked or asked.
+            return new PrioritySaved(
+                    board.revision().value(),
+                    WrittenVersions.of(board, board, Set.of(story), body.seen()));
+        }
+        try {
+            final BoardService.Saved saved =
+                    submitted(
+                            name,
+                            store,
+                            writes,
+                            body.seen(),
+                            Recheck.none(),
+                            board,
+                            Set.of(story),
+                            body.seen());
+            LOG.info(
+                    "Saved the priority of story {} of project {} as revision {}",
+                    LogText.of(story),
+                    LogText.of(name),
+                    LogText.of(saved.revision()));
+            return new PrioritySaved(saved.revision(), saved.versions());
+        } catch (final UnsupportedOperationException e) {
+            throw WorkRefusal.notOffered(name, "This planner does not save priorities.");
+        }
+    }
+}

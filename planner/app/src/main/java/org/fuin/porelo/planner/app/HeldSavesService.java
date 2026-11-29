@@ -1,0 +1,265 @@
+package org.fuin.porelo.planner.app;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.fuin.porelo.planner.app.answers.EditSaved;
+import org.fuin.porelo.planner.core.Operation;
+import org.fuin.porelo.planner.core.Targets;
+import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WrittenVersions;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.git.LogText;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/**
+ * The resend and the drop of a save a project's outbox keeps for the person, each a whole use case:
+ * the project's lock, the check that the save is held, the store's write and the windows told of
+ * it. It knows no HTTP; every refusal is the core's or the store's.
+ */
+@Service
+public class HeldSavesService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(HeldSavesService.class);
+
+    private final Projects projects;
+
+    private final ChangesRegistry changes;
+
+    private final HeldSavesOf held;
+
+    /**
+     * Makes the service.
+     *
+     * @param projects the projects the window has given
+     * @param changes tells a followed project's windows of a resend or a drop
+     * @param held gives each project the saves its outbox keeps
+     */
+    public HeldSavesService(
+            final Projects projects, final ChangesRegistry changes, final HeldSavesOf held) {
+        this.projects = projects;
+        this.changes = changes;
+        this.held = held;
+    }
+
+    /**
+     * Sends a resendable held save again: a window's through the project's runner, a run's through
+     * its run. Of a line of folded saves the newest is sent, once, and the others are dropped once
+     * it is written.
+     *
+     * @param name the project's checked name
+     * @param id the held save's checked id
+     * @return the board's revision once the group is written, and the versions it vouches for
+     */
+    public EditSaved resend(final String name, final String id) {
+        final Projects.Given given = projects.given(name);
+        final PlanningStore store = given.store();
+        final HeldSaves saves = held.of(name);
+        try {
+            held(name, saves, id);
+            final List<String> line = HeldSavesController.line(name, saves, id);
+            final String newest = line.getLast();
+            final CommandOutbox.Group group = held(name, saves, newest);
+            if (group.earlier()) {
+                throw WorkRefusal.saveFromElsewhere(
+                        newest, group.source().repository(), group.source().branch());
+            }
+            final Board board;
+            final Map<String, String> known;
+            if (!group.story().isEmpty()) {
+                if (!saves.runs().resavable(group.story(), newest)) {
+                    throw WorkRefusal.saveOfRun(newest);
+                }
+                board = saves.runs().resave(group.story(), newest);
+                // The run answers a board read after its save, not the save's own: no version
+                // of it is vouched for.
+                known = Map.of();
+            } else {
+                final BoardService.Saved saved =
+                        given.work()
+                                .alone(
+                                        () -> {
+                                            final Board before = store.board();
+                                            final var done =
+                                                    CommandGroups.done(
+                                                            lost(
+                                                                    name,
+                                                                    saves,
+                                                                    newest,
+                                                                    () -> saves.resend(newest)),
+                                                            store);
+                                            final @Nullable Board read = done.board();
+                                            return new BoardService.Saved(
+                                                    read == null ? store.board() : read,
+                                                    read == null
+                                                            ? Map.of()
+                                                            : versions(before, read, group, done));
+                                        });
+                board = saved.board();
+                known = saved.versions();
+            }
+            // Written once: the saves folded into its line would write the same again. One the
+            // outbox refuses to drop stays held, a line of its own; the write stands.
+            dropped(name, saves, line.subList(0, line.size() - 1), true);
+            LOG.info(
+                    "Resent the held save {} of project {} as revision {}, dropping {} folded"
+                            + " into it",
+                    LogText.of(newest),
+                    LogText.of(name),
+                    LogText.of(board.revision().value()),
+                    line.size() - 1);
+            return new EditSaved(board.revision().value(), known);
+        } finally {
+            changes.saved(name);
+        }
+    }
+
+    /**
+     * Removes a held save from the project's outbox, writing nothing to the store, with every save
+     * folded into its line.
+     *
+     * @param name the project's checked name
+     * @param id the held save's checked id
+     */
+    public void drop(final String name, final String id) {
+        projects.store(name);
+        final HeldSaves saves = held.of(name);
+        try {
+            final CommandOutbox.Group group = held(name, saves, id);
+            final List<String> line = HeldSavesController.line(name, saves, id);
+            lost(
+                    name,
+                    saves,
+                    id,
+                    () -> {
+                        saves.drop(id);
+                        return id;
+                    });
+            dropped(name, saves, line.stream().filter(each -> !each.equals(id)).toList(), false);
+            LOG.info(
+                    "Dropped the held save {} of project {} with the targets {}",
+                    LogText.of(id),
+                    LogText.of(name),
+                    LogText.of(
+                            group.commands().stream()
+                                    .map(CommandOutbox.Told::target)
+                                    .collect(Collectors.joining(", "))));
+        } finally {
+            changes.saved(name);
+        }
+    }
+
+    /**
+     * The versions of the targets of the commands resent and of the ids a resumed create made, read
+     * from the board the resend returned. The resend names no versions seen, so a story that holds
+     * one of them and is no target is left out, and so is anything another writer changed.
+     */
+    private static Map<String, String> versions(
+            final Board before,
+            final Board after,
+            final CommandOutbox.Group group,
+            final CommandOutcome.Done done) {
+        final Set<String> ids = new java.util.LinkedHashSet<>();
+        for (final CommandOutbox.Told command : group.commands()) {
+            if (!Set.of("comment", "correctLabels").contains(command.kind())) {
+                ids.add(command.target());
+            }
+            if (command.kind().equals("storyIssues")) {
+                ids.addAll(
+                        Targets.of(
+                                before,
+                                new Operation.SetStoryIssues(
+                                        command.target(), command.changes().ids())));
+            } else if (command.kind().equals("createStory")) {
+                ids.addAll(command.changes().ids());
+            }
+            final CommandOutcome.@Nullable Created made = done.created().get(command.id());
+            if (made != null) {
+                ids.add(made.item());
+                ids.addAll(made.issues());
+            }
+        }
+        return WrittenVersions.of(before, after, ids, Basis.none());
+    }
+
+    /**
+     * Drops the saves folded into a line beside the one resent or dropped; one another call took
+     * meanwhile is left to it. The outbox's refusal of a drop is answered, those dropped before it
+     * staying dropped; after a resend, whose write stands, it is only logged.
+     *
+     * @param project the project's name
+     * @param saves the project's held saves
+     * @param folded the saves to drop
+     * @param written whether the line's newest was written, so a refusal is logged, not answered
+     */
+    private static void dropped(
+            final String project,
+            final HeldSaves saves,
+            final List<String> folded,
+            final boolean written) {
+        for (final String other : folded) {
+            try {
+                saves.drop(other);
+            } catch (final IllegalStateException taken) {
+                LOG.info(
+                        "The save {} folded beside another of project {} was taken meanwhile: {}",
+                        LogText.of(other),
+                        LogText.of(project),
+                        LogText.of(String.valueOf(taken.getMessage())));
+            } catch (final StoreException refused) {
+                if (!written) {
+                    throw refused;
+                }
+                LOG.warn(
+                        "The save {} folded beside one written of project {} stays held: {}",
+                        LogText.of(other),
+                        LogText.of(project),
+                        LogText.of(String.valueOf(refused.getMessage())));
+            }
+        }
+    }
+
+    /** The group of the id, when it is refused or held. */
+    private static CommandOutbox.Group held(
+            final String project, final HeldSaves saves, final String id) {
+        final CommandOutbox.Group group =
+                saves.groups().stream()
+                        .filter(each -> each.id().equals(id))
+                        .findFirst()
+                        .orElseThrow(() -> WorkRefusal.noSuchSave(project, id));
+        if (!HeldSavesController.stopped(group)) {
+            throw WorkRefusal.saveNotHeld(id);
+        }
+        return group;
+    }
+
+    /**
+     * Runs a call the outbox may refuse for a group another call took meanwhile: refused as gone
+     * when the outbox holds it no longer, as not held otherwise.
+     */
+    private static <T> T lost(
+            final String project,
+            final HeldSaves saves,
+            final String id,
+            final java.util.function.Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (final IllegalStateException taken) {
+            final boolean holds = saves.groups().stream().anyMatch(each -> each.id().equals(id));
+            LOG.info(
+                    "The save {} of project {} was taken meanwhile: {}",
+                    LogText.of(id),
+                    LogText.of(project),
+                    LogText.of(String.valueOf(taken.getMessage())));
+            throw holds ? WorkRefusal.saveNotHeld(id) : WorkRefusal.noSuchSave(project, id);
+        }
+    }
+}

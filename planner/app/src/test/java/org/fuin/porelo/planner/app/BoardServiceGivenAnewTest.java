@@ -21,7 +21,7 @@ import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
 /** An edit of a project given anew while it is judged keeps to the one entry it began with. */
-class BoardEditsGivenAnewTest {
+class BoardServiceGivenAnewTest {
 
     private final List<String> writes = new ArrayList<>();
 
@@ -92,7 +92,7 @@ class BoardEditsGivenAnewTest {
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         try {
-            final BoardEdits edits = new BoardEdits(projects, changes);
+            final BoardService edits = new BoardService(projects, changes, Problems.ITEMS);
             armed = true;
             final Fields fields =
                     new Fields(java.util.Set.of(Fields.Field.SIZE), "M", null, null, null);

@@ -279,7 +279,8 @@ class EditsEndpointTest {
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new EditsController(new BoardEdits(projects, changes)))
+                                new EditsController(
+                                        new BoardService(projects, changes, Problems.ITEMS)))
                         .setControllerAdvice(new Problems(projects))
                         .build();
     }
@@ -309,7 +310,11 @@ class EditsEndpointTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new EditsController(
-                                        new BoardEdits(projects, changes, projects::queue)))
+                                        new BoardService(
+                                                projects,
+                                                changes,
+                                                projects::queue,
+                                                Problems.ITEMS)))
                         .setControllerAdvice(new Problems(projects))
                         .build();
     }

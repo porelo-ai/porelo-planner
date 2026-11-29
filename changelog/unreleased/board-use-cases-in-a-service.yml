@@ -1,0 +1,2 @@
+title: The board's writes, from a move to a story's priority, are served by one service that the planner's entry points only map to and from HTTP.
+type: changed

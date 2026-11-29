@@ -136,6 +136,96 @@ public final class WorkRefusal extends RuntimeException {
         return new WorkRefusal("NoDiscussion", reason, Map.of("reason", reason));
     }
 
+    /**
+     * Refuses a write of the board that its rules or its store do not allow.
+     *
+     * @param item the item refused, or empty
+     * @param from the state the item stands in, or empty
+     * @param to the state it was to move to, or empty
+     * @param reason why
+     * @return the refusal
+     */
+    public static WorkRefusal moveNotAllowed(
+            final String item, final String from, final String to, final String reason) {
+        return new WorkRefusal(
+                "MoveNotAllowed",
+                reason,
+                Map.of("item", item, "from", from, "to", to, "reason", reason));
+    }
+
+    /**
+     * Refuses a write the project's store does not offer.
+     *
+     * @param project the project's name
+     * @param detail what is not offered
+     * @return the refusal
+     */
+    public static WorkRefusal notOffered(final String project, final String detail) {
+        return new WorkRefusal("NotOffered", detail, Map.of("project", project));
+    }
+
+    /**
+     * Refuses a resend of a held save kept from another repository or branch than the project's.
+     *
+     * @param save the held save's id
+     * @param repository the repository the save was kept from
+     * @param branch the branch the save was kept from, or empty for the repository's default
+     * @return the refusal
+     */
+    public static WorkRefusal saveFromElsewhere(
+            final String save, final String repository, final String branch) {
+        final Map<String, Object> parameters = new java.util.LinkedHashMap<>();
+        parameters.put("save", save);
+        parameters.put("repository", repository);
+        if (!branch.isEmpty()) {
+            parameters.put("branch", branch);
+        }
+        return new WorkRefusal(
+                "SaveFromElsewhere",
+                "The save was kept from another repository or branch.",
+                parameters);
+    }
+
+    /**
+     * Refuses a resend of a halted run's held save, which the run's Stop or Start decides.
+     *
+     * @param save the held save's id
+     * @return the refusal
+     */
+    public static WorkRefusal saveOfRun(final String save) {
+        return new WorkRefusal(
+                "SaveOfRun",
+                "The save is a halted run's; the run's Stop or Start decides it.",
+                Map.of("save", save));
+    }
+
+    /**
+     * Refuses a held save the project's outbox does not hold.
+     *
+     * @param project the project's name
+     * @param save the save's id
+     * @return the refusal
+     */
+    public static WorkRefusal noSuchSave(final String project, final String save) {
+        return new WorkRefusal(
+                "NoSuchSave",
+                "The project holds no such save.",
+                Map.of("project", project, "save", save));
+    }
+
+    /**
+     * Refuses a save that is not held: it runs or was sent again.
+     *
+     * @param save the save's id
+     * @return the refusal
+     */
+    public static WorkRefusal saveNotHeld(final String save) {
+        return new WorkRefusal(
+                "SaveNotHeld",
+                "The save is not held; it runs or was sent again.",
+                Map.of("save", save));
+    }
+
     /** Refuses a choice against checked workflow states. */
     public static WorkRefusal notAllowed(final String from, final String to, final String reason) {
         return new WorkRefusal(

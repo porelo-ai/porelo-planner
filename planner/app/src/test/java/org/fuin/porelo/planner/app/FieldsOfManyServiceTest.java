@@ -1,0 +1,208 @@
+package org.fuin.porelo.planner.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import org.fuin.porelo.planner.app.answers.BatchSaved;
+import org.fuin.porelo.planner.app.answers.ItemResult;
+import org.fuin.porelo.planner.core.Changes;
+import org.fuin.porelo.planner.core.FieldsOfMany;
+import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Fields;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Work;
+import org.fuin.porelo.planner.store.Workflow;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** The fields of many items set in one save as a use case, over a fake store and without HTTP. */
+class FieldsOfManyServiceTest {
+
+    private Board current = boardOf("r1", "S");
+
+    private final List<String> written = new ArrayList<>();
+
+    /** Whether the project's lock was held at each write the store was asked for. */
+    private final List<Boolean> locked = new ArrayList<>();
+
+    /** How many writes lose to a change another writer made between the judging and the save. */
+    private int changedWrites;
+
+    private final CountDownLatch polls = new CountDownLatch(1);
+
+    private Projects projects;
+
+    private ChangesRegistry changes;
+
+    private FieldsOfManyService service;
+
+    private static Board boardOf(final String revision, final String size) {
+        return new Board(
+                new Revision(revision),
+                new Workflow(
+                        List.of("Idea", "Backlog", "Finished"), List.of(), List.of("Finished")),
+                List.of(
+                        new Story(
+                                "ST1",
+                                "A story",
+                                "Backlog",
+                                "High",
+                                null,
+                                List.of("AB1"),
+                                "",
+                                null)),
+                List.of(
+                        new Issue(
+                                "AB1",
+                                "porelo-store",
+                                "An issue",
+                                "Backlog",
+                                size,
+                                List.of(),
+                                null,
+                                null,
+                                "")),
+                new Work(Map.of(), List.of()));
+    }
+
+    @BeforeEach
+    void serve() {
+        final PlanningStore store =
+                new PlanningStore() {
+                    @Override
+                    public Board board() {
+                        return current;
+                    }
+
+                    @Override
+                    public Board refresh() {
+                        return current;
+                    }
+
+                    @Override
+                    public Board setFields(
+                            final Revision revision, final String issue, final Fields fields) {
+                        locked.add(ProjectLock.held(projects, "alpha"));
+                        if (changedWrites > 0) {
+                            // Another writer changed the issue between the judging and the save.
+                            changedWrites--;
+                            current = boardOf("r2", "XL");
+                            throw new StoreException.Changed(List.of(issue));
+                        }
+                        written.add(issue + " size " + fields.size());
+                        current = boardOf("r3", fields.size());
+                        return current;
+                    }
+                };
+        projects = new Projects((project, repository, branch) -> store);
+        projects.put("alpha", "git@example.org:a/porelo-store.git", null);
+        // The polls wait behind a held task, so only the use case itself can tell the windows.
+        final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+        scheduler.execute(
+                () -> {
+                    try {
+                        polls.await();
+                    } catch (final InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+        changes = new ChangesRegistry(projects, Duration.ofHours(1), scheduler);
+        service = new FieldsOfManyService(projects, changes, CommandQueues.DIRECT, Problems.ITEMS);
+    }
+
+    @AfterEach
+    void close() {
+        polls.countDown();
+        changes.close();
+    }
+
+    private static FieldsOfMany.IssueAsk size(final String issue, final String size) {
+        return new FieldsOfMany.IssueAsk(
+                issue, new Fields(Set.of(Fields.Field.SIZE), size, null, null, null), null);
+    }
+
+    @Test
+    void theFieldsAreWrittenOnceUnderTheProjectsLockAndToldToEveryWindow() throws Exception {
+        // Harm: a save beside a run's writes over it, or the windows keep showing the old sizes.
+        final Changes.Subscription window = changes.subscribe("alpha");
+
+        final BatchSaved saved =
+                service.setFieldsOfMany("alpha", List.of(size("AB1", "M")), List.of());
+
+        assertThat(saved.revision()).as("the revision after the save").isEqualTo("r3");
+        assertThat(saved.results().getFirst().outcome())
+                .as("the item")
+                .isEqualTo(ItemResult.OutcomeEnum.SAVED);
+        assertThat(written).as("the one write").containsExactly("AB1 size M");
+        assertThat(locked).as("the write is made under the project's lock").containsExactly(true);
+        assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
+                .as("the window is told the saved board")
+                .contains("r3");
+    }
+
+    @Test
+    void aSaveThatLosesToAnotherWriterIsJudgedAgainOnceAndThenRefused() {
+        // Harm: a save planned on a board another writer changed would undo what was saved since,
+        // or one lost once would fail a call that a second judgment would have saved.
+        changedWrites = 1;
+        assertThat(
+                        service.setFieldsOfMany("alpha", List.of(size("AB1", "M")), List.of())
+                                .revision())
+                .as("judged again on the board the change left")
+                .isEqualTo("r3");
+
+        written.clear();
+        changedWrites = 2;
+        assertThat(
+                        catchThrowable(
+                                () ->
+                                        service.setFieldsOfMany(
+                                                "alpha", List.of(size("AB1", "L")), List.of())))
+                .as("a save that loses twice")
+                .isInstanceOf(StoreException.Changed.class);
+        assertThat(written).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void anItemTheRulesRefuseIsAnsweredAsItsCallAloneWouldAndWritesNothing() {
+        // Harm: an item refused stops the others, or is answered other than its own call answers.
+        final BatchSaved saved =
+                service.setFieldsOfMany("alpha", List.of(size("AB9", "M")), List.of());
+
+        assertThat(saved.results().getFirst().outcome())
+                .as("the unknown issue")
+                .isEqualTo(ItemResult.OutcomeEnum.REFUSED);
+        assertThat(saved.results().getFirst().refusal().title())
+                .as("its refusal")
+                .isEqualTo("NoSuchIssue");
+        assertThat(written).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void aStoreThatSetsNoFieldsOfManyIsRefusedAsNotOffered() {
+        // Harm: a store without the write answers a server fault the window cannot explain.
+        final Throwable refused =
+                catchThrowable(
+                        () ->
+                                service.setFieldsOfMany(
+                                        "alpha",
+                                        List.of(),
+                                        List.of(new FieldsOfMany.StoryAsk("ST1", "Low"))));
+        assertThat(refused).as("the refusal").isInstanceOf(WorkRefusal.class);
+        assertThat(((WorkRefusal) refused).name()).as("its name").isEqualTo("NotOffered");
+    }
+}

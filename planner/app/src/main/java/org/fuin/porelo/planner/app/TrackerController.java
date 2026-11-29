@@ -1,7 +1,6 @@
 package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.http.HttpServletRequest;
-import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -9,13 +8,10 @@ import java.util.Set;
 import org.fuin.porelo.planner.app.answers.Tracker;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.Basis;
-import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.git.LogText;
 import org.fuin.porelo.planner.store.local.ItemsDirectories;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -23,13 +19,11 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Serves where a local project's stories and issues are kept: the directory the person chooses is
- * kept in the planner's own state on this computer, and the project's store is opened anew on it.
+ * Serves where a local project's stories and issues are kept, as {@code openapi/planner.yaml}
+ * describes it: the body is read here, and {@link TrackerService} keeps the directory.
  */
 @RestController
 public class TrackerController {
-
-    private static final Logger LOG = LoggerFactory.getLogger(TrackerController.class);
 
     /** The largest body taken, in bytes. */
     static final int MOST_BODY = 8192;
@@ -42,9 +36,7 @@ public class TrackerController {
                     + MOST_BODY
                     + " bytes with exactly the members directory and seen.";
 
-    private final Projects projects;
-
-    private final ItemsDirectories directories;
+    private final TrackerService service;
 
     /**
      * Makes the controller.
@@ -53,8 +45,17 @@ public class TrackerController {
      * @param directories the directories the person chose, by project
      */
     public TrackerController(final Projects projects, final ItemsDirectories directories) {
-        this.projects = projects;
-        this.directories = directories;
+        this(new TrackerService(projects, directories));
+    }
+
+    /**
+     * Makes the controller.
+     *
+     * @param service where a local project's stories and issues are kept
+     */
+    @Autowired
+    public TrackerController(final TrackerService service) {
+        this.service = service;
     }
 
     /**
@@ -79,54 +80,15 @@ public class TrackerController {
     public Tracker setItemsDirectory(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
-        final PlanningStore store = projects.store(name);
-        if (store.tracker().kind() != org.fuin.porelo.planner.store.Tracker.Kind.LOCAL) {
-            throw new Refusal(
-                    "NotOffered",
-                    HttpStatus.NOT_IMPLEMENTED,
-                    "This planner keeps no directory for a project not kept locally.",
-                    Map.of("project", name));
-        }
+        service.keepsItemsDirectory(name);
         final ItemsDirectoryRequest body = body(name, request);
         final @Nullable Path chosen;
         try {
-            chosen = body.directory() == null ? null : directories.checked(body.directory());
+            chosen = service.checked(body.directory());
         } catch (final StoreException.ItemsDirectoryRefused refused) {
             throw refused(name, refused);
         }
-        final ItemsDirectories.Kept now = directories.kept(name);
-        final boolean same =
-                chosen == null
-                        ? now instanceof ItemsDirectories.Default
-                        : now.equals(new ItemsDirectories.Chosen(chosen));
-        if (!same) {
-            projects.reopen(name, () -> keep(name, chosen));
-            LOG.info(
-                    "Project {} keeps its items in {}",
-                    LogText.of(name),
-                    chosen == null ? "its default directory" : "a directory the person chose");
-        }
-        final PlanningStore opened = projects.store(name);
-        final org.fuin.porelo.planner.store.Tracker tracker = opened.tracker();
-        if (tracker.items() == null) {
-            // The store's directories are refused, the default too: its read says why.
-            opened.board();
-        }
-        return BoardController.tracker(tracker);
-    }
-
-    /** Keeps the choice, or refuses the call with the project as it was. */
-    private void keep(final String name, final @Nullable Path chosen) {
-        try {
-            directories.keep(name, chosen);
-        } catch (final UncheckedIOException | IllegalStateException e) {
-            // The words name paths, which may name the person's account.
-            throw Refusal.work(
-                    WorkRefusal.recordUnavailable(
-                            name,
-                            "The choice of directory cannot be kept in the planner's state"
-                                    + " directory."));
-        }
+        return BoardController.tracker(service.setItemsDirectory(name, chosen));
     }
 
     /** The body, or refused naming no directory. */

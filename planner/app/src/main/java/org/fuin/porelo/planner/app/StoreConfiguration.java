@@ -55,6 +55,16 @@ public class StoreConfiguration {
             org.slf4j.LoggerFactory.getLogger(StoreConfiguration.class);
 
     /**
+     * Answers a refused item of a batch as the call alone would answer it, for the board's service.
+     *
+     * @return the answers
+     */
+    @Bean
+    public BoardService.ItemProblems itemProblems() {
+        return Problems.ITEMS;
+    }
+
+    /**
      * Opens projects over the person's cache directory with the planner's own environment.
      *
      * @return the opener

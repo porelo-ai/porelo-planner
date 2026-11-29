@@ -34,13 +34,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** The edits by hand as use cases, over a fake store and without HTTP. */
-class BoardEditsTest {
+class BoardServiceTest {
 
     /** ST1 holds AB1 and AB2, ST2 holds AB3; AB2 waits on AB3. */
     private Board current =
             new Board(
                     new Revision("r1"),
-                    new Workflow(List.of("Idea", "Finished"), List.of(), List.of("Finished")),
+                    new Workflow(
+                            List.of("Idea", "Ready", "Finished"), List.of(), List.of("Finished")),
                     List.of(
                             new Story(
                                     "ST1",
@@ -67,7 +68,7 @@ class BoardEditsTest {
 
     private ChangesRegistry changes;
 
-    private BoardEdits edits;
+    private BoardService edits;
 
     private static Issue issue(final String id, final List<String> blockedBy) {
         return new Issue(
@@ -124,6 +125,22 @@ class BoardEditsTest {
                     }
 
                     @Override
+                    public Board save(
+                            final Revision revision,
+                            final org.fuin.porelo.planner.store.Writes writes) {
+                        written.add("save " + writes.targets());
+                        return moved();
+                    }
+
+                    @Override
+                    public org.fuin.porelo.planner.store.NewIssue.Added createIssue(
+                            final Revision revision,
+                            final org.fuin.porelo.planner.store.NewIssue issue) {
+                        written.add("issue " + issue.title());
+                        return new org.fuin.porelo.planner.store.NewIssue.Added("AB5", moved());
+                    }
+
+                    @Override
                     public void comment(final String issue, final String text) {
                         written.add("comment " + issue);
                     }
@@ -147,7 +164,7 @@ class BoardEditsTest {
                     }
                 });
         changes = new ChangesRegistry(projects, Duration.ofHours(1), scheduler);
-        edits = new BoardEdits(projects, changes);
+        edits = new BoardService(projects, changes, Problems.ITEMS);
     }
 
     @AfterEach
@@ -353,5 +370,173 @@ class BoardEditsTest {
                 List.of(
                         new NewIdeas.Issue(
                                 "porelo-store", "An issue", "It works.", null, "Agent")));
+    }
+
+    @Test
+    void aPriorityIsWrittenOnceAndToldToEveryWindow() throws Exception {
+        // A priority the windows are not told of leaves every other window showing the old order.
+        final Changes.Subscription window = changes.subscribe("alpha");
+
+        assertThat(
+                        edits.setPriority(
+                                        "alpha",
+                                        "ST1",
+                                        new WorkRequests.PriorityRequest("Low", seen()))
+                                .revision())
+                .as("the revision after the save")
+                .isEqualTo("r2");
+
+        assertThat(written).as("the one write").containsExactly("save [ST1]");
+        assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
+                .as("the window is told the saved board")
+                .contains("r2");
+    }
+
+    @Test
+    void aWorkerIsWrittenOnceAndToldToEveryWindow() throws Exception {
+        final Changes.Subscription window = changes.subscribe("alpha");
+
+        assertThat(
+                        edits.setWorker(
+                                        "alpha",
+                                        "AB1",
+                                        new WorkRequests.WorkerRequest(
+                                                org.fuin.porelo.planner.store.Worker.MANUAL,
+                                                seen()))
+                                .revision())
+                .as("the revision after the save")
+                .isEqualTo("r2");
+
+        assertThat(written).as("the one write").containsExactly("save [AB1]");
+        assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
+                .as("the window is told the saved board")
+                .contains("r2");
+    }
+
+    @Test
+    void aPriorityOrAWorkerOfAnItemThatChangedSinceItWasSeenWritesNothing() {
+        // Harm: a write planned on an old board would undo what someone saved since.
+        for (final Runnable write :
+                List.<Runnable>of(
+                        () ->
+                                edits.setPriority(
+                                        "alpha",
+                                        "ST1",
+                                        new WorkRequests.PriorityRequest("Low", stale())),
+                        () ->
+                                edits.setWorker(
+                                        "alpha",
+                                        "AB1",
+                                        new WorkRequests.WorkerRequest(
+                                                org.fuin.porelo.planner.store.Worker.MANUAL,
+                                                stale())))) {
+            assertThat(catchThrowable(write::run))
+                    .as("a write against versions the item no longer stands at")
+                    .isInstanceOf(StoreException.Changed.class);
+        }
+        assertThat(written).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void aMoveIsWrittenOnceAndToldToEveryWindow() throws Exception {
+        final Changes.Subscription window = changes.subscribe("alpha");
+
+        final org.fuin.porelo.planner.app.answers.BatchSaved saved =
+                edits.moveIssues(
+                        "alpha",
+                        List.of(
+                                new org.fuin.porelo.planner.core.MoveIssues.Ask(
+                                        "AB4", "Ready", null)));
+
+        assertThat(saved.results())
+                .as("the move's outcome")
+                .singleElement()
+                .satisfies(result -> assertThat(result.refusal()).isNull());
+        assertThat(written).as("the one write").containsExactly("save [AB4]");
+        assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
+                .as("the window is told the saved board")
+                .contains("r2");
+    }
+
+    @Test
+    void aMoveTheRulesRefuseIsAnsweredAsTheCallAloneWouldAndWritesNothing() {
+        // A move to a state the workflow does not know is refused for its item, not for the batch.
+        final org.fuin.porelo.planner.app.answers.BatchSaved saved =
+                edits.moveIssues(
+                        "alpha",
+                        List.of(
+                                new org.fuin.porelo.planner.core.MoveIssues.Ask(
+                                        "AB4", "Nowhere", null)));
+
+        assertThat(saved.results())
+                .singleElement()
+                .satisfies(
+                        result ->
+                                assertThat(result.refusal())
+                                        .as("the item's problem")
+                                        .isNotNull()
+                                        .satisfies(
+                                                problem ->
+                                                        assertThat(problem.status())
+                                                                .isEqualTo(422)));
+        assertThat(written).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void aBatchOfMovesWithNeitherADigestNorAConfirmWritesNothing() {
+        // Harm: a batch saved without the preview the person saw could stop a run unasked.
+        assertThat(
+                        catchThrowable(
+                                () ->
+                                        edits.saveMoves(
+                                                "alpha",
+                                                List.of(new Moves.Move(false, "AB4", "Finished")),
+                                                seen(),
+                                                null,
+                                                false)))
+                .as("the refusal")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refusal -> {
+                            assertThat(refusal.name()).isEqualTo("MoveNotAllowed");
+                            assertThat(refusal.parameters())
+                                    .as("its parameters, as the window reads them")
+                                    .containsEntry("item", "")
+                                    .containsEntry("from", "")
+                                    .containsEntry("to", "")
+                                    .containsEntry("reason", "The body names no preview's digest.");
+                            assertThat(Refusal.work(refusal).status().value())
+                                    .as("its status")
+                                    .isEqualTo(422);
+                        });
+        assertThat(written).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void aNewIssueIsWrittenOnceAndToldToEveryWindow() throws Exception {
+        final Changes.Subscription window = changes.subscribe("alpha");
+
+        final BoardService.AddedIssue added =
+                edits.createIssue(
+                        "alpha",
+                        new WorkRequests.IssueRequest(
+                                "porelo-store",
+                                "A new one",
+                                "It is there.",
+                                null,
+                                null,
+                                seen(),
+                                null,
+                                null,
+                                null,
+                                null,
+                                false,
+                                List.of()));
+
+        assertThat(added.id()).as("the new issue").isEqualTo("AB5");
+        assertThat(written).as("the one write").containsExactly("issue A new one");
+        assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
+                .as("the window is told the saved board")
+                .contains("r2");
     }
 }

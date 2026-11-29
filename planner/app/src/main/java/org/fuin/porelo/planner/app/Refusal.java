@@ -66,7 +66,8 @@ public final class Refusal extends RuntimeException {
     public static Refusal work(final WorkRefusal refusal) {
         final HttpStatus status =
                 switch (refusal.name()) {
-                    case "NoSuchStory", "NoSuchIssue", "TaskNotAnswered" -> HttpStatus.NOT_FOUND;
+                    case "NoSuchStory", "NoSuchIssue", "NoSuchSave", "TaskNotAnswered" ->
+                            HttpStatus.NOT_FOUND;
                     case "WorkRunning",
                             "IssueInStory",
                             "ReadingNotStopped",
@@ -75,11 +76,15 @@ public final class Refusal extends RuntimeException {
                             "TaskEventConflict",
                             "RunChanged",
                             "PreviewChanged",
-                            "PageChanged" ->
+                            "PageChanged",
+                            "SaveFromElsewhere",
+                            "SaveOfRun",
+                            "SaveNotHeld" ->
                             HttpStatus.CONFLICT;
                     case "WorkRecordUnavailable" -> HttpStatus.SERVICE_UNAVAILABLE;
-                    case "IdeaRefused", "ResultRefused", "PageTooLarge" ->
+                    case "IdeaRefused", "ResultRefused", "PageTooLarge", "MoveNotAllowed" ->
                             HttpStatus.UNPROCESSABLE_CONTENT;
+                    case "NotOffered" -> HttpStatus.NOT_IMPLEMENTED;
                     default -> HttpStatus.BAD_REQUEST;
                 };
         return new Refusal(

@@ -123,6 +123,38 @@ public class Problems {
         };
     }
 
+    /** Answers a refused item of a batch as the call alone would answer it. */
+    static final BoardService.ItemProblems ITEMS =
+            new BoardService.ItemProblems() {
+                @Override
+                public org.fuin.porelo.planner.app.answers.Problem refused(
+                        final RuntimeException refusal) {
+                    return answer(refusal);
+                }
+
+                @Override
+                public org.fuin.porelo.planner.app.answers.Problem failed(
+                        final StoreException failure) {
+                    return answer(failure, changed -> List.of());
+                }
+
+                @Override
+                public org.fuin.porelo.planner.app.answers.Problem failed(
+                        final StoreException failure,
+                        final Function<StoreException.Changed, List<ChangedItem>> changed) {
+                    return answer(failure, changed);
+                }
+
+                @Override
+                public org.fuin.porelo.planner.app.answers.Problem partlySaved(
+                        final String issue,
+                        final String repository,
+                        final List<String> steps,
+                        final org.fuin.porelo.planner.app.answers.Problem failure) {
+                    return Problems.partlySaved(issue, repository, steps, failure);
+                }
+            };
+
     /**
      * Answers a refusal of one item of a batch as the generated problem record, exactly as the call
      * alone would answer it: the same name, status, words and parameters.
