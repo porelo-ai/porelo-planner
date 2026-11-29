@@ -9,6 +9,8 @@ tasks.
 - **It plans the work.** It reads the tracker's stories and issues and plans which tasks run, in which order and by
   which agent.
 - **It writes back what happened**, so the tracker always shows where the work stands.
+- **Agents can work the board too.** While the window runs, an AI agent reads and changes stories and issues
+  through `porelo-mcp planner`; see [Planner MCP](https://porelo-ai.github.io/mcp/planner-mcp/).
 
 ![The planner between the issue tracker and Porelo's tasks](images/planner-bridge.svg)
 

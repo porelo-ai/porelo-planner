@@ -36,5 +36,10 @@ Look at the line above the columns. It says:
 Move it on the board. The planner writes the move straight back to the project's tracker, such as its GitHub
 project, so the tracker always shows the same.
 
+## You want an AI agent to work the board
+
+While the window runs, an agent reads and changes the same stories and issues through `porelo-mcp planner`. Its
+changes show on the board like your own. How to set it up: [Planner MCP](https://porelo-ai.github.io/mcp/planner-mcp/).
+
 In detail: [how the planner works](how-it-works.md) and
 [stories and issues in GitHub Issues](github-issues.md).
