@@ -2240,31 +2240,24 @@ public final class GitStore implements PlanningStore {
             workflow.storyRule()
                     .flatMap(rule -> rule.behind(derived, behindIds, states))
                     .ifPresent(warnings::add);
-        } else if (given != null && !workflow.states().contains(given)) {
-            // A state the workflow lacks stands as stated, and is told.
+        } else if (given != null
+                && !dropped
+                && !outside
+                && !doubled
+                && workflow.board().beforeBuilding(given)) {
+            // Without issues that tell a state, an open story stands in the state its head states
+            // when that comes before building and its issue list is whole, as on a GitHub board.
             state = given;
             stored = true;
-            warnings.add(Warning.stateOutsideWorkflow());
-        } else if (given != null) {
-            // Without issues that tell a state, an open story stands in the state its head states
-            // when that comes before building and its issue list is whole, as on a GitHub board;
-            // otherwise in the first state, told when the head named another.
-            if (!dropped && !outside && !doubled && workflow.board().beforeBuilding(given)) {
-                state = given;
-                stored = true;
-            } else {
-                state = workflow.states().get(0);
-                stored = false;
-                if (!given.equals(state)) {
-                    warnings.add(Warning.noState());
-                }
-            }
         } else {
-            // Its issues give no state the workflow knows, and it states none; or the ones that
-            // do are all closed while another stands outside the workflow, which counts as open.
-            state = "";
+            // Otherwise in the first state, told when its head named another state or an issue of
+            // it stands outside the workflow: a state outside the workflow is never kept, so a
+            // move of the story is never offered from a state the workflow lacks.
+            state = workflow.states().get(0);
             stored = false;
-            warnings.add(Warning.noState());
+            if (outside || doubled || (given != null && !given.equals(state))) {
+                warnings.add(Warning.noState());
+            }
         }
         // A state its head gives is its own stored value, so it counts toward its version; one its
         // issues give does not.

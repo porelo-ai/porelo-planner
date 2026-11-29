@@ -1708,11 +1708,11 @@ class IssueMappingTest {
                 read(finishing, done, accepted, lost, parked, open, backlog, elsewhere);
 
         assertThat(mapped.stories())
-                .as("no state its issues give while one is in doubt, an open one still told")
+                .as("the first state while one is in doubt, told, an open one still told")
                 .extracting(Story::id, Story::state, Story::warnings)
                 .containsExactlyInAnyOrder(
-                        Tuple.tuple("example-project#1", "", List.of(Warning.noState())),
-                        Tuple.tuple("example-project#4", "", List.of(Warning.noState())),
+                        Tuple.tuple("example-project#1", "Idea", List.of(Warning.noState())),
+                        Tuple.tuple("example-project#4", "Idea", List.of(Warning.noState())),
                         Tuple.tuple("example-project#6", "Backlog", List.of()));
     }
 

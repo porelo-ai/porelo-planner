@@ -466,7 +466,7 @@ class GitStoreTest {
                                 "ST1", "Backlog", List.of("XY1", "XY2"), true, List.of()),
                         org.assertj.core.groups.Tuple.tuple(
                                 "ST2",
-                                "",
+                                "Idea",
                                 List.of("XY1"),
                                 true,
                                 List.of(org.fuin.porelo.planner.store.Warning.noState())),
@@ -480,12 +480,10 @@ class GitStoreTest {
                                                 .issueOutsideProject())),
                         org.assertj.core.groups.Tuple.tuple(
                                 "ST4",
-                                "Parked",
+                                "Idea",
                                 List.of(),
                                 true,
-                                List.of(
-                                        org.fuin.porelo.planner.store.Warning
-                                                .stateOutsideWorkflow())),
+                                List.of(org.fuin.porelo.planner.store.Warning.noState())),
                         org.assertj.core.groups.Tuple.tuple(
                                 "ST5",
                                 "Idea",
@@ -541,6 +539,38 @@ class GitStoreTest {
                         org.assertj.core.groups.Tuple.tuple("ST5", "Finished", List.of()));
         assertThat(board.noIssueLeft("ST1")).as("a story with no issue").isTrue();
         assertThat(board.noIssueLeft("ST2")).as("a story with no issue").isTrue();
+    }
+
+    @Test
+    void aStoryOutsideTheWorkflowIsReadInTheFirstStateAsOnAGitHubBoard() {
+        // Harm: a story shown in a state the workflow lacks, or in none, which a move of it is
+        // never offered from, while a GitHub board over the same data shows the first state.
+        final Board board =
+                store(
+                                List.of(
+                                        story("ST1", "Parked"),
+                                        story("ST2", null),
+                                        story("ST3", null, "store#XY1")),
+                                List.of(issue("XY1", "store", "Parked")),
+                                List.of())
+                        .board();
+
+        assertThat(board.stories())
+                .as("the first state; told when the head named another or an issue is in doubt")
+                .extracting(
+                        org.fuin.porelo.planner.store.Story::id,
+                        org.fuin.porelo.planner.store.Story::state,
+                        org.fuin.porelo.planner.store.Story::warnings)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(
+                                "ST1",
+                                "Idea",
+                                List.of(org.fuin.porelo.planner.store.Warning.noState())),
+                        org.assertj.core.groups.Tuple.tuple("ST2", "Idea", List.of()),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "ST3",
+                                "Idea",
+                                List.of(org.fuin.porelo.planner.store.Warning.noState())));
     }
 
     @Test
@@ -601,7 +631,7 @@ class GitStoreTest {
                         .board();
 
         assertThat(board.stories())
-                .as("no state its issues give while one is in doubt, an open one still told")
+                .as("the first state while one is in doubt, told, an open one still told")
                 .extracting(
                         org.fuin.porelo.planner.store.Story::id,
                         org.fuin.porelo.planner.store.Story::state,
@@ -609,7 +639,7 @@ class GitStoreTest {
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple(
                                 "ST1",
-                                "",
+                                "Idea",
                                 List.of(org.fuin.porelo.planner.store.Warning.noState())),
                         org.assertj.core.groups.Tuple.tuple("ST2", "Backlog", List.of()));
     }

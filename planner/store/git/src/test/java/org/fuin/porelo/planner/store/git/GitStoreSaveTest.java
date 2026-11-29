@@ -736,11 +736,11 @@ class GitStoreSaveTest {
         final GitStore store = store();
         final Board board = store.board();
         assertThat(board.story("ST5").orElseThrow())
-                .as("no state the board can tell, warned of")
+                .as("the first state while an issue is in doubt, warned of")
                 .extracting(
                         org.fuin.porelo.planner.store.Story::state,
                         org.fuin.porelo.planner.store.Story::warnings)
-                .containsExactly("", List.of(org.fuin.porelo.planner.store.Warning.noState()));
+                .containsExactly("New", List.of(org.fuin.porelo.planner.store.Warning.noState()));
 
         final Board saved =
                 store.save(board.revision(), writes(Map.of(), Map.of("ST5", "Rejected")));
