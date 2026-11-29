@@ -59,7 +59,7 @@ class ModelViewsTest {
 
     // A change of a column must fail a test, since an agent's saved question reads it by name.
     @Test
-    void theEightViewsListTheirColumnsAndTypes() {
+    void theNineViewsListTheirColumnsAndTypes() {
         final Answer views = Query.answer("SHOW VIEWS", catalog());
 
         assertThat(views.rows())
@@ -72,7 +72,8 @@ class ModelViewsTest {
                         "runs",
                         "runIssues",
                         "durations",
-                        "openWork");
+                        "openWork",
+                        "offers");
         final List<String> described = new ArrayList<>();
         for (final View view : catalog().views()) {
             view.columns().stream()
@@ -557,6 +558,24 @@ class ModelViewsTest {
                         "openWork.state:STRING:required",
                         "openWork.issues:INTEGER:required",
                         "openWork.minutes:DECIMAL:required",
-                        "openWork.unestimated:INTEGER:required");
+                        "openWork.unestimated:INTEGER:required",
+                        "offers.run:STRING:required",
+                        "offers.story:STRING:required",
+                        "offers.offer:STRING:null",
+                        "offers.repository:STRING:required",
+                        "offers.role:STRING:null",
+                        "offers.agent:STRING:required",
+                        "offers.model:STRING:required",
+                        "offers.mode:STRING:required",
+                        "offers.status:STRING:required",
+                        "offers.issues:INTEGER:required",
+                        "offers.lead:BOOLEAN:required",
+                        "offers.again:BOOLEAN:required",
+                        "offers.since:TIME:null",
+                        "offers.atWork:BOOLEAN:null",
+                        "offers.fromPlace:BOOLEAN:null",
+                        "offers.task:STRING:null",
+                        "offers.container:STRING:null",
+                        "offers.machine:STRING:null");
     }
 }

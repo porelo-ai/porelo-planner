@@ -37,11 +37,14 @@ SHOW COLUMNS FROM issues
 | `breaches` | breach of a story rule, with the issues that stand behind their story |
 | `runs` | run of work the caller sees |
 | `runIssues` | issue a visible run follows, with its reading rounds and kept place |
+| `offers` | offer of a visible run, ended ones too, with its role, agent and status |
 | `durations` | repository and size: samples, median and 80th percentile of the minutes finished issues took |
 | `openWork` | repository and state of the issues left to build, with their minutes |
 
 `SHOW COLUMNS FROM view` lists the columns with their types and whether they may be null. A first open blocker is the
 first of the issue's blockers that is not done; a blocker in review counts as done.
+
+`offers` lists the runs by their start and then each run's offers in the order the run holds them.
 
 `durations` reads Porelo's records of the project's tasks, which takes a subprocess, so it is slower than the other
 views. Without a Porelo executable it answers no rows; when Porelo does not answer it is refused as `ViewUnavailable`.
@@ -49,8 +52,10 @@ views. Without a Porelo executable it answers no rows; when Porelo does not answ
 ## What a caller sees of running work
 
 A member of the project sees every run, with the columns that say where it stands. The columns that hold a person's
-words, held items and kept places are filled only for the runs the caller owns and are null for the others, before
-the text runs, so no condition or order can reveal them. A caller who is no member sees no run.
+words, held items and kept places, and in `offers` the six columns `offer`, `atWork`, `fromPlace`, `task`,
+`container` and `machine`, are filled only for the runs the caller owns and are null for the others, before the text
+runs, so no condition or order can reveal them. `task`, `container` and `machine` are also null for everyone until
+the offer's task has started. A caller who is no member sees no run.
 
 ## Pages
 
