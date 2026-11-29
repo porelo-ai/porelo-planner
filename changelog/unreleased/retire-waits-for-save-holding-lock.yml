@@ -1,0 +1,2 @@
+title: Retiring a local store now returns only once a save that holds the directory's lock has ended, however long that takes.
+type: fixed

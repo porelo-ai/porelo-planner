@@ -60,6 +60,8 @@ import org.fuin.porelo.planner.store.github.ItemView;
 import org.fuin.porelo.planner.store.github.NewItemTexts;
 import org.fuin.porelo.planner.store.github.StageComment;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * A project's stories and issues as Markdown files in one directory on the person's computer,
@@ -78,6 +80,8 @@ import org.jspecify.annotations.Nullable;
  * reference.
  */
 public final class LocalDirectoryStore implements PlanningStore {
+
+    private static final Logger LOG = LoggerFactory.getLogger(LocalDirectoryStore.class);
 
     /** How long a call waits for another planner's read or save of the directory. */
     static final Duration LOCK_WAIT = Duration.ofSeconds(30);
@@ -899,14 +903,27 @@ public final class LocalDirectoryStore implements PlanningStore {
 
     /**
      * Retires the store: a call that takes the lock after this is refused, and one that holds it
-     * now ends before this returns.
+     * now ends before this returns, however long it takes, unless the thread is interrupted, which
+     * ends the wait with {@link StoreException.Busy} and leaves the interrupt flag set.
      */
     @Override
     public void retire() {
         retired = true;
         try {
             ItemsDirectories.check(files, directory);
-            lock.acquire(lockWait).ifPresent(ProjectLock.Held::close);
+            // A call that holds the lock ends on its own, so wait for it in slices of the lock
+            // wait until the lock is ours: retire never returns while a save still writes.
+            Optional<ProjectLock.Held> taken = lock.acquire(lockWait);
+            while (taken.isEmpty()) {
+                if (Thread.currentThread().isInterrupted()) {
+                    // The wait was cancelled: the flag stays set and the retire fails loudly.
+                    throw new StoreException.Busy(own);
+                }
+                LOG.warn(
+                        "Retiring the store of {} still waits for a call that holds its lock", own);
+                taken = lock.acquire(lockWait);
+            }
+            taken.get().close();
         } catch (final StoreException.ItemsDirectoryRefused | UncheckedIOException e) {
             // The directory is gone or refused: no call gets past its check to hold the lock.
         }

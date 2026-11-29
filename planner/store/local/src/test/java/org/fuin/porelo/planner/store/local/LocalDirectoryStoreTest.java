@@ -15,7 +15,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
@@ -229,6 +232,78 @@ class LocalDirectoryStoreTest {
     private void edit(final String name, final UnaryOperator<String> edit) throws Exception {
         final Path file = items.resolve(name);
         Files.writeString(file, edit.apply(Files.readString(file)));
+    }
+
+    @Test
+    void retireReturnsOnlyOnceTheCallHoldingTheLockHasEnded() throws Exception {
+        // Harm: a store opened over the directory while the retired store's save still writes
+        // interleaves their files.
+        final LocalDirectoryStore store =
+                new LocalDirectoryStore(
+                        items,
+                        files,
+                        PROJECT,
+                        () -> PROJECT,
+                        StageMetrics.NONE,
+                        CLOCK,
+                        java.time.Duration.ofMillis(50));
+        final var save = new org.fuin.porelo.planner.store.files.FileProjectLock(items).acquire();
+        final CompletableFuture<Void> retiring = CompletableFuture.runAsync(store::retire);
+        try {
+            assertThatThrownBy(() -> retiring.get(500, TimeUnit.MILLISECONDS))
+                    .as("retire while the save holds the lock, well past the lock wait")
+                    .isInstanceOf(TimeoutException.class);
+        } finally {
+            save.close();
+        }
+        retiring.get(5, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void retireOfAnInterruptedThreadEndsAtOnceAndKeepsTheFlag() throws Exception {
+        // Harm: a retiring thread that is interrupted while a save holds the lock spins at full
+        // speed and never returns.
+        final LocalDirectoryStore store =
+                new LocalDirectoryStore(
+                        items,
+                        files,
+                        PROJECT,
+                        () -> PROJECT,
+                        StageMetrics.NONE,
+                        CLOCK,
+                        java.time.Duration.ofMillis(50));
+        final var save = new org.fuin.porelo.planner.store.files.FileProjectLock(items).acquire();
+        final java.util.concurrent.atomic.AtomicReference<Throwable> thrown =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final java.util.concurrent.atomic.AtomicBoolean flag =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        final Thread retiring =
+                new Thread(
+                        () -> {
+                            try {
+                                store.retire();
+                            } catch (final Throwable e) {
+                                thrown.set(e);
+                                flag.set(Thread.currentThread().isInterrupted());
+                            }
+                        });
+        retiring.setDaemon(true);
+        try {
+            retiring.start();
+            Thread.sleep(200);
+            retiring.interrupt();
+            retiring.join(2_000);
+
+            assertThat(retiring.isAlive()).as("the interrupted retire ended").isFalse();
+        } finally {
+            save.close();
+            retiring.interrupt();
+            retiring.join(5_000);
+        }
+        assertThat(thrown.get())
+                .as("the retire fails loudly")
+                .isInstanceOf(StoreException.Busy.class);
+        assertThat(flag.get()).as("the interrupt flag stays set").isTrue();
     }
 
     @Test
