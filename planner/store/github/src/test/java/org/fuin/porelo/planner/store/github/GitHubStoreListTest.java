@@ -189,7 +189,8 @@ class GitHubStoreListTest {
                                 option,
                                 option == null ? null : option.substring("O_".length()),
                                 value.text(),
-                                value.number()));
+                                value.number(),
+                                null));
                 items.set(
                         at,
                         new GitHubGraphQl.ProjectItem(
@@ -230,11 +231,11 @@ class GitHubStoreListTest {
         final List<GitHubGraphQl.ItemValue> values = new ArrayList<>();
         values.add(
                 new GitHubGraphQl.ItemValue(
-                        "F_" + FieldNames.PRIORITY, "O_High", "High", null, null));
+                        "F_" + FieldNames.PRIORITY, "O_High", "High", null, null, null));
         if (!IssueMapping.STORY_TYPE.equals(issue.issueType())) {
             values.add(
                     new GitHubGraphQl.ItemValue(
-                            "F_" + FieldNames.STATUS, "O_Idea", "Idea", null, null));
+                            "F_" + FieldNames.STATUS, "O_Idea", "Idea", null, null, SINCE));
         }
         return new GitHubGraphQl.ProjectItem(id, false, issue, values, LAST, 0);
     }
@@ -299,8 +300,22 @@ class GitHubStoreListTest {
                 touched);
     }
 
+    private static final java.time.Instant SINCE = java.time.Instant.parse("2026-11-03T09:30:00Z");
+
     private static List<String> offered(final Board board) {
         return board.unlisted().stream().map(UnlistedIssue::id).toList();
+    }
+
+    @Test
+    void anIssueSaysSinceWhenItsStatusValueWasChangedAndNothingElseDatesIt() {
+        // Harm: an issue is dated by the time it was read or by another field's change, so a
+        // question of how long it waits in its state is answered from a guess.
+        final Board board = store().board();
+
+        assertThat(board.issues())
+                .as("the issues the project's Status holds")
+                .isNotEmpty()
+                .allSatisfy(issue -> assertThat(issue.stateSince()).isEqualTo(SINCE));
     }
 
     @Test

@@ -312,17 +312,29 @@ public record TrackedItem(
      * @param name the option's name, for a field of options
      * @param text the text, for a text field
      * @param number the number, for a number field
+     * @param updatedAt when the tracker last changed the value, or null when it told none
      */
     public record Value(
             String fieldId,
             @Nullable String optionId,
             @Nullable String name,
             @Nullable String text,
-            @Nullable Double number) {
+            @Nullable Double number,
+            @Nullable Instant updatedAt) {
 
         /** Requires the field. */
         public Value {
             Objects.requireNonNull(fieldId, "fieldId");
+        }
+
+        /** A value the tracker gave no change time of. */
+        public Value(
+                final String fieldId,
+                final @Nullable String optionId,
+                final @Nullable String name,
+                final @Nullable String text,
+                final @Nullable Double number) {
+            this(fieldId, optionId, name, text, number, null);
         }
     }
 }

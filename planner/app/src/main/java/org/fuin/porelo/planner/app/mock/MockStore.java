@@ -300,23 +300,24 @@ public final class MockStore implements PlanningStore {
     /** The issue carrying its labels, its version taken over them too. */
     private static Issue labelled(final Issue issue, final List<String> labels) {
         return new Issue(
-                issue.id(),
-                issue.repository(),
-                issue.title(),
-                issue.state(),
-                issue.size(),
-                issue.blockedBy(),
-                issue.parent(),
-                issue.link(),
-                issue.text(),
-                issue.worker(),
-                issue.risk(),
-                issue.estimate(),
-                issue.minutes(),
-                issue.priority(),
-                issue.warnings(),
-                issue.waitsOn(),
-                labels);
+                        issue.id(),
+                        issue.repository(),
+                        issue.title(),
+                        issue.state(),
+                        issue.size(),
+                        issue.blockedBy(),
+                        issue.parent(),
+                        issue.link(),
+                        issue.text(),
+                        issue.worker(),
+                        issue.risk(),
+                        issue.estimate(),
+                        issue.minutes(),
+                        issue.priority(),
+                        issue.warnings(),
+                        issue.waitsOn(),
+                        labels)
+                .withStateSince(issue.stateSince());
     }
 
     /** Each warning about the state alone with the correction given, the others with none. */
@@ -573,7 +574,8 @@ public final class MockStore implements PlanningStore {
                                             issue.priority(),
                                             issue.warnings(),
                                             issue.waitsOn())
-                                    .withLabels(issue.labels()));
+                                    .withLabels(issue.labels())
+                                    .withStateSince(issue.stateSince()));
         }
         final Board sized =
                 new Board(
@@ -655,6 +657,7 @@ public final class MockStore implements PlanningStore {
                                                     : known.warnings(),
                                             known.waitsOn())
                                     .withLabels(known.labels())
+                                    .withStateSince(known.stateSince())
                             : known);
         }
         current = saved(withItems(board, board.stories(), issues), NOTHING);
@@ -758,6 +761,7 @@ public final class MockStore implements PlanningStore {
                                             known.warnings(),
                                             known.waitsOn())
                                     .withLabels(known.labels())
+                                    .withStateSince(known.stateSince())
                             : known);
         }
         current = saved(withItems(board, board.stories(), issues), NOTHING);
@@ -838,6 +842,7 @@ public final class MockStore implements PlanningStore {
                                             known.warnings(),
                                             known.waitsOn())
                                     .withLabels(newLabels)
+                                    .withStateSince(known.stateSince())
                             : known);
         }
         current = saved(withItems(board, stories, issues), NOTHING);
@@ -1200,23 +1205,28 @@ public final class MockStore implements PlanningStore {
             states.put(issue.id(), state);
             issues.add(
                     new Issue(
-                            issue.id(),
-                            issue.repository(),
-                            issue.title(),
-                            state,
-                            issue.size(),
-                            issue.blockedBy(),
-                            issue.parent(),
-                            issue.link(),
-                            issue.text(),
-                            writes.workers().getOrDefault(issue.id(), issue.worker()),
-                            issue.risk(),
-                            issue.estimate(),
-                            issue.minutes(),
-                            issue.priority(),
-                            settled(issue.warnings(), writes.issues().containsKey(issue.id())),
-                            issue.waitsOn(),
-                            issue.labels()));
+                                    issue.id(),
+                                    issue.repository(),
+                                    issue.title(),
+                                    state,
+                                    issue.size(),
+                                    issue.blockedBy(),
+                                    issue.parent(),
+                                    issue.link(),
+                                    issue.text(),
+                                    writes.workers().getOrDefault(issue.id(), issue.worker()),
+                                    issue.risk(),
+                                    issue.estimate(),
+                                    issue.minutes(),
+                                    issue.priority(),
+                                    settled(
+                                            issue.warnings(),
+                                            writes.issues().containsKey(issue.id())),
+                                    issue.waitsOn(),
+                                    issue.labels())
+                            // A moved issue has not stood in its new state before.
+                            .withStateSince(
+                                    state.equals(issue.state()) ? issue.stateSince() : null));
         }
         final List<Story> stories = new ArrayList<>();
         for (final Story story : board.stories()) {

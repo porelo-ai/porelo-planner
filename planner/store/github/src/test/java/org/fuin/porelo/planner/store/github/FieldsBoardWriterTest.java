@@ -258,13 +258,23 @@ class FieldsBoardWriterTest {
                             if (options != null) {
                                 values.add(
                                         new ItemValue(
-                                                fieldId, options.get(value), value, null, null));
+                                                fieldId,
+                                                options.get(value),
+                                                value,
+                                                null,
+                                                null,
+                                                null));
                             } else if (FieldNames.ALL.get(field) == FieldNames.Kind.NUMBER) {
                                 values.add(
                                         new ItemValue(
-                                                fieldId, null, null, null, Double.valueOf(value)));
+                                                fieldId,
+                                                null,
+                                                null,
+                                                null,
+                                                Double.valueOf(value),
+                                                null));
                             } else {
-                                values.add(new ItemValue(fieldId, null, null, value, null));
+                                values.add(new ItemValue(fieldId, null, null, value, null, null));
                             }
                         });
         final IssueRefs none = new IssueRefs(List.<IssueRef>of(), new PageInfo(false, null), 0);

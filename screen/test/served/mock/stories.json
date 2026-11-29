@@ -7,6 +7,7 @@
     "state" : "In analysis",
     "closedAt" : null,
     "priority" : "High",
+    "leastPriority" : null,
     "size" : "L",
     "labels" : [ "usability" ],
     "link" : "https://example.org/stories/ST294",
@@ -75,6 +76,7 @@
     "state" : "Backlog",
     "closedAt" : null,
     "priority" : "Medium",
+    "leastPriority" : "Medium",
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST72",
@@ -84,6 +86,7 @@
       "repository" : "porelo-project",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-01T16:00:00Z",
       "size" : "M",
       "priority" : "Medium",
       "labels" : [ "documentation", "needs-design" ],
@@ -105,6 +108,7 @@
       "repository" : "porelo-forge-clients",
       "title" : "Planning work",
       "state" : "Under estimation",
+      "stateSince" : "2026-10-01T23:00:00Z",
       "size" : "M",
       "priority" : "Medium",
       "labels" : [ ],
@@ -126,6 +130,7 @@
       "repository" : "porelo-forge-clients",
       "title" : "Planning work",
       "state" : "Under estimation",
+      "stateSince" : "2026-10-02T06:00:00Z",
       "size" : "M",
       "priority" : "Medium",
       "labels" : [ ],
@@ -147,6 +152,7 @@
       "repository" : "porelo-forge-clients",
       "title" : "Planning work",
       "state" : "Under estimation",
+      "stateSince" : "2026-10-02T13:00:00Z",
       "size" : "M",
       "priority" : "Medium",
       "labels" : [ ],
@@ -168,6 +174,7 @@
       "repository" : "porelo-forge-clients",
       "title" : "Planning work",
       "state" : "Under estimation",
+      "stateSince" : "2026-10-02T20:00:00Z",
       "size" : "M",
       "priority" : "Medium",
       "labels" : [ ],
@@ -189,6 +196,7 @@
       "repository" : "porelo-forge-clients",
       "title" : "Planning work",
       "state" : "Under estimation",
+      "stateSince" : "2026-10-03T03:00:00Z",
       "size" : "M",
       "priority" : "Medium",
       "labels" : [ ],
@@ -277,6 +285,7 @@
     "state" : "New",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : null,
     "size" : "M",
     "labels" : [ ],
     "link" : "https://example.org/stories/ST21",
@@ -345,6 +354,7 @@
     "state" : "New",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : null,
     "size" : "XL",
     "labels" : [ ],
     "link" : "https://example.org/stories/ST11",
@@ -413,6 +423,7 @@
     "state" : "New",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST13",
@@ -481,6 +492,7 @@
     "state" : "New",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST28",
@@ -549,6 +561,7 @@
     "state" : "New",
     "closedAt" : null,
     "priority" : "Medium",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST87",
@@ -617,6 +630,7 @@
     "state" : "New",
     "closedAt" : null,
     "priority" : "Low",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST182",
@@ -685,6 +699,7 @@
     "state" : "Accepted",
     "closedAt" : null,
     "priority" : "Medium",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST114",
@@ -753,6 +768,7 @@
     "state" : "Accepted",
     "closedAt" : null,
     "priority" : "Medium",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST111",
@@ -821,6 +837,7 @@
     "state" : "Accepted",
     "closedAt" : null,
     "priority" : "Low",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST144",
@@ -889,6 +906,7 @@
     "state" : "Analyzed",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : "Highest",
     "size" : "S",
     "labels" : [ ],
     "link" : "https://example.org/stories/ST14",
@@ -898,6 +916,7 @@
       "repository" : "porelo-project",
       "title" : "Planning work",
       "state" : "Analyzed",
+      "stateSince" : "2026-10-03T10:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -981,6 +1000,7 @@
     "state" : "Analyzed",
     "closedAt" : null,
     "priority" : "High",
+    "leastPriority" : null,
     "size" : "XS",
     "labels" : [ ],
     "link" : "https://example.org/stories/ST39",
@@ -1049,6 +1069,7 @@
     "state" : "Analyzed",
     "closedAt" : null,
     "priority" : "High",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST35",
@@ -1117,6 +1138,7 @@
     "state" : "Estimated",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : "Highest",
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST15",
@@ -1126,6 +1148,7 @@
       "repository" : "porelo-ai.github.io",
       "title" : "Planning work",
       "state" : "Estimated",
+      "stateSince" : "2026-10-03T17:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1209,6 +1232,7 @@
     "state" : "Estimated",
     "closedAt" : null,
     "priority" : "Medium",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST106",
@@ -1277,6 +1301,7 @@
     "state" : "Estimated",
     "closedAt" : null,
     "priority" : "Low",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST198",
@@ -1345,6 +1370,7 @@
     "state" : "Implementing",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : "Highest",
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST291",
@@ -1354,6 +1380,7 @@
       "repository" : "porelo",
       "title" : "The host tool as a module of porelo",
       "state" : "Implementing",
+      "stateSince" : "2026-10-04T00:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1375,6 +1402,7 @@
       "repository" : "porelo",
       "title" : "The host tool reads the organization and a task by its signature",
       "state" : "Implementing",
+      "stateSince" : "2026-10-04T14:00:00Z",
       "size" : "L",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1396,6 +1424,7 @@
       "repository" : "porelo",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-04T21:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1417,6 +1446,7 @@
       "repository" : "porelo",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-05T04:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1438,6 +1468,7 @@
       "repository" : "porelo",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-05T11:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1459,6 +1490,7 @@
       "repository" : "porelo",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-05T18:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1480,6 +1512,7 @@
       "repository" : "porelo",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-06T01:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1501,6 +1534,7 @@
       "repository" : "porelo",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-06T08:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1522,6 +1556,7 @@
       "repository" : "porelo",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-06T15:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1543,6 +1578,7 @@
       "repository" : "porelo",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-06T22:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1564,6 +1600,7 @@
       "repository" : "porelo",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-07T05:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1585,6 +1622,7 @@
       "repository" : "porelo",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-07T12:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1606,6 +1644,7 @@
       "repository" : "porelo",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-07T19:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1627,6 +1666,7 @@
       "repository" : "porelo-host",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-08T02:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1648,6 +1688,7 @@
       "repository" : "porelo-host",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-08T09:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1669,6 +1710,7 @@
       "repository" : "porelo",
       "title" : "The host tool's module builds in the porelo build",
       "state" : "Backlog",
+      "stateSince" : "2026-10-04T07:00:00Z",
       "size" : "S",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1763,6 +1805,7 @@
     "state" : "Backlog",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : "Highest",
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST292",
@@ -1772,6 +1815,7 @@
       "repository" : "porelo",
       "title" : "A move runs without a terminal for a rehearsal",
       "state" : "Backlog",
+      "stateSince" : "2026-10-08T16:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1793,6 +1837,7 @@
       "repository" : "porelo",
       "title" : "A forge token’s reach checked against what a move needs",
       "state" : "Backlog",
+      "stateSince" : "2026-10-08T23:00:00Z",
       "size" : "S",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1814,6 +1859,7 @@
       "repository" : "porelo-frontend",
       "title" : "A move driven through the window against a rented host",
       "state" : "Backlog",
+      "stateSince" : "2026-10-09T06:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1835,6 +1881,7 @@
       "repository" : "porelo-frontend",
       "title" : "What a rehearsal cannot drive in the window, stood in for",
       "state" : "Backlog",
+      "stateSince" : "2026-10-09T13:00:00Z",
       "size" : "S",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1856,6 +1903,7 @@
       "repository" : "porelo-host",
       "title" : "A move rehearsed on a rented server",
       "state" : "Backlog",
+      "stateSince" : "2026-10-09T20:00:00Z",
       "size" : "L",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1877,6 +1925,7 @@
       "repository" : "porelo-message-matrix",
       "title" : "A test person signs in through the gate unattended",
       "state" : "Backlog",
+      "stateSince" : "2026-10-10T03:00:00Z",
       "size" : "S",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1898,6 +1947,7 @@
       "repository" : "porelo-message-matrix",
       "title" : "The room’s scenarios are rehearsed on a host",
       "state" : "Backlog",
+      "stateSince" : "2026-10-10T10:00:00Z",
       "size" : "S",
       "priority" : "Highest",
       "labels" : [ ],
@@ -1919,6 +1969,7 @@
       "repository" : "porelo-message-matrix",
       "title" : "The rehearsal says a wake was answered",
       "state" : "Backlog",
+      "stateSince" : "2026-10-10T17:00:00Z",
       "size" : "XS",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2011,6 +2062,7 @@
     "state" : "Backlog",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST293",
@@ -2079,6 +2131,7 @@
     "state" : "Backlog",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : "Highest",
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST23",
@@ -2088,6 +2141,7 @@
       "repository" : "porelo-message-matrix",
       "title" : "Planning work",
       "state" : "Review",
+      "stateSince" : "2026-10-11T00:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2109,6 +2163,7 @@
       "repository" : "porelo-message-matrix",
       "title" : "Planning work",
       "state" : "Finished",
+      "stateSince" : "2026-10-11T07:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2130,6 +2185,7 @@
       "repository" : "porelo-message-matrix",
       "title" : "Planning work",
       "state" : "Finished",
+      "stateSince" : "2026-10-11T14:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2151,6 +2207,7 @@
       "repository" : "porelo-host",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-11T21:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2172,6 +2229,7 @@
       "repository" : "porelo",
       "title" : "Planning work",
       "state" : "Backlog",
+      "stateSince" : "2026-10-12T04:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2255,6 +2313,7 @@
     "state" : "Backlog",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : null,
     "size" : "M",
     "labels" : [ ],
     "link" : "https://example.org/stories/ST6",
@@ -2323,6 +2382,7 @@
     "state" : "Implementing",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : "Highest",
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST27",
@@ -2332,6 +2392,7 @@
       "repository" : "porelo-intellij",
       "title" : "Planning work",
       "state" : "Implementing",
+      "stateSince" : "2026-10-12T11:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2415,6 +2476,7 @@
     "state" : "Implementing",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : "Highest",
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST12",
@@ -2424,6 +2486,7 @@
       "repository" : "porelo-buildtools",
       "title" : "Planning work",
       "state" : "Finished",
+      "stateSince" : "2026-10-12T18:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2445,6 +2508,7 @@
       "repository" : "porelo-buildtools",
       "title" : "Planning work",
       "state" : "Review",
+      "stateSince" : "2026-10-13T01:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2466,6 +2530,7 @@
       "repository" : "porelo-buildtools",
       "title" : "Planning work",
       "state" : "Review",
+      "stateSince" : "2026-10-13T08:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2487,6 +2552,7 @@
       "repository" : "porelo-buildtools",
       "title" : "Planning work",
       "state" : "Implementing",
+      "stateSince" : "2026-10-13T15:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2508,6 +2574,7 @@
       "repository" : "porelo-buildtools",
       "title" : "Planning work",
       "state" : "Implementing",
+      "stateSince" : "2026-10-13T22:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2529,6 +2596,7 @@
       "repository" : "porelo-buildtools",
       "title" : "Planning work",
       "state" : "Implementing",
+      "stateSince" : "2026-10-14T05:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2550,6 +2618,7 @@
       "repository" : "porelo-buildtools",
       "title" : "Planning work",
       "state" : "Implementing",
+      "stateSince" : "2026-10-14T12:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2633,6 +2702,7 @@
     "state" : "Implementing",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : "Highest",
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST5",
@@ -2642,6 +2712,7 @@
       "repository" : "porelo-pi",
       "title" : "Planning work",
       "state" : "Implementing",
+      "stateSince" : "2026-10-14T19:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2663,6 +2734,7 @@
       "repository" : "porelo-omp",
       "title" : "Planning work",
       "state" : "Implementing",
+      "stateSince" : "2026-10-15T02:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2684,6 +2756,7 @@
       "repository" : "porelo-claude-code",
       "title" : "Planning work",
       "state" : "Implementing",
+      "stateSince" : "2026-10-15T09:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2705,6 +2778,7 @@
       "repository" : "porelo-pi",
       "title" : "Planning work",
       "state" : "Review",
+      "stateSince" : "2026-10-15T16:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2726,6 +2800,7 @@
       "repository" : "porelo-omp",
       "title" : "Planning work",
       "state" : "Review",
+      "stateSince" : "2026-10-15T23:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2747,6 +2822,7 @@
       "repository" : "porelo-claude-code",
       "title" : "Planning work",
       "state" : "Review",
+      "stateSince" : "2026-10-16T06:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -2830,6 +2906,7 @@
     "state" : "Implementing",
     "closedAt" : null,
     "priority" : "Low",
+    "leastPriority" : "High",
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST193",
@@ -2839,6 +2916,7 @@
       "repository" : "porelo-project",
       "title" : "Planning work",
       "state" : "Implementing",
+      "stateSince" : "2026-10-16T13:00:00Z",
       "size" : "M",
       "priority" : "High",
       "labels" : [ ],
@@ -2922,6 +3000,7 @@
     "state" : "Implementing",
     "closedAt" : null,
     "priority" : "Low",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST127",
@@ -2990,6 +3069,7 @@
     "state" : "Review",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST1",
@@ -2999,6 +3079,7 @@
       "repository" : "porelo-buildtools",
       "title" : "Planning work",
       "state" : "Review",
+      "stateSince" : "2026-10-16T20:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -3020,6 +3101,7 @@
       "repository" : "porelo-buildtools",
       "title" : "Planning work",
       "state" : "Review",
+      "stateSince" : "2026-10-17T03:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -3041,6 +3123,7 @@
       "repository" : "porelo-host",
       "title" : "Planning work",
       "state" : "Review",
+      "stateSince" : "2026-10-17T10:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -3062,6 +3145,7 @@
       "repository" : "porelo-message-sluice",
       "title" : "Planning work",
       "state" : "Review",
+      "stateSince" : "2026-10-17T17:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -3083,6 +3167,7 @@
       "repository" : "porelo-buildtools",
       "title" : "Planning work",
       "state" : "Finished",
+      "stateSince" : "2026-10-18T00:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -3104,6 +3189,7 @@
       "repository" : "porelo-buildtools",
       "title" : "Planning work",
       "state" : "Finished",
+      "stateSince" : "2026-10-18T07:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -3125,6 +3211,7 @@
       "repository" : "porelo-host",
       "title" : "Planning work",
       "state" : "Finished",
+      "stateSince" : "2026-10-18T14:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -3205,6 +3292,7 @@
     "state" : "Review",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST2",
@@ -3214,6 +3302,7 @@
       "repository" : "porelo-message-sluice",
       "title" : "Planning work",
       "state" : "Review",
+      "stateSince" : "2026-10-18T21:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -3294,6 +3383,7 @@
     "state" : "Review",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST3",
@@ -3303,6 +3393,7 @@
       "repository" : "porelo",
       "title" : "Planning work",
       "state" : "Review",
+      "stateSince" : "2026-10-19T18:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -3376,318 +3467,6 @@
       "review" : 1
     },
     "warnings" : [ ]
-  }, {
-    "version" : "d42f7b97ed466c1d42a04c3d73f835caa67d75d1e81f3f8060d785274aad5442",
-    "id" : "ST10",
-    "title" : "Test machines by kind from the VM pool",
-    "state" : "Review",
-    "closedAt" : null,
-    "priority" : "Highest",
-    "size" : null,
-    "labels" : [ ],
-    "link" : "https://example.org/stories/ST10",
-    "issues" : [ {
-      "version" : "e84260a96719cf1c59265c154157d0b242cc3532ed07563427b662d7362f8a3e",
-      "id" : "HO12",
-      "repository" : "porelo-host",
-      "title" : "Planning work",
-      "state" : "Review",
-      "size" : "M",
-      "priority" : "Highest",
-      "labels" : [ ],
-      "minutesLeft" : null,
-      "blockedBy" : [ ],
-      "waitsOn" : [ ],
-      "parent" : null,
-      "link" : "https://example.org/issues/HO12",
-      "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
-      "warnings" : [ ]
-    }, {
-      "version" : "f38a243823ee5b46cf9d502f3aecb838542f1387745bec6d45511c3f074a37b6",
-      "id" : "BT24",
-      "repository" : "porelo-buildtools",
-      "title" : "Planning work",
-      "state" : "Review",
-      "size" : "M",
-      "priority" : "Highest",
-      "labels" : [ ],
-      "minutesLeft" : null,
-      "blockedBy" : [ ],
-      "waitsOn" : [ ],
-      "parent" : null,
-      "link" : "https://example.org/issues/BT24",
-      "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
-      "warnings" : [ ]
-    }, {
-      "version" : "4da0760002e0b2c1a8195fcd31b6f600a8ce1035eada8aa43c103df4a0fc2815",
-      "id" : "BT25",
-      "repository" : "porelo-buildtools",
-      "title" : "Planning work",
-      "state" : "Review",
-      "size" : "M",
-      "priority" : "Highest",
-      "labels" : [ ],
-      "minutesLeft" : null,
-      "blockedBy" : [ ],
-      "waitsOn" : [ ],
-      "parent" : null,
-      "link" : "https://example.org/issues/BT25",
-      "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
-      "warnings" : [ ]
-    } ],
-    "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 3
-      }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 3
-    },
-    "warnings" : [ ]
-  }, {
-    "version" : "b4ab7e482dc584395dbcbed7ce066eb7f3aee78422aeeff99b35759b442dec33",
-    "id" : "ST295",
-    "title" : "Hand the sluice's last checks to a person",
-    "state" : "Backlog",
-    "closedAt" : null,
-    "priority" : "Low",
-    "size" : null,
-    "labels" : [ ],
-    "link" : "https://example.org/stories/ST295",
-    "issues" : [ {
-      "version" : "1bca852037b98c80196f13583001be619be9caa04497641afda23dd1d90b73f3",
-      "id" : "SL37",
-      "repository" : "porelo-message-sluice",
-      "title" : "Planning work",
-      "state" : "Review",
-      "size" : "S",
-      "priority" : "Low",
-      "labels" : [ ],
-      "minutesLeft" : null,
-      "blockedBy" : [ ],
-      "waitsOn" : [ ],
-      "parent" : null,
-      "link" : "https://example.org/issues/SL37",
-      "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
-      "warnings" : [ ]
-    }, {
-      "version" : "3db11229fe7d8ce0cdb920ad08acf9a6238ca2fe0247928dca961d0e52010c0f",
-      "id" : "SL38",
-      "repository" : "porelo-message-sluice",
-      "title" : "Planning work",
-      "state" : "Backlog",
-      "size" : "S",
-      "priority" : "Low",
-      "labels" : [ ],
-      "minutesLeft" : null,
-      "blockedBy" : [ ],
-      "waitsOn" : [ ],
-      "parent" : null,
-      "link" : "https://example.org/issues/SL38",
-      "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
-      "warnings" : [ ]
-    } ],
-    "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 1
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 1
-      }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ {
-        "name" : "S",
-        "issues" : 1
-      } ],
-      "unsized" : 0,
-      "left" : 1,
-      "minutes" : null,
-      "unestimated" : 1,
-      "review" : 1
-    },
-    "warnings" : [ ]
-  }, {
-    "version" : "899c3a4f8c3f68afb2d19b3bfb689bb7e4cf58c16d556d795881439f76fe73ee",
-    "id" : "ST264",
-    "title" : "A host prepared with no project or person",
-    "state" : "Finished",
-    "closedAt" : null,
-    "priority" : "Highest",
-    "size" : null,
-    "labels" : [ ],
-    "link" : "https://example.org/stories/ST264",
-    "issues" : [ ],
-    "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
-    "warnings" : [ ]
   } ],
   "open" : {
     "states" : [ {
@@ -3756,5 +3535,5 @@
     "unestimated" : 66,
     "review" : 16
   },
-  "next" : "AQAGbW9ja0AxAEBmMDRlNGJlMDRmYzhmMWFkZDE1NTVkNjM5OGM2NDVkNmQ5YWU1MTI1ODgzMDY0NWU2ZmFlMjJlZGFmNWNkMzM4AAAAIQ"
+  "next" : "AQAGbW9ja0AxAEBmMDRlNGJlMDRmYzhmMWFkZDE1NTVkNjM5OGM2NDVkNmQ5YWU1MTI1ODgzMDY0NWU2ZmFlMjJlZGFmNWNkMzM4AAAAHg"
 }

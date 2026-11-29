@@ -181,7 +181,9 @@ class GitHubStoreCopyTest {
                             null,
                             List.of(new GitHubGraphQl.IssueFieldOption("Priority", "Medium")),
                             0),
-                    List.of(new GitHubGraphQl.ItemValue("F_status", "O_idea", "Idea", null, null)),
+                    List.of(
+                            new GitHubGraphQl.ItemValue(
+                                    "F_status", "O_idea", "Idea", null, null, null)),
                     new GitHubGraphQl.PageInfo(false, null),
                     0);
         }

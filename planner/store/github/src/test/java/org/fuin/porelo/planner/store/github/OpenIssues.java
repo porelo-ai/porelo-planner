@@ -342,6 +342,7 @@ final class OpenIssues implements RepositoryIssues.Pages {
                 null,
                 null,
                 List.of(),
+                null,
                 null);
     }
 

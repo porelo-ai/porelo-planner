@@ -177,6 +177,18 @@ class WorkAnswersTest {
                 .isEmpty();
     }
 
+    // Harm: the window shows an issue as standing in its state since a time its store never gave,
+    // or loses the time it did.
+    @Test
+    void anIssueAnswerCarriesSinceWhenItStandsInItsStateAsTextAndNullWhenNotKnown() {
+        final Board board = board();
+        final Issue dated = AGENTS.withStateSince(java.time.Instant.parse("2026-11-01T10:00:00Z"));
+
+        assertThat(WorkAnswers.issue(board, dated, NO_RUN, Map.of()).stateSince())
+                .isEqualTo("2026-11-01T10:00:00Z");
+        assertThat(WorkAnswers.issue(board, MANUAL, NO_RUN, Map.of()).stateSince()).isNull();
+    }
+
     private static WorkRun.Offer started(
             final String id,
             final String task,

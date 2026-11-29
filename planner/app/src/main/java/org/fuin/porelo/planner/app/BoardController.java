@@ -2175,6 +2175,7 @@ public class BoardController {
                         issue.repository(),
                         issue.title(),
                         issue.state(),
+                        view.stateSince(),
                         issue.size(),
                         issue.priority(),
                         issue.labels(),

@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.store;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -34,6 +35,8 @@ import org.jspecify.annotations.Nullable;
  *     issue, such as an inherited worker or risk, is not part of it
  * @param labels its labels on the tracker, in the store's order, each once: the topic labels and
  *     any label of the person's own; empty for a store that holds none
+ * @param stateSince when the issue entered its state, or null when its store cannot tell: never a
+ *     read time, a file time or a guess
  */
 public record Issue(
         String id,
@@ -53,7 +56,8 @@ public record Issue(
         List<Warning> warnings,
         List<Wait> waitsOn,
         Version version,
-        List<String> labels) {
+        List<String> labels,
+        @Nullable Instant stateSince) {
 
     /** Checks the ids, the repository's name, the priority and the labels and copies the lists. */
     public Issue {
@@ -89,6 +93,69 @@ public record Issue(
                     "The priority of " + id + " is none of " + Story.PRIORITIES);
         }
         warnings = Warning.offerable(warnings);
+    }
+
+    /**
+     * An issue whose store cannot tell since when it stands in its state.
+     *
+     * @param id the id
+     * @param repository the repository
+     * @param title the title
+     * @param state the state
+     * @param size the size, or null
+     * @param blockedBy the blockers
+     * @param parent the parent, or null
+     * @param link the link, or null
+     * @param text the text
+     * @param worker the worker
+     * @param risk the risk
+     * @param estimate the estimate, or null
+     * @param minutes the minutes taken, or null
+     * @param priority the priority, or null
+     * @param warnings the warnings
+     * @param waitsOn the waits outside the board
+     * @param version the version
+     * @param labels the labels
+     */
+    public Issue(
+            final String id,
+            final String repository,
+            final String title,
+            final String state,
+            final @Nullable String size,
+            final List<String> blockedBy,
+            final @Nullable String parent,
+            final @Nullable URI link,
+            final String text,
+            final Worker worker,
+            final Risk risk,
+            final @Nullable Double estimate,
+            final @Nullable Double minutes,
+            final @Nullable String priority,
+            final List<Warning> warnings,
+            final List<Wait> waitsOn,
+            final Version version,
+            final List<String> labels) {
+        this(
+                id,
+                repository,
+                title,
+                state,
+                size,
+                blockedBy,
+                parent,
+                link,
+                text,
+                worker,
+                risk,
+                estimate,
+                minutes,
+                priority,
+                warnings,
+                waitsOn,
+                version,
+                labels,
+                null);
     }
 
     /**
@@ -312,7 +379,8 @@ public record Issue(
                 warnings,
                 waitsOn,
                 version,
-                labels);
+                labels,
+                stateSince);
     }
 
     /**
@@ -340,7 +408,98 @@ public record Issue(
                 warnings,
                 waitsOn,
                 version,
-                labels);
+                labels,
+                null);
+    }
+
+    /**
+     * This issue with since when it stands in its state given.
+     *
+     * @param since when it entered its state, or null when it cannot be told
+     * @return the issue
+     */
+    public Issue withStateSince(final @Nullable Instant since) {
+        return new Issue(
+                id,
+                repository,
+                title,
+                state,
+                size,
+                blockedBy,
+                parent,
+                link,
+                text,
+                worker,
+                risk,
+                estimate,
+                minutes,
+                priority,
+                warnings,
+                waitsOn,
+                version,
+                labels,
+                since);
+    }
+
+    /**
+     * An issue read from a file that holds no version of its own: the version is taken over its
+     * stored values, as for a store that keeps no edit basis.
+     *
+     * @param id the id
+     * @param repository the repository
+     * @param title the title
+     * @param state the state
+     * @param size the size, or null
+     * @param blockedBy the blockers
+     * @param parent the parent, or null
+     * @param link the link, or null
+     * @param text the text
+     * @param worker the worker
+     * @param risk the risk
+     * @param estimate the estimate, or null
+     * @param minutes the minutes taken, or null
+     * @param priority the priority, or null
+     * @param warnings the warnings
+     * @param waitsOn the waits outside the board
+     * @param stateSince since when it stands in its state, or null
+     * @return the issue
+     */
+    public static Issue read(
+            final String id,
+            final String repository,
+            final String title,
+            final String state,
+            final @Nullable String size,
+            final List<String> blockedBy,
+            final @Nullable String parent,
+            final @Nullable URI link,
+            final String text,
+            final Worker worker,
+            final Risk risk,
+            final @Nullable Double estimate,
+            final @Nullable Double minutes,
+            final @Nullable String priority,
+            final List<Warning> warnings,
+            final List<Wait> waitsOn,
+            final @Nullable Instant stateSince) {
+        return new Issue(
+                        id,
+                        repository,
+                        title,
+                        state,
+                        size,
+                        blockedBy,
+                        parent,
+                        link,
+                        text,
+                        worker,
+                        risk,
+                        estimate,
+                        minutes,
+                        priority,
+                        warnings,
+                        waitsOn)
+                .withStateSince(stateSince);
     }
 
     /**
@@ -368,7 +527,8 @@ public record Issue(
                 warnings,
                 waitsOn,
                 version,
-                labels);
+                labels,
+                stateSince);
     }
 
     /**
@@ -396,7 +556,8 @@ public record Issue(
                 warnings,
                 waitsOn,
                 version,
-                labels);
+                labels,
+                stateSince);
     }
 
     /**
@@ -426,7 +587,8 @@ public record Issue(
                 warnings,
                 waitsOn,
                 version,
-                labels);
+                labels,
+                stateSince);
     }
 
     /**
@@ -454,7 +616,8 @@ public record Issue(
                 warnings,
                 waits,
                 version,
-                labels);
+                labels,
+                stateSince);
     }
 
     /**
@@ -482,7 +645,8 @@ public record Issue(
                 warnings,
                 waitsOn,
                 version,
-                labels);
+                labels,
+                stateSince);
     }
 
     /**

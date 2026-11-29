@@ -43,6 +43,8 @@ import org.jspecify.annotations.Nullable;
  * @param unseenLabels how many more labels GitHub counts than the page read names
  * @param unseenValues how many more field values GitHub counts on the project item than the page
  *     read holds
+ * @param statusSince when GitHub last changed the project's Status value of the item, or null when
+ *     it told none
  */
 public record ItemView(
         String itemId,
@@ -69,7 +71,64 @@ public record ItemView(
         int blockerCount,
         boolean partial,
         int unseenLabels,
-        int unseenValues) {
+        int unseenValues,
+        @Nullable Instant statusSince) {
+
+    /** An item whose Status value carries no change time. */
+    public ItemView(
+            final String itemId,
+            final String issueId,
+            final String repository,
+            final int number,
+            final String title,
+            final String body,
+            final boolean open,
+            final @Nullable String stateReason,
+            final Map<String, String> fields,
+            final List<String> labels,
+            final @Nullable String parentIssueId,
+            final List<String> subIssueIds,
+            final List<String> blockedByIds,
+            final URI link,
+            final Instant updatedAt,
+            final boolean archived,
+            final List<Blocker> blockers,
+            final int unseenBlockers,
+            final @Nullable String issueType,
+            final @Nullable Instant closedAt,
+            final int subIssueCount,
+            final int blockerCount,
+            final boolean partial,
+            final int unseenLabels,
+            final int unseenValues) {
+        this(
+                itemId,
+                issueId,
+                repository,
+                number,
+                title,
+                body,
+                open,
+                stateReason,
+                fields,
+                labels,
+                parentIssueId,
+                subIssueIds,
+                blockedByIds,
+                link,
+                updatedAt,
+                archived,
+                blockers,
+                unseenBlockers,
+                issueType,
+                closedAt,
+                subIssueCount,
+                blockerCount,
+                partial,
+                unseenLabels,
+                unseenValues,
+                null);
+    }
 
     /**
      * An issue that blocks the item's, as GitHub names it.
@@ -331,7 +390,8 @@ public record ItemView(
                 blockerCount,
                 partial,
                 unseenLabels,
-                unseenValues);
+                unseenValues,
+                statusSince);
     }
 
     /**
@@ -366,7 +426,8 @@ public record ItemView(
                 blockerCount,
                 partial,
                 unseenLabels,
-                unseenValues);
+                unseenValues,
+                statusSince);
     }
 
     /**

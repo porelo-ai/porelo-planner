@@ -240,13 +240,15 @@ class FieldsBoardWriterEditsTest {
                                                         options.get(value),
                                                         value,
                                                         null,
+                                                        null,
                                                         null)
                                                 : new ItemValue(
                                                         FIELD_IDS.get(field),
                                                         null,
                                                         null,
                                                         null,
-                                                        Double.valueOf(value)));
+                                                        Double.valueOf(value),
+                                                        null));
                             });
             return new IssueOnBoard(
                     new BoardIssue(

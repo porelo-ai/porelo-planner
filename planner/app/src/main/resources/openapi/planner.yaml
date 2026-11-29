@@ -5255,7 +5255,7 @@ components:
         One issue on the board. Two issues share an id only when each carries the warning IdTwice; neither is then
         worked, moved or edited, and a read of the issue by that id answers NoSuchIssue.
       type: object
-      required: [id, repository, title, state, size, blockedBy, waitsOn, parent, link, worker, atWork, needsYou, readingStopped, noRunHere, attention, minutesLeft, warnings, version, labels]
+      required: [id, repository, title, state, stateSince, size, blockedBy, waitsOn, parent, link, worker, atWork, needsYou, readingStopped, noRunHere, attention, minutesLeft, warnings, version, labels]
       properties:
         version:
           $ref: '#/components/schemas/Version'
@@ -5270,6 +5270,13 @@ components:
           description: >-
             One of the workflow's states; with a warning about its state, a value the workflow does not know, which
             the board shows in a column of its own at its end named after the value.
+        stateSince:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the issue entered its state, from its store: the time of the project's Status value on GitHub. Null
+            when its store cannot tell, as the Git and local stores cannot, never the time it was read, a file's time
+            or a guess.
         size:
           type: [string, 'null']
           description: The issue's size, or null when it has none.

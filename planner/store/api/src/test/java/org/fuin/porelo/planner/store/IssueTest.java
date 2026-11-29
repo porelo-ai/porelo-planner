@@ -58,4 +58,55 @@ class IssueTest {
                                 List.of(new Wait("owner/lib#7", false, null)),
                                 sub.version()));
     }
+
+    // Harm: an issue moved to another state keeps the time it entered the old one, so a question
+    // about how long it waits is answered from the wrong state.
+    @Test
+    void anIssueMovedToAnotherStateHasNotStoodInItBeforeAndEveryOtherChangeKeepsItsTime() {
+        final java.time.Instant since = java.time.Instant.parse("2026-11-01T10:00:00Z");
+        final Issue issue =
+                new Issue(
+                                "AB1",
+                                "alpha",
+                                "One",
+                                "Backlog",
+                                "S",
+                                List.of(),
+                                null,
+                                null,
+                                "",
+                                Worker.AGENT,
+                                Risk.ORDINARY,
+                                null,
+                                null)
+                        .withStateSince(since);
+
+        assertThat(issue.stateSince()).isEqualTo(since);
+        assertThat(issue.withState("Implementing").stateSince()).as("moved").isNull();
+        assertThat(issue.withPriority("High").stateSince()).as("priority").isEqualTo(since);
+        assertThat(issue.withLabels(List.of()).stateSince()).as("labels").isEqualTo(since);
+        assertThat(issue.withWorkerAndRisk(Worker.MANUAL, Risk.HARM).stateSince())
+                .as("worker and risk")
+                .isEqualTo(since);
+        assertThat(issue.withWaits(List.of()).stateSince()).as("waits").isEqualTo(since);
+        assertThat(issue.withWarnings(List.of()).stateSince()).as("warnings").isEqualTo(since);
+        assertThat(
+                        new Issue(
+                                        "AB1",
+                                        "alpha",
+                                        "One",
+                                        "Backlog",
+                                        "S",
+                                        List.of(),
+                                        null,
+                                        null,
+                                        "",
+                                        Worker.AGENT,
+                                        Risk.ORDINARY,
+                                        null,
+                                        null)
+                                .stateSince())
+                .as("a store that cannot tell")
+                .isNull();
+    }
 }

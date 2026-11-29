@@ -136,6 +136,16 @@ class GitStoreReadTest {
     }
 
     @Test
+    void noIssueOfAShallowCloneSaysSinceWhenItStandsInItsState() throws Exception {
+        // Harm: a clone with no history is made to date an issue by a guess, such as the read time.
+        final Board board = store(null).board();
+
+        assertThat(board.issues())
+                .isNotEmpty()
+                .allSatisfy(issue -> assertThat(issue.stateSince()).isNull());
+    }
+
+    @Test
     void aProjectsWholeBoardIsReadFromItsRepositories() throws Exception {
         final Board board = store(null).board();
         assertThat(board.workflow().states())

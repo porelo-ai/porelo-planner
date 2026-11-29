@@ -260,7 +260,9 @@ class GitHubStoreWriterFailureTest {
                             null,
                             List.of(new GitHubGraphQl.IssueFieldOption("Priority", "Medium")),
                             0),
-                    List.of(new GitHubGraphQl.ItemValue("F_status", option, state, null, null)),
+                    List.of(
+                            new GitHubGraphQl.ItemValue(
+                                    "F_status", option, state, null, null, null)),
                     NONE,
                     0);
         }

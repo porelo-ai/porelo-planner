@@ -157,6 +157,18 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
+    void noIssueOfALocalDirectorySaysSinceWhenItStandsInItsState() {
+        // Harm: a file's time, which moves with any edit, is told as when the issue entered its
+        // state.
+        final LocalDirectoryStore store = store();
+        issue(store);
+
+        assertThat(store.board().issues())
+                .isNotEmpty()
+                .allSatisfy(issue -> assertThat(issue.stateSince()).isNull());
+    }
+
+    @Test
     void aLocalStoryWarnsOfItsIssueBehindIt() {
         // Harm: a local story shown as built hides the issue still waiting, so nobody plans it.
         final LocalDirectoryStore store =

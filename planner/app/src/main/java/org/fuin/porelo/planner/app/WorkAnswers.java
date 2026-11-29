@@ -589,6 +589,7 @@ public final class WorkAnswers {
                 issue.repository(),
                 issue.title(),
                 issue.state(),
+                issue.stateSince() == null ? null : issue.stateSince().toString(),
                 issue.size(),
                 issue.priority(),
                 issue.labels(),

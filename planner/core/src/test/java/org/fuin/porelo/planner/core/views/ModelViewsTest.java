@@ -452,6 +452,39 @@ class ModelViewsTest {
         assertThat(rows).containsExactly(List.of(Fakes.RUN_ME), List.of(Fakes.RUN_YOU));
     }
 
+    // An issue a store cannot date never matches a time question, whichever way it is asked.
+    @Test
+    void stateSinceIsATimeThatAnUndatedIssueNeverMatches() {
+        final Instant since = Instant.parse("2026-10-15T08:00:00Z");
+        final List<Issue> issues =
+                List.of(
+                        Fakes.issue("own#1", "Backlog", "S", null, null).withStateSince(since),
+                        Fakes.issue("own#2", "Backlog", "S", null, null),
+                        Fakes.issue("own#3", "Backlog", "S", null, null)
+                                .withStateSince(Instant.parse("2026-11-20T08:00:00Z")));
+        final Catalog catalog = catalogOf(Fakes.boardOf(issues, List.of()), noRuns());
+
+        assertThat(
+                        Query.answer(
+                                        "SELECT id FROM issues WHERE stateSince < '2026-11-01T00:00:00Z'",
+                                        catalog)
+                                .rows())
+                .containsExactly(List.of("own#1"));
+        assertThat(Query.answer("SELECT id FROM issues WHERE stateSince IS NULL", catalog).rows())
+                .containsExactly(List.of("own#2"));
+        assertThat(
+                        Query.answer(
+                                        "SELECT id, stateSince FROM issues ORDER BY stateSince DESC",
+                                        catalog)
+                                .rows())
+                .containsExactly(
+                        java.util.Arrays.asList("own#2", null),
+                        List.of("own#3", Instant.parse("2026-11-20T08:00:00Z")),
+                        List.of("own#1", since));
+        assertThat(Query.answer("SHOW COLUMNS FROM issues", catalog).rows())
+                .anyMatch(row -> row.get(0).equals("stateSince") && row.get(1).equals("TIME"));
+    }
+
     // Every column of every view, with its type and whether it may be null, is fixed here.
     @Test
     void everyColumnOfEveryViewHasItsNameTypeAndNullability() {
@@ -475,6 +508,7 @@ class ModelViewsTest {
                         "issues.repository:STRING:required",
                         "issues.title:STRING:required",
                         "issues.state:STRING:required",
+                        "issues.stateSince:TIME:null",
                         "issues.size:STRING:null",
                         "issues.priority:STRING:null",
                         "issues.parent:STRING:null",

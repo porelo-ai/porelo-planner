@@ -3,7 +3,9 @@ package org.fuin.porelo.planner.app.mock;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
+import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Wait;
 import org.fuin.porelo.planner.store.Warning;
@@ -21,7 +23,7 @@ final class WithoutVersions {
     /** An issue read without a version. */
     abstract static class IssueMixIn {
         @JsonCreator
-        IssueMixIn(
+        static Issue read(
                 @JsonProperty("id") final String id,
                 @JsonProperty("repository") final String repository,
                 @JsonProperty("title") final String title,
@@ -37,6 +39,9 @@ final class WithoutVersions {
                 @JsonProperty("minutes") final @Nullable Double minutes,
                 @JsonProperty("priority") final @Nullable String priority,
                 @JsonProperty("warnings") final List<Warning> warnings,
-                @JsonProperty("waitsOn") final List<Wait> waitsOn) {}
+                @JsonProperty("waitsOn") final List<Wait> waitsOn,
+                @JsonProperty("stateSince") final @Nullable Instant stateSince) {
+            throw new UnsupportedOperationException("the mix-in is never run");
+        }
     }
 }

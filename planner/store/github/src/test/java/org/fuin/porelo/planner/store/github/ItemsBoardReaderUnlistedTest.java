@@ -187,9 +187,9 @@ class ItemsBoardReaderUnlistedTest {
                         0),
                 List.of(
                         new GitHubGraphQl.ItemValue(
-                                "F_" + FieldNames.STATUS, "O_Idea", "Idea", null, null),
+                                "F_" + FieldNames.STATUS, "O_Idea", "Idea", null, null, null),
                         new GitHubGraphQl.ItemValue(
-                                "F_" + FieldNames.PRIORITY, "O_High", "High", null, null)),
+                                "F_" + FieldNames.PRIORITY, "O_High", "High", null, null, null)),
                 LAST,
                 0);
     }

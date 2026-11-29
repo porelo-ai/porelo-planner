@@ -135,7 +135,8 @@ final class BoardCopyMapping {
                                                 value.optionId(),
                                                 value.name(),
                                                 value.text(),
-                                                value.number()))
+                                                value.number(),
+                                                value.updatedAt()))
                         .toList(),
                 // GitHub's board read gives no time of the item's own; the REST list does.
                 listedAt,
@@ -166,7 +167,8 @@ final class BoardCopyMapping {
                                                 value.optionId(),
                                                 value.name(),
                                                 value.text(),
-                                                value.number()))
+                                                value.number(),
+                                                value.updatedAt()))
                         .toList(),
                 // Where a partial list goes on is not kept; it stays marked as not whole.
                 new GitHubGraphQl.PageInfo(item.partial(), null),

@@ -470,7 +470,8 @@ public final class IssueMapping {
                 warnings,
                 issue.waitsOn(),
                 issue.version(),
-                issue.labels());
+                issue.labels(),
+                issue.stateSince());
     }
 
     /** The warnings with one more, each kind once. */
@@ -653,7 +654,9 @@ public final class IssueMapping {
                 warnings,
                 waitsOn,
                 ItemVersions.of(item),
-                labels(item));
+                labels(item),
+                // Only a Status the project holds has a time; the state's default has none.
+                item.fields().containsKey(FieldNames.STATUS) ? item.statusSince() : null);
     }
 
     /** An owner's or a repository's name as GitHub allows it in an address. */

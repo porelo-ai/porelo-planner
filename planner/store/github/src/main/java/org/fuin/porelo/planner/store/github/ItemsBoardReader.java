@@ -1901,7 +1901,23 @@ public final class ItemsBoardReader implements BoardReader {
                 issue.blockedBy().totalCount(),
                 partial(item.valuesPage(), issue),
                 ItemView.unseen(issue.labelCount(), issue.labels().size()),
-                ItemView.unseen(item.valueCount(), item.values().size()));
+                ItemView.unseen(item.valueCount(), item.values().size()),
+                statusSince(item.values(), fieldNames));
+    }
+
+    /**
+     * When GitHub last changed the project's Status value on an item: the time of its option value,
+     * or null when the item has none or GitHub told no time.
+     */
+    static @Nullable Instant statusSince(
+            final List<GitHubGraphQl.ItemValue> given, final Map<String, String> fieldNames) {
+        for (final GitHubGraphQl.ItemValue value : given) {
+            if (FieldNames.STATUS.equals(fieldNames.get(value.fieldId()))
+                    && value.optionId() != null) {
+                return value.updatedAt();
+            }
+        }
+        return null;
     }
 
     /**

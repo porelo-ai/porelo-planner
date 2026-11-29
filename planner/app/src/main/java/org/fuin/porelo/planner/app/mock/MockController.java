@@ -1,10 +1,13 @@
 package org.fuin.porelo.planner.app.mock;
 
+import java.lang.reflect.Method;
 import org.fuin.porelo.planner.app.ChangesRegistry;
 import org.fuin.porelo.planner.app.MockHeldSaves;
 import org.fuin.porelo.planner.app.Projects;
 import org.fuin.porelo.planner.app.WorkRecord;
+import org.fuin.porelo.planner.store.Issue;
 import org.jspecify.annotations.Nullable;
+import org.springframework.aot.hint.ExecutableMode;
 import org.springframework.aot.hint.MemberCategory;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.RuntimeHintsRegistrar;
@@ -34,12 +37,17 @@ public class MockController {
         @Override
         public void registerHints(final RuntimeHints hints, final @Nullable ClassLoader loader) {
             hints.resources().registerPattern(MockStore.BOARD);
-            // The board's issues are read through this constructor, which Jackson finds only by
-            // reflection; its stories are records bound above.
+            // The board's issues are read through Issue.read, named by this mix-in, which Jackson
+            // finds and invokes only by reflection; its stories are records bound above.
             hints.reflection()
                     .registerType(
                             WithoutVersions.IssueMixIn.class,
-                            MemberCategory.INVOKE_DECLARED_CONSTRUCTORS);
+                            MemberCategory.INVOKE_DECLARED_METHODS);
+            for (final Method read : Issue.class.getDeclaredMethods()) {
+                if (read.getName().equals("read")) {
+                    hints.reflection().registerMethod(read, ExecutableMode.INVOKE);
+                }
+            }
         }
     }
 

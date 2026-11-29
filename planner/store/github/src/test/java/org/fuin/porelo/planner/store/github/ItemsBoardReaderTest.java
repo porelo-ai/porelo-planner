@@ -325,15 +325,15 @@ class ItemsBoardReaderTest {
     }
 
     private static ItemValue option(final String fieldId, final String name) {
-        return new ItemValue(fieldId, fieldId + "_" + name, name, null, null);
+        return new ItemValue(fieldId, fieldId + "_" + name, name, null, null, null);
     }
 
     private static ItemValue text(final String fieldId, final String text) {
-        return new ItemValue(fieldId, null, null, text, null);
+        return new ItemValue(fieldId, null, null, text, null, null);
     }
 
     private static ItemValue number(final String fieldId, final double number) {
-        return new ItemValue(fieldId, null, null, null, number);
+        return new ItemValue(fieldId, null, null, null, number, null);
     }
 
     private static IssueRefs refs(final boolean more, final String... ids) {

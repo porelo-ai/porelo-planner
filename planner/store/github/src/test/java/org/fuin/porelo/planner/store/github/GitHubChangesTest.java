@@ -600,7 +600,7 @@ class GitHubChangesTest {
                                 0),
                         List.of(
                                 new GitHubGraphQl.ItemValue(
-                                        STATUS, "opt-idea", "Idea", null, null)),
+                                        STATUS, "opt-idea", "Idea", null, null, null)),
                         none,
                         0);
         // REST's total_blocked_by counts closed blockers too.
@@ -672,7 +672,7 @@ class GitHubChangesTest {
                                 0),
                         List.of(
                                 new GitHubGraphQl.ItemValue(
-                                        STATUS, "opt-idea", "Idea", null, null)),
+                                        STATUS, "opt-idea", "Idea", null, null, null)),
                         none,
                         0);
         final ProjectItemSummary listed =
@@ -743,7 +743,7 @@ class GitHubChangesTest {
                                 0),
                         List.of(
                                 new GitHubGraphQl.ItemValue(
-                                        STATUS, "opt-idea", "Idea", null, null)),
+                                        STATUS, "opt-idea", "Idea", null, null, null)),
                         none,
                         0);
         final ProjectItemSummary listed =
@@ -808,7 +808,7 @@ class GitHubChangesTest {
                         null,
                         open.fieldOptions(),
                         0),
-                List.of(new GitHubGraphQl.ItemValue(STATUS, "opt-idea", "Idea", null, null)),
+                List.of(new GitHubGraphQl.ItemValue(STATUS, "opt-idea", "Idea", null, null, null)),
                 none,
                 0);
     }

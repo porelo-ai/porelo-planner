@@ -1,12 +1,333 @@
 {
   "revision" : "mock@1",
   "stories" : [ {
+    "version" : "d42f7b97ed466c1d42a04c3d73f835caa67d75d1e81f3f8060d785274aad5442",
+    "id" : "ST10",
+    "title" : "Test machines by kind from the VM pool",
+    "state" : "Review",
+    "closedAt" : null,
+    "priority" : "Highest",
+    "leastPriority" : null,
+    "size" : null,
+    "labels" : [ ],
+    "link" : "https://example.org/stories/ST10",
+    "issues" : [ {
+      "version" : "e84260a96719cf1c59265c154157d0b242cc3532ed07563427b662d7362f8a3e",
+      "id" : "HO12",
+      "repository" : "porelo-host",
+      "title" : "Planning work",
+      "state" : "Review",
+      "stateSince" : "2026-10-20T01:00:00Z",
+      "size" : "M",
+      "priority" : "Highest",
+      "labels" : [ ],
+      "minutesLeft" : null,
+      "blockedBy" : [ ],
+      "waitsOn" : [ ],
+      "parent" : null,
+      "link" : "https://example.org/issues/HO12",
+      "worker" : "AGENT",
+      "atWork" : false,
+      "needsYou" : false,
+      "readingStopped" : false,
+      "noRunHere" : false,
+      "attention" : "NONE",
+      "warnings" : [ ]
+    }, {
+      "version" : "f38a243823ee5b46cf9d502f3aecb838542f1387745bec6d45511c3f074a37b6",
+      "id" : "BT24",
+      "repository" : "porelo-buildtools",
+      "title" : "Planning work",
+      "state" : "Review",
+      "stateSince" : "2026-10-20T08:00:00Z",
+      "size" : "M",
+      "priority" : "Highest",
+      "labels" : [ ],
+      "minutesLeft" : null,
+      "blockedBy" : [ ],
+      "waitsOn" : [ ],
+      "parent" : null,
+      "link" : "https://example.org/issues/BT24",
+      "worker" : "AGENT",
+      "atWork" : false,
+      "needsYou" : false,
+      "readingStopped" : false,
+      "noRunHere" : false,
+      "attention" : "NONE",
+      "warnings" : [ ]
+    }, {
+      "version" : "4da0760002e0b2c1a8195fcd31b6f600a8ce1035eada8aa43c103df4a0fc2815",
+      "id" : "BT25",
+      "repository" : "porelo-buildtools",
+      "title" : "Planning work",
+      "state" : "Review",
+      "stateSince" : "2026-10-20T15:00:00Z",
+      "size" : "M",
+      "priority" : "Highest",
+      "labels" : [ ],
+      "minutesLeft" : null,
+      "blockedBy" : [ ],
+      "waitsOn" : [ ],
+      "parent" : null,
+      "link" : "https://example.org/issues/BT25",
+      "worker" : "AGENT",
+      "atWork" : false,
+      "needsYou" : false,
+      "readingStopped" : false,
+      "noRunHere" : false,
+      "attention" : "NONE",
+      "warnings" : [ ]
+    } ],
+    "work" : null,
+    "open" : {
+      "states" : [ {
+        "name" : "New",
+        "issues" : 0
+      }, {
+        "name" : "Accepted",
+        "issues" : 0
+      }, {
+        "name" : "In analysis",
+        "issues" : 0
+      }, {
+        "name" : "Analyzed",
+        "issues" : 0
+      }, {
+        "name" : "Under estimation",
+        "issues" : 0
+      }, {
+        "name" : "Estimated",
+        "issues" : 0
+      }, {
+        "name" : "Backlog",
+        "issues" : 0
+      }, {
+        "name" : "Implementing",
+        "issues" : 0
+      }, {
+        "name" : "Reading",
+        "issues" : 0
+      }, {
+        "name" : "Review",
+        "issues" : 3
+      }, {
+        "name" : "Rework",
+        "issues" : 0
+      }, {
+        "name" : "Reworking",
+        "issues" : 0
+      }, {
+        "name" : "Finishing",
+        "issues" : 0
+      }, {
+        "name" : "Finished",
+        "issues" : 0
+      }, {
+        "name" : "Rejected",
+        "issues" : 0
+      } ],
+      "blocked" : 0,
+      "sizes" : [ ],
+      "unsized" : 0,
+      "left" : 0,
+      "minutes" : null,
+      "unestimated" : 0,
+      "review" : 3
+    },
+    "warnings" : [ ]
+  }, {
+    "version" : "b4ab7e482dc584395dbcbed7ce066eb7f3aee78422aeeff99b35759b442dec33",
+    "id" : "ST295",
+    "title" : "Hand the sluice's last checks to a person",
+    "state" : "Backlog",
+    "closedAt" : null,
+    "priority" : "Low",
+    "leastPriority" : "Low",
+    "size" : null,
+    "labels" : [ ],
+    "link" : "https://example.org/stories/ST295",
+    "issues" : [ {
+      "version" : "1bca852037b98c80196f13583001be619be9caa04497641afda23dd1d90b73f3",
+      "id" : "SL37",
+      "repository" : "porelo-message-sluice",
+      "title" : "Planning work",
+      "state" : "Review",
+      "stateSince" : "2026-10-19T04:00:00Z",
+      "size" : "S",
+      "priority" : "Low",
+      "labels" : [ ],
+      "minutesLeft" : null,
+      "blockedBy" : [ ],
+      "waitsOn" : [ ],
+      "parent" : null,
+      "link" : "https://example.org/issues/SL37",
+      "worker" : "AGENT",
+      "atWork" : false,
+      "needsYou" : false,
+      "readingStopped" : false,
+      "noRunHere" : false,
+      "attention" : "NONE",
+      "warnings" : [ ]
+    }, {
+      "version" : "3db11229fe7d8ce0cdb920ad08acf9a6238ca2fe0247928dca961d0e52010c0f",
+      "id" : "SL38",
+      "repository" : "porelo-message-sluice",
+      "title" : "Planning work",
+      "state" : "Backlog",
+      "stateSince" : "2026-10-19T11:00:00Z",
+      "size" : "S",
+      "priority" : "Low",
+      "labels" : [ ],
+      "minutesLeft" : null,
+      "blockedBy" : [ ],
+      "waitsOn" : [ ],
+      "parent" : null,
+      "link" : "https://example.org/issues/SL38",
+      "worker" : "AGENT",
+      "atWork" : false,
+      "needsYou" : false,
+      "readingStopped" : false,
+      "noRunHere" : false,
+      "attention" : "NONE",
+      "warnings" : [ ]
+    } ],
+    "work" : null,
+    "open" : {
+      "states" : [ {
+        "name" : "New",
+        "issues" : 0
+      }, {
+        "name" : "Accepted",
+        "issues" : 0
+      }, {
+        "name" : "In analysis",
+        "issues" : 0
+      }, {
+        "name" : "Analyzed",
+        "issues" : 0
+      }, {
+        "name" : "Under estimation",
+        "issues" : 0
+      }, {
+        "name" : "Estimated",
+        "issues" : 0
+      }, {
+        "name" : "Backlog",
+        "issues" : 1
+      }, {
+        "name" : "Implementing",
+        "issues" : 0
+      }, {
+        "name" : "Reading",
+        "issues" : 0
+      }, {
+        "name" : "Review",
+        "issues" : 1
+      }, {
+        "name" : "Rework",
+        "issues" : 0
+      }, {
+        "name" : "Reworking",
+        "issues" : 0
+      }, {
+        "name" : "Finishing",
+        "issues" : 0
+      }, {
+        "name" : "Finished",
+        "issues" : 0
+      }, {
+        "name" : "Rejected",
+        "issues" : 0
+      } ],
+      "blocked" : 0,
+      "sizes" : [ {
+        "name" : "S",
+        "issues" : 1
+      } ],
+      "unsized" : 0,
+      "left" : 1,
+      "minutes" : null,
+      "unestimated" : 1,
+      "review" : 1
+    },
+    "warnings" : [ ]
+  }, {
+    "version" : "899c3a4f8c3f68afb2d19b3bfb689bb7e4cf58c16d556d795881439f76fe73ee",
+    "id" : "ST264",
+    "title" : "A host prepared with no project or person",
+    "state" : "Finished",
+    "closedAt" : null,
+    "priority" : "Highest",
+    "leastPriority" : null,
+    "size" : null,
+    "labels" : [ ],
+    "link" : "https://example.org/stories/ST264",
+    "issues" : [ ],
+    "work" : null,
+    "open" : {
+      "states" : [ {
+        "name" : "New",
+        "issues" : 0
+      }, {
+        "name" : "Accepted",
+        "issues" : 0
+      }, {
+        "name" : "In analysis",
+        "issues" : 0
+      }, {
+        "name" : "Analyzed",
+        "issues" : 0
+      }, {
+        "name" : "Under estimation",
+        "issues" : 0
+      }, {
+        "name" : "Estimated",
+        "issues" : 0
+      }, {
+        "name" : "Backlog",
+        "issues" : 0
+      }, {
+        "name" : "Implementing",
+        "issues" : 0
+      }, {
+        "name" : "Reading",
+        "issues" : 0
+      }, {
+        "name" : "Review",
+        "issues" : 0
+      }, {
+        "name" : "Rework",
+        "issues" : 0
+      }, {
+        "name" : "Reworking",
+        "issues" : 0
+      }, {
+        "name" : "Finishing",
+        "issues" : 0
+      }, {
+        "name" : "Finished",
+        "issues" : 0
+      }, {
+        "name" : "Rejected",
+        "issues" : 0
+      } ],
+      "blocked" : 0,
+      "sizes" : [ ],
+      "unsized" : 0,
+      "left" : 0,
+      "minutes" : null,
+      "unestimated" : 0,
+      "review" : 0
+    },
+    "warnings" : [ ]
+  }, {
     "version" : "c5de5ccc3152dd6b307050da3e48f6acf60dbd49b5faf5d60a21deb50d57c6d8",
     "id" : "ST268",
     "title" : "Each person’s one key and card, kept in the registry",
     "state" : "Finished",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST268",
@@ -75,6 +396,7 @@
     "state" : "Finished",
     "closedAt" : null,
     "priority" : "Highest",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST243",
@@ -84,6 +406,7 @@
       "repository" : "porelo-project",
       "title" : "Planning work",
       "state" : "Finished",
+      "stateSince" : "2026-10-20T22:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -105,6 +428,7 @@
       "repository" : "porelo-adapters",
       "title" : "Planning work",
       "state" : "Finished",
+      "stateSince" : "2026-10-21T05:00:00Z",
       "size" : "M",
       "priority" : "Highest",
       "labels" : [ ],
@@ -185,6 +509,7 @@
     "state" : "Backlog",
     "closedAt" : null,
     "priority" : "Medium",
+    "leastPriority" : "Medium",
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST296",
@@ -194,6 +519,7 @@
       "repository" : "porelo",
       "title" : "An issue in a state outside the workflow",
       "state" : "Parked",
+      "stateSince" : "2026-10-21T12:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -223,6 +549,7 @@
       "repository" : "porelo",
       "title" : "An issue whose priority the planner does not know",
       "state" : "Backlog",
+      "stateSince" : "2026-10-21T19:00:00Z",
       "size" : "S",
       "labels" : [ ],
       "minutesLeft" : null,
@@ -248,6 +575,7 @@
       "repository" : "porelo",
       "title" : "An issue whose id stands twice",
       "state" : "Backlog",
+      "stateSince" : "2026-10-22T02:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -274,6 +602,7 @@
       "repository" : "porelo-host",
       "title" : "The other issue whose id stands twice",
       "state" : "Backlog",
+      "stateSince" : "2026-10-23T13:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -300,6 +629,7 @@
       "repository" : "porelo",
       "title" : "An issue whose parent is outside the project",
       "state" : "Backlog",
+      "stateSince" : "2026-10-22T09:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -326,6 +656,7 @@
       "repository" : "porelo",
       "title" : "An issue waiting on an issue outside the project",
       "state" : "Backlog",
+      "stateSince" : "2026-10-22T16:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -352,6 +683,7 @@
       "repository" : "porelo",
       "title" : "An issue under another parent than its id names",
       "state" : "Backlog",
+      "stateSince" : "2026-10-22T23:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -378,6 +710,7 @@
       "repository" : "porelo",
       "title" : "An issue whose text has no sections",
       "state" : "Backlog",
+      "stateSince" : "2026-10-23T06:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -404,6 +737,7 @@
       "repository" : "porelo",
       "title" : "An issue marked a story outside the stories' repository",
       "state" : "Backlog",
+      "stateSince" : "2026-10-23T20:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -430,6 +764,7 @@
       "repository" : "porelo",
       "title" : "An issue whose parent is in another repository",
       "state" : "Backlog",
+      "stateSince" : "2026-10-24T03:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -456,6 +791,7 @@
       "repository" : "porelo",
       "title" : "An issue blocked by a story",
       "state" : "Backlog",
+      "stateSince" : "2026-10-24T10:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -482,6 +818,7 @@
       "repository" : "porelo",
       "title" : "An issue whose parents lead back to it",
       "state" : "Backlog",
+      "stateSince" : "2026-10-24T17:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -508,6 +845,7 @@
       "repository" : "porelo",
       "title" : "A sub-issue of a sub-issue",
       "state" : "Backlog",
+      "stateSince" : "2026-10-25T00:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -534,6 +872,7 @@
       "repository" : "porelo",
       "title" : "An issue read past one page",
       "state" : "Backlog",
+      "stateSince" : "2026-10-25T07:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -560,6 +899,7 @@
       "repository" : "porelo",
       "title" : "An issue that hangs on one the board does not place",
       "state" : "Backlog",
+      "stateSince" : "2026-10-25T14:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -586,6 +926,7 @@
       "repository" : "porelo",
       "title" : "An issue whose text is longer than GitHub takes",
       "state" : "Backlog",
+      "stateSince" : "2026-10-25T21:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -612,6 +953,7 @@
       "repository" : "porelo",
       "title" : "An issue whose size the planner does not know",
       "state" : "Backlog",
+      "stateSince" : "2026-10-26T04:00:00Z",
       "size" : null,
       "priority" : "Medium",
       "labels" : [ ],
@@ -638,6 +980,7 @@
       "repository" : "porelo",
       "title" : "An issue whose number field holds no number",
       "state" : "Backlog",
+      "stateSince" : "2026-10-26T11:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -664,6 +1007,7 @@
       "repository" : "porelo",
       "title" : "An issue GitHub closed as not planned, whatever its Status reads",
       "state" : "Rejected",
+      "stateSince" : "2026-10-26T18:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -685,6 +1029,7 @@
       "repository" : "porelo",
       "title" : "An issue GitHub closed as completed, whatever its Status reads",
       "state" : "Finished",
+      "stateSince" : "2026-10-27T01:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -706,6 +1051,7 @@
       "repository" : "porelo",
       "title" : "An issue whose worker the planner does not know",
       "state" : "Backlog",
+      "stateSince" : "2026-10-27T08:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -732,6 +1078,7 @@
       "repository" : "porelo",
       "title" : "An issue whose risk the planner does not know",
       "state" : "Backlog",
+      "stateSince" : "2026-10-27T15:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -758,6 +1105,7 @@
       "repository" : "porelo",
       "title" : "A part held with its parent, whose worker the planner does not know",
       "state" : "Backlog",
+      "stateSince" : "2026-10-27T22:00:00Z",
       "size" : "S",
       "priority" : "Medium",
       "labels" : [ ],
@@ -784,6 +1132,7 @@
     "state" : "",
     "closedAt" : null,
     "priority" : "Medium",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST297",
@@ -857,6 +1206,7 @@
     "state" : "New",
     "closedAt" : null,
     "priority" : "Medium",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST298",
@@ -876,6 +1226,7 @@
     "state" : "New",
     "closedAt" : null,
     "priority" : "Medium",
+    "leastPriority" : null,
     "size" : null,
     "labels" : [ ],
     "link" : "https://example.org/stories/ST299",

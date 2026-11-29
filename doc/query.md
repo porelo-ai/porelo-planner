@@ -31,7 +31,7 @@ SHOW COLUMNS FROM issues
 
 | View | One row per |
 |---|---|
-| `issues` | issue, with its story, minutes left, first open blocker, whether it stands behind its story and whether a task works it |
+| `issues` | issue, with its story, since when it stands in its state, minutes left, first open blocker, whether it stands behind its story and whether a task works it |
 | `stories` | story, with its issues and minutes left |
 | `blockers` | wait of an issue, on the board or outside it |
 | `breaches` | breach of a story rule, with the issues that stand behind their story |
@@ -40,6 +40,8 @@ SHOW COLUMNS FROM issues
 | `offers` | offer of a visible run, ended ones too, with its role, agent and status |
 | `durations` | repository and size: samples, median and 80th percentile of the minutes finished issues took |
 | `openWork` | repository and state of the issues left to build, with their minutes |
+
+`stateSince` is the time the issue entered its state, as its store knows it: the GitHub store reads it from the project's Status value, and a store that cannot tell, such as the Git and local stores, answers null, so `WHERE stateSince < '2026-11-01T00:00:00Z'` never matches such an issue.
 
 `SHOW COLUMNS FROM view` lists the columns with their types and whether they may be null. A first open blocker is the
 first of the issue's blockers that is not done; a blocker in review counts as done.

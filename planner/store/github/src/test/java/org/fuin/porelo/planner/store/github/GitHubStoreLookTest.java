@@ -318,9 +318,11 @@ class GitHubStoreLookTest {
                             held.option,
                             "O_idea".equals(held.option) ? "Idea" : "Finished",
                             null,
+                            null,
                             null));
             if (!held.note.isEmpty()) {
-                values.add(new GitHubGraphQl.ItemValue("F_note", null, null, held.note, null));
+                values.add(
+                        new GitHubGraphQl.ItemValue("F_note", null, null, held.note, null, null));
             }
             return new GitHubGraphQl.ProjectItem(
                     held.item,
