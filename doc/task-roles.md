@@ -22,18 +22,21 @@ the planner hands it only the parts.
 - **`writeAs`**: the account its released words are written as at a pull request, `author` when absent, or `review`.
 - **`rights`**: a list of Porelo's words. No role loads with an empty list.
 
-`end`, `workspace` and `rights` are required. At another task's work, what a task finds stands at that place, in
-threads there, so a role that reports findings there needs `openThreads`. A role that reports findings and does not
-work at another task's work says them in its answer.
+`end`, `workspace` and `rights` are required. Where a role's findings go:
+
+- **At another task's work**, they stand at that place, in threads there, so the role needs `openThreads`.
+- **Elsewhere**, the role says them in its answer.
 
 ## The roles section
 
-Roles stand under `roles:`, and each rule offers one role by `role:`; a role no rule offers still loads. A rule whose
-role reads (end `findings` or `points`) names `blocked`, a working state whose own role does not read, and no `then`:
-a clean reading moves its issues to `done`. A rule whose role does not read names no `blocked`, and the `then` of a
-rule whose role pushes work leads to a rule whose role reads. A rule with a `result` names no `then` and no
-`blocked`. A project lets its tester or screener read instead of its reviewer by naming that role in the reading
-rule.
+Roles stand under `roles:`, and each rule offers one role by `role:`; a role no rule offers still loads.
+
+- **A rule whose role reads** (end `findings` or `points`) names `blocked`, a working state whose own role does not
+  read, and no `then`: a clean reading moves its issues to `done`.
+- **A rule whose role does not read** names no `blocked`; the `then` of a rule whose role pushes work leads to a rule
+  whose role reads.
+- **A rule with a `result`** names no `then` and no `blocked`.
+- **A tester or screener reads instead of the reviewer** when the reading rule names that role.
 
 ```yaml
 roles:

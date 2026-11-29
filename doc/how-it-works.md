@@ -43,9 +43,24 @@ branch, whichever branch the project names. They define the roles of the project
 The same executable checks a range of commits when its first argument is `check-commits`. It starts no server, opens
 no port and reads no planner configuration; it answers and exits. Run it from the repository's root:
 
-| Command | What it does |
-|---|---|
-| `check-commits <range> [--outside]` | Checks each commit of a Git range against the shared rules on commit messages - a subject of at most 72 characters, only trailers below it, no issue number, told by its shape or as a GitHub reference, nobody named or credited, in the trailers too, a sign-off's name apart, no trailer but `Assisted-by:`, `Signed-off-by:`, one `Porelo-Issue: <owner>/<repository>#<number>` per issue, the one place a number may stand, and Porelo's own, and no closing keyword such as `Fixes` before an issue reference anywhere; it reads nothing from a commit's tree. With `--outside`, each commit also carries its author's `Signed-off-by:`; with `--event` instead of a range, the range and whether it comes from outside are read from the workflow's event. GitHub's and Dependabot's own commits are exempt, except with `--outside`, where a commit's recorded names are the pull request's own word. |
+`check-commits <range> [--outside]` checks each commit of a Git range against the shared rules on commit messages.
+It reads nothing from a commit's tree. A commit passes when:
+
+- its subject has at most 72 characters, with only trailers below it;
+- it holds no issue number, told by its shape or as a GitHub reference;
+- it names or credits nobody, in the trailers too, a sign-off's name apart;
+- its trailers are only `Assisted-by:`, `Signed-off-by:`, Porelo's own, and one
+  `Porelo-Issue: <owner>/<repository>#<number>` per issue, the one place a number may stand;
+- no closing keyword such as `Fixes` stands before an issue reference anywhere.
+
+The options:
+
+- **`--outside`**: each commit also carries its author's `Signed-off-by:`.
+- **`--event`** instead of a range: the range, and whether it comes from outside, are read from the workflow's event.
+- **GitHub's and Dependabot's own commits are exempt**, except with `--outside`, where a commit's recorded names are
+  the pull request's own word.
+
+What it answers:
 
 - **Exit 0** is a pass, with one `OK` line on standard output. **Exit 1** is a refusal: each fault on standard error,
   then their count. **Exit 2** is no answer: something could not be read or written, or the arguments are no command,
@@ -90,14 +105,16 @@ no port and reads no planner configuration; it answers and exits. Run it from th
   file changes.
 - **Each request is signed in its `Porelo-Signature` header**: an HMAC-SHA256 under the token over the method, the
   raw target, `Host`, `Content-Type`, the body's SHA-256, a time and a nonce, as `openapi/planner.yaml` gives the form.
-  A request without one valid signature, with two, with an `Authorization` header, more than 60 s off the planner's
-  clock, with a nonce already taken, or with a body larger than 267264 bytes, the longest title and body GitHub takes
-  with their JSON (1048576 bytes for a new idea, story or issue, 1052672 bytes for a stage's result), gets `401` with
-  `WWW-Authenticate: porelo-planner-request-1`, an empty body and one line in the log; no CORS header is ever sent.
-  Every other answer carries `Porelo-Answer`, an HMAC under the token over the request's nonce, the status and the
-  body, so the window takes no board or result from a stranger; the changes stream proves its opening this way. Only
-  `POST /proof` needs no signature; a proof asked with anything but one challenge gets `400`, empty and unlogged. The
-  token is new on every start, the mock mode's too.
+  - **Refused with `401`**, `WWW-Authenticate: porelo-planner-request-1`, an empty body and one line in the log: a
+    request without one valid signature, with two, with an `Authorization` header, more than 60 s off the planner's
+    clock, with a nonce already taken, or with a body larger than 267264 bytes. That is the longest title and body
+    GitHub takes with their JSON; a new idea, story or issue may have 1048576 bytes, a stage's result 1052672.
+  - **No CORS header is ever sent.**
+  - **Every other answer carries `Porelo-Answer`**, an HMAC under the token over the request's nonce, the status and
+    the body, so the window takes no board or result from a stranger; the changes stream proves its opening this way.
+  - **Only `POST /proof` needs no signature**; a proof asked with anything but one challenge gets `400`, empty and
+    unlogged.
+  - **The token is new on every start**, the mock mode's too.
 
 - **`GET /health` names the planner the window talks to**: its status, the package version (`x.y.z` or
   `x.y.z~snapshot.<run>`, as the packages carry it) and the commit it was built from, `null` for a build without a
@@ -146,29 +163,36 @@ the planner with it first on the command line, before the mode or work command:
 - Every base is an absolute path read from the environment; a relative path, `..` or, on Windows, a UNC path is
   refused. The property `planner.runtime-directory` overrides the base of the address file, `planner.log.base`
   the base of the log, and `planner.state.base` the base of the kept log level.
-- **Only the account reads or writes them.** On Linux each directory is the account's own, of mode `0700`. On Windows
-  each directory the planner makes gets one access entry, full control for the account, inherited by what is made in
-  it and by nothing from above. A directory of the planner's own, and `%LOCALAPPDATA%`, is accepted only when its owner
-  is the account, `SYSTEM` or the local Administrators, no entry grants another principal a right, and it is no link,
-  junction or mount; every directory above it only when no other principal may delete, rename or re-permission it.
-  Owners and entries are read by security identifier, never by name, and a file system without access lists, such as
-  FAT32, makes the planner refuse to start.
+- **Only the account reads or writes them.**
+  - **On Linux** each directory is the account's own, of mode `0700`.
+  - **On Windows** each directory the planner makes gets one access entry, full control for the account, inherited
+    by what is made in it and by nothing from above.
+  - **A directory of the planner's own, and `%LOCALAPPDATA%`,** is accepted only when its owner is the account,
+    `SYSTEM` or the local Administrators, no entry grants another principal a right, and it is no link, junction or
+    mount; every directory above it only when no other principal may delete, rename or re-permission it.
+  - **Owners and entries are read by security identifier**, never by name; a file system without access lists, such
+    as FAT32, makes the planner refuse to start.
 - **The window's planning screen reads the address file by the same rules** on both systems before it signs a call
   under the token: on Windows it asks Windows PowerShell of the system's own directory for the owners and entries from the
   drive's root down to `planner.json`, and refuses a `%LOCALAPPDATA%` reached through a link, a substituted drive or a
   mapped share.
 
-- **The log** holds one line per entry - time, level, class and words, never a stack trace: the start, each board
-  read with the faults it left out, each save, the tasks offered and each task's report, refused calls by their kind,
-  and at DEBUG each Git call by its subcommand, duration and scrubbed failure. Every value from a repository, Git or
-  the window has its control characters replaced and is cut to 200 characters, so no value starts a line of its own.
-  The window sets the level through `PUT /log/level` - ERROR, WARN, INFO or DEBUG - at once, and the planner keeps it
-  in the file `log-level` of its state directory, so it holds from the next start; where none is kept,
+### The log
+
+- **One line per entry** - time, level, class and words, never a stack trace: the start, each board read with the
+  faults it left out, each save, the tasks offered and each task's report, refused calls by their kind, and at DEBUG
+  each Git call by its subcommand, duration and scrubbed failure.
+- **Every value from a repository, Git or the window** has its control characters replaced and is cut to 200
+  characters, so no value starts a line of its own.
+- **The level**: the window sets it through `PUT /log/level` - ERROR, WARN, INFO or DEBUG - at once, and the planner
+  keeps it in the file `log-level` of its state directory, so it holds from the next start. Where none is kept,
   `logging.level.org.fuin.porelo.planner` sets it, INFO by default. Only the planner's own lines reach the file, at
-  every level. It rolls over at `planner.log.max-file-size` (10 MB) into `planner.1.log` to `planner.3.log`
-  (`planner.log.max-history`), and every file is the account's alone. `porelo/`, which other parts of Porelo share,
-  may be readable by others but not writable by the group or others; `logs/` is the account's alone, and a start
-  refuses one that is not, naming it. The file is opened only once the planner holds its one-planner lock.
+  every level.
+- **Roll-over**: at `planner.log.max-file-size` (10 MB) into `planner.1.log` to `planner.3.log`
+  (`planner.log.max-history`); every file is the account's alone.
+- **The folders**: `porelo/`, which other parts of Porelo share, may be readable by others but not writable by the
+  group or others; `logs/` is the account's alone, and a start refuses one that is not, naming it.
+- **The file is opened only once the planner holds its one-planner lock.**
 
 ## How it is built
 

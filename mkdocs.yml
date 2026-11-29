@@ -6,6 +6,7 @@ nav:
     - The board: board.md
     - Open work: open-work.md
     - How the planner works: how-it-works.md
+    - Keeping a project in GitHub Issues: github-project.md
     - Stories and issues in GitHub Issues: github-issues.md
     - Task roles in the work rules: task-roles.md
     - Decisions: decisions.md
