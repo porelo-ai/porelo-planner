@@ -104,6 +104,8 @@ class ApiMatchesDescriptionTest {
                     Map.entry("IssueParts", org.fuin.porelo.planner.app.answers.IssueParts.class),
                     Map.entry("TextParts", org.fuin.porelo.planner.app.answers.TextParts.class),
                     Map.entry("Breaches", org.fuin.porelo.planner.app.answers.Breaches.class),
+                    Map.entry("QueryAnswer", org.fuin.porelo.planner.app.answers.QueryAnswer.class),
+                    Map.entry("QueryColumn", org.fuin.porelo.planner.app.answers.QueryColumn.class),
                     Map.entry("Breach", org.fuin.porelo.planner.app.answers.Breach.class),
                     Map.entry(
                             "SearchAnswer", org.fuin.porelo.planner.app.answers.SearchAnswer.class),
@@ -213,7 +215,8 @@ class ApiMatchesDescriptionTest {
                     Map.entry("IssueFieldsSet", ManyFieldsRequests.IssueFieldsSet.class),
                     Map.entry("StoryPrioritySet", ManyFieldsRequests.StoryPrioritySet.class),
                     Map.entry("CommentRequest", EditRequests.CommentRequest.class),
-                    Map.entry("ListIssueRequest", EditRequests.ListRequest.class));
+                    Map.entry("ListIssueRequest", EditRequests.ListRequest.class),
+                    Map.entry("QueryRequest", QueryController.QueryRequest.class));
 
     /** Every controller of the planner, found as Spring finds them, so none escapes the check. */
     private static Set<Class<?>> controllers() throws ClassNotFoundException {

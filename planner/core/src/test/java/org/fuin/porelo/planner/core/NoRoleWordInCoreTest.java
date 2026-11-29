@@ -26,7 +26,7 @@ class NoRoleWordInCoreTest {
         final Path sources = Path.of("src/main/java/org/fuin/porelo/planner/core");
         final List<String> found = new ArrayList<>();
         final List<Path> files;
-        try (Stream<Path> listed = Files.list(sources)) {
+        try (Stream<Path> listed = Files.walk(sources)) {
             files = listed.filter(file -> file.toString().endsWith(".java")).sorted().toList();
         }
         assertThat(files)

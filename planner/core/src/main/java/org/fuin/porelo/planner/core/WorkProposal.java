@@ -488,11 +488,27 @@ public record WorkProposal(
      * @return what it waits on, the board's blockers first
      */
     public static List<String> openBlockers(final Board board, final Issue issue) {
+        final Set<String> done = doneStates(board);
+        return openBlockers(issue, id -> board.issue(id).orElse(null), done);
+    }
+
+    /**
+     * The open blockers of an issue as {@link #openBlockers(Board, Issue)} lists them, for a caller
+     * that has indexed the board's issues and the done states once.
+     *
+     * @param issue the issue
+     * @param find finds an issue of the board by id, or null
+     * @param done the states of a blocker that is done, as {@link #doneStates(Board)} answers
+     * @return the blockers not done, as the board's ids and the waits' words
+     */
+    public static List<String> openBlockers(
+            final Issue issue,
+            final java.util.function.Function<String, @Nullable Issue> find,
+            final Set<String> done) {
         final List<String> held = new ArrayList<>();
         for (final String blocker : issue.blockedBy()) {
-            final boolean done =
-                    board.issue(blocker).map(found -> blockerDone(board, found)).orElse(false);
-            if (!done) {
+            final Issue found = find.apply(blocker);
+            if (found == null || !done.contains(found.state())) {
                 held.add(blocker);
             }
         }
@@ -502,6 +518,18 @@ public record WorkProposal(
             }
         }
         return held;
+    }
+
+    /**
+     * The states a blocker stands in once it is done: the closed ones and the review state.
+     *
+     * @param board the board
+     * @return the states
+     */
+    public static Set<String> doneStates(final Board board) {
+        final Set<String> done = new java.util.HashSet<>(board.workflow().closed());
+        StoryState.of(board.workflow(), List.of()).ifPresent(rule -> done.add(rule.review()));
+        return done;
     }
 
     /**
@@ -536,10 +564,7 @@ public record WorkProposal(
      * @return true when it holds nothing back
      */
     public static boolean blockerDone(final Board board, final Issue blocker) {
-        return board.workflow().closed().contains(blocker.state())
-                || StoryState.of(board.workflow(), List.of())
-                        .map(rule -> rule.review().equals(blocker.state()))
-                        .orElse(false);
+        return doneStates(board).contains(blocker.state());
     }
 
     /**

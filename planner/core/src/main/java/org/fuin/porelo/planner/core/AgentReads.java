@@ -127,6 +127,54 @@ public final class AgentReads {
         return chosen;
     }
 
+    /**
+     * Selects whole items by the size of the complete serialized answer only, with no count limit,
+     * each item measured once: a page holds as many whole items as fit under {@link
+     * #PAGE_CHARACTERS} with its envelope, or one larger item alone.
+     *
+     * @param revision what the cursor is tied to
+     * @param scope the caller's project and selection identity
+     * @param items all selected items in stable order
+     * @param after the preceding page's continuation, or null
+     * @param empty measures the complete answer holding no item and the given continuation (null at
+     *     the end); a continuation's length never depends on its position
+     * @param item measures one item as it stands in the answer, without its separator
+     * @param <T> the whole top-level item type
+     * @return a page that makes progress
+     */
+    public static <T> Page<T> pageBySize(
+            final String revision,
+            final String scope,
+            final List<T> items,
+            final @Nullable String after,
+            final ToIntFunction<@Nullable String> empty,
+            final ToIntFunction<T> item) {
+        final int start = after == null ? 0 : position(after, revision, scope, items.size());
+        final int last = empty.applyAsInt(null);
+        if (last > PAGE_CHARACTERS) {
+            throw WorkRefusal.pageTooLarge();
+        }
+        final int more =
+                empty.applyAsInt(cursor(revision, scope, Math.min(start + 1, items.size())));
+        long sum = 0;
+        int stop = start;
+        while (stop < items.size()) {
+            final long next = sum + item.applyAsInt(items.get(stop)) + (stop > start ? 1 : 0);
+            final int envelope = stop + 1 < items.size() ? more : last;
+            if (envelope + next > PAGE_CHARACTERS) {
+                if (stop == start) {
+                    stop++;
+                }
+                break;
+            }
+            sum = next;
+            stop++;
+        }
+        return new Page<>(
+                items.subList(start, stop),
+                stop < items.size() ? cursor(revision, scope, stop) : null);
+    }
+
     private static String cursor(final String revision, final String scope, final int position) {
         try {
             final ByteArrayOutputStream bytes = new ByteArrayOutputStream();

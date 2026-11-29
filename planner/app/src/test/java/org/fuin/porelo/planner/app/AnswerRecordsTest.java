@@ -264,7 +264,7 @@ class AnswerRecordsTest {
             throw new IllegalArgumentException("No sample for " + type);
         }
         final Class<?> raw = (Class<?>) type;
-        if (raw == String.class) {
+        if (raw == String.class || raw == Object.class) {
             return "text";
         }
         if (raw == java.math.BigDecimal.class) {

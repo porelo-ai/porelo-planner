@@ -107,6 +107,75 @@ class AgentReadsTest {
                 .containsExactly("a");
     }
 
+    /** Guards a size-only page: more than 200 small rows in one page, an indivisible row alone. */
+    @Test
+    void aPageBySizeHoldsAsManyWholeItemsAsFitWithNoCountLimit() {
+        // Harm: a count cap would cut 2,000 small rows into ten pages, or an incremental sum drift
+        // from the complete answer's size and end a page late.
+        final List<Integer> items = new ArrayList<>();
+        for (int i = 0; i < 20000; i++) {
+            items.add(10);
+        }
+        final java.util.function.ToIntFunction<@Nullable String> empty =
+                next -> 100 + (next == null ? 0 : 20);
+        final AgentReads.Page<Integer> first =
+                AgentReads.pageBySize("r1/1", "q", items, null, empty, Integer::intValue);
+
+        assertThat(first.items().size()).as("not capped at 200").isGreaterThan(200);
+        final int size = 120 + first.items().size() * 10 + first.items().size() - 1;
+        assertThat(size).as("the page fits").isLessThanOrEqualTo(AgentReads.PAGE_CHARACTERS);
+        assertThat(size + 11)
+                .as("one more item would not")
+                .isGreaterThan(AgentReads.PAGE_CHARACTERS);
+        int read = first.items().size();
+        @Nullable String after = first.next();
+        while (after != null) {
+            final AgentReads.Page<Integer> page =
+                    AgentReads.pageBySize("r1/1", "q", items, after, empty, Integer::intValue);
+            read += page.items().size();
+            after = page.next();
+        }
+        assertThat(read).as("every item once").isEqualTo(20000);
+        final AgentReads.Page<Integer> large =
+                AgentReads.pageBySize(
+                        "r1/1", "q", List.of(70000, 5), null, empty, Integer::intValue);
+        assertThat(large.items()).as("an indivisible item alone").containsExactly(70000);
+        assertThat(large.next()).isNotNull();
+    }
+
+    /** Guards the cursor's tie to its key: a key of another revision or generation is refused. */
+    @Test
+    void aPageBySizeCursorOfAnotherKeyIsRefused() {
+        // Harm: a cursor followed after the board or the work moved skips or repeats rows.
+        final List<Integer> items = new ArrayList<>();
+        for (int i = 0; i < 20000; i++) {
+            items.add(10);
+        }
+        final java.util.function.ToIntFunction<@Nullable String> empty =
+                next -> 100 + (next == null ? 0 : 20);
+        final @Nullable String cursor =
+                AgentReads.pageBySize("r1/1", "q", items, null, empty, Integer::intValue).next();
+
+        for (final String other : List.of("r1/2", "r2/1")) {
+            assertThatThrownBy(
+                            () ->
+                                    AgentReads.pageBySize(
+                                            other, "q", items, cursor, empty, Integer::intValue))
+                    .as("key " + other)
+                    .isInstanceOf(WorkRefusal.class)
+                    .extracting(e -> ((WorkRefusal) e).name())
+                    .isEqualTo("PageChanged");
+        }
+        assertThatThrownBy(
+                        () ->
+                                AgentReads.pageBySize(
+                                        "r1/1", "other", items, cursor, empty, Integer::intValue))
+                .as("another selection")
+                .isInstanceOf(WorkRefusal.class)
+                .extracting(e -> ((WorkRefusal) e).name())
+                .isEqualTo("InvalidName");
+    }
+
     /** Guards oversized mandatory metadata, including an empty selection. */
     @Test
     void unavoidableMetadataCannotBypassThePageBoundEvenForAnEmptySelection() {

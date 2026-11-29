@@ -384,6 +384,31 @@ public class StoreConfiguration {
     }
 
     /**
+     * Porelo's records of a project's tasks for the durations view, read by Porelo's executable
+     * when one is named; in the mock mode and without one, none, so the view answers no rows.
+     *
+     * @param mode present only in the mock mode
+     * @param limits the factors from the command line
+     * @return the records source
+     */
+    @Bean
+    QueryRecords queryRecords(
+            final ObjectProvider<MockMode> mode, final ObjectProvider<LimitFactors> limits) {
+        if (mode.getIfAvailable() != null) {
+            return QueryRecords.none();
+        }
+        final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
+        try {
+            final java.nio.file.Path executable = PoreloProgram.of(System.getenv(), factors);
+            return executable == null
+                    ? QueryRecords.none()
+                    : new QueryRecords(new PoreloTaskRecords(executable, factors));
+        } catch (final IllegalStateException refused) {
+            return QueryRecords.none();
+        }
+    }
+
+    /**
      * The held items of each task Porelo's records gave, which the place watch reads and the
      * answers show: one for the application.
      *

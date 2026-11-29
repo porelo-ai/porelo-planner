@@ -106,6 +106,53 @@ final class PageReads {
         }
     }
 
+    /**
+     * Selects and serializes one page of rows by the size of the complete answer alone, against the
+     * identity of its project and text; the cursor is tied to {@code revisionKey}.
+     *
+     * @param revisionKey what the cursor is tied to, the board's revision and the work generation
+     * @param project the project's checked name
+     * @param operation the operation's name
+     * @param parts what else identifies the selection, such as the text
+     * @param after the preceding page's cursor, or null
+     * @param items every row of the answer
+     * @param answer builds the answer of a page
+     * @param <T> the row type
+     * @param <R> the answer type
+     * @return the answer of the page
+     */
+    <T, R> R readBySize(
+            final String revisionKey,
+            final String project,
+            final String operation,
+            final List<String> parts,
+            final @Nullable String after,
+            final List<T> items,
+            final Function<AgentReads.Page<T>, R> answer) {
+        final String identity = json.writeValueAsString(List.of(project, operation, parts));
+        try {
+            final AgentReads.Page<T> page =
+                    AgentReads.pageBySize(
+                            revisionKey,
+                            digest(identity),
+                            items,
+                            after,
+                            next ->
+                                    json.writeValueAsString(
+                                                    answer.apply(
+                                                            new AgentReads.Page<>(List.of(), next)))
+                                            .length(),
+                            item -> json.writeValueAsString(item).length());
+            return answer.apply(page);
+        } catch (final WorkRefusal refusal) {
+            if (refusal.name().equals("InvalidName")) {
+                throw Refusal.invalidName(
+                        String.valueOf(refusal.getMessage()), Map.of("project", project));
+            }
+            throw refusal;
+        }
+    }
+
     private static String digest(final String value) {
         try {
             return HexFormat.of()

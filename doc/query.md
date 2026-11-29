@@ -1,0 +1,73 @@
+# Asking the planner's model a question
+
+An agent asks the planner a question in a small query language and gets typed rows back. The planner computes the
+views from the board and its running work, read together, so a question needs no reading of the whole board.
+
+An agent reaches it as the tool `queryModel` of `porelo-mcp planner`; over HTTP it is `POST /projects/{project}/query`
+with a JSON body of `text` and, to follow an answer's pages, `after`.
+
+## The language
+
+```
+SELECT id, state FROM issues WHERE priority = 'High' AND size IN ('XS', 'S', 'M') ORDER BY id
+SHOW VIEWS
+SHOW COLUMNS FROM issues
+```
+
+- **One view, named columns.** `SELECT` takes the columns by name, each once, and no `*`. `ORDER BY` takes any column
+  but a list, `ASC` or `DESC`; a missing value counts as the largest, so it ends an ascending order.
+- **Conditions** use `=`, `<>`, `!=`, `<`, `<=`, `>`, `>=`, `[NOT] IN (...)`, `[NOT] BETWEEN a AND b`,
+  `IS [NOT] NULL` and `[NOT] LIKE 'x%'` or `'%x'`, joined by `AND`, `OR`, `NOT` and parentheses. A pattern has one
+  `%`, at its start or its end; `_` is a plain character; the match is case-sensitive.
+- **A missing value is not equal to anything.** A comparison with it is unknown and keeps the row out, also under
+  `NOT`; `IS NULL` is the test for it. `= NULL` is refused.
+- **Types.** A number compares with a number, whole or decimal. A time is compared with an ISO-8601 text such as
+  `'2026-11-29T10:00:00Z'`. A truth value takes only `=`, `<>`, `!=`, `[NOT] IN` and `IS [NOT] NULL`. A list column takes
+  only `IS [NOT] NULL`.
+- **Bounds.** At most 4000 characters, 200 predicates, 200 values in one `IN`, 32 levels of parentheses and `NOT`.
+- **Not in the language:** joins, subqueries, functions, grouping, limits, writes. A word of them is refused by name.
+
+## The views
+
+| View | One row per |
+|---|---|
+| `issues` | issue, with its story, minutes left, first open blocker, whether it stands behind its story and whether a task works it |
+| `stories` | story, with its issues and minutes left |
+| `blockers` | wait of an issue, on the board or outside it |
+| `breaches` | breach of a story rule, with the issues that stand behind their story |
+| `runs` | run of work the caller sees |
+| `runIssues` | issue a visible run follows, with its reading rounds and kept place |
+| `durations` | repository and size: samples, median and 80th percentile of the minutes finished issues took |
+| `openWork` | repository and state of the issues left to build, with their minutes |
+
+`SHOW COLUMNS FROM view` lists the columns with their types and whether they may be null. A first open blocker is the
+first of the issue's blockers that is not done; a blocker in review counts as done.
+
+`durations` reads Porelo's records of the project's tasks, which takes a subprocess, so it is slower than the other
+views. Without a Porelo executable it answers no rows; when Porelo does not answer it is refused as `ViewUnavailable`.
+
+## What a caller sees of running work
+
+A member of the project sees every run, with the columns that say where it stands. The columns that hold a person's
+words, held items and kept places are filled only for the runs the caller owns and are null for the others, before
+the text runs, so no condition or order can reveal them. A caller who is no member sees no run.
+
+## Pages
+
+A page ends at the last whole row under 60,000 JSON characters, including its envelope; a row larger than that
+comes alone. Follow `next` by sending the same `text` with it as `after` until it is null. A cursor belongs to one
+text, one board revision and one generation of the running work; once either moved it is answered `PageChanged`, and
+the question is asked again from the start.
+
+## Refusals
+
+| Name | When | Named in the parameters |
+|---|---|---|
+| `QuerySyntax` | the text is outside the language, or past one of its bounds | `position`, `expected`, `found` |
+| `QueryTooLong` | more than 4000 characters | `characters`, `most` |
+| `UnknownView` | no such view | `view`, `views` |
+| `UnknownColumn` | the view has no such column | `view`, `column`, `columns` |
+| `WrongType` | a value or an operator does not fit the column's type | `view`, `column`, `expected`, `position` |
+| `ViewUnavailable` | a view cannot be built now | `view`, `reason` |
+
+Positions count characters of the text from 1.

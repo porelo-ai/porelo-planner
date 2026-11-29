@@ -40,10 +40,71 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.IssueAdded.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.CorrectionSaved.class, 2),
                     Map.entry(org.fuin.porelo.planner.app.answers.ItemRefreshed.class, 3),
+                    Map.entry(org.fuin.porelo.planner.app.answers.QueryAnswer.class, 7),
+                    Map.entry(org.fuin.porelo.planner.app.answers.QueryColumn.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.Problem.class, 5),
-                    Map.entry(org.fuin.porelo.planner.app.answers.ProblemParameters.class, 31),
+                    Map.entry(org.fuin.porelo.planner.app.answers.ProblemParameters.class, 39),
                     Map.entry(org.fuin.porelo.planner.app.answers.Board.class, 15),
                     Map.entry(org.fuin.porelo.planner.app.answers.BoardDelta.class, 22));
+
+    @Test
+    void aQueryAnswerKeepsEveryKindOfCellThroughTheMapper() {
+        // Harm: a cell of a kind the image cannot bind comes back as another, or is dropped.
+        final tools.jackson.databind.json.JsonMapper json =
+                tools.jackson.databind.json.JsonMapper.builder().build();
+        final java.util.List<java.util.List<Object>> rows =
+                List.of(
+                        java.util.Arrays.asList(
+                                "text",
+                                7L,
+                                1.5,
+                                true,
+                                null,
+                                List.of("a", "b"),
+                                "2026-11-01T10:00:00Z"));
+        final org.fuin.porelo.planner.app.answers.QueryAnswer answer =
+                new org.fuin.porelo.planner.app.answers.QueryAnswer(
+                        "r1", 3L, "issues", List.of(), rows, 1, null);
+
+        final tools.jackson.databind.JsonNode read =
+                json.readTree(json.writeValueAsString(answer)).get("rows").get(0);
+
+        assertThat(read.get(0).isString()).isTrue();
+        assertThat(read.get(1).isIntegralNumber()).isTrue();
+        assertThat(read.get(2).isFloatingPointNumber()).isTrue();
+        assertThat(read.get(3).isBoolean()).isTrue();
+        assertThat(read.get(4).isNull()).isTrue();
+        assertThat(read.get(5).isArray()).isTrue();
+        assertThat(read.get(5).size()).isEqualTo(2);
+        assertThat(read.get(6).isString()).as("a time is its ISO-8601 text").isTrue();
+        assertThat(read.get(6).asText()).isEqualTo("2026-11-01T10:00:00Z");
+        assertThat(read.size()).as("every cell is kept, the null too").isEqualTo(7);
+    }
+
+    @Test
+    void theCheckWritesAQueryAnswerWithEveryKindOfCellAndReadsItBackAsWritten() throws Exception {
+        // Harm: a cell of a kind the native image cannot bind, such as a long beyond an int or a
+        // list, read back as another kind while the check holds only strings.
+        final tools.jackson.databind.json.JsonMapper json =
+                tools.jackson.databind.json.JsonMapper.builder().build();
+        final Class<?> type = org.fuin.porelo.planner.app.answers.QueryAnswer.class;
+        final Object sample = SerializationCheck.sample(type);
+
+        final Object read =
+                json.readerFor(type).readValue(json.writerFor(type).writeValueAsString(sample));
+
+        assertThat(read).as("read back equal, every cell as written").isEqualTo(sample);
+        final tools.jackson.databind.JsonNode row = json.valueToTree(read).get("rows").get(0);
+        assertThat(row.size()).isEqualTo(6);
+        assertThat(row.get(0).isString()).isTrue();
+        assertThat(row.get(1).isLong()).as("a long beyond an int").isTrue();
+        assertThat(row.get(1).asLong()).isEqualTo(9_000_000_000L);
+        assertThat(row.get(2).isDouble()).isTrue();
+        assertThat(row.get(3).isBoolean()).isTrue();
+        assertThat(row.get(4).isNull()).isTrue();
+        assertThat(row.get(5).isArray()).isTrue();
+        assertThat(row.get(5).get(1).asText()).isEqualTo("b");
+    }
 
     @Test
     void everyWriteAnswersVersionsSurviveTheSerializationCheck() {

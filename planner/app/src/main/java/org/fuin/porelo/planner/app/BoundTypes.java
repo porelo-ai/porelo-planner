@@ -41,6 +41,8 @@ import org.fuin.porelo.planner.app.answers.OutlineIssue;
 import org.fuin.porelo.planner.app.answers.OutlineStory;
 import org.fuin.porelo.planner.app.answers.Problem;
 import org.fuin.porelo.planner.app.answers.ProblemParameters;
+import org.fuin.porelo.planner.app.answers.QueryAnswer;
+import org.fuin.porelo.planner.app.answers.QueryColumn;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
 import org.fuin.porelo.planner.app.answers.SearchAnswer;
 import org.fuin.porelo.planner.app.answers.SearchMatch;
@@ -138,6 +140,8 @@ final class BoundTypes {
                     TextParts.class,
                     Breaches.class,
                     Breach.class,
+                    QueryAnswer.class,
+                    QueryColumn.class,
                     SearchAnswer.class,
                     SearchMatch.class,
                     BatchSaved.class,

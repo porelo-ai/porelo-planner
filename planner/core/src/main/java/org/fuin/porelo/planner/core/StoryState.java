@@ -146,6 +146,22 @@ public final class StoryState {
      */
     public Optional<Warning> behind(
             final String storyState, final List<String> ids, final List<String> issueStates) {
+        final List<String> behind = behindIds(storyState, ids, issueStates);
+        return behind.isEmpty()
+                ? Optional.empty()
+                : Optional.of(Warning.issueBehindStory(behind, storyState));
+    }
+
+    /**
+     * The ids {@link #behind} names: each issue left that stands before the story's state, once.
+     *
+     * @param storyState the state {@link #state} gave the story
+     * @param ids the story's issues
+     * @param issueStates their states, one for each of {@code ids}
+     * @return the ids, in the order of {@code ids}
+     */
+    public List<String> behindIds(
+            final String storyState, final List<String> ids, final List<String> issueStates) {
         final int story = states.indexOf(storyState);
         final List<String> behind = new ArrayList<>();
         for (int i = 0; i < ids.size(); i++) {
@@ -153,9 +169,7 @@ public final class StoryState {
             if (at >= 0 && !reviewOrLater(at) && at < story && !behind.contains(ids.get(i)))
                 behind.add(ids.get(i));
         }
-        return behind.isEmpty()
-                ? Optional.empty()
-                : Optional.of(Warning.issueBehindStory(behind, storyState));
+        return behind;
     }
 
     /**

@@ -300,6 +300,36 @@ class MockModeTest {
     }
 
     @Test
+    void theMockAnswersAQueryOverItsBoardAndDurationsHoldNoRows() throws Exception {
+        // Harm: the query reaching no board in the mock mode, or the wiring of its controller, the
+        // records and the access filter untested end to end.
+        call(runtime, "PUT", "/projects/any", SOURCE);
+
+        final HttpResponse<String> stories =
+                call(
+                        runtime,
+                        "POST",
+                        "/projects/any/query",
+                        "{\"text\": \"SELECT id, state FROM stories ORDER BY id\"}");
+        assertThat(stories.statusCode()).as("the status: %s", stories.body()).isEqualTo(200);
+        final JsonNode answer = JSON.readTree(stories.body());
+        assertThat(answer.path("view").asString()).isEqualTo("stories");
+        assertThat(answer.path("rows").size()).as("the mock board's stories").isGreaterThan(0);
+        assertThat(answer.path("total").asInt()).isEqualTo(answer.path("rows").size());
+
+        final JsonNode durations =
+                JSON.readTree(
+                        call(
+                                        runtime,
+                                        "POST",
+                                        "/projects/any/query",
+                                        "{\"text\": \"SELECT repository, size FROM durations\"}")
+                                .body());
+        assertThat(durations.path("rows").size()).as("no Porelo, no durations").isZero();
+        assertThat(durations.path("columns").size()).isEqualTo(2);
+    }
+
+    @Test
     void theMockAnswersAPriorityChangeAsNotOffered() throws Exception {
         // The mock saves nothing; a priority answered as saved would let the window's tests pass a
         // save that never happened.

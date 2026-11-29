@@ -5,6 +5,7 @@ nav:
     - Overview: index.md
     - The board: board.md
     - Open work: open-work.md
+    - Asking the planner a question: query.md
     - How the planner works: how-it-works.md
     - Keeping a project in GitHub Issues: github-project.md
     - Stories and issues in GitHub Issues: github-issues.md

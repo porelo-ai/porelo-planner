@@ -2074,6 +2074,59 @@ paths:
         '504':
           $ref: '#/components/responses/Unreachable'
 
+  /projects/{project}/query:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    post:
+      operationId: queryModel
+      x-mcp: true
+      summary: Ask the planner's model a question
+      description: >-
+        Answers a question in the planner's own small language over views the planner computes from the board and its
+        running work, read together: `SELECT column, ... FROM view [WHERE condition] [ORDER BY column [ASC|DESC], ...]`.
+        `SHOW VIEWS` and `SHOW COLUMNS FROM view` list the views and the columns with their types. Conditions take
+        `=`, `<>`, `!=`, `<`, `<=`, `>`, `>=`, `[NOT] IN (...)`, `[NOT] BETWEEN a AND b`, `IS [NOT] NULL` and
+        `[NOT] LIKE 'x%'` or `'%x'`, joined by `AND`, `OR`, `NOT` and parentheses; a comparison with a missing value is
+        unknown and keeps the row out. There is no join, subquery, function, grouping, limit or write. The text is
+        read at most 4000 characters; a refusal names the position and what was expected there. Rows come as arrays
+        in the order of `columns`. A page ends at the last whole row under 60,000 JSON characters including its
+        envelope, one row larger than that alone; follow `next` by sending the same `text` with it as `after` until it
+        is null. A cursor is tied to the board's revision and the work record's generation and is answered
+        PageChanged once either moved. The views over running work show the caller what the caller may see, decided
+        before the text runs. The view durations reads Porelo's records of the project's tasks, which takes a
+        subprocess, and answers no rows when the planner has no Porelo executable to ask. A body that is no JSON object
+        of a non-empty `text` and at most an `after`, or holds another member, is refused InvalidSettings.
+      tags: [board]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueryRequest'
+      responses:
+        '200':
+          description: The answer at the given revision and generation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueryAnswer'
+        '400':
+          $ref: '#/components/responses/QueryRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NoSuchProject'
+        '409':
+          $ref: '#/components/responses/PageConflict'
+        '422':
+          $ref: '#/components/responses/PageTooLarge'
+        '502':
+          $ref: '#/components/responses/StoreRefused'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+        '504':
+          $ref: '#/components/responses/Unreachable'
+
   /projects/{project}/breaches:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -2455,9 +2508,54 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    QueryRefused:
+      description: >-
+        QuerySyntax(position,expected,found) for a text outside the language, a bound of it or a word it does not
+        take; QueryTooLong(characters,most); UnknownView(view,views); UnknownColumn(view,column,columns);
+        WrongType(view,column,expected,position); InvalidName for a cursor that is not this text's or a project name
+        that is not one; InvalidSettings(detail) for a body that is malformed JSON, no object, holds a member other
+        than `text` and `after`, holds a `text` that is no non-empty string or an `after` that is neither a string
+        nor null, or is larger than 65536 bytes (room for a text of 4000 code points escaped as surrogate pairs and a
+        cursor), with the fixed detail `The query request is invalid.` in the problem's `detail` and in
+        `parameters.detail`. `expected` is a list of words and `found` the offending token, at most
+        200 characters.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            QuerySyntax:
+              value:
+                type: urn:porelo-planner:QuerySyntax
+                title: QuerySyntax
+                status: 400
+                detail: 'Syntax error at position 15: expected a view name, found end of text.'
+                parameters:
+                  position: 15
+                  expected: [a view name]
+                  found: end of text
+            InvalidSettings:
+              value:
+                type: urn:porelo-planner:InvalidSettings
+                title: InvalidSettings
+                status: 400
+                detail: The query request is invalid.
+                parameters:
+                  detail: The query request is invalid.
+            UnknownColumn:
+              value:
+                type: urn:porelo-planner:UnknownColumn
+                title: UnknownColumn
+                status: 400
+                detail: 'The view issues has no column nosuch. Its columns are: id, state.'
+                parameters:
+                  view: issues
+                  column: nosuch
+                  columns: [id, state]
     RecordUnavailable:
       description: >-
-        Busy(repository) or WorkRecordUnavailable(project,reason). The record reason says why in words: fixed
+        Busy(repository), WorkRecordUnavailable(project,reason) or ViewUnavailable(view,reason), for a view the
+        planner cannot build now, as durations when Porelo does not answer. The record reason says why in words: fixed
         words and, where a directory or file was refused, that path named relative to the home directory (~/...)
         or to the state directory ($XDG_STATE_HOME/... or %LOCALAPPDATA%\...), never as an absolute path, and
         never the record's content.
@@ -2528,7 +2626,8 @@ components:
             parameters: {}
     PageConflict:
       description: >-
-        PageChanged when the store revision differs from the cursor's revision; discard all pages and read again
+        PageChanged when the store revision (and, for queryModel, the work record's generation) differs from the
+        cursor's; discard all pages and read again
         from the start. ItemsDirectoryRefused retains the directory refusal described by ItemsDirectoryRefused
         when the local store cannot be read.
       content:
@@ -6782,10 +6881,38 @@ components:
               type: string
               description: >-
                 The line of the part that holds the fault, at most its first 200 characters; empty for LENGTH and
-                SECTIONS.
+                SECTIONS. For a QuerySyntax refusal, the offending token.
             key:
               type: string
               description: The key of a new issue of a board change a KeyRefused or NoSuchKey refusal names.
+            position:
+              type: integer
+              description: Where in the text a QuerySyntax or WrongType refusal stands, counted from 1 in characters.
+            expected:
+              type: array
+              description: What a QuerySyntax refusal expected, or the type a WrongType refusal names, as words.
+              items:
+                type: string
+            view:
+              type: string
+              description: The view an UnknownView, UnknownColumn, WrongType or ViewUnavailable refusal names, at most 200 characters.
+            views:
+              type: array
+              items:
+                type: string
+            column:
+              type: string
+              description: The column an UnknownColumn or WrongType refusal names, at most 200 characters.
+            columns:
+              type: array
+              items:
+                type: string
+            characters:
+              type: integer
+              description: How many characters a QueryTooLong text has.
+            most:
+              type: integer
+              description: How many characters a text may have.
     Outline:
       description: The board in short, as getOutline answers it.
       type: object
@@ -6912,6 +7039,66 @@ components:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           description: The first thing to repair, given only when the parts are null.
           type: string
+    QueryRequest:
+      description: A question of the planner's language and, to follow an answer's pages, the cursor; no other member is taken.
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: The question, at most 4000 characters.
+        after:
+          type: [string, 'null']
+          description: The `next` of the preceding page of this same text, or null for the first page.
+    QueryColumn:
+      description: One column of an answer.
+      type: object
+      required: [name, type, nullable]
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum: [STRING, INTEGER, DECIMAL, BOOLEAN, TIME, LIST]
+          description: A TIME cell is an ISO-8601 instant, a LIST cell an array of strings.
+        nullable:
+          type: boolean
+    QueryAnswer:
+      description: One page of an answer of the planner's language.
+      type: object
+      required: [revision, generation, view, columns, rows, total, next]
+      properties:
+        revision:
+          $ref: '#/components/schemas/Revision'
+        generation:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The work record's generation the answer was read at.
+        view:
+          type: string
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueryColumn'
+        rows:
+          type: array
+          description: >-
+            The rows of this page, each an array of cells in the order of `columns`; a cell is a string, a number, a
+            boolean, null or an array of strings.
+          items:
+            type: array
+            items: {}
+        total:
+          type: integer
+          minimum: 0
+          description: The rows of the whole answer, not of this page.
+        next:
+          description: The next page's cursor, or null when the answer is complete.
+          type: [string, 'null']
     Breaches:
       description: The breaches of the stories' rules at a revision.
       type: object

@@ -174,11 +174,36 @@ final class SerializationCheck {
         if (type == org.fuin.porelo.planner.app.answers.BoardDelta.class) {
             return boardDelta();
         }
+        if (type == org.fuin.porelo.planner.app.answers.QueryAnswer.class) {
+            return queryAnswer();
+        }
         return type == CommandOutbox.Document.class
                 ? outbox()
                 : type == WorkRecord.Document.class
                         ? workRecord()
                         : Objects.requireNonNull(fill(type, 0), type.getName());
+    }
+
+    /**
+     * A query answer whose row holds every kind of cell: a string, a long beyond an int, a double,
+     * a boolean, null and a list of strings, which the native image must bind and read back as the
+     * kind they were written as.
+     */
+    private static org.fuin.porelo.planner.app.answers.QueryAnswer queryAnswer() {
+        final org.fuin.porelo.planner.app.answers.QueryAnswer filled =
+                (org.fuin.porelo.planner.app.answers.QueryAnswer)
+                        Objects.requireNonNull(
+                                fill(org.fuin.porelo.planner.app.answers.QueryAnswer.class, 0));
+        return new org.fuin.porelo.planner.app.answers.QueryAnswer(
+                filled.revision(),
+                filled.generation(),
+                filled.view(),
+                filled.columns(),
+                List.of(
+                        java.util.Arrays.asList(
+                                "sample", 9_000_000_000L, 1.5, true, null, List.of("a", "b"))),
+                filled.total(),
+                filled.next());
     }
 
     /** A stream delta with every replacement filled and consecutive connection frames. */

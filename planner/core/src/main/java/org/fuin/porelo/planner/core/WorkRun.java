@@ -2494,14 +2494,11 @@ public final class WorkRun implements RefusedEventResave {
         }
         final Board board = store.board();
         for (final Run run : runs.values()) {
-            if (run.stopped() || run.halted()) {
-                continue;
-            }
             run.places()
                     .forEach(
                             (issue, kept) -> {
                                 final Offer bound = bound(run.offers(), kept);
-                                if (stillWaits(board, run, issue)) {
+                                if (placeWaits(board, run, issue)) {
                                     waiting.add(
                                             new Waits(
                                                     run.story(),
@@ -2513,6 +2510,19 @@ public final class WorkRun implements RefusedEventResave {
                             });
         }
         return waiting;
+    }
+
+    /**
+     * Whether an issue's work waits at the place its run keeps: the run neither stopped nor halted,
+     * and the work still waiting there as {@link #waiting()} reads it.
+     *
+     * @param board the board the issue's place is judged on
+     * @param run the run
+     * @param issue the issue
+     * @return true while the work waits at its kept place
+     */
+    public static boolean placeWaits(final Board board, final Run run, final String issue) {
+        return !run.stopped() && !run.halted() && stillWaits(board, run, issue);
     }
 
     /**

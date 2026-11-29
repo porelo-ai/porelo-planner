@@ -292,4 +292,37 @@ class VelocityTest {
     private static Call call(final @Nullable String issue, final int from, final int to) {
         return new Call(issue, T0.plusSeconds(from * 60L), T0.plusSeconds(to * 60L));
     }
+
+    // A p80 from the wrong rank would promise a size sooner than most issues of it were done.
+    @Test
+    void theEightiethPercentileIsTheNearestRankAndTheMedianIsUnchanged() {
+        assertThat(Velocity.p80(List.of(5.0))).isEqualTo(5.0);
+        assertThat(Velocity.p80(List.of(1.0, 2.0, 3.0, 4.0))).isEqualTo(4.0);
+        assertThat(Velocity.p80(List.of(1.0, 2.0, 3.0, 4.0, 5.0))).isEqualTo(4.0);
+        assertThat(Velocity.p80(List.of(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0)))
+                .isEqualTo(8.0);
+        assertThat(Velocity.median(List.of(1.0, 2.0, 3.0, 4.0))).isEqualTo(2.5);
+    }
+
+    // The grouped samples must be the ones median reads, each list sorted.
+    @Test
+    void theGroupedSamplesAreTheMediansSamplesSorted() {
+        issue("EX1", "own", "M", "Finished");
+        issue("EX2", "own", "M", "Finished");
+        final List<TaskRecord> records =
+                List.of(task("t1", "EX1", 0, 120, List.of()), task("t2", "EX2", 0, 60, List.of()));
+        final Board board =
+                new Board(
+                        new Revision("r1"),
+                        WORKFLOW,
+                        List.of(),
+                        issues,
+                        new Work(Map.of(), List.of()),
+                        org.fuin.porelo.planner.store.ProjectRepository.named(List.of("own")));
+
+        assertThat(Velocity.samples(records, board).get("own").get("M")).hasSize(2);
+        assertThat(Velocity.samples(records, board).get("own").get("M").getFirst())
+                .isCloseTo(60.0, within(1e-9));
+        assertThat(Velocity.median(records, board, "own", "M")).hasValue(90.0);
+    }
 }

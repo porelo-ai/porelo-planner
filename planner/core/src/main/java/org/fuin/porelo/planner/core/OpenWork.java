@@ -82,6 +82,9 @@ public record OpenWork(
 
         private final Set<String> holding = new HashSet<>();
 
+        /** The ids that name two issues or two stories, as {@link Board#twice} tells. */
+        private final Set<String> twice = new HashSet<>();
+
         private final Set<String> review;
 
         private final Map<String, Double> minutes;
@@ -93,7 +96,17 @@ public record OpenWork(
          */
         public Counter(final Board board) {
             this.board = board;
+            final Set<String> seenIssues = new HashSet<>();
+            final Set<String> seenStories = new HashSet<>();
+            for (final Story story : board.stories()) {
+                if (!seenStories.add(story.id())) {
+                    twice.add(story.id());
+                }
+            }
             for (final Issue issue : board.issues()) {
+                if (!seenIssues.add(issue.id())) {
+                    twice.add(issue.id());
+                }
                 byId.put(issue.id(), issue);
                 if (issue.parent() != null) {
                     children.computeIfAbsent(issue.parent(), key -> new ArrayList<>())
@@ -127,8 +140,7 @@ public record OpenWork(
          */
         public @Nullable OpenWork story(final Story story) {
             // An id on two issues tells no one issue to count.
-            if (!story.issuesWhole()
-                    || story.issues().stream().anyMatch(id -> board.twice(id).isPresent())) {
+            if (!story.issuesWhole() || story.issues().stream().anyMatch(twice::contains)) {
                 return null;
             }
             final Set<String> ids = new LinkedHashSet<>();
@@ -272,8 +284,11 @@ public record OpenWork(
     /**
      * The review state, alone or none: of the states a work rule's work ends in that are neither
      * working nor closed, the one latest in the workflow, as the window tells review too.
+     *
+     * @param board the board
+     * @return the review state, or none
      */
-    private static Set<String> reviewStates(final Board board) {
+    public static Set<String> reviewStates(final Board board) {
         final Set<String> ends = new HashSet<>();
         for (final WorkRule rule : board.work().rules().values()) {
             ends.add(rule.done());
@@ -289,7 +304,15 @@ public record OpenWork(
         return last == null ? Set.of() : Set.of(last);
     }
 
-    private static boolean leftToBuild(
+    /**
+     * Whether an issue is left to build: neither closed nor waiting for review.
+     *
+     * @param board the board
+     * @param review the review states, as {@link #reviewStates(Board)} answers
+     * @param issue the issue
+     * @return true when work on it is left
+     */
+    public static boolean leftToBuild(
             final Board board, final Set<String> review, final Issue issue) {
         return !board.workflow().closed().contains(issue.state())
                 && !review.contains(issue.state());

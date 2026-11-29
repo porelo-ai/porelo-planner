@@ -45,28 +45,65 @@ public final class Velocity {
             final Board board,
             final String repository,
             final String size) {
-        final Map<String, Double> minutes = minutes(records);
-        final List<Double> samples = new ArrayList<>();
-        for (final Issue issue : board.issues()) {
-            final Double taken = minutes.get(issue.id());
-            // A task of no length measured nothing.
-            if (taken != null
-                    && taken > 0
-                    && issue.repository().equals(repository)
-                    && size.equals(issue.size())
-                    && finished(board, issue.state())) {
-                samples.add(taken);
-            }
-        }
-        if (samples.isEmpty()) {
+        final List<Double> samples =
+                samples(records, board).getOrDefault(repository, Map.of()).get(size);
+        if (samples == null) {
             return Optional.empty();
         }
-        samples.sort(Comparator.naturalOrder());
-        final int middle = samples.size() / 2;
-        return Optional.of(
-                samples.size() % 2 == 1
-                        ? samples.get(middle)
-                        : samples.get(middle - 1) / 2 + samples.get(middle) / 2);
+        return Optional.of(median(samples));
+    }
+
+    /**
+     * Groups the minutes each finished issue took by repository and size, each list sorted.
+     *
+     * @param records Porelo's records of the project's tasks
+     * @param board the board that says each issue's repository, size and state
+     * @return the sorted samples by repository, then size, in the board's order of first sight
+     * @throws IllegalArgumentException when two records name one task
+     */
+    public static Map<String, Map<String, List<Double>>> samples(
+            final List<TaskRecord> records, final Board board) {
+        final Map<String, Double> minutes = minutes(records);
+        final Map<String, Map<String, List<Double>>> samples = new LinkedHashMap<>();
+        for (final Issue issue : board.issues()) {
+            final Double taken = minutes.get(issue.id());
+            final String size = issue.size();
+            // A task of no length measured nothing.
+            if (taken != null && taken > 0 && size != null && finished(board, issue.state())) {
+                samples.computeIfAbsent(issue.repository(), key -> new LinkedHashMap<>())
+                        .computeIfAbsent(size, key -> new ArrayList<>())
+                        .add(taken);
+            }
+        }
+        samples.values()
+                .forEach(
+                        sizes ->
+                                sizes.values()
+                                        .forEach(list -> list.sort(Comparator.naturalOrder())));
+        return samples;
+    }
+
+    /**
+     * The median of sorted samples, the mean of the two middle ones for an even count.
+     *
+     * @param sorted the samples, ascending and not empty
+     * @return the median
+     */
+    public static double median(final List<Double> sorted) {
+        final int middle = sorted.size() / 2;
+        return sorted.size() % 2 == 1
+                ? sorted.get(middle)
+                : sorted.get(middle - 1) / 2 + sorted.get(middle) / 2;
+    }
+
+    /**
+     * The 80th percentile of sorted samples by the nearest rank: the {@code ceil(0.8 * n)}-th one.
+     *
+     * @param sorted the samples, ascending and not empty
+     * @return the 80th percentile
+     */
+    public static double p80(final List<Double> sorted) {
+        return sorted.get((4 * sorted.size() + 4) / 5 - 1);
     }
 
     /** Whether a state ended the work with a result. */

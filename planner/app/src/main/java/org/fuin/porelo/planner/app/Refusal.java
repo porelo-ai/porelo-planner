@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import java.util.Map;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.query.QueryRefusal;
 import org.springframework.http.HttpStatus;
 
 /** A call the planner refuses, with the name the window shows and what it names. */
@@ -81,6 +82,16 @@ public final class Refusal extends RuntimeException {
                             HttpStatus.UNPROCESSABLE_CONTENT;
                     default -> HttpStatus.BAD_REQUEST;
                 };
+        return new Refusal(
+                refusal.name(), status, String.valueOf(refusal.getMessage()), refusal.parameters());
+    }
+
+    /** Maps a refused question to its documented HTTP status and typed parameters. */
+    public static Refusal query(final QueryRefusal refusal) {
+        final HttpStatus status =
+                refusal.name().equals("ViewUnavailable")
+                        ? HttpStatus.SERVICE_UNAVAILABLE
+                        : HttpStatus.BAD_REQUEST;
         return new Refusal(
                 refusal.name(), status, String.valueOf(refusal.getMessage()), refusal.parameters());
     }

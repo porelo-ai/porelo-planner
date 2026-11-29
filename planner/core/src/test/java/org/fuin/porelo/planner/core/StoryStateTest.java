@@ -188,6 +188,18 @@ class StoryStateTest {
     }
 
     @Test
+    void behindIdsAreTheIdsTheWarningNames() {
+        // Harm: a view naming other issues than the story's warning gives two answers to one
+        // question.
+        final List<String> states = List.of("Idea", "Implementing", "Review", "Analyzed");
+
+        assertThat(RULE.behindIds("Implementing", List.of("A1", "A2", "A3", "A4"), states))
+                .containsExactly("A1", "A4");
+        assertThat(RULE.behindIds("Review", List.of("R1", "F1"), List.of("Review", "Finished")))
+                .isEmpty();
+    }
+
+    @Test
     void anIssueCountedAsBacklogStandsBehindNoStory() {
         // Harm: a finished issue is warned about as lagging behind a story it is ahead of.
         final List<String> states = List.of("Finished", "Idea");
