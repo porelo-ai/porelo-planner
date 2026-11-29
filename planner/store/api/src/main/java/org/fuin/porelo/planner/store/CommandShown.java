@@ -15,7 +15,8 @@ public final class CommandShown {
      * Tells whether the board can show every part the command writes.
      *
      * @param command the command
-     * @return false for a reason, an estimate, a rank, text parts, labels, a comment or a create
+     * @return false for a reason, an estimate, a rank, text parts or sections, labels, a comment or
+     *     a create
      */
     public static boolean showable(final Command command) {
         return switch (command) {
@@ -28,7 +29,8 @@ public final class CommandShown {
             case Command.SetText set ->
                     set.edit().labels() == null
                             && set.edit().written().isEmpty()
-                            && set.edit().removed().isEmpty();
+                            && set.edit().removed().isEmpty()
+                            && set.edit().sections().isEmpty();
             case Command.SetBlockers set -> true;
             case Command.SetStoryIssues set -> true;
             default -> false;

@@ -325,7 +325,24 @@ public final class Edits {
                         member(part.getKey()));
             }
         }
-        return new TextEdit(edit.kind(), title, edit.written(), edit.removed(), edit.labels());
+        for (final TextEdit.Section section : edit.sections()) {
+            final String text = section.text();
+            if (text != null
+                    && (text.isBlank() || text.codePointCount(0, text.length()) > MOST_PART)) {
+                throw refused(
+                        new TextEdit.Refused(
+                                id,
+                                section.heading(),
+                                text.isBlank() ? TextEdit.Fault.BLANK_LINE : TextEdit.Fault.LENGTH,
+                                text,
+                                "A section must have 1 to "
+                                        + MOST_PART
+                                        + " characters and not be blank."),
+                        "sections");
+            }
+        }
+        return new TextEdit(
+                edit.kind(), title, edit.written(), edit.removed(), edit.labels(), edit.sections());
     }
 
     /**

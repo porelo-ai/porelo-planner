@@ -1,7 +1,9 @@
 package org.fuin.porelo.planner.store;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,92 @@ class TextEditTest {
                                         Map.of(TextEdit.Part.PLAN, "A plan."),
                                         Set.of(TextEdit.Part.PLAN)))
                 .as("a part written and removed at once")
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aStoryTakesTheFourPartsAnIssueTakesButNotFindings() {
+        // Harm: a story whose acceptance or plan cannot be rewritten, or whose findings open a part
+        // only an issue has.
+        for (final TextEdit.Part part :
+                Set.of(
+                        TextEdit.Part.PLAN,
+                        TextEdit.Part.ACCEPTANCE,
+                        TextEdit.Part.OPEN_QUESTIONS,
+                        TextEdit.Part.TO_BE_CHECKED)) {
+            assertThat(new TextEdit(TextEdit.Kind.STORY, null, Map.of(), Set.of(part)).removed())
+                    .as("the removal of %s on a story", part)
+                    .containsExactly(part);
+        }
+        assertThatThrownBy(
+                        () ->
+                                new TextEdit(
+                                        TextEdit.Kind.STORY,
+                                        null,
+                                        Map.of(TextEdit.Part.FINDINGS, "A find."),
+                                        Set.of()))
+                .as("an issue's findings in a story's edit")
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aSectionNeedsAHeadingOfOneBoundedLineAndIsNamedOnce() {
+        // Harm: a heading that opens another section, breaks a line or is named twice.
+        for (final String heading :
+                List.of(
+                        "",
+                        " Why",
+                        "Why ",
+                        "A # B",
+                        "A\nB",
+                        "A\u0007B",
+                        "A\u2028B",
+                        "A\u2029B",
+                        "x".repeat(121))) {
+            assertThatThrownBy(() -> new TextEdit.Section(heading, null))
+                    .as("the heading %s", heading.length())
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(new TextEdit.Section("x".repeat(120), "Text.").heading()).hasSize(120);
+        assertThatThrownBy(
+                        () ->
+                                new TextEdit(
+                                        TextEdit.Kind.STORY,
+                                        null,
+                                        Map.of(),
+                                        Set.of(),
+                                        null,
+                                        List.of(
+                                                new TextEdit.Section("Why", null),
+                                                new TextEdit.Section("Why", "A."))))
+                .as("one heading named twice")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(
+                        new TextEdit(
+                                        TextEdit.Kind.STORY,
+                                        null,
+                                        Map.of(),
+                                        Set.of(),
+                                        null,
+                                        List.of(new TextEdit.Section("Why", null)))
+                                .none())
+                .as("a section is a change")
+                .isFalse();
+    }
+
+    @Test
+    void anIssueTakesNoSections() {
+        // Harm: a section of the person's own heading written into an issue's body, where the
+        // issue's parts and its stages read the same sections.
+        assertThatThrownBy(
+                        () ->
+                                new TextEdit(
+                                        TextEdit.Kind.ISSUE,
+                                        null,
+                                        Map.of(),
+                                        Set.of(),
+                                        null,
+                                        List.of(new TextEdit.Section("Why", null))))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

@@ -215,6 +215,41 @@ class HeldChangesTest {
     }
 
     @Test
+    void aStorysSectionsAreToldByTheirHeadingInTheOrderSentAndARemovalWithoutAValue() {
+        // Harm: a held section edit told under another name, or its removal told as a rewrite.
+        final Command.SetText text =
+                new Command.SetText(
+                        "c1",
+                        "ST1",
+                        new TextEdit(
+                                TextEdit.Kind.STORY,
+                                null,
+                                Map.of(),
+                                Set.of(),
+                                null,
+                                List.of(
+                                        new TextEdit.Section("The shape", "One window."),
+                                        new TextEdit.Section("Why", null))),
+                        Basis.of(BOARD),
+                        Recheck.none());
+
+        final List<HeldChange> told = HeldChanges.of(told(text), BOARD, AT);
+
+        assertThat(told)
+                .as("each section by its heading, the removal without a saved value")
+                .containsExactly(
+                        change("ST1", "section:The shape", null, null, null, "One window."),
+                        change("ST1", "section:Why", null, null, null, null));
+        assertThat(told)
+                .extracting(HeldChange::field)
+                .allSatisfy(
+                        field ->
+                                assertThat(field)
+                                        .as("the pattern the description gives the field")
+                                        .matches(ApiMatchesDescriptionTest.HELD_FIELD));
+    }
+
+    @Test
     void aListIsJoinedAndACommentChangesNoField() {
         // Harm: a blocker list told unreadably, or a comment told as a field it never changes.
         final Command.SetBlockers blockers =

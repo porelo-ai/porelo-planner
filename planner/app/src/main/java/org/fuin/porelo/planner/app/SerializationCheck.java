@@ -476,6 +476,31 @@ final class SerializationCheck {
                                     : CommandOutbox.State.REFUSED,
                             new CommandOutbox.Why(kind, "AA1", "")));
         }
+        // A text edit with sections as the outbox keeps them: by heading in the parts, in order.
+        final Map<String, String> sections = new java.util.LinkedHashMap<>();
+        sections.put(CommandOutbox.SECTION + "The shape", "One window.");
+        sections.put(CommandOutbox.SECTION + "Why", "");
+        entries.add(
+                entry(
+                        entries.size(),
+                        new CommandOutbox.Changes(
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of("kind", "STORY"),
+                                sections,
+                                List.of(),
+                                List.of(),
+                                false,
+                                List.of(),
+                                List.of(),
+                                "",
+                                List.of()),
+                        CommandOutbox.State.QUEUED,
+                        CommandOutbox.Why.NONE));
         for (final CommandOutbox.State state :
                 List.of(
                         CommandOutbox.State.QUEUED,

@@ -8,9 +8,10 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A change of a story's or an issue's title, named parts of its text and topic labels: each part
- * named is written or removed, every other byte of the text stays as it was, and a label outside
- * the topic labels stays on the item.
+ * A change of a story's or an issue's title, named parts of its text, second-level sections under a
+ * heading of the person's own and topic labels: each part or section named is written or removed,
+ * every other byte of the text stays as it was, and a label outside the topic labels stays on the
+ * item.
  *
  * @param kind whether a story or an issue is changed
  * @param title the new title, or null to leave it
@@ -18,13 +19,61 @@ import org.jspecify.annotations.Nullable;
  * @param removed the parts to remove with their lead or heading
  * @param labels the topic labels the item carries after the change, in the order of {@link
  *     TopicLabels#NAMES}, or null to leave its labels
+ * @param sections the sections of the person's own headings to write or remove, in the order named
  */
 public record TextEdit(
         Kind kind,
         @Nullable String title,
         Map<Part, String> written,
         Set<Part> removed,
-        @Nullable List<String> labels) {
+        @Nullable List<String> labels,
+        List<Section> sections) {
+
+    /** The most characters a section's heading holds. */
+    public static final int MOST_HEADING = 120;
+
+    /**
+     * A second-level section under a heading of the person's own, written or removed by its
+     * heading.
+     *
+     * @param heading the heading's text after {@code ## }: one line of 1 to {@value #MOST_HEADING}
+     *     characters, with no control character, no {@code #} and no space at either end
+     * @param text the new text without the heading, or null to remove the section
+     */
+    public record Section(String heading, @Nullable String text) {
+
+        /**
+         * Checks the heading.
+         *
+         * @throws IllegalArgumentException for a heading outside its bounds
+         */
+        public Section {
+            if (!heading(heading)) {
+                throw new IllegalArgumentException("A section's heading is not a heading.");
+            }
+        }
+
+        /**
+         * Tells whether a text can be the heading of a section.
+         *
+         * @param heading the text
+         * @return whether it is one line of 1 to {@value TextEdit#MOST_HEADING} characters with no
+         *     control character and no {@code #}, and no space at either end
+         */
+        public static boolean heading(final String heading) {
+            final int length = heading.codePointCount(0, heading.length());
+            return length >= 1
+                    && length <= MOST_HEADING
+                    && heading.indexOf('#') < 0
+                    && heading.equals(heading.strip())
+                    && heading.codePoints()
+                            .noneMatch(
+                                    point ->
+                                            Character.isISOControl(point)
+                                                    || point == 0x2028
+                                                    || point == 0x2029);
+        }
+    }
 
     /** What a text edit changes. */
     public enum Kind {
@@ -34,45 +83,46 @@ public record TextEdit(
         ISSUE
     }
 
-    /** The named parts of a text, each of one kind of item. */
+    /** The named parts of a text, each of one or both kinds of item. */
     public enum Part {
         /** The first paragraph, which says what the issue covers. */
-        COVERS(Kind.ISSUE, false),
+        COVERS(false, Kind.ISSUE),
         /** One line on why the issue has its size. */
-        WHY_THIS_SIZE(Kind.ISSUE, true),
+        WHY_THIS_SIZE(true, Kind.ISSUE),
         /** What must be true once the issue is done. */
-        WHAT_MUST_BE_TRUE(Kind.ISSUE, false),
+        WHAT_MUST_BE_TRUE(false, Kind.ISSUE),
         /** The plan. */
-        PLAN(Kind.ISSUE, true),
+        PLAN(true, Kind.ISSUE, Kind.STORY),
         /** How the issue is judged done. */
-        ACCEPTANCE(Kind.ISSUE, true),
+        ACCEPTANCE(true, Kind.ISSUE, Kind.STORY),
         /** What a person must decide. */
-        OPEN_QUESTIONS(Kind.ISSUE, true),
+        OPEN_QUESTIONS(true, Kind.ISSUE, Kind.STORY),
         /** What is still to be measured, read or confirmed. */
-        TO_BE_CHECKED(Kind.ISSUE, true),
+        TO_BE_CHECKED(true, Kind.ISSUE, Kind.STORY),
         /** What a stage found. */
-        FINDINGS(Kind.ISSUE, true),
+        FINDINGS(true, Kind.ISSUE),
         /** What a user gains from the story. */
-        GAIN(Kind.STORY, true),
+        GAIN(true, Kind.STORY),
         /** How the story is tested. */
-        TEST(Kind.STORY, true);
+        TEST(true, Kind.STORY);
 
-        private final Kind of;
+        private final Set<Kind> of;
 
         private final boolean removable;
 
-        Part(final Kind of, final boolean removable) {
-            this.of = of;
+        Part(final boolean removable, final Kind first, final Kind... more) {
+            this.of = EnumSet.of(first, more);
             this.removable = removable;
         }
 
         /**
-         * Answers the kind of item the part belongs to.
+         * Answers whether the part belongs to a kind of item.
          *
-         * @return a story's or an issue's
+         * @param kind a story or an issue
+         * @return whether an edit of that kind may name the part
          */
-        public Kind of() {
-            return of;
+        public boolean isOf(final Kind kind) {
+            return of.contains(kind);
         }
 
         /**
@@ -131,21 +181,32 @@ public record TextEdit(
      * and none removed may not be.
      *
      * @throws IllegalArgumentException for a part of the other kind, written and removed at once,
-     *     or not removable, or a label outside the topic labels or named twice
+     *     or not removable, a label outside the topic labels or named twice, a section named twice,
+     *     or a section of an issue's edit
      */
     public TextEdit {
         if (labels != null) {
             labels = TopicLabels.topic(labels);
         }
+        sections = List.copyOf(sections);
+        if (kind != Kind.STORY && !sections.isEmpty()) {
+            throw new IllegalArgumentException("Only a story's text has sections of its own.");
+        }
+        final Set<String> headings = new java.util.HashSet<>();
+        for (final Section section : sections) {
+            if (!headings.add(section.heading())) {
+                throw new IllegalArgumentException("A section is named twice.");
+            }
+        }
         written = written.isEmpty() ? Map.of() : Map.copyOf(new EnumMap<>(written));
         removed = removed.isEmpty() ? Set.of() : Set.copyOf(EnumSet.copyOf(removed));
         for (final Part part : written.keySet()) {
-            if (part.of() != kind || removed.contains(part)) {
+            if (!part.isOf(kind) || removed.contains(part)) {
                 throw new IllegalArgumentException("The part " + part + " is not written here.");
             }
         }
         for (final Part part : removed) {
-            if (part.of() != kind || !part.removable()) {
+            if (!part.isOf(kind) || !part.removable()) {
                 throw new IllegalArgumentException("The part " + part + " is not removed here.");
             }
         }
@@ -164,25 +225,47 @@ public record TextEdit(
             final @Nullable String title,
             final Map<Part, String> written,
             final Set<Part> removed) {
-        this(kind, title, written, removed, null);
+        this(kind, title, written, removed, null, List.of());
+    }
+
+    /**
+     * A change of the title, named parts and labels that names no section.
+     *
+     * @param kind whether a story or an issue is changed
+     * @param title the new title, or null to leave it
+     * @param written the parts to write
+     * @param removed the parts to remove
+     * @param labels the topic labels the item carries after the change, or null to leave them
+     */
+    public TextEdit(
+            final Kind kind,
+            final @Nullable String title,
+            final Map<Part, String> written,
+            final Set<Part> removed,
+            final @Nullable List<String> labels) {
+        this(kind, title, written, removed, labels, List.of());
     }
 
     /**
      * Answers whether nothing is changed.
      *
-     * @return whether no title, no part and no labels are named
+     * @return whether no title, no part, no section and no labels are named
      */
     public boolean none() {
-        return title == null && written.isEmpty() && removed.isEmpty() && labels == null;
+        return title == null
+                && written.isEmpty()
+                && removed.isEmpty()
+                && sections.isEmpty()
+                && labels == null;
     }
 
     /**
      * Answers whether the text is changed: a title or a part is named.
      *
-     * @return whether the title or a part is named
+     * @return whether the title, a part or a section is named
      */
     public boolean text() {
-        return title != null || !written.isEmpty() || !removed.isEmpty();
+        return title != null || !written.isEmpty() || !removed.isEmpty() || !sections.isEmpty();
     }
 
     /**

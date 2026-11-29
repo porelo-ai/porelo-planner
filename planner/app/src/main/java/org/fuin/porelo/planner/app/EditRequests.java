@@ -465,6 +465,9 @@ final class EditRequests {
         known.add("title");
         known.add("seen");
         known.add("labels");
+        if (kind == TextEdit.Kind.STORY) {
+            known.add("sections");
+        }
         members(body, id, known);
         final Basis seen = seen(body, id);
         @Nullable String title = null;
@@ -494,7 +497,58 @@ final class EditRequests {
                 throw Edits.refused(id, name, "The member " + name + " must be a text or null.");
             }
         }
-        return new TextRequest(new TextEdit(kind, title, written, removed, labels(body, id)), seen);
+        return new TextRequest(
+                new TextEdit(kind, title, written, removed, labels(body, id), sections(body, id)),
+                seen);
+    }
+
+    /** The most sections of the person's own headings one text edit names. */
+    static final int MOST_SECTIONS = 50;
+
+    /**
+     * The sections of the person's own headings a story's text edit writes or removes, or none: a
+     * list of at most {@link #MOST_SECTIONS} objects with exactly a heading and a text or null,
+     * each heading named once. A refusal never repeats what was sent.
+     */
+    private static List<TextEdit.Section> sections(final JsonNode body, final String id) {
+        if (!body.has("sections")) {
+            return List.of();
+        }
+        final JsonNode value = body.get("sections");
+        if (!value.isArray() || value.size() > MOST_SECTIONS) {
+            throw Edits.refused(
+                    id,
+                    "sections",
+                    "The sections must be a list of at most " + MOST_SECTIONS + " sections.");
+        }
+        final List<TextEdit.Section> sections = new ArrayList<>();
+        final Set<String> named = new java.util.HashSet<>();
+        for (final JsonNode each : value) {
+            if (!each.isObject() || each.size() != 2 || !each.has("heading") || !each.has("text")) {
+                throw Edits.refused(
+                        id, "sections", "Each section must hold exactly a heading and a text.");
+            }
+            final JsonNode heading = each.get("heading");
+            if (!heading.isString() || !TextEdit.Section.heading(heading.asString())) {
+                throw Edits.refused(
+                        id,
+                        "sections",
+                        "A heading must be one line of 1 to "
+                                + TextEdit.MOST_HEADING
+                                + " characters without control characters or #.");
+            }
+            final JsonNode text = each.get("text");
+            if (!text.isNull() && !text.isString()) {
+                throw Edits.refused(id, "sections", "A section's text must be a text or null.");
+            }
+            if (!named.add(heading.asString())) {
+                throw Edits.refused(id, "sections", "A section is named twice.");
+            }
+            sections.add(
+                    new TextEdit.Section(
+                            heading.asString(), text.isNull() ? null : text.asString()));
+        }
+        return List.copyOf(sections);
     }
 
     /**
@@ -535,7 +589,7 @@ final class EditRequests {
     private static Map<String, TextEdit.Part> parts(final TextEdit.Kind kind) {
         final Map<String, TextEdit.Part> parts = new java.util.LinkedHashMap<>();
         for (final TextEdit.Part part : TextEdit.Part.values()) {
-            if (part.of() == kind) {
+            if (part.isOf(kind)) {
                 parts.put(Edits.member(part), part);
             }
         }

@@ -151,7 +151,13 @@ class BodySectionsRefusalsTest {
                                         "item",
                                         held,
                                         new TextEdit(
-                                                part.of(), null, Map.of(part, text), Set.of())));
+                                                part == TextEdit.Part.GAIN
+                                                                || part == TextEdit.Part.TEST
+                                                        ? TextEdit.Kind.STORY
+                                                        : TextEdit.Kind.ISSUE,
+                                                null,
+                                                Map.of(part, text),
+                                                Set.of())));
         assertThat(refused).as("the malformed part is refused").isNotNull();
         return refused;
     }

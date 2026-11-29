@@ -207,6 +207,29 @@ class GitStoreTest {
     }
 
     @Test
+    void theGitStoreWritesNoTextAndAnswersAStorysSectionsNotOffered() {
+        // Harm: a section edit that reaches a store whose files hold no story text, or fails as a
+        // fault of the store instead of as an edit it does not offer.
+        final GitStore store = store(Runnable::run);
+
+        assertThatThrownBy(
+                        () ->
+                                store.setText(
+                                        new org.fuin.porelo.planner.store.Revision("any"),
+                                        "ST1",
+                                        new org.fuin.porelo.planner.store.TextEdit(
+                                                org.fuin.porelo.planner.store.TextEdit.Kind.STORY,
+                                                null,
+                                                java.util.Map.of(),
+                                                java.util.Set.of(),
+                                                null,
+                                                List.of(
+                                                        new org.fuin.porelo.planner.store.TextEdit
+                                                                .Section("Why", null)))))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
     void aSaveWaitsForTheProjectAsLongAsTheMachinesFactorSays() {
         // Harm: a slow machine named by the person's machines factor still refusing a save as
         // busy after the default wait for a check under way.

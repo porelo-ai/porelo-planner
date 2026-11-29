@@ -375,9 +375,18 @@ type is set, changed or cleared, so the next look sees a story made or unmade by
 
 - **Editable parts:** A story's or an issue's title and named parts are written by hand the same way. The parts an edit
   writes are an issue's line of what it covers, *Why this size*, *What must be true*, *Plan*, *Acceptance*, *Open
-  questions*, *To be checked* and *Findings*, and a story's *What a user gains* and *The test*; a part may be removed
-  with its lead or heading, but for what an issue covers and *What must be true*.
-- **Untouched parts:** *Also needs*, a person's own headings, the fields and the stage comments are never written by it.
+  questions*, *To be checked* and *Findings*, and a story's *What a user gains* and *The test*; a story's *Plan*,
+  *Acceptance*, *Open questions* and *To be checked* are written as an issue's are. A part may be removed with its lead
+  or heading, but for what an issue covers and *What must be true*.
+- **A story's own sections:** A story's second-level section under a heading of the person's own, such as *Why* or *The
+  shape*, is written by its heading: a text replaces its body up to the next heading of the first or second level, null
+  removes the heading, its body and the blank line before it, and a heading the story lacks is added after its last
+  line. Sections are applied in the order named. A heading that stands twice in the story is refused with its lines when
+  a section names it, a heading that is one of a part's or *Also needs* is refused, and a text holding a heading of the
+  first or second level is refused; nothing is written in either case.
+- **Untouched parts:** *Also needs*, the headings of the person's own that no edit names, the fields and the stage
+  comments are never written by it.
+- **Git store:** The Git store writes no text, so it answers NotOffered.
 - **What must be true:** *What must be true* is written as its lead when its text is one paragraph and as its section
   above every other section otherwise, the other form taken out.
 - **Body validation:** The new body is built from the body the board read, part by part, and written only when the body

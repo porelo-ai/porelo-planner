@@ -230,6 +230,35 @@ class ApiMatchesDescriptionTest {
 
     private static JsonNode description;
 
+    /** The pattern the description gives a held change's field, read from it. */
+    static final java.util.regex.Pattern HELD_FIELD = heldField();
+
+    private static java.util.regex.Pattern heldField() {
+        try (InputStream in =
+                ApiMatchesDescriptionTest.class.getResourceAsStream("/openapi/planner.yaml")) {
+            return java.util.regex.Pattern.compile(
+                    new ObjectMapper(new YAMLFactory())
+                            .readTree(in)
+                            .get("components")
+                            .get("schemas")
+                            .get("HeldChange")
+                            .get("properties")
+                            .get("field")
+                            .get("pattern")
+                            .asText());
+        } catch (final java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void aHeldChangeNamesAStorysSectionByItsHeadingAndNoOtherFieldWithAHash() {
+        // Harm: a held section edit answered with a field its own schema refuses.
+        assertThat(HELD_FIELD.asMatchPredicate())
+                .accepts("plan", "whatMustBeTrue", "section:The shape", "section:Why 2?")
+                .rejects("section:", "section:A#B", "section:A\nB", "Section:x", "1st");
+    }
+
     @BeforeAll
     static void read() throws Exception {
         try (InputStream in =
@@ -470,6 +499,9 @@ class ApiMatchesDescriptionTest {
                     members.add("title");
                     members.add("seen");
                     members.add("labels");
+                    if (schema.equals("StoryTextRequest")) {
+                        members.add("sections");
+                    }
                     final Set<String> described = new TreeSet<>();
                     schemas.get(schema)
                             .get("properties")

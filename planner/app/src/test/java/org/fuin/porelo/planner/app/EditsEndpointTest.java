@@ -745,7 +745,8 @@ class EditsEndpointTest {
                             "/issues/AB1/text", "{\"title\": \"A title\", \"gain\": \"More.\""
                         },
                         new String[] {
-                            "/stories/ST1/text", "{\"title\": \"A title\", \"plan\": \"A plan.\""
+                            "/stories/ST1/text",
+                            "{\"title\": \"A title\", \"findings\": \"A find.\""
                         },
                         new String[] {"/issues/AB1/text", "{"})) {
             send(
@@ -760,6 +761,69 @@ class EditsEndpointTest {
                     .andExpect(jsonPath("$.title").value("EditNotAllowed"));
         }
         assertThat(written).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void aStorysPartsAndSectionsOfAPersonsOwnHeadingsAreReadInTheOrderSent() throws Exception {
+        // Harm: a section dropped, reordered or taken for a part, so the story's text is rewritten
+        // differently from what the window or an agent asked.
+        send(
+                        "PUT",
+                        "/stories/ST1/text",
+                        "{\"acceptance\": null, \"toBeChecked\": null, \"plan\": \"- p\","
+                                + " \"openQuestions\": \"- q\", \"sections\": ["
+                                + "{\"heading\": \"Why\", \"text\": null},"
+                                + "{\"heading\": \"The shape\", \"text\": \"One window.\"}],"
+                                + " \"seen\": "
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isOk());
+
+        assertThat(written)
+                .as("the story's parts and sections as sent")
+                .containsExactly(
+                        new TextEdit(
+                                TextEdit.Kind.STORY,
+                                null,
+                                Map.of(
+                                        TextEdit.Part.PLAN,
+                                        "- p",
+                                        TextEdit.Part.OPEN_QUESTIONS,
+                                        "- q"),
+                                java.util.Set.of(
+                                        TextEdit.Part.ACCEPTANCE, TextEdit.Part.TO_BE_CHECKED),
+                                null,
+                                List.of(
+                                        new TextEdit.Section("Why", null),
+                                        new TextEdit.Section("The shape", "One window."))));
+    }
+
+    @Test
+    void aMalformedSectionListOrAnIssuesSectionsAreRefusedBeforeAnythingIsWritten()
+            throws Exception {
+        // Harm: a heading that is no heading, or a section named twice, written as it came.
+        for (final String call :
+                List.of(
+                        "\"sections\": {}",
+                        "\"sections\": [3]",
+                        "\"sections\": [{\"heading\": \"Why\"}]",
+                        "\"sections\": [{\"heading\": \"Why\", \"text\": 3}]",
+                        "\"sections\": [{\"heading\": \"\", \"text\": null}]",
+                        "\"sections\": [{\"heading\": \"# Why\", \"text\": null}]",
+                        "\"sections\": [{\"heading\": \"Why\\nIt\", \"text\": null}]",
+                        "\"sections\": [{\"heading\": \" Why\", \"text\": null}]",
+                        "\"sections\": [{\"heading\": \"Why\", \"text\": null, \"x\": 1}]",
+                        "\"sections\": [{\"heading\": \"Why\", \"text\": null},"
+                                + "{\"heading\": \"Why\", \"text\": \"A.\"}]")) {
+            send("PUT", "/stories/ST1/text", "{" + call + ", \"seen\": " + Seens.of(current) + "}")
+                    .andExpect(status().isUnprocessableContent())
+                    .andExpect(jsonPath("$.title").value("EditNotAllowed"))
+                    .andExpect(jsonPath("$.parameters.field").value("sections"));
+        }
+        send("PUT", "/issues/AB1/text", "{\"sections\": [], \"seen\": " + Seens.of(current) + "}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("EditNotAllowed"));
+        assertThat(written).as("nothing refused is written").isEmpty();
     }
 
     @Test
@@ -841,7 +905,9 @@ class EditsEndpointTest {
                                             id,
                                             "",
                                             new TextEdit(
-                                                    part.of(),
+                                                    story
+                                                            ? TextEdit.Kind.STORY
+                                                            : TextEdit.Kind.ISSUE,
                                                     null,
                                                     Map.of(part, "First line.\n## Unexpected"),
                                                     Set.of())));
@@ -879,6 +945,62 @@ class EditsEndpointTest {
                     .contains(heading, "heading", "## Unexpected");
         }
         assertThat(written).as("neither refused edit is saved").isEmpty();
+    }
+
+    @Test
+    void aStorysSectionRefusalsAreAnsweredEditNotAllowedWithTheHeadingAndFault() throws Exception {
+        // Harm: a repeated, reserved or injected heading that the window or an agent cannot
+        // correct, since HTTP drops the store's refusal.
+        final String twice = "Words.\n\n## Notes\n\nOne.\n\n## Notes\n\nTwo.\n";
+        final Map<String, String[]> cases = new java.util.LinkedHashMap<>();
+        // Each case: held body, heading, text as JSON, expected fault.
+        cases.put("repeated", new String[] {twice, "Notes", "\"A.\"", "SECTIONS"});
+        cases.put("reserved", new String[] {twice, "Plan", "\"A.\"", "HEADING"});
+        cases.put("setext", new String[] {"Words.\n", "Why", "\"Injected\\n---\"", "HEADING"});
+        cases.put("tag", new String[] {"Words.\n", "Why", "\"<h2>x</h2>\"", "HEADING"});
+        for (final Map.Entry<String, String[]> each : cases.entrySet()) {
+            final String[] c = each.getValue();
+            final JsonNode text = JsonMapper.builder().build().readTree(c[2]);
+            failure =
+                    catchThrowableOfType(
+                            TextEdit.Refused.class,
+                            () ->
+                                    BodySections.edited(
+                                            "ST1",
+                                            c[0],
+                                            new TextEdit(
+                                                    TextEdit.Kind.STORY,
+                                                    null,
+                                                    Map.of(),
+                                                    Set.of(),
+                                                    null,
+                                                    List.of(
+                                                            new TextEdit.Section(
+                                                                    c[1], text.asText())))));
+            assertThat(failure).as("the real parser refuses %s", each.getKey()).isNotNull();
+            final JsonNode problem =
+                    JsonMapper.builder()
+                            .build()
+                            .readTree(
+                                    send(
+                                                    "PUT",
+                                                    "/stories/ST1/text",
+                                                    "{\"sections\": [{\"heading\": \""
+                                                            + c[1]
+                                                            + "\", \"text\": "
+                                                            + c[2]
+                                                            + "}], \"seen\": "
+                                                            + Seens.of(current)
+                                                            + "}")
+                                            .andReturn()
+                                            .getResponse()
+                                            .getContentAsString());
+            assertThat(problem.path("status").asInt()).as(each.getKey()).isEqualTo(422);
+            assertThat(problem.path("title").asText()).isEqualTo("EditNotAllowed");
+            assertThat(problem.path("parameters").path("part").asText()).isEqualTo(c[1]);
+            assertThat(problem.path("parameters").path("fault").asText()).isEqualTo(c[3]);
+        }
+        assertThat(written).as("no refused section is saved").isEmpty();
     }
 
     @Test

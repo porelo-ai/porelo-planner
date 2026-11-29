@@ -32,7 +32,7 @@ final class IssueTextSplit implements AgentReads.Splitter {
         }
         final Map<String, String> parts = new LinkedHashMap<>();
         for (final TextEdit.Part part : TextEdit.Part.values()) {
-            if (part.of() == TextEdit.Kind.ISSUE) {
+            if (part.isOf(TextEdit.Kind.ISSUE)) {
                 sections.part(BodySections.Part.of(part))
                         .ifPresent(held -> parts.put(Edits.member(part), held));
             }

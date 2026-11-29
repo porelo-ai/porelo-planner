@@ -629,11 +629,15 @@ paths:
       x-mcp: true
       summary: Set a story's title and text
       description: >-
-        Writes the story's title and its parts What a user gains and The test, every other byte of its text as it
-        was. A member left out stays as it is; null removes the part with its lead, and the title is never removed.
-        Also needs (the story's issues, set through its issues), a person's own headings and the fields are not
-        written by this call; a member naming them is
-        refused (EditNotAllowed), and a body naming nothing is refused. The member labels sets the item's topic
+        Writes the story's title and its parts What a user gains, The test, Plan, Acceptance, Open questions and To be
+        checked, and the sections under a heading of the person's own, every other byte of its text as it was. A member
+        left out stays as it is; null removes the part with its lead or heading, and the title is never removed. The
+        member sections names each section of the person's own by its heading: a text replaces it, null removes it with
+        its heading, and a heading the story lacks is added after its last line, in the order named. Also needs (the
+        story's issues, set through its issues), the other headings of a part and the fields are not written by this
+        call; a member naming them, or a section whose heading is one of a part's, is refused (EditNotAllowed), and a
+        body naming nothing is refused. A heading that stands twice in the story is refused when a section names it,
+        with its lines, and nothing is written. The Git store writes no text (NotOffered). The member labels sets the item's topic
         labels (TopicLabels): a label outside them that the item carries stays, and a name outside them is refused
         (LabelNotAllowed) before anything is written. The Git store sets no labels (NotOffered). On GitHub the item is
         read back after the write, since GitHub drops labels without an error for an account that may not set them;
@@ -3996,9 +4000,10 @@ components:
           description: >-
             The field by the name its item carries it under on the board (state, worker, priority, size, title,
             labels, blockedBy, issues), or for a value the board does not hold by its own name (reason,
-            estimateMinutes, rank, and a text part such as whatMustBeTrue).
+            estimateMinutes, rank, and a text part such as whatMustBeTrue). A story's section under a heading of the
+            person's own is told as `section:` and its heading, so a held edit of several sections names each one.
           type: string
-          pattern: '^[a-z][A-Za-z]{0,63}$'
+          pattern: '^([a-z][A-Za-z]{0,63}|section:[^\x00-\x1f\x7f-\x9f\u2028\u2029#]{1,120})$'
         now:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: string
@@ -4812,7 +4817,8 @@ components:
     StoryTextRequest:
       description: >-
         A story's title and parts to write, with the versions seen; its target is the story. A member left out stays
-        as it is, null removes a part, and no other member is taken.
+        as it is, null removes a part, and no other member is taken. Each of plan, acceptance, openQuestions and
+        toBeChecked is the section of that name as setIssueText writes it.
       type: object
       additionalProperties: false
       required: [seen]
@@ -4834,6 +4840,49 @@ components:
           description: The paragraph after the lead The test; one paragraph; null removes it.
           minLength: 1
           maxLength: 65536
+        plan:
+          type: [string, 'null']
+          description: The section Plan; null removes it.
+          minLength: 1
+          maxLength: 65536
+        acceptance:
+          type: [string, 'null']
+          description: The section Acceptance; null removes it.
+          minLength: 1
+          maxLength: 65536
+        openQuestions:
+          type: [string, 'null']
+          description: The section Open questions; null removes it.
+          minLength: 1
+          maxLength: 65536
+        toBeChecked:
+          type: [string, 'null']
+          description: The section To be checked; null removes it.
+          minLength: 1
+          maxLength: 65536
+        sections:
+          type: array
+          description: >-
+            The sections under a heading of the person's own, each written or removed by its heading, in this order;
+            a heading is named once.
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [heading, text]
+            properties:
+              heading:
+                type: string
+                description: >-
+                  The heading's text after the two hashes: one line without control characters or #, with no space at
+                  either end. It is none of a part's, nor Also needs.
+                minLength: 1
+                maxLength: 120
+              text:
+                type: [string, 'null']
+                description: The section's text without its heading, or null to remove the section.
+                minLength: 1
+                maxLength: 65536
         labels:
           $ref: '#/components/schemas/TopicLabels'
         seen:

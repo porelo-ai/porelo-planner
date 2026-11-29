@@ -277,6 +277,12 @@ final class CommandOutbox implements AutoCloseable {
     record CallData(String action, String label, Map<String, String> set) {}
 
     /**
+     * What a section's heading is kept after in {@link Changes#parts}, in the order the edit names
+     * them; a removed section has an empty text, which an edit never writes.
+     */
+    static final String SECTION = "section:";
+
+    /**
      * A command's changes as data; the command's kind says which members it fills, the others stay
      * empty.
      *
@@ -1465,6 +1471,10 @@ final class CommandOutbox implements AutoCloseable {
                         .forEach(each -> parts.put(each.getKey().name(), each.getValue()));
                 final List<String> removed =
                         edit.removed().stream().sorted().map(Enum::name).toList();
+                for (final TextEdit.Section section : edit.sections()) {
+                    final String text = section.text();
+                    parts.put(SECTION + section.heading(), text == null ? "" : text);
+                }
                 changes =
                         new Changes(
                                 Map.of(),
@@ -1679,8 +1689,19 @@ final class CommandOutbox implements AutoCloseable {
             }
             case "text" -> {
                 final Map<TextEdit.Part, String> written = new EnumMap<>(TextEdit.Part.class);
+                final List<TextEdit.Section> sections = new ArrayList<>();
                 changes.parts()
-                        .forEach((part, text) -> written.put(TextEdit.Part.valueOf(part), text));
+                        .forEach(
+                                (part, text) -> {
+                                    if (part.startsWith(SECTION)) {
+                                        sections.add(
+                                                new TextEdit.Section(
+                                                        part.substring(SECTION.length()),
+                                                        text.isEmpty() ? null : text));
+                                    } else {
+                                        written.put(TextEdit.Part.valueOf(part), text);
+                                    }
+                                });
                 final Set<TextEdit.Part> removed = EnumSet.noneOf(TextEdit.Part.class);
                 changes.removed().forEach(part -> removed.add(TextEdit.Part.valueOf(part)));
                 yield new Command.SetText(
@@ -1691,7 +1712,8 @@ final class CommandOutbox implements AutoCloseable {
                                 changes.values().get("title"),
                                 written,
                                 removed,
-                                changes.labelsSet() ? changes.labels() : null),
+                                changes.labelsSet() ? changes.labels() : null,
+                                sections),
                         basis,
                         recheck);
             }

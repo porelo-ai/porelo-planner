@@ -143,9 +143,16 @@ public final class BodySections {
     /** Whether each line stands in a code block, a fence that opens it or one that closes it. */
     private final boolean[] code;
 
+    /**
+     * Whether each line opens a Setext heading as GitHub reads one: the paragraph above an
+     * underline.
+     */
+    private final boolean[] setextStart;
+
     private BodySections(final List<Line> lines) {
         this.lines = List.copyOf(lines);
         this.code = code(this.lines);
+        this.setextStart = setextStarts(this.lines, this.code);
         this.eol =
                 lines.stream()
                         .map(Line::end)
@@ -193,7 +200,9 @@ public final class BodySections {
         String named = "";
         try {
             BodySections body = read(held);
-            if (!edit.written().isEmpty() || !edit.removed().isEmpty()) {
+            if (!edit.written().isEmpty()
+                    || !edit.removed().isEmpty()
+                    || !edit.sections().isEmpty()) {
                 body.unambiguous();
             }
             for (final TextEdit.Part part : TextEdit.Part.values()) {
@@ -208,6 +217,10 @@ public final class BodySections {
                     named = part.heading();
                     body = body.withEdited(Part.of(part), text);
                 }
+            }
+            for (final TextEdit.Section section : edit.sections()) {
+                named = section.heading();
+                body = body.withOwnSection(section.heading(), section.text());
             }
             return body.text();
         } catch (final ContentFault e) {
@@ -421,6 +434,61 @@ public final class BodySections {
             return withoutSection(part.label());
         }
         return checked(out);
+    }
+
+    /** The headings of the story's parts, which a section of the person's own may not take. */
+    private static final java.util.Set<String> RESERVED =
+            java.util.Set.of(
+                    WHAT_MUST_BE_TRUE_SECTION,
+                    "Why this size",
+                    "What a user gains",
+                    "The test",
+                    "Plan",
+                    "Acceptance",
+                    "Open questions",
+                    "To be checked",
+                    "Findings",
+                    IssueMapping.ALSO_NEEDS);
+
+    /**
+     * Writes or removes a section under a heading of the person's own: its text is replaced, or the
+     * section added after the body's last line; null removes it with its heading. Every other byte
+     * stays.
+     *
+     * @param heading the heading's text after {@code ## }
+     * @param text its new text, or null to remove the section
+     * @return the body with the section written or removed
+     * @throws ContentFault when the heading is one of a part's, or the text would open a section of
+     *     its own
+     * @throws IllegalArgumentException when the heading stands twice, or the body would grow longer
+     *     than GitHub takes
+     */
+    private BodySections withOwnSection(final String heading, final @Nullable String text) {
+        if (RESERVED.contains(heading)) {
+            throw new ContentFault(
+                    TextEdit.Fault.HEADING,
+                    "",
+                    "The heading is one of a part's; write the part under its own name");
+        }
+        final List<Integer> stands = new ArrayList<>();
+        for (int at = 0; at < lines.size(); at++) {
+            if (!code[at] && heading.equals(headingName(lines.get(at).text()))) {
+                stands.add(at + 1);
+            }
+        }
+        if (stands.size() > 1) {
+            throw new IllegalArgumentException(
+                    "The heading stands more than once, in lines "
+                            + stands.subList(0, stands.size() - 1).stream()
+                                    .map(String::valueOf)
+                                    .collect(java.util.stream.Collectors.joining(", "))
+                            + " and "
+                            + stands.getLast());
+        }
+        if (text == null) {
+            return withoutSection(heading);
+        }
+        return withSection(heading, content(Part.PLAN, text), lines.size());
     }
 
     /** Removes a second-level section with its heading, or answers the body when it has none. */
@@ -787,6 +855,40 @@ public final class BodySections {
                             java.util.regex.Pattern.compile("(?i)</details\\s*>"),
                             true));
 
+    /**
+     * A Setext heading's underline: one or more {@code =} or {@code -}, indented by three at most.
+     */
+    private static final java.util.regex.Pattern UNDERLINE =
+            java.util.regex.Pattern.compile("^ {0,3}(=+|-+)[ \\t]*$");
+
+    /** A line that opens a list item, a quote or a table row, which an underline does not head. */
+    private static final java.util.regex.Pattern NOT_A_PARAGRAPH =
+            java.util.regex.Pattern.compile("^ {0,3}([-*+]|[0-9]{1,9}[.)])([ \\t]|$)|^ {0,3}[>|]");
+
+    /** A raw HTML heading tag, opened. */
+    private static final java.util.regex.Pattern HEADING_TAG =
+            java.util.regex.Pattern.compile("(?i)<h[1-6](?=[\\s>/]|$)");
+
+    /** A line that opens an HTML block. */
+    private static final java.util.regex.Pattern HTML_START =
+            java.util.regex.Pattern.compile("^ {0,3}<(/?[A-Za-z]|[!?])");
+
+    /** A line that opens an HTML block closed by its own end tag, past any blank line. */
+    private static final java.util.regex.Pattern RAW_BLOCK =
+            java.util.regex.Pattern.compile("(?i)^ {0,3}<(script|style|textarea)(?=[\\s>]|$)");
+
+    /**
+     * Whether a line underlines the one above as a Setext heading: the line above is a paragraph
+     * line, not a heading, a list item, a quote, a table row or a blank line.
+     */
+    private static boolean setext(final String above, final String underline) {
+        return UNDERLINE.matcher(underline).matches()
+                && !above.isBlank()
+                && shape(above) == null
+                && !NOT_A_PARAGRAPH.matcher(above).find()
+                && !UNDERLINE.matcher(above).matches();
+    }
+
     private void unambiguous() {
         final Optional<String> repair = ambiguity();
         if (repair.isPresent()) {
@@ -928,6 +1030,8 @@ public final class BodySections {
                                 .count();
         final Fence fence = new Fence();
         String opened = "";
+        boolean htmlBlock = false;
+        @Nullable String above = null;
         for (int at = 0; at < content.size(); at++) {
             final String line = content.get(at);
             // The line as it will stand: a leading part's first one follows its lead.
@@ -939,6 +1043,44 @@ public final class BodySections {
             final boolean code = fence.inside(standing);
             if (!wasOpen && fence.open()) {
                 opened = original.get(skipped + at);
+                if (htmlBlock) {
+                    // GitHub reads the fence as HTML until the block's blank line, so the lines
+                    // it would hide from the check are headings there.
+                    throw new ContentFault(
+                            TextEdit.Fault.OPEN_BLOCK,
+                            original.get(skipped + at),
+                            "A part of the body opens a code block inside an HTML block");
+                }
+            }
+            if (code) {
+                above = null;
+            } else if (standing.isBlank()) {
+                htmlBlock = false;
+                above = null;
+            } else {
+                if (above != null && setext(above, standing)) {
+                    throw new ContentFault(
+                            TextEdit.Fault.HEADING,
+                            original.get(skipped + at),
+                            "A part of the body holds an underlined heading that would open a"
+                                    + " part of its own");
+                }
+                if (HEADING_TAG.matcher(outsideCodeSpans(standing, 0)).find()) {
+                    throw new ContentFault(
+                            TextEdit.Fault.HEADING,
+                            original.get(skipped + at),
+                            "A part of the body holds a heading tag that would open a part of its"
+                                    + " own");
+                }
+                if (RAW_BLOCK.matcher(standing).find()) {
+                    throw new ContentFault(
+                            TextEdit.Fault.OPEN_BLOCK,
+                            original.get(skipped + at),
+                            "A part of the body leaves a script, style or textarea block open"
+                                    + " or its sections unclear");
+                }
+                htmlBlock |= HTML_START.matcher(standing).find();
+                above = standing;
             }
             final Shape shape = code ? null : shape(standing);
             if (shape != null && shape.level() <= 2
@@ -1132,8 +1274,37 @@ public final class BodySections {
         return lines.size();
     }
 
+    /**
+     * The lines a Setext heading opens: the first line of the paragraph above an underline of
+     * {@code =} (level 1) or {@code -} (level 2), outside code blocks. It ends the section above it
+     * as a heading of its level does, and names no section of the skeleton.
+     */
+    private static boolean[] setextStarts(final List<Line> lines, final boolean[] code) {
+        final boolean[] starts = new boolean[lines.size()];
+        for (int at = 1; at < lines.size(); at++) {
+            if (code[at]
+                    || code[at - 1]
+                    || !setext(lines.get(at - 1).text(), lines.get(at).text())) {
+                continue;
+            }
+            int first = at - 1;
+            while (first > 0
+                    && !code[first - 1]
+                    && !lines.get(first - 1).blank()
+                    && shape(lines.get(first - 1).text()) == null
+                    && !NOT_A_PARAGRAPH.matcher(lines.get(first - 1).text()).find()) {
+                first--;
+            }
+            starts[first] = true;
+        }
+        return starts;
+    }
+
     /** Whether a line outside code blocks is a heading of the first or second level. */
     private boolean endsSection(final int at) {
+        if (setextStart[at]) {
+            return true;
+        }
         final Shape shape = code[at] ? null : shape(lines.get(at).text());
         return shape != null && shape.level() <= 2;
     }

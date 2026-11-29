@@ -1187,6 +1187,50 @@ class FieldsBoardWriterEditsTest {
     }
 
     @Test
+    void aStorysSectionsAreWrittenAndRemovedByHeadingAndAnEqualOneMakesNoCall() {
+        // Harm: a section edit that rewrites the story, or a call and a new version for a text
+        // the story holds already.
+        final String body =
+                "**What a user gains.** A gain.\r\n\r\n## Why\r\n\r\nA reason.\r\n\r\n"
+                        + "## Also needs\r\n\r\n- example-lib#3\r\n";
+        final ItemView read = text(story, "Title of " + STORY, body);
+        final GitHub github = github().holding(read);
+
+        github.writer()
+                .setText(
+                        snapshot(List.of(ONE, TWO), read, one, two, three),
+                        SHOWN,
+                        STORY,
+                        sections(
+                                new TextEdit.Section("Why", "Better."),
+                                new TextEdit.Section("Risks", "Few.")));
+
+        assertThat(github.updates)
+                .as("the section replaced and one added, every line ending as it was")
+                .containsExactly(
+                        new Update(
+                                null,
+                                body.replace("A reason.", "Better.")
+                                        + "\r\n## Risks\r\n\r\nFew.\r\n"));
+
+        final GitHub same = github().holding(read);
+        assertThat(
+                        same.writer()
+                                .setText(
+                                        snapshot(List.of(ONE, TWO), read, one, two, three),
+                                        SHOWN,
+                                        STORY,
+                                        sections(new TextEdit.Section("Why", "A reason."))))
+                .as("a section equal to the story's")
+                .isFalse();
+        assertThat(same.calls).as("no call").isEmpty();
+    }
+
+    private static TextEdit sections(final TextEdit.Section... sections) {
+        return new TextEdit(TextEdit.Kind.STORY, null, Map.of(), Set.of(), null, List.of(sections));
+    }
+
+    @Test
     void aStorysGainIsWrittenAndItsTestAndAlsoNeedsStayAsTheyWere() {
         // A story's gain written over its test or its list of issues loses what the story needs.
         final String body =

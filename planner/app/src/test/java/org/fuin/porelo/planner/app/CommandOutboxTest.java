@@ -727,6 +727,41 @@ class CommandOutboxTest {
     }
 
     @Test
+    void aStorysSectionsAreQueuedAndReadBackInTheOrderSentWithTheirRemovals() {
+        // Harm: a held section edit that comes back from the file in another order, a removal
+        // turned into a write of nothing, or sections lost with the restart.
+        final Command.SetText text =
+                new Command.SetText(
+                        "c1",
+                        "ST1",
+                        new org.fuin.porelo.planner.store.TextEdit(
+                                org.fuin.porelo.planner.store.TextEdit.Kind.STORY,
+                                null,
+                                Map.of(org.fuin.porelo.planner.store.TextEdit.Part.PLAN, "A plan."),
+                                java.util.Set.of(
+                                        org.fuin.porelo.planner.store.TextEdit.Part.ACCEPTANCE),
+                                null,
+                                List.of(
+                                        new org.fuin.porelo.planner.store.TextEdit.Section(
+                                                "The shape", "One window.\r\n\r\nTwo."),
+                                        new org.fuin.porelo.planner.store.TextEdit.Section(
+                                                "Why", null),
+                                        new org.fuin.porelo.planner.store.TextEdit.Section(
+                                                "Risks: few", "Few."))),
+                        Basis.of(BEFORE),
+                        Recheck.none());
+        final CommandOutbox outbox = outbox();
+        outbox.open(() -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", List.of(text)));
+        outbox.close();
+
+        final CommandOutbox again = outbox();
+        again.open(() -> BEFORE);
+
+        assertThat(withoutRule(again.command("c1"))).isEqualTo(withoutRule(text));
+    }
+
+    @Test
     void aTextEditWritingNoPartIsQueuedAndReadBackAsItWasQueued() {
         // Harm: a rename, or the removal of a part alone, that can never be saved at all.
         final List<Command> all =

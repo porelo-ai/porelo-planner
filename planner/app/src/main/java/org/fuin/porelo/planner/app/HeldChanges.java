@@ -116,7 +116,15 @@ final class HeldChanges {
                 if (title != null) {
                     held(id, "title", title, title(id));
                 }
-                data.parts().forEach((part, to) -> unheld(id, camel(part), to));
+                data.parts()
+                        .forEach(
+                                (part, to) ->
+                                        unheld(
+                                                id,
+                                                part.startsWith(CommandOutbox.SECTION)
+                                                        ? part
+                                                        : camel(part),
+                                                to));
                 data.removed().forEach(part -> unheld(id, camel(part), ""));
                 if (data.labelsSet()) {
                     // The write sets the topic labels alone and keeps every other label.
