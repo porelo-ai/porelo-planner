@@ -16,6 +16,12 @@ on:
         # The image a Porelo task builds in changes no build here, and a workflow-only change is the Workflow check's.
         paths-ignore: ['porelo.yml', '.github/**']
     workflow_dispatch:
+        inputs:
+            # On main only: the packages built without any test and published as a push to main publishes them.
+            publish_only:
+                description: Publish a snapshot from main without any tests
+                type: boolean
+                default: false
 
 permissions:
     contents: read
@@ -71,7 +77,10 @@ jobs:
             # Not -DskipTests: the native start test needs the executable, and the dist profile's checks need it and
             # the packages it is packed into - the C library and zlib both declare, and the version both carry.
             - name: Build, tests, the native executable, its checks and its packages
-              run: ./mvnw -B -U -s settings.xml -Pnative,dist verify -Dplanner.snapshot.run=${{ github.run_number }}
+              # A dispatch on main with publish_only builds the same packages without running a test.
+              env:
+                  SKIP_TESTS: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main') && '-DskipTests' || '' }}
+              run: ./mvnw -B -U -s settings.xml -Pnative,dist verify -Dplanner.snapshot.run=${{ github.run_number }} $SKIP_TESTS
 
             # A direct push to main never meets the pull request's check, so the push's own range is read here, by the
             # rule this commit carries, with the executable the step above built. A tag checks the commit it names. A new branch or a branch pushed over has no start
@@ -108,16 +117,17 @@ jobs:
                   if-no-files-found: error
 
             - name: Not publishing
-              if: "!(github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))"
+              if: "!(((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main')))"
               run: |
-                  echo "Not publishing. This run is '${{ github.event_name }}' on '${{ github.ref }}', and only a push to main"
-                  echo "or a tag v<version> publishes. The packages were built and checked here and are attached to this run."
+                  echo "Not publishing. This run is '${{ github.event_name }}' on '${{ github.ref }}', and only a push to main,"
+                  echo "a tag v<version> or a dispatch on main with publish_only publishes. The packages were built and"
+                  echo "checked here and are attached to this run."
 
             # A tag publishes a release, main a snapshot. A release is refused unless the tag is exactly 'v' plus the version
             # it carries, and a version is never both at once.
             - name: Which channel
               id: channel
-              if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+              if: ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
               run: |
                   set -eu
                   VERSION="$(./mvnw -B -q -s settings.xml -N help:evaluate -Dexpression=project.version -DforceStdout)"
@@ -153,7 +163,7 @@ jobs:
             - name: Publish the packages
               id: publish
               timeout-minutes: 5
-              if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+              if: ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
               env:
                   JF_URL: ${{ vars.JF_URL }}
                   JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
@@ -211,7 +221,7 @@ jobs:
             # leaving a pipe early would fail curl under pipefail on a large index.
             - name: The packages are indexed, not merely stored
               timeout-minutes: 12
-              if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+              if: ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
               env:
                   JF_URL: ${{ vars.JF_URL }}
                   CHANNEL: ${{ steps.channel.outputs.channel }}
@@ -278,7 +288,7 @@ jobs:
             # its digest is the built file's.
             - name: The executable is published
               timeout-minutes: 3
-              if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+              if: ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
               env:
                   JF_URL: ${{ vars.JF_URL }}
                   VERSION: ${{ steps.publish.outputs.files }}
@@ -324,7 +334,8 @@ jobs:
 
     # The executable for Windows, from the same commit: built and tested on GitHub's Windows runner, packed as a ZIP and
     # an MSIX that puts porelo-planner.exe on the PATH, and attested. Never on a pull request, which gets no token for
-    # the attestation; a push to main or a tag signs and installs the MSIX, a dispatch packs it to prove it.
+    # the attestation; a push to main, a tag or a dispatch on main with publish_only signs and installs the MSIX, any
+    # other dispatch packs it to prove it.
     windows:
         name: Windows
         if: github.event_name != 'pull_request'
@@ -423,9 +434,12 @@ jobs:
             - name: Build, tests, the native executable, its checks and the ZIP
               timeout-minutes: 40
               shell: bash
+              # A dispatch on main with publish_only builds the same packages without running a test.
+              env:
+                  SKIP_TESTS: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main') && '-DskipTests' || '' }}
               run: |
                   ./mvnw -B -U -s settings.xml -Pnative,windows verify -Dplanner.snapshot.run=${{ github.run_number }} \
-                      -Dspotless.check.skip=true
+                      -Dspotless.check.skip=true $SKIP_TESTS
 
             # The window's packing script and install check, which serve any package of Porelo's signer: taken from the
             # window's repository by commit, never kept here as a copy. Pinned to porelo-frontend's main at
@@ -444,9 +458,9 @@ jobs:
               timeout-minutes: 10
               shell: pwsh
               env:
-                  PORELO_SIGNING_REQUIRED: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
-                  WINDOWS_SIGNING_PFX: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.WINDOWS_SIGNING_PFX || '' }}
-                  WINDOWS_SIGNING_PFX_PASSWORD: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.WINDOWS_SIGNING_PFX_PASSWORD || '' }}
+                  PORELO_SIGNING_REQUIRED: ${{ ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main')) }}
+                  WINDOWS_SIGNING_PFX: ${{ ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main')) && secrets.WINDOWS_SIGNING_PFX || '' }}
+                  WINDOWS_SIGNING_PFX_PASSWORD: ${{ ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main')) && secrets.WINDOWS_SIGNING_PFX_PASSWORD || '' }}
               run: |
                   $zip = @(Get-ChildItem planner/app/target/windows/porelo-planner-*-windows-x64.zip)
                   if ($zip.Count -ne 1) { throw "Asked for one ZIP; got $($zip.Count)" }
@@ -461,7 +475,7 @@ jobs:
             # this build's version and commit. The planner's own directory and the log directory it shares with the
             # window must not be there before, and are taken out after.
             - name: Install the MSIX and start the planner through the PATH
-              if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+              if: ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
               timeout-minutes: 10
               shell: pwsh
               env:
@@ -480,7 +494,7 @@ jobs:
 
             - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
               id: attest
-              if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+              if: ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
               with:
                   subject-path: |
                       planner/app/target/windows/*.zip
@@ -489,7 +503,7 @@ jobs:
             # The Sigstore bundle beside the packages, one for both, so they can be checked from Artifactory alone:
             # `gh attestation verify <file> --bundle <name>.sigstore.json --repo porelo-ai/porelo-planner`.
             - name: Keep the attestation beside the packages
-              if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+              if: ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
               shell: pwsh
               env:
                   BUNDLE: ${{ steps.attest.outputs.bundle-path }}
@@ -521,7 +535,7 @@ jobs:
         name: Publish the Windows packages
         needs: [build, windows]
         if: >-
-            github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+            ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
             && needs.build.result == 'success' && needs.windows.result == 'success'
         runs-on: ubuntu-24.04
         timeout-minutes: 20
