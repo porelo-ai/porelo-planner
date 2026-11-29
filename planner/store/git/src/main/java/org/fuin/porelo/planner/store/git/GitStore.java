@@ -2187,6 +2187,9 @@ public final class GitStore implements PlanningStore {
         final List<String> behindIds = new ArrayList<>();
         boolean dropped = false;
         boolean outside = false;
+        // An id held by two issues names no one issue: a move reads it as one left for all the
+        // board knows, so the story never stands in its own state by the no-issue-left rule.
+        boolean doubled = false;
         for (final String reference : story.issues()) {
             final int hash = reference.indexOf('#');
             final List<Issue> found = issues.getOrDefault(reference, List.of());
@@ -2198,6 +2201,9 @@ public final class GitStore implements PlanningStore {
             final String id = found.getFirst().id();
             if (!ids.contains(id)) {
                 ids.add(id);
+            }
+            if (found.size() > 1) {
+                doubled = true;
             }
             for (final Issue issue : found) {
                 if (workflow.states().contains(issue.state())) {
@@ -2234,12 +2240,24 @@ public final class GitStore implements PlanningStore {
             workflow.storyRule()
                     .flatMap(rule -> rule.behind(derived, behindIds, states))
                     .ifPresent(warnings::add);
-        } else if (given != null) {
-            // Without issues that tell a state, the state its head states stands.
+        } else if (given != null && !workflow.states().contains(given)) {
+            // A state the workflow lacks stands as stated, and is told.
             state = given;
             stored = true;
-            if (!workflow.states().contains(given)) {
-                warnings.add(Warning.stateOutsideWorkflow());
+            warnings.add(Warning.stateOutsideWorkflow());
+        } else if (given != null) {
+            // Without issues that tell a state, an open story stands in the state its head states
+            // when that comes before building and its issue list is whole, as on a GitHub board;
+            // otherwise in the first state, told when the head named another.
+            if (!dropped && !outside && !doubled && workflow.board().beforeBuilding(given)) {
+                state = given;
+                stored = true;
+            } else {
+                state = workflow.states().get(0);
+                stored = false;
+                if (!given.equals(state)) {
+                    warnings.add(Warning.noState());
+                }
             }
         } else {
             // Its issues give no state the workflow knows, and it states none; or the ones that

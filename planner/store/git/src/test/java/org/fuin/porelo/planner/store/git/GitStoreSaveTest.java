@@ -1020,12 +1020,42 @@ class GitStoreSaveTest {
 
         final Board saved = store.save(board.revision(), writes(Map.of(), Map.of("ST3", "Review")));
 
+        // The story has no issue left and Review is a working state, so the board shows the first
+        // state, told, while the head carries the state written.
         assertThat(saved.story("ST3").orElseThrow().state())
+                .as("the board shows the first state")
+                .isEqualTo("New");
+        assertThat(saved.story("ST3").orElseThrow().warnings())
+                .as("and tells it")
+                .contains(org.fuin.porelo.planner.store.Warning.noState());
+        assertThat(store.board().story("ST3").orElseThrow().state())
+                .as("as a board read again")
+                .isEqualTo("New");
+        assertThat(read(OWN, "stories/ST3-Shown.md"))
                 .as("the story's own head carries the state")
-                .isEqualTo("Review");
+                .contains("\"state\": \"Review\"");
         assertThat(read(OWN, "stories/ST3-Shown.md"))
                 .as("the example keeps its state")
                 .contains("A head reads:\n\n## Data\n\n```json\n{\n  \"state\": \"New\",");
+    }
+
+    @Test
+    void aStoryWithNoIssueLeftMovedBeforeBuildingShowsTheStateWrittenAndItsVersionChanges()
+            throws Exception {
+        // Harm: a story moved to a state before building shows another state, or keeps its version
+        // so a stale write over the new head is not refused.
+        final GitStore store = store();
+        final Board board = store.board();
+
+        final Board saved =
+                store.save(board.revision(), writes(Map.of(), Map.of("ST3", "Backlog")));
+
+        assertThat(saved.story("ST3").orElseThrow().state())
+                .as("the board shows the state written")
+                .isEqualTo("Backlog");
+        assertThat(saved.story("ST3").orElseThrow().version())
+                .as("the version covers the head's state now")
+                .isNotEqualTo(board.story("ST3").orElseThrow().version());
     }
 
     @Test
@@ -1880,12 +1910,14 @@ class GitStoreSaveTest {
                                         .replace(
                                                 "\"priority\": \"High\"",
                                                 "\"priority\": \"Highest\"")));
-        assertThat(saved.story("ST2").orElseThrow())
-                .as("the board shows both")
-                .extracting(
-                        org.fuin.porelo.planner.store.Story::state,
-                        org.fuin.porelo.planner.store.Story::priority)
-                .containsExactly("Review", "Highest");
+        // A story with no issue left shows its own state only before building, so the state
+        // written is read in the head above; the board shows the priority.
+        assertThat(saved.story("ST2").orElseThrow().state())
+                .as("the board shows the first state, the written one being a working state")
+                .isEqualTo("New");
+        assertThat(saved.story("ST2").orElseThrow().priority())
+                .as("the board shows the priority")
+                .isEqualTo("Highest");
         assertThat(log(OWN, head(OWN), "%s"))
                 .as("a move's and priority's subject")
                 .singleElement()

@@ -40,6 +40,17 @@ class GitStoreTest {
 
     private static final Workflow WORKFLOW = Workflow.read(WORKFLOW_TEXT);
 
+    /** A workflow the one story rule reads: building in Review, rejected issues left out. */
+    private static final Workflow RULED =
+            Workflow.read(
+                    "states:\n  - {name: Idea, closed: false}\n  - {name: Backlog, closed: false}\n"
+                            + "  - {name: Review, closed: false, measured: true}\n"
+                            + "  - {name: Rework, closed: false}\n"
+                            + "  - {name: Finished, closed: true}\n  - {name: Rejected, closed: true}\n"
+                            + "phases:\n  - {name: Open, states: [Idea, Backlog]}\n"
+                            + "  - {name: Build, states: [Review, Rework]}\n"
+                            + "  - {name: Done, states: [Finished, Rejected]}\n");
+
     private static final Repository OWN =
             new Repository("store", new CloneUrl("https://git.example.org/store"), null);
 
@@ -296,12 +307,22 @@ class GitStoreTest {
             final List<Issue> own,
             final List<Issue> other,
             final org.fuin.porelo.planner.store.Work work) {
+        return store(WORKFLOW, stories, own, other, work);
+    }
+
+    /** As {@link #store(List, List, List)} over the workflow given. */
+    private GitStore store(
+            final Workflow workflow,
+            final List<org.fuin.porelo.planner.store.git.stories.Story> stories,
+            final List<Issue> own,
+            final List<Issue> other,
+            final org.fuin.porelo.planner.store.Work work) {
         return new GitStore(
                 List.of(OWN, OTHER),
                 remote,
                 (repository, commit, project) ->
                         project == null
-                                ? new Part(WORKFLOW, stories, own, work)
+                                ? new Part(workflow, stories, own, work)
                                 : new Part(null, List.of(), other, null),
                 inProcess(),
                 clock,
@@ -477,6 +498,90 @@ class GitStoreTest {
                                 List.of(),
                                 true,
                                 List.of(org.fuin.porelo.planner.store.Warning.idTwice())));
+    }
+
+    @Test
+    void aStoryWithNoIssueLeftStandsInItsOwnStateOnlyBeforeBuildingAsOnGitHub() {
+        // Harm: a Git story read in a working state with no issue left, while a move of it is
+        // refused, or one shown in another state here than on a GitHub board over the same data.
+        final Board board =
+                store(
+                                List.of(
+                                        story("ST1", "Idea"),
+                                        story("ST2", "Backlog"),
+                                        story("ST3", "Rework"),
+                                        story("ST4", "Backlog", "store#ZZ9"),
+                                        story("ST5", "Finished")),
+                                List.of(),
+                                List.of())
+                        .board();
+
+        assertThat(board.stories())
+                .as("its own state before building, else the first state and told, closed stays")
+                .extracting(
+                        org.fuin.porelo.planner.store.Story::id,
+                        org.fuin.porelo.planner.store.Story::state,
+                        org.fuin.porelo.planner.store.Story::warnings)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("ST1", "Idea", List.of()),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "ST2",
+                                "Idea",
+                                List.of(org.fuin.porelo.planner.store.Warning.noState())),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "ST3",
+                                "Idea",
+                                List.of(org.fuin.porelo.planner.store.Warning.noState())),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "ST4",
+                                "Idea",
+                                List.of(
+                                        org.fuin.porelo.planner.store.Warning.issueOutsideProject(),
+                                        org.fuin.porelo.planner.store.Warning.noState())),
+                        org.assertj.core.groups.Tuple.tuple("ST5", "Finished", List.of()));
+        assertThat(board.noIssueLeft("ST1")).as("a story with no issue").isTrue();
+        assertThat(board.noIssueLeft("ST2")).as("a story with no issue").isTrue();
+    }
+
+    @Test
+    void aStoryNamingAnIssueIdHeldTwiceNeverStandsInItsOwnState() {
+        // Harm: a story whose only issue id is on the board twice, both copies rejected, is read in
+        // its head's state while a move of it is refused, since the id names no one issue.
+        final Board board =
+                store(
+                                RULED,
+                                List.of(story("ST1", "Backlog", "store#XY1")),
+                                List.of(
+                                        issue("XY1", "store", "Rejected"),
+                                        issue("XY1", "store", "Rejected")),
+                                List.of(),
+                                new org.fuin.porelo.planner.store.Work(Map.of(), List.of()))
+                        .board();
+
+        assertThat(board.story("ST1").orElseThrow().state())
+                .as("the first state, as on a GitHub board")
+                .isEqualTo("Idea");
+        assertThat(board.story("ST1").orElseThrow().warnings())
+                .as("told")
+                .contains(org.fuin.porelo.planner.store.Warning.noState());
+        assertThat(board.noIssueLeft("ST1")).as("a move reads one left").isFalse();
+    }
+
+    @Test
+    void aStoryWithOnlyRejectedIssuesStandsInItsOwnStateAndTheBoardSaysNoIssueIsLeft() {
+        // Harm: the board shows the story in the first state while a move of it is allowed from
+        // its own, or the reverse.
+        final Board board =
+                store(
+                                RULED,
+                                List.of(story("ST1", "Backlog", "store#XY1")),
+                                List.of(issue("XY1", "store", "Rejected")),
+                                List.of(),
+                                new org.fuin.porelo.planner.store.Work(Map.of(), List.of()))
+                        .board();
+
+        assertThat(board.story("ST1").orElseThrow().state()).isEqualTo("Backlog");
+        assertThat(board.noIssueLeft("ST1")).isTrue();
     }
 
     @Test
