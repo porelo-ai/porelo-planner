@@ -36,6 +36,8 @@ class ChangesRegistryTest {
 
     private final CountDownLatch slowRead = new CountDownLatch(1);
 
+    private final CountDownLatch lateHandled = new CountDownLatch(1);
+
     private final Map<String, String> remote = new ConcurrentHashMap<>();
 
     private final AtomicInteger refreshes = new AtomicInteger();
@@ -269,6 +271,66 @@ class ChangesRegistryTest {
         assertThat(registry.followedProjects()).as("nothing followed").isZero();
     }
 
+    @Test
+    void aReadOfARetiredStoreThatFailsLateLeavesNoFailureOnTheProjectGivenAnew() throws Exception {
+        // Harm: the old store's late failure shown as the read problem of the project's new store,
+        // whose own reads never failed.
+        projects.put("alpha", "late", null);
+        registry.refresh("alpha");
+        projects.put("alpha", "two", null);
+        slowRead.countDown();
+        assertThat(lateHandled.await(10, TimeUnit.SECONDS)).as("the late read handled").isTrue();
+        assertThat(registry.lastFailure("alpha")).as("a failure of the retired store").isEmpty();
+    }
+
+    @Test
+    void aProjectGivenAnewHasNoReadFailureOfTheOneBefore() throws Exception {
+        // Harm: the read problem of the old store shown on a project whose new store never failed.
+        projects.put("alpha", "late", null);
+        registry.refresh("alpha");
+        slowRead.countDown();
+        assertThat(lateHandled.await(10, TimeUnit.SECONDS)).as("the late read handled").isTrue();
+        assertThat(registry.lastFailure("alpha")).as("the failure of the store given").isPresent();
+        projects.put("alpha", "two", null);
+        assertThat(registry.lastFailure("alpha")).as("after the project is given anew").isEmpty();
+    }
+
+    @Test
+    void aLateFailureIsPutOnlyWhileItsStoreIsStillTheProjectsUnderTheRegistrysLock()
+            throws Exception {
+        // Harm: the store of a project is checked, the project is given anew and its failures are
+        // cleared, and only then the old store's failure is put, so it shows on the new project.
+        projects.put("alpha", "late", null);
+        registry.refresh("alpha");
+        final CountDownLatch held = new CountDownLatch(1);
+        final CountDownLatch free = new CountDownLatch(1);
+        final Thread holder =
+                Thread.ofVirtual()
+                        .start(
+                                () -> {
+                                    synchronized (registry) {
+                                        held.countDown();
+                                        try {
+                                            free.await(10, TimeUnit.SECONDS);
+                                        } catch (final InterruptedException e) {
+                                            Thread.currentThread().interrupt();
+                                        }
+                                    }
+                                });
+        assertThat(held.await(10, TimeUnit.SECONDS)).as("the registry's lock held").isTrue();
+
+        slowRead.countDown();
+
+        assertThat(lateHandled.await(500, TimeUnit.MILLISECONDS))
+                .as("the late failure waits for the registry's lock")
+                .isFalse();
+        assertThat(registry.lastFailure("alpha")).as("nothing put meanwhile").isEmpty();
+        free.countDown();
+        holder.join();
+        assertThat(lateHandled.await(10, TimeUnit.SECONDS)).as("the late read handled").isTrue();
+        assertThat(registry.lastFailure("alpha")).as("the failure of the store given").isPresent();
+    }
+
     private PlanningStore store(final String repository) {
         opened.incrementAndGet();
         return new PlanningStore() {
@@ -290,8 +352,15 @@ class ChangesRegistryTest {
             }
 
             @Override
+            public void reloadEnded() {
+                if (repository.equals("late")) {
+                    lateHandled.countDown();
+                }
+            }
+
+            @Override
             public boolean reloadsAlone() {
-                return repository.equals("alone");
+                return repository.equals("alone") || repository.equals("late");
             }
 
             @Override
@@ -308,6 +377,10 @@ class ChangesRegistryTest {
                 }
                 if (repository.equals("alone")) {
                     awaitSlowRead();
+                }
+                if (repository.equals("late")) {
+                    awaitSlowRead();
+                    throw new StoreException.Unreachable("porelo-store", "timed out");
                 }
                 board = boardAt(remote.getOrDefault(repository, repository));
                 return board();

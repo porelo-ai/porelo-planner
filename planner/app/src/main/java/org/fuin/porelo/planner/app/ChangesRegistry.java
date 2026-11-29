@@ -126,6 +126,31 @@ public final class ChangesRegistry implements AutoCloseable {
         return java.util.Optional.ofNullable(failures.get(project));
     }
 
+    /** Records a read's end, unless the store it read is no longer the project's own. */
+    private synchronized void readEnded(
+            final String project,
+            final PlanningStore from,
+            final @Nullable RuntimeException failure) {
+        final boolean current;
+        try {
+            current = projects.store(project) == from;
+        } catch (final Refusal gone) {
+            return;
+        }
+        if (current) {
+            readEnded(project, failure);
+        }
+    }
+
+    /** Records a poll's end, unless its project is no longer followed through those changes. */
+    private synchronized void readEnded(
+            final String project, final Changes from, final @Nullable RuntimeException failure) {
+        final Followed known = followed.get(project);
+        if (known != null && known.changes() == from) {
+            readEnded(project, failure);
+        }
+    }
+
     private void readEnded(final String project, final @Nullable RuntimeException failure) {
         if (failure == null) {
             failures.remove(project);
@@ -294,9 +319,9 @@ public final class ChangesRegistry implements AutoCloseable {
                                 store.reloadAsked();
                                 try {
                                     store.refresh();
-                                    readEnded(project, null);
+                                    readEnded(project, store, null);
                                 } catch (final RuntimeException e) {
-                                    readEnded(project, e);
+                                    readEnded(project, store, e);
                                     LOG.warn(
                                             "Refreshing project {} failed: {}",
                                             LogText.of(project),
@@ -321,9 +346,9 @@ public final class ChangesRegistry implements AutoCloseable {
                         () -> {
                             try {
                                 known.changes().poll();
-                                readEnded(project, null);
+                                readEnded(project, known.changes(), null);
                             } catch (final RuntimeException e) {
-                                readEnded(project, e);
+                                readEnded(project, known.changes(), e);
                                 LOG.warn(
                                         "Refreshing project {} failed: {}",
                                         LogText.of(project),
@@ -404,6 +429,7 @@ public final class ChangesRegistry implements AutoCloseable {
         final Followed known;
         synchronized (this) {
             known = followed.remove(project);
+            failures.remove(project);
         }
         if (known != null) {
             // Its windows reconnect and read the project from its new store, or learn it is gone.
@@ -509,9 +535,9 @@ public final class ChangesRegistry implements AutoCloseable {
     private void poll(final String project, final Changes changes) {
         try {
             changes.pollOnSchedule();
-            readEnded(project, null);
+            readEnded(project, changes, null);
         } catch (final StoreException.NoForgeAccess refused) {
-            readEnded(project, refused);
+            readEnded(project, changes, refused);
             LOG.warn(
                     "Fetching project {} was refused, its streams end: {}",
                     LogText.of(project),
@@ -519,7 +545,7 @@ public final class ChangesRegistry implements AutoCloseable {
             // Its windows open their stream again, are told the refusal and offer a token.
             end(project, changes);
         } catch (final RuntimeException e) {
-            readEnded(project, e);
+            readEnded(project, changes, e);
             // The store's words are free of secrets and local paths; the next poll tries again.
             LOG.warn(
                     "Fetching project {} failed: {}",
