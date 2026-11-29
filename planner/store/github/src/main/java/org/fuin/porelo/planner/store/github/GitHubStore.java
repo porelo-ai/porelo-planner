@@ -599,7 +599,7 @@ public final class GitHubStore implements PlanningStore {
         final Board read = wholeBesideSaves(now, true, why).board();
         if (parts.labels().kept()) {
             // A refresh is the one read after the first that checks the labels again.
-            readLabels(read.names());
+            readLabels(read.names(), false);
         }
         return served(read);
     }
@@ -2412,7 +2412,7 @@ public final class GitHubStore implements PlanningStore {
         final RepositoryLabels labels = parts.labels();
         if (labels.kept() && !labels.everRead()) {
             // The project's first read, by whichever way the board came, checks its labels once.
-            readLabels(board.names());
+            readLabels(board.names(), true);
         }
         final List<String> faults = new ArrayList<>(labels.faults(board.names()));
         faults.addAll(parts.probe().pace().faults());
@@ -2424,7 +2424,7 @@ public final class GitHubStore implements PlanningStore {
      * Reads every repository's labels anew with the person's token for GitHub alone; a read that
      * cannot be made leaves each repository a fault until the next.
      */
-    private void readLabels(final List<String> repositories) {
+    private void readLabels(final List<String> repositories, final boolean first) {
         final String token;
         try {
             token = tokens.token(config.forge());
@@ -2432,7 +2432,11 @@ public final class GitHubStore implements PlanningStore {
             parts.labels().unread(repositories, "no token for GitHub is at hand");
             return;
         }
-        parts.labels().read(token, config.project().owner(), repositories);
+        if (first) {
+            parts.labels().readFirst(token, config.project().owner(), repositories);
+        } else {
+            parts.labels().read(token, config.project().owner(), repositories);
+        }
     }
 
     @Override

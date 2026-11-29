@@ -182,6 +182,13 @@ public final class RepositoryLabels {
     private boolean read;
 
     /**
+     * Held for a whole read or correction, so two never interleave their calls and results; the
+     * calls to GitHub run under it alone, never under the monitor that every answer about the
+     * labels takes.
+     */
+    private final Object calling = new Object();
+
+    /**
      * Keeps the labels read through a forge.
      *
      * @param forge the forge's calls, or null for a store that keeps none
@@ -217,28 +224,64 @@ public final class RepositoryLabels {
      * @param owner the repositories' owner
      * @param repositories the project's repositories
      */
-    public synchronized void read(
-            final String token, final String owner, final List<String> repositories) {
+    public void read(final String token, final String owner, final List<String> repositories) {
         final Forge calls = forge;
         if (calls == null) {
             return;
         }
-        read = true;
-        kept.clear();
-        faults.clear();
+        synchronized (calling) {
+            readAll(calls, token, owner, repositories);
+        }
+    }
+
+    /**
+     * Reads every repository's labels as {@link #read} does, unless they were read once already: of
+     * several board answers that find the labels unread at once, one reads them and the others,
+     * once it ends, find them read and ask GitHub nothing.
+     *
+     * @param token the person's token
+     * @param owner the repositories' owner
+     * @param repositories the project's repositories
+     */
+    public void readFirst(final String token, final String owner, final List<String> repositories) {
+        final Forge calls = forge;
+        if (calls == null) {
+            return;
+        }
+        synchronized (calling) {
+            if (!everRead()) {
+                readAll(calls, token, owner, repositories);
+            }
+        }
+    }
+
+    private void readAll(
+            final Forge calls,
+            final String token,
+            final String owner,
+            final List<String> repositories) {
+        final Map<String, Map<String, Kept>> found = new LinkedHashMap<>();
+        final Map<String, String> failed = new LinkedHashMap<>();
         for (final String repository : repositories) {
             try {
-                kept.put(repository, labelsOf(calls, token, owner, repository));
+                found.put(repository, labelsOf(calls, token, owner, repository));
             } catch (final GitHubException e) {
-                faults.put(repository, "GitHub answered status " + e.status());
+                failed.put(repository, "GitHub answered status " + e.status());
             } catch (final TooMany e) {
-                faults.put(repository, "it has more than " + MOST_PAGES * PAGE_SIZE + " labels");
+                failed.put(repository, "it has more than " + MOST_PAGES * PAGE_SIZE + " labels");
             } catch (final RuntimeException e) {
-                faults.put(repository, "GitHub did not answer");
+                failed.put(repository, "GitHub did not answer");
                 LOG.warn(
                         "The labels of a repository could not be read: {}",
                         e.getClass().getSimpleName());
             }
+        }
+        synchronized (this) {
+            read = true;
+            kept.clear();
+            faults.clear();
+            kept.putAll(found);
+            faults.putAll(failed);
         }
     }
 
@@ -256,30 +299,39 @@ public final class RepositoryLabels {
      *     rate limit, which the store's refusals answer
      * @throws UnsupportedOperationException when no labels are kept
      */
-    public synchronized void reread(
-            final String token, final String owner, final String repository) {
+    public void reread(final String token, final String owner, final String repository) {
         final Forge calls = forge;
         if (calls == null) {
             throw new UnsupportedOperationException("no repository's labels are kept");
         }
-        kept.remove(repository);
-        try {
-            kept.put(repository, labelsOf(calls, token, owner, repository));
-            faults.remove(repository);
-        } catch (final GitHubException e) {
-            faults.put(repository, "GitHub answered status " + e.status());
-            if (refusedCall(e)) {
-                throw unread(repository, "GitHub answered status " + e.status());
+        synchronized (calling) {
+            try {
+                final Map<String, Kept> found = labelsOf(calls, token, owner, repository);
+                synchronized (this) {
+                    kept.put(repository, found);
+                    faults.remove(repository);
+                }
+            } catch (final GitHubException e) {
+                failed(repository, "GitHub answered status " + e.status());
+                if (refusedCall(e)) {
+                    throw unread(repository, "GitHub answered status " + e.status());
+                }
+                throw e;
+            } catch (final TooMany e) {
+                final String why = "it has more than " + MOST_PAGES * PAGE_SIZE + " labels";
+                failed(repository, why);
+                throw unread(repository, why);
+            } catch (final RuntimeException e) {
+                failed(repository, "GitHub did not answer");
+                throw e;
             }
-            throw e;
-        } catch (final TooMany e) {
-            final String why = "it has more than " + MOST_PAGES * PAGE_SIZE + " labels";
-            faults.put(repository, why);
-            throw unread(repository, why);
-        } catch (final RuntimeException e) {
-            faults.put(repository, "GitHub did not answer");
-            throw e;
         }
+    }
+
+    /** Drops a repository's labels kept and notes why they could not be read. */
+    private synchronized void failed(final String repository, final String why) {
+        kept.remove(repository);
+        faults.put(repository, why);
     }
 
     private static StoreException.NotSavable unread(final String repository, final String why) {
@@ -405,7 +457,7 @@ public final class RepositoryLabels {
      *     rate limit, which the store's refusals answer
      * @throws UnsupportedOperationException when no labels are kept
      */
-    public synchronized void correct(
+    public void correct(
             final String token,
             final String owner,
             final String repository,
@@ -414,8 +466,29 @@ public final class RepositoryLabels {
         if (made == null) {
             throw new UnsupportedOperationException("no repository's labels are kept");
         }
-        final Map<String, Kept> labels =
-                kept.computeIfAbsent(repository, r -> new LinkedHashMap<>());
+        synchronized (calling) {
+            final Map<String, Kept> labels;
+            synchronized (this) {
+                labels = new LinkedHashMap<>(kept.getOrDefault(repository, Map.of()));
+            }
+            try {
+                correcting(made, token, owner, repository, calls, labels);
+            } finally {
+                // The labels as the calls made so far left them, also when one was refused.
+                synchronized (this) {
+                    kept.put(repository, labels);
+                }
+            }
+        }
+    }
+
+    private static void correcting(
+            final Forge made,
+            final String token,
+            final String owner,
+            final String repository,
+            final List<RepositoryWarning.Call> calls,
+            final Map<String, Kept> labels) {
         for (final RepositoryWarning.Call call : calls) {
             final String name = call.label();
             final String key = name.toLowerCase(Locale.ROOT);
