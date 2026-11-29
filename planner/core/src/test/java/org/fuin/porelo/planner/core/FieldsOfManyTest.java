@@ -13,6 +13,7 @@ import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -154,107 +155,269 @@ class FieldsOfManyTest {
                 .as("each item answered unchanged")
                 .extracting(FieldsOfMany.Item::outcome)
                 .containsOnly(FieldsOfMany.Outcome.UNCHANGED);
-        assertThat(judged.items().getLast().raised())
-                .as("a story left as it is raises nothing")
-                .isEmpty();
+        assertThat(judged.items())
+                .as("nothing is raised")
+                .allSatisfy(item -> assertThat(item.raised()).isNull());
         assertThat(judged.steps()).as("nothing is written").isEmpty();
     }
 
     @Test
-    void aStoryGivenALowerPriorityRaisesTheIssuesTheRuleNeedsAndNamesThem() {
-        // Harm: a story saved over issues that break the stories' priority rule, or issues
-        // changed that the rule does not need changed.
+    void anIssueSetAboveItsStoryRaisesTheStoryInTheSameSaveAndNamesIt() {
+        // Harm: a story left below an issue the call raised, shown as a breach of the stories'
+        // priority rule after a save through the planner.
         final FieldsOfMany.Judged judged =
                 judge(
                         board(
-                                List.of(story("ST1", "Highest", "PL1", "PL2", "PL3", "PL4")),
-                                issue("PL1", "Highest"),
-                                issue("PL2", "High"),
-                                issue("PL3", "Medium"),
-                                issue("PL4", "Low")),
+                                List.of(story("ST1", "Medium", "PL1"), story("ST2", "Low", "PL2")),
+                                issue("PL1", "Medium"),
+                                issue("PL2", "Low")),
+                        List.of(priority("PL2", "High")),
+                        List.of());
+
+        assertThat(judged.items())
+                .as("the issue is saved and names the story raised with it")
+                .singleElement()
+                .satisfies(
+                        item -> {
+                            assertThat(item.outcome()).isEqualTo(FieldsOfMany.Outcome.SAVED);
+                            assertThat(item.raised())
+                                    .as("the stories raised")
+                                    .containsExactly("ST2");
+                        });
+        assertThat(judged.steps())
+                .as("the issue's priority, then the story raised to it, ST1 untouched")
+                .containsExactly(
+                        new FieldsOfMany.SetIssue(
+                                "PL2",
+                                new Fields(
+                                        Set.of(Fields.Field.PRIORITY), null, null, "High", null)),
+                        new FieldsOfMany.Priority("ST2", "High"));
+    }
+
+    @Test
+    void anIssueJoiningALowerStoryRaisesThatStory() {
+        // Harm: an issue moved under a story that ranks lower, which then builds it late.
+        final FieldsOfMany.Judged judged =
+                judge(
+                        board(
+                                List.of(story("ST1", "Low"), story("ST2", "High", "PL1")),
+                                issue("PL1", "High")),
+                        List.of(joining("PL1", "ST1")),
+                        List.of());
+
+        assertThat(judged.items().getFirst().raised())
+                .as("the story the issue joins is raised with it")
+                .containsExactly("ST1");
+        assertThat(judged.steps())
+                .as("the new list, then the priority of the story that took the issue")
+                .extracting(step -> step.getClass().getSimpleName())
+                .containsExactly("Members", "Priority");
+        assertThat(judged.steps().getLast()).isEqualTo(new FieldsOfMany.Priority("ST1", "High"));
+    }
+
+    @Test
+    void aStoryGivenAPriorityBelowItsOpenIssueIsRefusedNamingTheIssue() {
+        // Harm: a story saved below its issues, where the planner then reports it as broken.
+        final FieldsOfMany.Judged judged =
+                judge(
+                        board(
+                                List.of(story("ST1", "Highest", "PL1", "PL2")),
+                                issue("PL1", "High"),
+                                issue("PL2", "Low")),
                         List.of(),
                         List.of(new FieldsOfMany.StoryAsk("ST1", "Medium")));
 
         assertThat(judged.items())
-                .as("the story is saved with the issues raised with it")
                 .singleElement()
                 .satisfies(
                         item -> {
-                            assertThat(item.outcome())
-                                    .as("outcome")
-                                    .isEqualTo(FieldsOfMany.Outcome.SAVED);
-                            assertThat(item.raised())
-                                    .as("only the issues above the story's new priority")
-                                    .containsExactly("PL1", "PL2");
+                            assertThat(item.outcome()).isEqualTo(FieldsOfMany.Outcome.REFUSED);
+                            assertThat(refusalName(item)).isEqualTo("MoveNotAllowed");
+                            assertThat(item.refusal()).hasMessageContaining("PL1");
                         });
-        assertThat(judged.steps())
-                .as("the story's priority, then each raised issue's")
-                .containsExactly(
-                        new FieldsOfMany.Priority("ST1", "Medium"),
-                        new FieldsOfMany.SetIssue("PL1", medium()),
-                        new FieldsOfMany.SetIssue("PL2", medium()));
+        assertThat(judged.steps()).as("nothing is written, no issue is raised").isEmpty();
     }
 
     @Test
-    void aPriorityTheCallSendsForAnIssueIsKeptAndOneThatBreachesIsRefusedForThatIssue() {
-        // Harm: the call overwriting a priority it was told to set, or saving a breach it names.
+    void aStorySetHigherThanItsIssuesIsSavedAndRaisesNothing() {
+        // Harm: a person's higher setting overwritten or refused.
         final FieldsOfMany.Judged judged =
                 judge(
-                        board(
-                                List.of(story("ST1", "Highest", "PL1", "PL2", "PL3")),
-                                issue("PL1", "Highest"),
-                                issue("PL2", "High"),
-                                issue("PL3", "Highest")),
-                        List.of(priority("PL1", "Highest"), priority("PL2", "Low")),
-                        List.of(new FieldsOfMany.StoryAsk("ST1", "Medium")));
+                        board(List.of(story("ST1", "Low", "PL1")), issue("PL1", "Medium")),
+                        List.of(),
+                        List.of(new FieldsOfMany.StoryAsk("ST1", "Highest")));
+
+        assertThat(judged.steps()).containsExactly(new FieldsOfMany.Priority("ST1", "Highest"));
+    }
+
+    @Test
+    void aCallLoweringIssuesAndTheirStoryTogetherIsSaved() {
+        // Harm: a story that can never be lowered, since its issues are judged on the old board.
+        final FieldsOfMany.Judged judged =
+                judge(
+                        board(List.of(story("ST1", "High", "PL1")), issue("PL1", "High")),
+                        List.of(priority("PL1", "Low")),
+                        List.of(new FieldsOfMany.StoryAsk("ST1", "Low")));
 
         assertThat(judged.items())
-                .as("the breaching issue is refused, the other saved, the story saved")
-                .extracting(FieldsOfMany.Item::item, FieldsOfMany.Item::outcome)
-                .containsExactly(
-                        tuple("PL1", FieldsOfMany.Outcome.REFUSED),
-                        tuple("PL2", FieldsOfMany.Outcome.SAVED),
-                        tuple("ST1", FieldsOfMany.Outcome.SAVED));
-        assertThat(refusalName(judged.items().getFirst()))
-                .as("the refusal of the breach")
-                .isEqualTo("EditNotAllowed");
-        assertThat(judged.items().getLast().raised())
-                .as("the refused issue and the one the call does not name are raised")
-                .containsExactly("PL1", "PL3");
+                .extracting(FieldsOfMany.Item::outcome)
+                .containsOnly(FieldsOfMany.Outcome.SAVED);
         assertThat(judged.steps())
-                .as(
-                        "the story, the raised issue and the issue the call set, nothing for the"
-                                + " refused one")
                 .extracting(FieldsOfMany.Step::targets)
-                .containsExactly(Set.of("ST1"), Set.of("PL2"), Set.of("PL1"), Set.of("PL3"));
+                .containsExactly(Set.of("ST1"), Set.of("PL1"));
     }
 
     @Test
-    void aStoryLoweredBesideAHigherPriorityRefusedForItsIssueRaisesThatIssueAndNamesIt() {
-        // Harm: a story saved below an issue whose sent priority was refused, with no word of it.
+    void aStoryThatCannotBeSetRefusesTheIssueThatWouldRaiseIt() {
+        // Harm: a story saved over a hand edit it holds back, or a breach left in its place.
+        final Story held = story("ST1", "Low", "PL1").withWarnings(List.of(Warning.wrongParent()));
         final FieldsOfMany.Judged judged =
                 judge(
-                        board(List.of(story("ST1", "Medium", "PL1")), issue("PL1", "Medium")),
+                        board(List.of(held), issue("PL1", "Low")),
+                        List.of(priority("PL1", "High")),
+                        List.of());
+
+        assertThat(judged.items())
+                .singleElement()
+                .satisfies(
+                        item -> {
+                            assertThat(item.outcome()).isEqualTo(FieldsOfMany.Outcome.REFUSED);
+                            assertThat(refusalName(item)).isEqualTo("MoveNotAllowed");
+                        });
+        assertThat(judged.steps()).isEmpty();
+    }
+
+    @Test
+    void aClosedIssueRaisesNoStory() {
+        // Harm: finished work holding its story's priority up.
+        final Issue finished =
+                new Issue(
+                                "PL1",
+                                "porelo-planner",
+                                "An issue",
+                                "Finished",
+                                "S",
+                                List.of(),
+                                null,
+                                null,
+                                "")
+                        .withPriority("Low");
+        final FieldsOfMany.Judged judged =
+                judge(
+                        board(List.of(story("ST1", "Low", "PL1")), finished),
+                        List.of(priority("PL1", "Highest")),
+                        List.of());
+
+        assertThat(judged.steps())
+                .extracting(FieldsOfMany.Step::targets)
+                .containsExactly(Set.of("PL1"));
+    }
+
+    @Test
+    void aStoryPriorityTheCallSendsUnchangedBesideAnIssueAboveItIsRefusedAndTheStoryRaised() {
+        // Harm: a story answered unchanged while the same save writes it another priority.
+        final FieldsOfMany.Judged judged =
+                judge(
+                        board(List.of(story("ST1", "Low", "PL1")), issue("PL1", "Low")),
                         List.of(priority("PL1", "High")),
                         List.of(new FieldsOfMany.StoryAsk("ST1", "Low")));
 
         assertThat(judged.items())
-                .as("the sent priority is refused for the issue, the story is saved")
+                .extracting(FieldsOfMany.Item::item, FieldsOfMany.Item::outcome)
+                .containsExactly(
+                        tuple("PL1", FieldsOfMany.Outcome.SAVED),
+                        tuple("ST1", FieldsOfMany.Outcome.REFUSED));
+        assertThat(refusalName(judged.items().getLast())).isEqualTo("MoveNotAllowed");
+        assertThat(judged.items().getFirst().raised()).containsExactly("ST1");
+        assertThat(judged.steps()).contains(new FieldsOfMany.Priority("ST1", "High"));
+    }
+
+    @Test
+    void aStoryPriorityAtOrAboveTheIssuesThatTheCallRaisesStandsWithoutASecondWrite() {
+        // Harm: the story written twice, or the issue said to have raised a story the person set.
+        final FieldsOfMany.Judged judged =
+                judge(
+                        board(List.of(story("ST1", "Low", "PL1")), issue("PL1", "Low")),
+                        List.of(priority("PL1", "High")),
+                        List.of(new FieldsOfMany.StoryAsk("ST1", "Highest")));
+
+        assertThat(judged.items())
+                .extracting(FieldsOfMany.Item::outcome)
+                .containsOnly(FieldsOfMany.Outcome.SAVED);
+        assertThat(judged.items().getFirst().raised()).as("nothing raised").isNull();
+        assertThat(judged.steps())
+                .filteredOn(step -> step instanceof FieldsOfMany.Priority)
+                .containsExactly(new FieldsOfMany.Priority("ST1", "Highest"));
+    }
+
+    @Test
+    void onlyTheIssueThatReachesAboveAHeldStoryIsRefusedAndOnlyItNamesTheRaise() {
+        // Harm: an issue set at or below its story refused or told it raised the story, because
+        // another issue of the call did.
+        final Story held =
+                story("ST1", "Medium", "PL1", "PL2").withWarnings(List.of(Warning.wrongParent()));
+        final FieldsOfMany.Judged refused =
+                judge(
+                        board(List.of(held), issue("PL1", "Medium"), issue("PL2", "Medium")),
+                        List.of(priority("PL1", "High"), priority("PL2", "Low")),
+                        List.of());
+        assertThat(refused.items())
                 .extracting(FieldsOfMany.Item::item, FieldsOfMany.Item::outcome)
                 .containsExactly(
                         tuple("PL1", FieldsOfMany.Outcome.REFUSED),
-                        tuple("ST1", FieldsOfMany.Outcome.SAVED));
-        assertThat(judged.items().getLast().raised())
-                .as("the issue is raised by the rule and named")
-                .containsExactly("PL1");
-        assertThat(judged.steps())
-                .as("the story's priority, then the issue set to it")
+                        tuple("PL2", FieldsOfMany.Outcome.SAVED));
+
+        final FieldsOfMany.Judged raised =
+                judge(
+                        board(
+                                List.of(story("ST1", "Low", "PL1", "PL2", "PL3")),
+                                issue("PL1", "Low"),
+                                issue("PL2", "Low"),
+                                issue("PL3", "Low")),
+                        List.of(
+                                priority("PL1", "High"),
+                                priority("PL2", "Lowest"),
+                                priority("PL3", "Low")),
+                        List.of());
+        assertThat(raised.items())
+                .extracting(FieldsOfMany.Item::item, FieldsOfMany.Item::raised)
                 .containsExactly(
-                        new FieldsOfMany.Priority("ST1", "Low"),
-                        new FieldsOfMany.SetIssue(
-                                "PL1",
-                                new Fields(
-                                        Set.of(Fields.Field.PRIORITY), null, null, "Low", null)));
+                        tuple("PL1", List.of("ST1")), tuple("PL2", null), tuple("PL3", null));
+        assertThat(raised.items().get(2).outcome()).isEqualTo(FieldsOfMany.Outcome.UNCHANGED);
+    }
+
+    @Test
+    void anIssueSetAboveItsStoryRaisesItThoughAnotherOpenIssueAlreadyBreachesIt() {
+        // Harm: a story left below an issue the call raised because a hand edit had left it below
+        // another; a size alone still leaves it as it is.
+        final Board breached =
+                board(
+                        List.of(story("ST1", "Low", "PL1", "PL2")),
+                        issue("PL1", "High"),
+                        issue("PL2", "Low"));
+
+        assertThat(judge(breached, List.of(priority("PL2", "High")), List.of()).steps())
+                .contains(new FieldsOfMany.Priority("ST1", "High"));
+        assertThat(judge(breached, List.of(size("PL2", "M")), List.of()).steps())
+                .extracting(FieldsOfMany.Step::targets)
+                .containsExactly(Set.of("PL2"));
+    }
+
+    @Test
+    void aBreachMadeByHandIsNotRaisedByACallThatDoesNotWorsenIt() {
+        // Harm: a save of another issue rewriting a story the person left low on purpose.
+        final FieldsOfMany.Judged judged =
+                judge(
+                        board(
+                                List.of(story("ST1", "Low", "PL1", "PL2")),
+                                issue("PL1", "High"),
+                                issue("PL2", "Low")),
+                        List.of(size("PL2", "M")),
+                        List.of());
+
+        assertThat(judged.steps())
+                .extracting(FieldsOfMany.Step::targets)
+                .containsExactly(Set.of("PL2"));
     }
 
     @Test
@@ -270,8 +433,9 @@ class FieldsOfManyTest {
                         List.of(new FieldsOfMany.StoryAsk("ST1", "Low")));
 
         assertThat(judged.steps())
-                .as("no write of the story's priority stands beside the join that breaches it")
-                .noneMatch(step -> step instanceof FieldsOfMany.Priority);
+                .as("the story is raised to the joined issue, not lowered to what was asked")
+                .filteredOn(step -> step instanceof FieldsOfMany.Priority)
+                .containsExactly(new FieldsOfMany.Priority("ST1", "High"));
         assertThat(judged.items().getLast())
                 .as("the story is refused, not saved below the joined issue")
                 .satisfies(

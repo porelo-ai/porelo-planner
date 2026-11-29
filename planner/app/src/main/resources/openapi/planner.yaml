@@ -445,7 +445,8 @@ paths:
         stands answers PartlySaved, naming the repositories that hold their part; a run whose story is gone is dropped
         first, so the new story never takes it over. A StoryFromIssuesRequest makes a story over issues that stand on
         the board: each must be an open issue of the workflow and no sub-issue of another issue, and is refused
-        otherwise, each refused id named in the IdeaRefused answer. An issue another story holds leaves that story in
+        otherwise, each refused id named in the IdeaRefused answer; a story priority below the highest priority of those
+        open issues is refused the same way, as a fault on `story.priority` naming the issue. An issue another story holds leaves that story in
         the same save, as setStoryIssues moves it, and the story it leaves stays, if need be without issues, while an
         issue another story holds only under Also needs in its body is refused, since this call never changes that body;
         an issue
@@ -585,7 +586,9 @@ paths:
         takes out an issue a warning holds back; one kept in the list may be reordered. An issue a started task works,
         or one of its sub-issues, is not taken out (WorkRunning). On GitHub an issue becomes the story's sub-issue,
         and one the story's body names under Also needs keeps its place after the sub-issues and is not taken out by
-        this call. A list equal to the story's saves nothing and answers the current revision. The JSON body is at most 65536 bytes. The changes stream announces
+        this call. An issue hung in that has a higher priority than the story's raises the story to it in the same save,
+        while the issue is open and before review; a story the planner cannot set refuses the call (MoveNotAllowed). A
+        list equal to the story's saves nothing and answers the current revision. The JSON body is at most 65536 bytes. The changes stream announces
         the new board as it does after any save.
       tags: [board]
       requestBody:
@@ -971,7 +974,10 @@ paths:
         Writes the members the body names, checked against the version `seen` holds for the issue: a member left out
         stays as it is,
         and null clears a size, an estimate or a rank; a priority is never cleared, and a body naming no field is
-        refused. Values equal to the issue's save nothing and answer the current revision. The JSON body is at most 65536 bytes. The changes stream announces
+        refused. A priority above the priority of the issue's story, while the issue is open and before review, raises
+        the story to it in the same save, and the answer's versions include the story; a story the planner cannot set,
+        such as one the board holds back, refuses the issue's priority instead (MoveNotAllowed). Values equal to the
+        issue's save nothing and answer the current revision. The JSON body is at most 65536 bytes. The changes stream announces
         the new board as it does after any save.
       tags: [board]
       requestBody:
@@ -1178,7 +1184,9 @@ paths:
         move is saved:
         the head and the stories index in one commit that starts no build, in the planner's own clone, pushed after the
         answer under the person's own Git login, or nothing at all. A priority equal to the story's is saved as nothing and answers the current revision. The
-        priority touches no issue, so it may change while the story's work runs.
+        priority touches no issue, so it may change while the story's work runs. A story never stands below its open
+        issues (those not closed and not in review or later, with the issues under them): a priority below the highest
+        of their priorities is refused (MoveNotAllowed, naming the issue), and one above it is saved.
       tags: [board]
       requestBody:
         required: true
@@ -1518,8 +1526,10 @@ paths:
         most 1048576 bytes. A composed GitHub issue body over 65536 characters is refused by the store, never cut.
         The new issue's topic labels, when named, are set as an edit sets them: the Git store sets none (NotOffered,
         before anything is created), and on GitHub a label the issue read back does not carry is refused
-        (LabelsNotKept, naming the repository and the new issue, which stands without it). The changes stream
-        announces the new board as it does after any save.
+        (LabelsNotKept, naming the repository and the new issue, which stands without it). A new open issue made
+        above its story's priority, before review, raises the story in the same save to the highest priority of its
+        open issues, and the answer names it in `raised`; a story that cannot be set refuses the create instead
+        (MoveNotAllowed). The changes stream announces the new board as it does after any save.
       tags: [board]
       requestBody:
         required: true
@@ -2296,8 +2306,9 @@ paths:
         was written is REFUSED as PartlySaved, `issues` naming it and the detail the steps that stand and the refusal
         of the next. The answer names every item once, new issues first in the order sent, each with its key, its id
         when it stands and SAVED, UNCHANGED or REFUSED with the refusal; SAVED is told by whether a step of the item
-        wrote. The JSON body is at most 1048576 bytes. The changes stream announces the new board as it does after
-        any save.
+        wrote. A new open issue made above its story's priority, before review, raises the story in the same save, and
+        the new issue's item names it in `raised`. The JSON body is at most 1048576 bytes. The changes stream
+        announces the new board as it does after any save.
       tags: [board]
       requestBody:
         required: true
@@ -2341,10 +2352,12 @@ paths:
       description: >-
         Sets the priority, size or story of many issues and the priority of stories in one save, against the board as
         it stands, by the rules setIssueFields, setStoryIssues and setPriority keep; a member left out stays as it is.
-        A story's priority set also raises, in the same save, each of its issues whose priority would then break the
-        stories' priority rule, and names them in its result's `raised`; an issue sent in the same body keeps the
-        priority sent for it, and a breach that leaves is refused for that issue. An issue given a story leaves its old
-        story and joins the new one, as setStoryIssues moves it. The answer names every item once, issues first, in the
+        A story never stands below its open issues as the call leaves them: an issue given a priority above its
+        story's, or joining a story of a lower priority, raises that story in the same save, and the issue's result
+        names the stories raised in `raised`; a story that cannot be set refuses the issue instead. A story given a
+        priority below the highest of its open issues as the call leaves them is refused (MoveNotAllowed, naming the
+        issue), while a call that lowers the issues and their story together is saved. An issue given a story leaves
+        its old story and joins the new one, as setStoryIssues moves it. The answer names every item once, issues first, in the
         order sent: SAVED, UNCHANGED or REFUSED with the refusal; an item refused never stops the others. The JSON body
         is at most 65536 bytes. The changes stream announces the new board as it does after any save.
       tags: [board]
@@ -2957,7 +2970,9 @@ components:
         closed state
         (StateNotAllowed), or the move is not allowed (MoveNotAllowed): it names no item or one twice, closes a parent
         over an open sub-issue, completes a story while an issue of it stands neither in Review nor closed (its reason
-        naming each such issue with its state), the work rules have faults, the body cannot be read, or the item cannot be saved in its
+        naming each such issue with its state), a story's priority is set below the highest of its open issues
+        (naming the issue) or a story that an issue's priority would raise cannot be set, the work rules have faults,
+        the body cannot be read, or the item cannot be saved in its
         repository.
       content:
         application/problem+json:
@@ -3199,7 +3214,8 @@ components:
         label) when labels names a name outside the topic labels; label is the name got when it is a well-formed
         LabelName, the one thing sent that a refusal repeats, and empty otherwise. MoveNotAllowed (item, from, to, reason) when the store cannot write it, with the store's words, such as an
         issue a story holds only under Also needs in its body taken out, an issue that has a parent on the tracker
-        hung in, or a call the tracker refused, named by its status alone.
+        hung in, a call the tracker refused, named by its status alone, or a story that would be raised with an
+        issue's priority or a joining issue and cannot be set, with the story's words.
       content:
         application/problem+json:
           schema:
@@ -4581,8 +4597,7 @@ components:
           $ref: '#/components/schemas/Seen'
     PrioritySaved:
       description: >-
-        The board's revision after the save and the new versions of what it changed: the story and its issues,
-        since a priority raised on a story raises its issues with it.
+        The board's revision after the save and the new versions of what it changed: the story.
       type: object
       required: [revision, versions]
       properties:
@@ -4662,6 +4677,12 @@ components:
           $ref: '#/components/schemas/Revision'
         versions:
           $ref: '#/components/schemas/WrittenVersions'
+        raised:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: The stories raised with the new issue in the same save; absent when none was.
+          type: array
+          items:
+            $ref: '#/components/schemas/StoryId'
     Idea:
       description: >-
         The idea format, as a discussion's task reports it and a new story carries it: one story and an
@@ -5129,7 +5150,7 @@ components:
         One story as the board shows it. Two stories share an id only when each carries the warning IdTwice; neither
         is then worked, moved or edited, and a read of the story by that id answers NoSuchStory.
       type: object
-      required: [id, title, state, closedAt, priority, size, link, issues, work, open, warnings, version, labels]
+      required: [id, title, state, closedAt, priority, leastPriority, size, link, issues, work, open, warnings, version, labels]
       properties:
         version:
           $ref: '#/components/schemas/Version'
@@ -5151,6 +5172,12 @@ components:
             reason, or where its store keeps no such time.
         priority:
           type: string
+        leastPriority:
+          type: [string, 'null']
+          description: >-
+            The lowest priority the story may be set to: the highest priority of its open issues before review, its
+            sub-issues included, whatever the story's own priority is; a priority set below it is refused
+            (MoveNotAllowed). Null when none of those issues has a priority.
         size:
           type: [string, 'null']
           description: >-
@@ -7407,10 +7434,10 @@ components:
             - $ref: '#/components/schemas/Version'
         raised:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
-          description: For a story's priority, the issues raised with it.
+          description: For an issue, the stories raised with it in the same save.
           type: array
           items:
-            $ref: '#/components/schemas/IssueId'
+            $ref: '#/components/schemas/StoryId'
         refusal:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           allOf:

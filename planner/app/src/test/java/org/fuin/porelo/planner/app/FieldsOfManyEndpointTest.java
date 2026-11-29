@@ -48,6 +48,9 @@ class FieldsOfManyEndpointTest {
 
     private int writeCalls;
 
+    /** The write of a story's priority fails, as a store that cannot be reached would. */
+    private boolean failSaves;
+
     private int changedWrites;
 
     private Board current;
@@ -159,6 +162,9 @@ class FieldsOfManyEndpointTest {
                     @Override
                     public Board save(final Revision revision, final Writes writes) {
                         writeCalls++;
+                        if (failSaves) {
+                            throw new StoreException.Unreachable("porelo-store", "no answer");
+                        }
                         writes.priorities()
                                 .forEach(
                                         (story, priority) -> {
@@ -251,6 +257,7 @@ class FieldsOfManyEndpointTest {
                 .andExpect(
                         jsonPath("$.versions.ST2")
                                 .value(current.story("ST2").orElseThrow().version().value()))
+                .andExpect(jsonPath("$.results[0].raised[0]").value("ST2"))
                 .andExpect(
                         jsonPath("$.results[0].version")
                                 .value(current.issue("AB1").orElseThrow().version().value()));
@@ -263,43 +270,96 @@ class FieldsOfManyEndpointTest {
     }
 
     @Test
-    void aStoryGivenALowerPriorityRaisesTheIssuesTheRuleNeedsAndNamesThem() throws Exception {
-        // Harm: a story saved over issues that break the stories' priority rule, unnamed.
+    void aStoryGivenAPriorityBelowItsOpenIssuesIsRefusedAndNothingIsWritten() throws Exception {
+        // Harm: a story saved below its issues, or its issues rewritten to match it.
         setFields("{\"stories\": [{\"story\": \"ST1\", \"priority\": \"Medium\"}]}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results.length()").value(1))
                 .andExpect(jsonPath("$.results[0].item").value("ST1"))
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[0].raised.length()").value(2))
-                .andExpect(jsonPath("$.results[0].raised[0]").value("AB1"))
-                .andExpect(jsonPath("$.results[0].raised[1]").value("AB2"))
-                .andExpect(jsonPath("$.versions.ST1").exists())
-                .andExpect(jsonPath("$.versions.AB1").exists())
-                .andExpect(jsonPath("$.versions.AB2").exists());
+                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
+                .andExpect(
+                        jsonPath("$.results[0].refusal.type")
+                                .value("urn:porelo-planner:MoveNotAllowed"))
+                .andExpect(
+                        jsonPath("$.results[0].refusal.detail")
+                                .value(org.hamcrest.Matchers.containsString("AB1")));
 
-        assertThat(written)
-                .as("the story's priority and each raised issue's, and no other issue's")
-                .containsExactly(
-                        "ST1 priority Medium", "AB1 priority Medium", "AB2 priority Medium");
+        assertThat(written).as("nothing is written").isEmpty();
+        assertThat(writeCalls).as("the store is not asked").isZero();
     }
 
     @Test
-    void aStoryLoweredBesideAHigherPriorityRefusedForItsIssueRaisesThatIssueAndNamesIt()
+    void anIssueSetAboveItsStoryRaisesTheStoryInTheSameCallAndNamesIt() throws Exception {
+        // Harm: a story left below an issue the call raised.
+        setFields("{\"issues\": [{\"issue\": \"AB4\", \"priority\": \"High\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[0].raised.length()").value(1))
+                .andExpect(jsonPath("$.results[0].raised[0]").value("ST2"))
+                .andExpect(jsonPath("$.versions.ST2").exists());
+
+        assertThat(written)
+                .as("the issue's priority, then the story raised to it")
+                .containsExactly("AB4 priority High", "ST2 priority High");
+    }
+
+    @Test
+    void aStoryLoweredBesideAHigherPriorityOfItsIssueIsRefusedAndRaisedWithTheIssue()
             throws Exception {
-        // Harm: a story saved below an issue whose sent priority was refused, with no word of it.
+        // Harm: a story saved below an issue whose priority the same call set.
         setFields(
                         "{\"issues\": [{\"issue\": \"AB4\", \"priority\": \"Medium\"}],"
                                 + " \"stories\": ["
                                 + "{\"story\": \"ST2\", \"priority\": \"Lowest\"}]}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results[0].item").value("AB4"))
-                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
-                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[1].raised[0]").value("AB4"));
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[0].raised[0]").value("ST2"))
+                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"));
 
         assertThat(written)
-                .as("the story's priority, then the issue raised to it, not to what was sent")
-                .containsExactly("ST2 priority Lowest", "AB4 priority Lowest");
+                .as("the issue's priority, then the story raised to it, not lowered")
+                .containsExactly("AB4 priority Medium", "ST2 priority Medium");
+    }
+
+    @Test
+    void aRaiseThatFailsAfterTheJoinIsPartlySavedAndTheJoinIsNeverJudgedAgainAsUnchanged()
+            throws Exception {
+        // Harm: the join answered 200 UNCHANGED on a second look while the story stays below the
+        // issue that joined it.
+        failSaves = true;
+
+        setFields("{\"issues\":[{\"issue\":\"AB1\",\"story\":\"ST2\"}]}")
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.title").value("PartlySaved"));
+
+        assertThat(storyIssues.get("ST2")).as("the join stands").contains("AB1");
+        assertThat(writeCalls).as("the list, then the raise once, no judging again").isEqualTo(2);
+    }
+
+    @Test
+    void theRefusalOfALoweredStoryAndTheRaisedStoriesMatchTheContract() throws Exception {
+        // Harm: a refusal without the item, state and reason the window reads, or a raised list
+        // the schema does not take.
+        final String refused =
+                setFields("{\"stories\": [{\"story\": \"ST1\", \"priority\": \"Medium\"}]}")
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.results[0].refusal.parameters.item").value("ST1"))
+                        .andExpect(
+                                jsonPath("$.results[0].refusal.parameters.from").value("Backlog"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        ItemResultSchema.matches(refused, 0);
+
+        final String raised =
+                setFields("{\"issues\": [{\"issue\": \"AB4\", \"priority\": \"High\"}]}")
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.results[0].raised[0]").value("ST2"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        ItemResultSchema.conforms(raised, 0);
     }
 
     @Test
@@ -349,7 +409,7 @@ class FieldsOfManyEndpointTest {
                 .andExpect(jsonPath("$.revision").value("r1"))
                 .andExpect(jsonPath("$.results[0].outcome").value("UNCHANGED"))
                 .andExpect(jsonPath("$.results[1].outcome").value("UNCHANGED"))
-                .andExpect(jsonPath("$.results[1].raised.length()").value(0));
+                .andExpect(jsonPath("$.results[1].raised").doesNotExist());
 
         assertThat(writeCalls).as("the store is not asked").isZero();
     }

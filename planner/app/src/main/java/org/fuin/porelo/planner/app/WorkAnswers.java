@@ -139,6 +139,20 @@ public final class WorkAnswers {
      */
     static List<org.fuin.porelo.planner.app.answers.ItemWarning> warnings(
             final List<org.fuin.porelo.planner.store.Warning> warnings) {
+        return warnings(warnings, null);
+    }
+
+    /**
+     * Answers a story's warnings, a correction of its priority offering no choice below the least
+     * priority its open issues allow.
+     *
+     * @param warnings the store's warnings on the story
+     * @param least the lowest priority the story may be set to, or null for none
+     * @return them, in order
+     */
+    static List<org.fuin.porelo.planner.app.answers.ItemWarning> warnings(
+            final List<org.fuin.porelo.planner.store.Warning> warnings,
+            final @Nullable String least) {
         return warnings.stream()
                 .map(
                         warning ->
@@ -146,16 +160,32 @@ public final class WorkAnswers {
                                         warning.kind(),
                                         warning.text(),
                                         warning.holdsWork(),
-                                        correction(warning.correction())))
+                                        correction(warning.correction(), least)))
                 .toList();
     }
 
     private static org.fuin.porelo.planner.app.answers.@Nullable Correction correction(
-            final org.fuin.porelo.planner.store.@Nullable Correction correction) {
-        return correction == null
-                ? null
-                : new org.fuin.porelo.planner.app.answers.Correction(
-                        correction.kind(), correction.choices());
+            final org.fuin.porelo.planner.store.@Nullable Correction correction,
+            final @Nullable String least) {
+        if (correction == null) {
+            return null;
+        }
+        final java.util.OptionalInt floor = org.fuin.porelo.planner.core.StoryRules.rank(least);
+        final boolean narrow =
+                floor.isPresent()
+                        && org.fuin.porelo.planner.store.Correction.PRIORITY.equals(
+                                correction.kind());
+        return new org.fuin.porelo.planner.app.answers.Correction(
+                correction.kind(),
+                narrow
+                        ? correction.choices().stream()
+                                .filter(
+                                        choice ->
+                                                org.fuin.porelo.planner.core.StoryRules.rank(choice)
+                                                                .orElse(0)
+                                                        <= floor.getAsInt())
+                                .toList()
+                        : correction.choices());
     }
 
     /** Answers a person's order; its tasks are new, so none runs a kept task again. */

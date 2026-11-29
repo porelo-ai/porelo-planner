@@ -83,13 +83,34 @@ public final class Moves {
      * @param issueReasons the reasons kept with the issues the batch closes, by id
      * @param storyReasons the reasons kept with the stories the batch moves into a closed state, by
      *     id
+     * @param priorities each story raised because an issue the batch gives back to the work stands
+     *     above it, with its new priority, by id
      */
     public record Planned(
             Map<String, String> issues,
             Map<String, String> stories,
             List<String> moved,
             Map<String, Writes.Reason> issueReasons,
-            Map<String, Writes.Reason> storyReasons) {
+            Map<String, Writes.Reason> storyReasons,
+            Map<String, String> priorities) {
+
+        /**
+         * A plan that raises no story.
+         *
+         * @param issues each issue's new state, by id
+         * @param stories each story's new state, by id
+         * @param moved the issues moved
+         * @param issueReasons the reasons kept with the issues
+         * @param storyReasons the reasons kept with the stories
+         */
+        public Planned(
+                final Map<String, String> issues,
+                final Map<String, String> stories,
+                final List<String> moved,
+                final Map<String, Writes.Reason> issueReasons,
+                final Map<String, Writes.Reason> storyReasons) {
+            this(issues, stories, moved, issueReasons, storyReasons, Map.of());
+        }
 
         /** Copies the maps and lists and keeps their order. */
         public Planned {
@@ -98,6 +119,7 @@ public final class Moves {
             moved = List.copyOf(moved);
             issueReasons = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(issueReasons));
             storyReasons = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(storyReasons));
+            priorities = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(priorities));
         }
 
         /**
@@ -109,7 +131,8 @@ public final class Moves {
             return issues.isEmpty()
                     && stories.isEmpty()
                     && issueReasons.isEmpty()
-                    && storyReasons.isEmpty();
+                    && storyReasons.isEmpty()
+                    && priorities.isEmpty();
         }
 
         /**
@@ -118,7 +141,7 @@ public final class Moves {
          * @return the writes
          */
         public Writes writes() {
-            return new Writes(issues, stories, Map.of(), Map.of(), issueReasons, storyReasons);
+            return new Writes(issues, stories, Map.of(), priorities, issueReasons, storyReasons);
         }
     }
 
@@ -370,9 +393,33 @@ public final class Moves {
                             }
                         });
         return new Plan(
-                new Planned(issues, stories, List.copyOf(moved), reasons, storyReasons),
+                new Planned(
+                        issues,
+                        stories,
+                        List.copyOf(moved),
+                        reasons,
+                        storyReasons,
+                        raised(board, issues)),
                 states,
                 along);
+    }
+
+    /**
+     * The stories an issue given back to the work leaves below it, raised in the same save.
+     *
+     * @throws Refused {@code MoveNotAllowed} when a story to raise cannot be set
+     */
+    private static Map<String, String> raised(final Board board, final Map<String, String> issues) {
+        if (issues.isEmpty()) {
+            return Map.of();
+        }
+        final Board after = StoryRules.withStates(board, issues);
+        final Map<String, String> raised =
+                StoryRules.raisedBy(board, after, StoryRules.opened(board, after));
+        for (final Map.Entry<String, String> story : raised.entrySet()) {
+            Priorities.check(board, story.getKey(), story.getValue(), false);
+        }
+        return raised;
     }
 
     private static void checkOne(

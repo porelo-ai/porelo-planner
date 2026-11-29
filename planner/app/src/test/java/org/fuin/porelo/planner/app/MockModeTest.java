@@ -330,11 +330,29 @@ class MockModeTest {
     }
 
     @Test
-    void theMockAnswersAPriorityChangeAsNotOffered() throws Exception {
-        // The mock saves nothing; a priority answered as saved would let the window's tests pass a
-        // save that never happened.
+    void theMockSavesAStorysPriorityInMemoryAsTheGitHubStoreDoes() throws Exception {
+        // Harm: the mock board refusing a priority the window's tests set, or a raise that writes
+        // the list and then fails on the priority, leaving a half saved board.
         call(runtime, "PUT", "/projects/any", SOURCE);
         final HttpResponse<String> priority =
+                call(
+                        runtime,
+                        "PUT",
+                        "/projects/any/stories/ST294/priority",
+                        "{\"priority\": \"Highest\", \"seen\": "
+                                + seen(runtime, "/projects/any")
+                                + "}");
+        assertThat(priority.statusCode())
+                .as("the status of a priority change: %s", priority.body())
+                .isEqualTo(200);
+
+        final JsonNode story =
+                JSON.readTree(call(runtime, "GET", "/projects/any/stories/ST294", null).body());
+        assertThat(story.path("story").path("priority").asString())
+                .as("the priority the board shows after the save")
+                .isEqualTo("Highest");
+
+        final HttpResponse<String> lowered =
                 call(
                         runtime,
                         "PUT",
@@ -342,12 +360,9 @@ class MockModeTest {
                         "{\"priority\": \"Lowest\", \"seen\": "
                                 + seen(runtime, "/projects/any")
                                 + "}");
-        assertThat(priority.statusCode())
-                .as("the status of a priority change: %s", priority.body())
-                .isEqualTo(501);
-        assertThat(JSON.readTree(priority.body()).path("type").asString())
-                .as("the refusal of a priority change")
-                .isEqualTo("urn:porelo-planner:NotOffered");
+        assertThat(lowered.statusCode())
+                .as("a lower one is saved or refused for an open issue, never not offered")
+                .isIn(200, 422);
     }
 
     @Test

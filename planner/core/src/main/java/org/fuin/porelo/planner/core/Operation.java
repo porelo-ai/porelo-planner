@@ -34,7 +34,9 @@ public sealed interface Operation {
          * @return the batch
          */
         public static MoveBatch of(final List<Moves.Move> moves, final Moves.Planned planned) {
-            return new MoveBatch(moves, planned.issues().keySet(), planned.issueReasons().keySet());
+            final Set<String> carried = new java.util.LinkedHashSet<>(planned.issues().keySet());
+            carried.addAll(planned.priorities().keySet());
+            return new MoveBatch(moves, carried, planned.issueReasons().keySet());
         }
     }
 

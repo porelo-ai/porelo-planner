@@ -613,7 +613,15 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
           },
           itemBuilder: (_) => [
             for (final choice in planningPriorities)
-              PopupMenuItem(value: choice, key: Key('planning-priority-to $id $choice'), child: Text(choice)),
+              if (detail.board.priorityChoiceUnavailable(id, choice) case final below?)
+                PopupMenuItem(
+                  value: choice,
+                  key: Key('planning-priority-to $id $choice'),
+                  enabled: false,
+                  child: Tooltip(message: below, child: Text('$choice ($below)')),
+                )
+              else
+                PopupMenuItem(value: choice, key: Key('planning-priority-to $id $choice'), child: Text(choice)),
           ],
           child: Chip(
             label: Row(

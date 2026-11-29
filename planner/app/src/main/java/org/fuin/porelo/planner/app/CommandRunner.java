@@ -17,7 +17,9 @@ import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Rebasing;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Written;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
@@ -312,6 +314,10 @@ final class CommandRunner implements CommandQueue {
         }
         final Map<String, CommandOutcome.Created> created = new LinkedHashMap<>();
         final Set<String> written = new LinkedHashSet<>();
+        // The versions the writes of this run answered, by item: a command of the group is judged
+        // on one only when an earlier write of the same run answered it. A group resumed after a
+        // restart has none, so a later command keeps its own versions and fails closed.
+        final Map<String, Version> versionsLeft = new HashMap<>();
         for (int index = 0; index < left.size(); index++) {
             final Command command = left.get(index);
             final List<Command> unsent = left.subList(index, left.size());
@@ -340,7 +346,7 @@ final class CommandRunner implements CommandQueue {
                 }
                 final Written result;
                 try {
-                    result = written(command);
+                    result = written(Rebasing.of(command, versionsLeft));
                 } catch (final StoreException.Busy busy) {
                     try {
                         outbox.requeue(command.id());
@@ -384,6 +390,15 @@ final class CommandRunner implements CommandQueue {
                     case Written.Done ok -> {
                         done.add(command);
                         written.add(target);
+                        // The outbox's target is the key the command is claimed and named by (a
+                        // create's repository); the item it changes is Rebasing's target.
+                        final String changed = Rebasing.target(command);
+                        final @Nullable Version version = Rebasing.left(ok.board(), changed);
+                        if (version == null) {
+                            versionsLeft.remove(changed);
+                        } else {
+                            versionsLeft.put(changed, version);
+                        }
                         if (ok.created() != null) {
                             created.put(command.id(), ok.created());
                         }

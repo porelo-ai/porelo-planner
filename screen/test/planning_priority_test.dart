@@ -158,6 +158,105 @@ void main() {
     expect(board.actionProblem, isNotNull, reason: 'the refusal is shown');
   });
 
+  // Harm: a priority below the story's open issues offered as a choice, which the planner refuses after the person
+  // picked it, or the reason it cannot be chosen left unsaid.
+  testWidgets('a card menu offers no priority below the story\'s open issues and says why', (tester) async {
+    final board = _oneColumn();
+    final source = _Source({
+      ...board,
+      'stories': [
+        for (final story in (board['stories'] as List).cast<Map<String, dynamic>>())
+          story['id'] == 'S2' ? {...story, 'leastPriority': 'Medium'} : story,
+      ],
+    });
+    final boards = await _show(tester, source);
+
+    await tester.tap(find.byKey(const Key('planning-menu S2')));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(SubmenuButton, 'Priority'));
+    await settle(tester);
+    for (final (priority, enabled) in [('Highest', true), ('High', true), ('Low', false), ('Lowest', false)]) {
+      expect(
+        tester.widget<MenuItemButton>(find.byKey(ValueKey<String>('planning-priority S2 $priority'))).enabled,
+        enabled,
+        reason: '$priority against the least priority Medium',
+      );
+    }
+    expect(
+      find.text('Unavailable: its open issues ask for Medium or higher'),
+      findsNWidgets(2),
+      reason: 'Low and Lowest say why',
+    );
+
+    expect(await boards.selected!.setPriority('S2', 'Low'), isFalse, reason: 'the board refuses it itself');
+    expect(source.priorities, isEmpty, reason: 'nothing reached the planner');
+    expect(boards.selected!.actionProblem, 'No priority: its open issues ask for Medium or higher.');
+  });
+
+  // Harm: the story page offering a priority the planner refuses.
+  testWidgets('the story page offers no priority below the story\'s open issues', (tester) async {
+    final backend = MockPlanningSource();
+    final board = PlanningBoard(backend, 'demo');
+    final detail = PlanningDetail(board, 'ST291', null);
+    addTearDown(() async {
+      detail.dispose();
+      board.dispose();
+      await backend.end();
+    });
+    backend.leastPriorityOf('demo', 'ST291', 'High');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: detail,
+              builder: (_, _) => PlanningStoryView(
+                detail: detail,
+                onIssue: (_) {},
+                onTask: (_) {},
+                taskUnavailable: (_) => null,
+                openLink: (_) async {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+
+    await tester.tap(find.byKey(const Key('planning-priority ST291')));
+    await settle(tester);
+    expect(
+      tester.widget<PopupMenuItem<String>>(find.byKey(const Key('planning-priority-to ST291 Highest'))).enabled,
+      isTrue,
+    );
+    expect(
+      tester.widget<PopupMenuItem<String>>(find.byKey(const Key('planning-priority-to ST291 High'))).enabled,
+      isTrue,
+    );
+    expect(
+      tester.widget<PopupMenuItem<String>>(find.byKey(const Key('planning-priority-to ST291 Medium'))).enabled,
+      isFalse,
+      reason: 'below High',
+    );
+    expect(find.text('Medium (its open issues ask for High or higher)'), findsOneWidget, reason: 'the reason is said');
+    await tester.tap(find.byKey(const Key('planning-priority-to ST291 Lowest')), warnIfMissed: false);
+    await settle(tester);
+    expect(backend.priorityCalls, isEmpty, reason: 'a disabled choice sends nothing');
+  });
+
+  // Harm: the mock board saving a priority the planner refuses, so the window's tests pass against a wrong board.
+  test('the mock board refuses a priority below the story\'s open issues as the planner does', () async {
+    final backend = MockPlanningSource();
+    addTearDown(backend.end);
+    backend.leastPriorityOf('demo', 'ST291', 'High');
+    final versions = mockItemVersions(backend.board('demo'));
+    await expectLater(
+      backend.setPriority('demo', 'ST291', 'Lowest', {'ST291': versions['ST291']!}),
+      throwsA(isA<PlanningRefusal>().having((r) => r.name, 'name', 'MoveNotAllowed')),
+    );
+  });
+
   // Harm: a priority sent against no board, or while a save runs, would be refused as stale or race the save.
   test('no priority is sent while the board is not live', () async {
     final source = _Source(_oneColumn());

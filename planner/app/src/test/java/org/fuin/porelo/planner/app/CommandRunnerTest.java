@@ -955,4 +955,145 @@ class CommandRunnerTest {
         assertThat(new OutboxResave(run, outbox).resave("ST1", "g1")).isSameAs(BEFORE);
         assertThat(ids(outbox)).as("the saved end's group left the outbox").containsExactly("g3");
     }
+
+    private static Board withStory(final String version) {
+        return new Board(
+                new Revision("r1"),
+                new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of()),
+                List.of(
+                        new org.fuin.porelo.planner.store.Story(
+                                "ST1",
+                                "A story",
+                                "Ready",
+                                "Low",
+                                null,
+                                List.of(),
+                                "",
+                                null,
+                                true,
+                                null,
+                                List.of(),
+                                org.fuin.porelo.planner.store.Version.of(version))),
+                List.of(),
+                new Work(Map.of(), List.of()));
+    }
+
+    private static final Basis STORY_V0 =
+            new Basis(Map.of("ST1", org.fuin.porelo.planner.store.Version.of("v0")));
+
+    private static Command.SetStoryIssues list(final String id) {
+        return new Command.SetStoryIssues(id, "ST1", List.of("AA1"), STORY_V0, Recheck.none());
+    }
+
+    private static Command.Write raise(final String id) {
+        return new Command.Write(
+                id,
+                "ST1",
+                new Writes(Map.of(), Map.of(), Map.of(), Map.of("ST1", "High")),
+                STORY_V0,
+                Recheck.none());
+    }
+
+    @Test
+    void aLaterCommandIsJudgedOnTheVersionTheEarlierWriteOfThisRunAnsweredNotOnTheBoardsNow() {
+        // Harm: the raise taking the version that stands after the list, so another writer's
+        // change in between is written over.
+        final Fake store = new Fake();
+        store.board = withStory("v-other");
+        final List<Command> written = new ArrayList<>();
+        store.onWrite =
+                command -> {
+                    written.add(command);
+                    return new Written.Done(withStory("v1"), null);
+                };
+
+        final CommandOutcome outcome =
+                new CommandRunner(outbox(), store)
+                        .submit(new CommandGroup("g1", List.of(list("c1"), raise("c2"))));
+
+        assertThat(outcome).isInstanceOf(CommandOutcome.Done.class);
+        assertThat(written.get(1).basis().of("ST1"))
+                .as("the version the list's write answered")
+                .isEqualTo(org.fuin.porelo.planner.store.Version.of("v1"));
+    }
+
+    @Test
+    void aWriteThatAnsweredNoBoardLeavesTheNextCommandOnItsOwnBasis() {
+        // Harm: a version read from the store after a write that answered none.
+        final Fake store = new Fake();
+        store.board = withStory("v-now");
+        final List<Command> written = new ArrayList<>();
+        store.onWrite =
+                command -> {
+                    written.add(command);
+                    return new Written.Done(null, null);
+                };
+
+        new CommandRunner(outbox(), store)
+                .submit(new CommandGroup("g1", List.of(list("c1"), raise("c2"))));
+
+        assertThat(written.get(1).basis()).isEqualTo(STORY_V0);
+    }
+
+    @Test
+    void aGroupResumedAfterARestartJudgesItsLaterCommandOnItsOwnBasis() {
+        // Harm: a raise resumed hours later taking whatever version stands then, over a priority
+        // set meanwhile.
+        final Fake store = new Fake();
+        store.board = withStory("v-hours-later");
+        final List<Command> written = new ArrayList<>();
+        store.onWrite =
+                command -> {
+                    written.add(command);
+                    return new Written.Done(withStory("v1"), null);
+                };
+        final CommandOutbox outbox = outbox();
+        outbox.enqueue(new CommandGroup("g1", List.of(list("c1"), raise("c2"))));
+        outbox.begin("c1");
+        outbox.done("c1");
+
+        new CommandRunner(outbox, store).resume(outbox.waiting());
+
+        assertThat(written).extracting(Command::id).containsExactly("c2");
+        assertThat(written.getFirst().basis())
+                .as("no version was answered in this run, so the command keeps its own")
+                .isEqualTo(STORY_V0);
+    }
+
+    @Test
+    void aRaiseAfterACreateIsJudgedOnTheVersionTheCreateLeftOfTheStoryItGoesUnder() {
+        // Harm: the outbox naming a create by its repository, so the raise of the story the new
+        // issue joined is never put on the version the create left.
+        final Fake store = new Fake();
+        final List<Command> written = new ArrayList<>();
+        store.onWrite =
+                command -> {
+                    written.add(command);
+                    return new Written.Done(withStory("v1"), null);
+                };
+        final org.fuin.porelo.planner.store.NewIssue made =
+                new org.fuin.porelo.planner.store.NewIssue(
+                        "porelo-lib",
+                        "New",
+                        "It works.",
+                        "S",
+                        Worker.MANUAL,
+                        null,
+                        "High",
+                        "ST1",
+                        "Ready",
+                        List.of());
+
+        new CommandRunner(outbox(), store)
+                .submit(
+                        new CommandGroup(
+                                "g1",
+                                List.of(
+                                        new Command.CreateIssue(
+                                                "c1", made, STORY_V0, Recheck.none()),
+                                        raise("c2"))));
+
+        assertThat(written.get(1).basis().of("ST1"))
+                .isEqualTo(org.fuin.porelo.planner.store.Version.of("v1"));
+    }
 }

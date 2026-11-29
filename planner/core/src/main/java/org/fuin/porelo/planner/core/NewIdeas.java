@@ -164,6 +164,21 @@ public final class NewIdeas {
                 faults.add("existing[" + index + "]: " + fault);
             }
         }
+        if (faults.list.isEmpty()) {
+            final java.util.Optional<StoryRules.Floor> floor =
+                    StoryRules.highestOpen(board, existing);
+            if (floor.isPresent()
+                    && StoryRules.rank(head.priority()).isPresent()
+                    && StoryRules.rank(head.priority()).getAsInt()
+                            > StoryRules.rank(floor.get().priority()).getAsInt()) {
+                faults.add(
+                        "story.priority: The priority cannot be lower than that of the open issue "
+                                + floor.get().issue()
+                                + ", "
+                                + floor.get().priority()
+                                + ".");
+            }
+        }
         if (!faults.list.isEmpty()) {
             throw WorkRefusal.ideaRefused(
                     "The story cannot be made from these issues.", faults.list, null);

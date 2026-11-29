@@ -56,6 +56,8 @@ class IssuesEndpointTest {
 
     private final List<Writes> moves = new ArrayList<>();
 
+    private final List<Map<String, String>> raised = new ArrayList<>();
+
     private MockMvc mvc;
 
     private ChangesRegistry changes;
@@ -113,6 +115,10 @@ class IssuesEndpointTest {
 
                     @Override
                     public Board save(final Revision revision, final Writes writes) {
+                        if (!writes.priorities().isEmpty()) {
+                            raised.add(writes.priorities());
+                            return current;
+                        }
                         if (moveFailure != null) {
                             throw moveFailure;
                         }
@@ -234,6 +240,55 @@ class IssuesEndpointTest {
                 .andExpect(
                         jsonPath("$.versions.ST1")
                                 .value(current.story("ST1").orElseThrow().version().value()));
+    }
+
+    @Test
+    void aNewOpenIssueAboveItsStorysPriorityRaisesTheStoryInTheSameSave() throws Exception {
+        // Harm: a story left below an issue made in it through the planner, shown as a breach.
+        current =
+                new Board(
+                        current.revision(),
+                        current.workflow(),
+                        List.of(
+                                new Story(
+                                        "ST1", "Parent", "Idea", "Low", null, List.of(), "", null)),
+                        current.issues(),
+                        current.work(),
+                        current.repositories());
+        postIssue(
+                        "{\"repository\":\"porelo-other\",\"title\":\"T\",\"mustBeTrue\":\"W\","
+                                + "\"story\":\"ST1\",\"priority\":\"High\",\"seen\":"
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isCreated())
+                .andExpect(
+                        org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath(
+                                        "$.raised[0]")
+                                .value("ST1"));
+        assertThat(raised)
+                .as("the story raised to the issue's priority")
+                .containsExactly(Map.of("ST1", "High"));
+
+        raised.clear();
+        postIssue(
+                        "{\"repository\":\"porelo-other\",\"title\":\"T\",\"mustBeTrue\":\"W\","
+                                + "\"story\":\"ST1\",\"priority\":\"Lowest\",\"seen\":"
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isCreated())
+                .andExpect(
+                        org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath(
+                                        "$.raised")
+                                .doesNotExist());
+        assertThat(raised).as("an issue below its story raises nothing").isEmpty();
+    }
+
+    private ResultActions postIssue(final String body) throws Exception {
+        return mvc.perform(
+                org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                                "/projects/alpha/issues")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body));
     }
 
     @Test

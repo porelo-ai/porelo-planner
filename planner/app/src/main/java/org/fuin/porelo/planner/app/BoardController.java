@@ -1089,10 +1089,13 @@ public class BoardController {
             final Board after, final MoveIssues.Judged judged, final Map<String, String> versions) {
         return new BatchSaved(
                 after.revision().value(),
-                judged.items().stream().map(item -> itemResult(item, versions)).toList(),
+                judged.items().stream()
+                        .map(item -> itemResult(after, judged, item, versions))
+                        .toList(),
                 versions);
     }
 
+    /** An item judged but not saved, so no story was raised with it. */
     private static ItemResult itemResult(
             final MoveIssues.Item item, final Map<String, String> versions) {
         final @Nullable RuntimeException refusal = item.refusal();
@@ -1103,6 +1106,31 @@ public class BoardController {
                 item.state(),
                 refusal == null ? versions.get(item.issue()) : null,
                 null,
+                refusal == null ? null : Problems.answer(refusal));
+    }
+
+    private static ItemResult itemResult(
+            final Board after,
+            final MoveIssues.Judged judged,
+            final MoveIssues.Item item,
+            final Map<String, String> versions) {
+        final @Nullable RuntimeException refusal = item.refusal();
+        final List<String> raised =
+                refusal != null || !judged.planned().issues().containsKey(item.issue())
+                        ? List.of()
+                        : judged.planned().priorities().keySet().stream()
+                                .filter(
+                                        story ->
+                                                StoryRules.openIssues(after, story)
+                                                        .contains(item.issue()))
+                                .toList();
+        return new ItemResult(
+                item.issue(),
+                null,
+                ItemResult.OutcomeEnum.valueOf(item.outcome().name()),
+                item.state(),
+                refusal == null ? versions.get(item.issue()) : null,
+                raised.isEmpty() ? null : raised,
                 refusal == null ? null : Problems.answer(refusal));
     }
 
@@ -1127,7 +1155,10 @@ public class BoardController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(
                         new IssueAdded(
-                                added.id(), added.board().revision().value(), added.versions()));
+                                added.id(),
+                                added.board().revision().value(),
+                                added.versions(),
+                                added.raised().isEmpty() ? null : added.raised()));
     }
 
     /**
@@ -1137,7 +1168,7 @@ public class BoardController {
      * @param board the saved board
      * @param versions the versions known from the save
      */
-    record AddedIssue(String id, Board board, Map<String, String> versions) {}
+    record AddedIssue(String id, Board board, Map<String, String> versions, List<String> raised) {}
 
     /**
      * Adds an issue as {@code createIssue} does, without announcing the save, for a caller that
@@ -1225,11 +1256,16 @@ public class BoardController {
                         story,
                         createsInState ? state : null,
                         body.labels());
+        // An open issue made above its story's priority raises the story in the same save.
+        final Map<String, String> raised =
+                Edits.raisedByNewIssue(board, story, priority, createsInState ? state : null);
         final CommandGroups.Written written =
                 CommandGroups.one(
                         queues.queue(name, store),
                         store,
-                        id -> new Command.CreateIssue(id, asked, seen, Recheck.none()));
+                        id -> new Command.CreateIssue(id, asked, seen, Recheck.none()),
+                        raised,
+                        Basis.of(board));
         final Board created = written.afterCreate();
         final Set<String> targets =
                 new java.util.LinkedHashSet<>(Targets.of(board, new Operation.CreateIssue(story)));
@@ -1238,7 +1274,8 @@ public class BoardController {
                 new AddedIssue(
                         written.made().item(),
                         created,
-                        WrittenVersions.of(board, created, targets, seen));
+                        WrittenVersions.of(board, created, targets, seen),
+                        List.copyOf(raised.keySet()));
         LOG.info(
                 "Added issue {} to project {} as revision {}",
                 LogText.of(added.id()),
@@ -1296,7 +1333,7 @@ public class BoardController {
                 LogText.of(name),
                 LogText.of(state),
                 LogText.of(moved.revision()));
-        return new AddedIssue(added.id(), moved.board(), moved.versions());
+        return new AddedIssue(added.id(), moved.board(), moved.versions(), added.raised());
     }
 
     private static void checkInitialState(
@@ -1500,7 +1537,7 @@ public class BoardController {
             // Nothing changes, so no repository is locked or asked.
             return new PrioritySaved(
                     board.revision().value(),
-                    WrittenVersions.of(board, board, raised(board, story), body.seen()));
+                    WrittenVersions.of(board, board, Set.of(story), body.seen()));
         }
         try {
             final BoardEdits.Saved saved =
@@ -1511,7 +1548,7 @@ public class BoardController {
                             body.seen(),
                             Recheck.none(),
                             board,
-                            raised(board, story),
+                            Set.of(story),
                             body.seen());
             LOG.info(
                     "Saved the priority of story {} of project {} as revision {}",
@@ -1526,14 +1563,6 @@ public class BoardController {
                     "This planner does not save priorities.",
                     Map.of("project", name));
         }
-    }
-
-    /** The story and the issues a priority raised on it may raise with it. */
-    private static Set<String> raised(final Board board, final String story) {
-        final Set<String> ids = new java.util.LinkedHashSet<>();
-        ids.add(story);
-        board.story(story).ifPresent(held -> ids.addAll(held.issues()));
-        return ids;
     }
 
     private static List<Moves.Move> moves(
@@ -1698,6 +1727,7 @@ public class BoardController {
         final org.fuin.porelo.planner.app.answers.Workflow workflow =
                 workflowOf(board, reasons, tracker);
         final OpenWork.Counter counter = new OpenWork.Counter(board);
+        final Map<String, String> least = StoryRules.leastPriorities(board);
         return new org.fuin.porelo.planner.app.answers.Board(
                 workflow.revision(),
                 workflow.tracker(),
@@ -1711,7 +1741,15 @@ public class BoardController {
                 workflow.faults(),
                 reasons,
                 board.stories().stream()
-                        .map(story -> story(held, board, story, snapshot, counter))
+                        .map(
+                                story ->
+                                        story(
+                                                held,
+                                                board,
+                                                story,
+                                                snapshot,
+                                                counter,
+                                                least.get(story.id())))
                         .toList(),
                 board.unlisted().stream().map(BoardController::unlistedIssue).toList(),
                 open(counter.board()),
@@ -1742,6 +1780,7 @@ public class BoardController {
         return work.view(
                 (board, snapshot) -> {
                     final OpenWork.Counter counter = new OpenWork.Counter(board);
+                    final Map<String, String> least = StoryRules.leastPriorities(board);
                     final List<ChangedItem> items = new ArrayList<>();
                     for (final String id : ids) {
                         final List<Issue> issues =
@@ -1772,7 +1811,8 @@ public class BoardController {
                                                     board,
                                                     stories.getFirst(),
                                                     snapshot,
-                                                    counter),
+                                                    counter,
+                                                    least.get(id)),
                                             null));
                         } else {
                             items.add(
@@ -1821,6 +1861,7 @@ public class BoardController {
         return work.view(
                 (board, snapshot) -> {
                     final OpenWork.Counter counter = new OpenWork.Counter(board);
+                    final Map<String, String> least = StoryRules.leastPriorities(board);
                     final List<org.fuin.porelo.planner.app.answers.Story> stories =
                             board.stories().stream()
                                     .filter(story -> filters.matches(board, story))
@@ -1831,7 +1872,8 @@ public class BoardController {
                                                             board,
                                                             story,
                                                             snapshot,
-                                                            counter))
+                                                            counter,
+                                                            least.get(story.id())))
                                     .toList();
                     final var open = open(counter.board());
                     return pages.read(
@@ -1887,13 +1929,16 @@ public class BoardController {
                         story.state(),
                         closedAt(story),
                         story.priority(),
+                        StoryRules.leastPriorities(board).get(story.id()),
                         story.size(),
                         story.labels(),
                         story.link(),
                         issues(board, story, snapshot, counter.minutes()),
                         WorkAnswers.work(board, snapshot.runs().get(story.id()), held),
                         storyOpen(counter.story(story)),
-                        WorkAnswers.warnings(story.warnings()),
+                        WorkAnswers.warnings(
+                                story.warnings(),
+                                StoryRules.leastPriorities(board).get(story.id())),
                         story.description(),
                         format));
     }
@@ -2413,7 +2458,8 @@ public class BoardController {
             final Board board,
             final Story story,
             final WorkRun.Snapshot snapshot,
-            final OpenWork.Counter counter) {
+            final OpenWork.Counter counter,
+            final @Nullable String leastPriority) {
         return new org.fuin.porelo.planner.app.answers.Story(
                 story.version().value(),
                 story.id(),
@@ -2421,13 +2467,14 @@ public class BoardController {
                 story.state(),
                 closedAt(story),
                 story.priority(),
+                leastPriority,
                 story.size(),
                 story.labels(),
                 story.link(),
                 issues(board, story, snapshot, counter.minutes()),
                 WorkAnswers.work(board, snapshot.runs().get(story.id()), held),
                 storyOpen(counter.story(story)),
-                WorkAnswers.warnings(story.warnings()));
+                WorkAnswers.warnings(story.warnings(), leastPriority));
     }
 
     /** The day a story's test passed, as the time it closed as done, or null while it is not. */

@@ -53,6 +53,9 @@ class EditsEndpointTest {
     /** A remote write stands while the store's read-back fails and its held board stays old. */
     private boolean readBackFails;
 
+    /** A write of a story's priority fails, as a store that cannot be reached for it would. */
+    private @Nullable RuntimeException priorityFailure;
+
     private Board current =
             new Board(
                     new Revision("r1"),
@@ -158,6 +161,16 @@ class EditsEndpointTest {
                                             current.repositories());
                         }
                         return write(fields);
+                    }
+
+                    @Override
+                    public Board save(
+                            final Revision revision,
+                            final org.fuin.porelo.planner.store.Writes writes) {
+                        if (priorityFailure != null) {
+                            throw priorityFailure;
+                        }
+                        return write(writes.priorities());
                     }
 
                     @Override
@@ -761,6 +774,164 @@ class EditsEndpointTest {
                     .andExpect(jsonPath("$.title").value("EditNotAllowed"));
         }
         assertThat(written).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void anIssueSetAboveItsStoryRaisesTheStoryInTheSameEditAndAnswersItsVersion() throws Exception {
+        // Harm: a story left below an issue raised through the planner, shown as a breach.
+        send(
+                        "PUT",
+                        "/issues/AB1/fields",
+                        "{\"priority\":\"Highest\",\"seen\":" + Seens.of(current) + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.versions.ST1").isString());
+
+        assertThat(written)
+                .as("the issue's priority, then the story raised to it")
+                .hasSize(2)
+                .last()
+                .isEqualTo(Map.of("ST1", "Highest"));
+    }
+
+    @Test
+    void anIssueRaisingItsStoryAnswersTheStoryEvenWhenTheCallerSawOnlyTheIssue() throws Exception {
+        // Harm: the answer leaves out the raised story's version when seen holds the issue alone,
+        // so the next edit reads the board again.
+        final String issue = current.issue("AB1").orElseThrow().version().value();
+
+        send(
+                        "PUT",
+                        "/issues/AB1/fields",
+                        "{\"priority\":\"Highest\",\"seen\":{\"AB1\":\"" + issue + "\"}}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.versions.AB1").exists())
+                .andExpect(jsonPath("$.versions.ST1").exists());
+    }
+
+    @Test
+    void aStoryTheBoardHoldsBackRefusesTheIssuePriorityThatWouldRaiseIt() throws Exception {
+        // Harm: an issue saved above a story the planner cannot write, leaving a breach.
+        current =
+                new Board(
+                        current.revision(),
+                        current.workflow(),
+                        List.of(
+                                current.stories()
+                                        .getFirst()
+                                        .withWarnings(
+                                                List.of(
+                                                        org.fuin.porelo.planner.store.Warning
+                                                                .wrongParent()))),
+                        current.issues(),
+                        current.work(),
+                        current.repositories());
+
+        send(
+                        "PUT",
+                        "/issues/AB1/fields",
+                        "{\"priority\":\"Highest\",\"seen\":" + Seens.of(current) + "}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("MoveNotAllowed"))
+                .andExpect(jsonPath("$.parameters.item").value("ST1"));
+        assertThat(written).as("neither the issue nor the story is written").isEmpty();
+    }
+
+    @Test
+    void aRaiseThatFailsAfterTheListStandsIsPartlySavedNamingTheStoryAndTheListStays()
+            throws Exception {
+        // Harm: the raw failure of the second write answered while the list already stands, with
+        // the story left below its issue and no word of it.
+        for (final boolean outbox : List.of(false, true)) {
+            written.clear();
+            current = withHighIssue();
+            if (outbox) {
+                throughTheOutbox();
+            }
+            priorityFailure = new StoreException.Unreachable("porelo-store", "no answer");
+
+            send(
+                            "PUT",
+                            "/stories/ST1/issues",
+                            "{\"issues\":[\"AB1\",\"AB2\"],\"seen\":" + Seens.of(current) + "}")
+                    .andExpect(status().isBadGateway())
+                    .andExpect(jsonPath("$.title").value("PartlySaved"));
+
+            assertThat(written)
+                    .as("the list stands (outbox %s)", outbox)
+                    .containsExactly(List.of("AB1", "AB2"));
+            priorityFailure = null;
+        }
+    }
+
+    @Test
+    void aRaiseIsWrittenInTheSameGroupThroughTheOutbox() throws Exception {
+        // Harm: a held or resumed list that never raises its story.
+        current = withHighIssue();
+        throughTheOutbox();
+
+        send(
+                        "PUT",
+                        "/stories/ST1/issues",
+                        "{\"issues\":[\"AB1\",\"AB2\"],\"seen\":" + Seens.of(current) + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.versions.ST1").isString());
+
+        assertThat(written).containsExactly(List.of("AB1", "AB2"), Map.of("ST1", "Highest"));
+    }
+
+    /** AB2 stands at the highest priority, outside ST1, whose list is to take it in. */
+    private Board withHighIssue() {
+        return new Board(
+                new Revision("r1"),
+                current.workflow(),
+                current.stories(),
+                current.issues().stream()
+                        .map(item -> item.id().equals("AB2") ? item.withPriority("Highest") : item)
+                        .toList(),
+                current.work(),
+                current.repositories());
+    }
+
+    @Test
+    void anIssueSetAtOrBelowItsStoryRaisesNothing() throws Exception {
+        // Harm: a story rewritten by an edit that leaves it above its issues.
+        send(
+                        "PUT",
+                        "/issues/AB1/fields",
+                        "{\"priority\":\"High\",\"seen\":" + Seens.of(current) + "}")
+                .andExpect(status().isOk());
+
+        assertThat(written).as("only the issue's own write").hasSize(1);
+    }
+
+    @Test
+    void anIssueJoiningALowerStoryRaisesItAfterTheListIsWritten() throws Exception {
+        // Harm: an issue hung under a story that ranks below it, which then builds it late.
+        current =
+                new Board(
+                        current.revision(),
+                        current.workflow(),
+                        current.stories(),
+                        current.issues().stream()
+                                .map(
+                                        item ->
+                                                item.id().equals("AB2")
+                                                        ? item.withPriority("Highest")
+                                                        : item)
+                                .toList(),
+                        current.work(),
+                        current.repositories());
+
+        send(
+                        "PUT",
+                        "/stories/ST1/issues",
+                        "{\"issues\":[\"AB1\",\"AB2\"],\"seen\":" + Seens.of(current) + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.versions.ST1").isString());
+
+        assertThat(written)
+                .as("the list, then the story raised to the issue's priority")
+                .containsExactly(List.of("AB1", "AB2"), Map.of("ST1", "Highest"));
     }
 
     @Test

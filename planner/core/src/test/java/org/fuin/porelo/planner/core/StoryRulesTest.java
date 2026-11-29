@@ -273,8 +273,110 @@ class StoryRulesTest {
                 .containsExactlyInAnyOrder("PL1", "PL1.1");
     }
 
+    @Test
+    void aChangeRaisesTheStoriesItLeavesBelowTheirOpenIssuesAndNoOtherStory() {
+        // Harm: a save rewriting a story a person left low by hand, or leaving one it broke.
+        final Board before =
+                board(
+                        List.of(
+                                story("ST1", "Low", "Backlog", "PL1"),
+                                story("ST2", "Low", "Backlog", "PL2", "PL3"),
+                                story("ST3", "Medium", "Backlog", "PL4")),
+                        issue("PL1", "Low", "Backlog"),
+                        issue("PL2", "Low", "Backlog"),
+                        issue("PL3", "High", "Backlog"),
+                        issue("PL4", "Low", "Backlog"));
+
+        assertThat(StoryRules.floors(before))
+                .as("the story below its issue, with the priority and issue")
+                .containsExactly(Map.entry("ST2", new StoryRules.Floor("High", "PL3")));
+        assertThat(
+                        StoryRules.raisedBy(
+                                before,
+                                StoryRules.leaving(
+                                        before,
+                                        Map.of("PL1", "Highest", "PL2", "Medium", "PL4", "Low"),
+                                        Map.of(),
+                                        Map.of())))
+                .as("ST1 is raised; ST2 stood below High already and is not worsened")
+                .containsExactly(Map.entry("ST1", "Highest"));
+        assertThat(
+                        StoryRules.raisedBy(
+                                before,
+                                StoryRules.leaving(
+                                        before, Map.of("PL2", "Highest"), Map.of(), Map.of())))
+                .as("ST2 worsened from High to Highest")
+                .containsExactly(Map.entry("ST2", "Highest"));
+        assertThat(
+                        StoryRules.raisedBy(
+                                before,
+                                StoryRules.leaving(
+                                        before, Map.of(), Map.of(), Map.of("ST3", List.of("PL3")))))
+                .as("an issue joining a lower story raises it")
+                .containsExactly(Map.entry("ST3", "High"));
+        assertThat(StoryRules.openIssues(before, "ST2"))
+                .as("the open issues a story follows")
+                .containsExactly("PL2", "PL3");
+    }
+
+    @Test
+    void aStoryAlreadyBelowAnIssueIsRaisedWhenAnotherIssueIsSetAboveItOrJoinsAndNotOtherwise() {
+        // Harm: a story left below an issue given a priority above it, since a hand edit had
+        // left it below another.
+        final Board before =
+                board(
+                        List.of(
+                                story("ST1", "Low", "Backlog", "PL1", "PL2"),
+                                story("ST2", "Low", "Backlog", "PL4")),
+                        issue("PL1", "High", "Backlog"),
+                        issue("PL2", "Low", "Backlog"),
+                        issue("PL3", "High", "Backlog"),
+                        issue("PL4", "Low", "Backlog"));
+        final Board set = StoryRules.leaving(before, Map.of("PL2", "High"), Map.of(), Map.of());
+
+        assertThat(StoryRules.raisedBy(before, set))
+                .as("untouched: the story stood below High already")
+                .isEmpty();
+        assertThat(StoryRules.raisedBy(before, set, java.util.Set.of("PL2")))
+                .as("the issue given High raises the story")
+                .containsExactly(Map.entry("ST1", "High"));
+        assertThat(StoryRules.raisedBy(before, set, java.util.Set.of("PL4")))
+                .as("an issue of another story touched raises nothing here")
+                .isEmpty();
+        final Board joined =
+                StoryRules.leaving(
+                        before, Map.of(), Map.of(), Map.of("ST2", List.of("PL4", "PL3")));
+        assertThat(StoryRules.raisedBy(before, joined, java.util.Set.of("PL3")))
+                .as("a High issue joining a Low story raises it")
+                .containsExactly(Map.entry("ST2", "High"));
+    }
+
     private static List<String> breaches(final List<Story> stories, final Issue... issues) {
         return spelled(StoryRules.of(board(stories, issues)));
+    }
+
+    @Test
+    void theLeastPriorityOfAStoryIsTheHighestOfItsOpenIssuesBeforeReview() {
+        // Harm: the window offering a priority below the story's open issues, which the planner
+        // refuses, or greying out one it would save.
+        final Board board =
+                board(
+                        List.of(
+                                story("ST1", "Highest", "Implementing", "PL1", "PL2"),
+                                story("ST2", "Low", "Implementing", "PL3"),
+                                story("ST3", "Medium", "Review", "PL4"),
+                                story("ST4", "Low", "Backlog")),
+                        issue("PL1", "Medium", "Backlog"),
+                        sub("PL1.1", "PL1", "Implementing", "High"),
+                        issue("PL2", "Highest", "Review"),
+                        issue("PL3", null, "Backlog"),
+                        issue("PL4", "Highest", "Review"));
+
+        assertThat(StoryRules.leastPriorities(board))
+                .as(
+                        "ST1 by its sub-issue PL1.1, PL2 in review left out; ST2's issue has none; ST3's"
+                                + " issue is built; ST4 has none")
+                .containsExactly(Map.entry("ST1", "High"));
     }
 
     private static List<String> spelled(final List<StoryRules.Breach> breaches) {

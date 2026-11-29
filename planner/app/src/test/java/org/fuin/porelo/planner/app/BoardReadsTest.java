@@ -730,6 +730,35 @@ class BoardReadsTest {
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:NoSuchIssue"));
     }
 
+    @Test
+    void eachStoryNamesTheLeastPriorityItsOpenIssuesAskFor() throws Exception {
+        // Harm: a window that cannot tell which priorities the planner refuses offers them, and
+        // the person learns it only from a refusal after choosing.
+        supplied =
+                issueBoard(
+                        List.of("porelo-store#1", "porelo-store#2", "porelo-store#3"),
+                        List.of(
+                                unassignedIssue("porelo-store#1", "Backlog", null)
+                                        .withPriority("Medium"),
+                                unassignedIssue("porelo-store#2", "Implementing", "porelo-store#1")
+                                        .withPriority("Highest"),
+                                unassignedIssue("porelo-store#3", "Finished", null)
+                                        .withPriority("Highest")));
+        given();
+        mvc.perform(get("/projects/alpha/stories"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stories[0].priority").value("High"))
+                .andExpect(jsonPath("$.stories[0].leastPriority").value("Highest"));
+        supplied =
+                issueBoard(
+                        List.of("porelo-store#1"),
+                        List.of(unassignedIssue("porelo-store#1", "Backlog", null)));
+        given();
+        mvc.perform(get("/projects/alpha/stories"))
+                .andExpect(jsonPath("$.stories[0].leastPriority").isEmpty())
+                .andExpect(jsonPath("$.stories[0]", org.hamcrest.Matchers.hasKey("leastPriority")));
+    }
+
     private JsonNode issuesInNoStory() throws Exception {
         final var response =
                 mvc.perform(get("/projects/alpha/issues").param("story", "none"))

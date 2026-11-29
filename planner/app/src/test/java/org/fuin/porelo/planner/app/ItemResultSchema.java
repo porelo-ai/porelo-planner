@@ -14,6 +14,24 @@ final class ItemResultSchema {
 
     private ItemResultSchema() {}
 
+    /** Checks that an item of a batch answer, whatever became of it, matches the contract. */
+    static void conforms(final String reply, final int at) throws Exception {
+        final ObjectMapper json = new ObjectMapper();
+        final JsonNode result = json.readTree(reply).path("results").get(at);
+        final ObjectNode schema = json.createObjectNode();
+        try (var in = ItemResultSchema.class.getResourceAsStream("/openapi/planner.yaml")) {
+            final JsonNode description = new ObjectMapper(new YAMLFactory()).readTree(in);
+            schema.set("components", description.path("components"));
+        }
+        schema.put("$ref", "#/components/schemas/ItemResult");
+        assertThat(
+                        JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
+                                .getSchema(schema)
+                                .validate(result))
+                .as("the item matches planner.yaml's ItemResult")
+                .isEmpty();
+    }
+
     /** Checks a refused result and proves the schema rejects a null string parameter. */
     static void matches(final String reply, final int at) throws Exception {
         final ObjectMapper json = new ObjectMapper();

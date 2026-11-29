@@ -442,13 +442,9 @@ public final class MockStore implements PlanningStore {
      *
      * @throws StoreException.StaleRevision if the board moved since that revision
      * @throws StoreException.PartlySaved for a batch over the fixed story's repositories
-     * @throws UnsupportedOperationException for a priority, which the mock does not save
      */
     @Override
     public synchronized Board save(final Revision revision, final Writes writes) {
-        if (!writes.priorities().isEmpty()) {
-            throw new UnsupportedOperationException("The mock board saves no priorities");
-        }
         final Board board = current;
         if (!board.revision().equals(revision)) {
             throw new StoreException.StaleRevision(board.revision().value());
@@ -1191,6 +1187,9 @@ public final class MockStore implements PlanningStore {
         for (final String id : writes.stories().keySet()) {
             storyOf(board, id);
         }
+        for (final String id : writes.priorities().keySet()) {
+            storyOf(board, id);
+        }
         for (final String id : writes.issues().keySet()) {
             issueOf(board, id);
         }
@@ -1278,7 +1277,7 @@ public final class MockStore implements PlanningStore {
                 story.title(),
                 state,
                 closed.contains(state),
-                story.priority(),
+                writes.priorities().getOrDefault(story.id(), story.priority()),
                 story.size(),
                 story.issues(),
                 story.description(),

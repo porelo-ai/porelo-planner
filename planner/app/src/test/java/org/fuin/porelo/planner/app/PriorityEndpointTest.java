@@ -233,6 +233,34 @@ class PriorityEndpointTest {
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:NotOffered"));
     }
 
+    @Test
+    void aPriorityBelowTheStorysOpenIssuesIsRefusedAndOneAboveIsSaved() throws Exception {
+        // Harm: a story saved below its issues, or a higher setting by hand refused.
+        current =
+                new Board(
+                        current.revision(),
+                        current.workflow(),
+                        current.stories(),
+                        current.issues().stream().map(issue -> issue.withPriority("High")).toList(),
+                        current.work(),
+                        current.repositories());
+
+        priority("ST1", "{\"priority\": \"Low\", \"seen\": " + Seens.of(current) + "}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("MoveNotAllowed"))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("AB01")))
+                .andExpect(jsonPath("$.parameters.item").value("ST1"))
+                .andExpect(jsonPath("$.parameters.from").value("Backlog"))
+                .andExpect(
+                        jsonPath("$.parameters.reason")
+                                .value(org.hamcrest.Matchers.containsString("AB01")));
+        assertThat(saved).as("nothing is written for the refused priority").isEmpty();
+
+        priority("ST1", "{\"priority\": \"Highest\", \"seen\": " + Seens.of(current) + "}")
+                .andExpect(status().isOk());
+        assertThat(saved).as("the higher priority is saved").hasSize(1);
+    }
+
     private ResultActions priority(final String story, final String body) throws Exception {
         return mvc.perform(
                 put("/projects/alpha/stories/" + story + "/priority")

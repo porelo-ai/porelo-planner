@@ -1239,11 +1239,20 @@ class PlanningBoard extends ChangeNotifier {
           ? 'the story is not on the board'
           : heldBy(snapshot!.stories.firstWhere((reported) => reported.id == story).warnings));
 
+  /// Why [story]'s priority cannot be set to [choice] now, or null when it can: as [priorityUnavailable], and a
+  /// choice below the highest priority of the story's open issues, which the planner refuses.
+  String? priorityChoiceUnavailable(String story, String choice) {
+    if (priorityUnavailable(story) case final reason?) return reason;
+    final least = snapshot!.stories.firstWhere((reported) => reported.id == story).leastPriority;
+    final floor = least == null ? -1 : planningPriorities.indexOf(least);
+    return floor >= 0 && planningPriorities.indexOf(choice) > floor ? 'its open issues ask for $least or higher' : null;
+  }
+
   /// Sets [story]'s priority, one of [planningPriorities], against the revision the board shows; the choice stays
   /// pending until a board carries it. Answers whether the planner took it; a refusal's words stand in
   /// [actionProblem] as every board action's do.
   Future<bool> setPriority(String story, String priority) async {
-    if (priorityUnavailable(story) case final reason?) {
+    if (priorityChoiceUnavailable(story, priority) case final reason?) {
       actionProblem = 'No priority: $reason.';
       _changed();
       return false;

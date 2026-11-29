@@ -1,0 +1,2 @@
+title: A story's priority follows its open issues, so an issue set above its story, or joining a lower one, raises the story in the same save, and a story is never set below its open issues.
+type: changed

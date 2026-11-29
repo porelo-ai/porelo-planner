@@ -184,6 +184,15 @@ public final class Corrections {
                 || !Story.PRIORITIES.contains(asked.choice())) {
             throw refused(asked, "The choice is none of those the correction offers.");
         }
+        final @Nullable String least = StoryRules.leastPriorities(board).get(id);
+        if (least != null
+                && StoryRules.rank(asked.choice()).orElse(0) > StoryRules.rank(least).orElse(0)) {
+            throw refused(
+                    asked,
+                    "The choice is below the priority "
+                            + least
+                            + " of an open issue of the story.");
+        }
         // The priority touches no issue, so no run at work on the story is stopped for it.
         return new Preview(
                 board.revision().value(),

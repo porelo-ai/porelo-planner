@@ -83,12 +83,41 @@ public class BoardEdits {
     }
 
     /**
+     * As {@link #written}, with the stories the edit raises written in the same group, each judged
+     * on the version {@code versions} holds of it.
+     */
+    private CommandGroups.Written written(
+            final String project,
+            final PlanningStore store,
+            final Function<String, Command> command,
+            final Map<String, String> raised,
+            final Basis versions) {
+        return CommandGroups.one(queues.queue(project, store), store, command, raised, versions);
+    }
+
+    /**
      * A saved edit and the versions its targets hold after it, including their holding stories.
      *
      * @param board the board the save returned, or the current board for an equal edit
      * @param versions the versions for the caller's next write
+     * @param raised the stories raised with the edit in the same save, by id
      */
-    public record Saved(Board board, Map<String, String> versions) {
+    public record Saved(Board board, Map<String, String> versions, Set<String> raised) {
+
+        /** Copies the raised stories. */
+        public Saved {
+            raised = Set.copyOf(raised);
+        }
+
+        /**
+         * A saved edit that raised no story.
+         *
+         * @param board the board the save returned
+         * @param versions the versions for the caller's next write
+         */
+        public Saved(final Board board, final Map<String, String> versions) {
+            this(board, versions, Set.of());
+        }
 
         /**
          * Answers the revision of the saved board.
@@ -140,12 +169,26 @@ public class BoardEdits {
             final PlanningStore store,
             final Operation operation,
             final Basis seen) {
+        return saved(before, written, store, operation, seen, Set.of());
+    }
+
+    /** As above, the stories raised with the edit counted among the items written. */
+    private static Saved saved(
+            final Board before,
+            final CommandGroups.Written written,
+            final PlanningStore store,
+            final Operation operation,
+            final Basis seen,
+            final Set<String> raised) {
         final Board after = written.judged(store);
+        final Set<String> targets = new LinkedHashSet<>(Targets.of(before, operation));
+        targets.addAll(raised);
         return new Saved(
                 after,
                 written.board() == null
                         ? Map.of()
-                        : WrittenVersions.of(before, after, Targets.of(before, operation), seen));
+                        : WrittenVersions.of(before, after, targets, seen),
+                raised);
     }
 
     /**
@@ -307,6 +350,8 @@ public class BoardEdits {
                                         seen,
                                         Targets.of(board, new Operation.SetFields(issue)));
                                 Edits.fields(board, issue, fields);
+                                final Map<String, String> raised =
+                                        Edits.raisedByFields(board, issue, fields);
                                 final Saved saved =
                                         saved(
                                                 board,
@@ -319,10 +364,13 @@ public class BoardEdits {
                                                                         issue,
                                                                         fields,
                                                                         seen,
-                                                                        Recheck.none())),
+                                                                        Recheck.none()),
+                                                        raised,
+                                                        Basis.of(board)),
                                                 store,
                                                 new Operation.SetFields(issue),
-                                                seen);
+                                                seen,
+                                                raised.keySet());
                                 saved("the fields of issue", issue, project, saved.revision());
                                 return saved;
                             });
@@ -369,22 +417,29 @@ public class BoardEdits {
                                             new Operation.SetStoryIssues(story, issues),
                                             seen);
                                 }
+                                final Map<String, String> raised =
+                                        Edits.raisedByStoryIssues(board, story, issues);
+                                final CommandGroups.Written wrote =
+                                        written(
+                                                project,
+                                                given.store(),
+                                                id ->
+                                                        new Command.SetStoryIssues(
+                                                                id,
+                                                                story,
+                                                                issues,
+                                                                seen,
+                                                                Recheck.none()),
+                                                raised,
+                                                Basis.of(board));
                                 final Saved saved =
                                         saved(
                                                 board,
-                                                written(
-                                                        project,
-                                                        given.store(),
-                                                        id ->
-                                                                new Command.SetStoryIssues(
-                                                                        id,
-                                                                        story,
-                                                                        issues,
-                                                                        seen,
-                                                                        Recheck.none())),
+                                                wrote,
                                                 given.store(),
                                                 new Operation.SetStoryIssues(story, issues),
-                                                seen);
+                                                seen,
+                                                raised.keySet());
                                 saved("the issues of story", story, project, saved.revision());
                                 return saved;
                             });

@@ -346,20 +346,14 @@ class MockStoreTest {
     }
 
     @Test
-    void aPriorityIsNotSaved() {
-        // The mock offers no priority change; one answered as saved would hide that.
-        assertThatThrownBy(
-                        () ->
-                                store.save(
-                                        FIRST,
-                                        new Writes(
-                                                Map.of(),
-                                                Map.of(),
-                                                Map.of(),
-                                                Map.of("ST294", "Lowest"))))
-                .as("a priority saved into the mock")
-                .isInstanceOf(UnsupportedOperationException.class);
-        assertThat(store.board().revision()).as("the revision after it").isEqualTo(FIRST);
+    void aStorysPriorityIsSavedInMemoryAtANewRevision() {
+        // The window's planning tests run against the mock as against the GitHub store, which
+        // saves a story's priority; a mock refusing it would hide the raise the planner saves.
+        store.save(FIRST, new Writes(Map.of(), Map.of(), Map.of(), Map.of("ST294", "Lowest")));
+        assertThat(store.board().story("ST294").orElseThrow().priority())
+                .as("the priority saved")
+                .isEqualTo("Lowest");
+        assertThat(store.board().revision()).as("the revision after it").isNotEqualTo(FIRST);
     }
 
     private int saveUntilTaken(final CountDownLatch start, final String id) throws Exception {

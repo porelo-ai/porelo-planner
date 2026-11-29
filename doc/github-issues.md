@@ -143,6 +143,12 @@ shows each `Status` change with its time, its actor and the states before and af
   Medium and Low keep their words. An empty one is none, and any other option is none too, warned `UnknownPriority`, and
   sorted as Medium. A story without a `Priority` is shown as Medium and warned `NoPriority`, one with another option as
   Medium and warned `UnknownPriority`. A project field named `Priority` is neither read nor required.
+- **A story's priority follows its issues:** A story stands at or above the highest priority of its open issues, those
+  not closed and not in review or later, with their sub-issues. An issue given a priority above its story's, or joining
+  a story of a lower priority, raises the story in the same save, and an answer names it; a story that cannot be set,
+  such as one the board holds back, refuses the issue's priority instead. A story's priority may be set higher than its
+  issues' but never lower, and a call that lowers the issues and the story together is saved. A breach made by hand on
+  GitHub stays shown on the board as `StoryPriorityBelowIssue` until a person or a later raise sets it right.
 - **Unsupported priority:** GitHub's field has no option for Lowest, so a priority Lowest is refused before any call, as
   a priority the planner does not know is: an edit of an issue's fields or a story's priority as `MoveNotAllowed`, a new
   issue as `IssueNotAllowed` and an idea or a story made from issues as `IdeaRefused`, each HTTP 422.

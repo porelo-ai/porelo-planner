@@ -184,7 +184,7 @@ public class FieldsOfManyController {
     }
 
     /**
-     * Includes membership targets and raised issues beside the items the caller named. The call
+     * Includes membership targets and raised stories beside the items the caller named. The call
      * names no versions seen, so a story that holds a written issue and is no target is left out.
      */
     private static BatchSaved answer(

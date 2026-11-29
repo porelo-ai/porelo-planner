@@ -21,10 +21,26 @@ public final class Priorities {
      * @param priority the priority it is to have, one of {@link Story#PRIORITIES}
      * @return what saving the change writes; nothing when the story has that priority already
      * @throws Moves.Refused {@code NoSuchStory} for a story the board lacks, {@code MoveNotAllowed}
-     *     for an id naming two stories or a story the board holds back
+     *     for an id naming two stories, a story the board holds back, or a priority below the
+     *     highest of the story's open issues
      * @throws IllegalArgumentException for a priority none of the five
      */
     public static Writes check(final Board board, final String story, final String priority) {
+        return check(board, story, priority, true);
+    }
+
+    /**
+     * Checks a priority change, leaving the rule that a story stands at or above its open issues to
+     * the caller, which judges it on the board its whole call leaves.
+     *
+     * @param board the board the window shows
+     * @param story the story's id
+     * @param priority the priority it is to have
+     * @param floor whether a priority below the story's open issues is refused
+     * @return what saving the change writes
+     */
+    static Writes check(
+            final Board board, final String story, final String priority, final boolean floor) {
         if (!Story.PRIORITIES.contains(priority)) {
             throw new IllegalArgumentException("The priority is none of " + Story.PRIORITIES + ".");
         }
@@ -49,6 +65,22 @@ public final class Priorities {
         }
         if (found.priority().equals(priority)) {
             return new Writes(Map.of(), Map.of());
+        }
+        if (floor) {
+            final StoryRules.Floor below =
+                    StoryRules.floors(
+                                    StoryRules.leaving(
+                                            board, Map.of(), Map.of(story, priority), Map.of()))
+                            .get(story);
+            if (below != null) {
+                final String words =
+                        story
+                                + " cannot have a lower priority than its open issue "
+                                + below.issue()
+                                + ".";
+                throw new Moves.Refused(
+                        "MoveNotAllowed", words, Moves.item(story, found.state(), "", words));
+            }
         }
         return new Writes(Map.of(), Map.of(), Map.of(), Map.of(story, priority));
     }

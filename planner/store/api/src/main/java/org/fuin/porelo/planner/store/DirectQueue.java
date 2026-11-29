@@ -32,23 +32,39 @@ public final class DirectQueue implements CommandQueue {
         final List<Command> commands = group.commands();
         final List<Command> done = new ArrayList<>();
         final Map<String, CommandOutcome.Created> created = new LinkedHashMap<>();
+        // The versions the writes so far answered, by item: what a later command of the group that
+        // writes the same item is judged on.
+        final Map<String, Version> left = new HashMap<>();
         @Nullable Board board = null;
         for (int index = 0; index < commands.size(); ) {
-            final Command command = commands.get(index);
-            final int run = run(commands, index);
+            final List<Command> ahead = new ArrayList<>();
+            for (final Command next : commands.subList(index, commands.size())) {
+                ahead.add(Rebasing.of(next, left));
+            }
+            final Command command = ahead.getFirst();
+            final int run = run(ahead, 0);
             final Board after;
             try {
-                after =
-                        run > 1
-                                ? saved(commands.subList(index, index + run))
-                                : written(command, created);
+                after = run > 1 ? saved(ahead.subList(0, run)) : written(command, created);
             } catch (final RuntimeException | Error refused) {
                 // An Error is kept as the cause: thrown on, it would lose which commands stand.
                 return new CommandOutcome.Refused(
-                        command, refused, done, commands.subList(index + 1, commands.size()));
+                        commands.get(index),
+                        refused,
+                        done,
+                        commands.subList(index + 1, commands.size()));
             }
             if (after != null) {
                 board = after;
+            }
+            for (final Command written : ahead.subList(0, run)) {
+                final String target = Rebasing.target(written);
+                final @Nullable Version answered = Rebasing.left(after, target);
+                if (answered == null) {
+                    left.remove(target);
+                } else {
+                    left.put(target, answered);
+                }
             }
             done.addAll(commands.subList(index, index + run));
             index += run;

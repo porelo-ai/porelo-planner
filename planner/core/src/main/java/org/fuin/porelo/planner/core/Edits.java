@@ -17,6 +17,7 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.UnlistedIssue;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Checks the edits a person keeps the board with by hand - an issue's fields, a story's issues, an
@@ -120,6 +121,106 @@ public final class Edits {
         if (fields.none()) {
             throw refused(issue, "", "The body names no field to set.");
         }
+    }
+
+    /**
+     * Answers the stories an issue's new fields raise: an issue set above its story's priority
+     * leaves the story below its open issues, so the same save raises it.
+     *
+     * @param board the board the store holds
+     * @param issue the issue's id
+     * @param fields the fields to set
+     * @return each story to raise with the priority it is raised to
+     * @throws Moves.Refused {@code MoveNotAllowed} when a story to raise cannot be set, such as one
+     *     the board holds back, which refuses the issue's priority instead
+     */
+    public static Map<String, String> raisedByFields(
+            final Board board, final String issue, final Fields fields) {
+        final @Nullable String priority = fields.priority();
+        if (!fields.named().contains(Fields.Field.PRIORITY) || priority == null) {
+            return Map.of();
+        }
+        final boolean changes =
+                board.issue(issue).map(held -> !priority.equals(held.priority())).orElse(false);
+        return raised(
+                board,
+                StoryRules.leaving(board, Map.of(issue, priority), Map.of(), Map.of()),
+                changes ? Set.of(issue) : Set.of());
+    }
+
+    /**
+     * Answers the story a new issue list raises: an issue that joins a story of a lower priority
+     * leaves it below its open issues, so the same save raises it.
+     *
+     * @param board the board the store holds
+     * @param story the story's id
+     * @param issues the story's new issue list
+     * @return each story to raise with the priority it is raised to
+     * @throws Moves.Refused {@code MoveNotAllowed} when the story to raise cannot be set
+     */
+    public static Map<String, String> raisedByStoryIssues(
+            final Board board, final String story, final List<String> issues) {
+        final List<String> held = board.story(story).map(Story::issues).orElse(List.of());
+        final Set<String> joined = new HashSet<>(issues);
+        joined.removeAll(held);
+        return raised(
+                board,
+                StoryRules.leaving(board, Map.of(), Map.of(), Map.of(story, issues)),
+                joined);
+    }
+
+    /**
+     * Answers the story a new issue raises: an open issue made in a story of a lower priority, with
+     * a priority above the story's, leaves it below that issue, so the same save raises it.
+     *
+     * @param board the board the store holds
+     * @param story the story the issue is made in, or null for none
+     * @param priority the issue's priority, or null for none
+     * @param state the state the issue is made in, or null for the workflow's first
+     * @return the story to raise with the priority it is raised to, the highest of its open issues
+     *     with the new one among them, or none
+     * @throws Moves.Refused {@code MoveNotAllowed} when the story to raise cannot be set
+     */
+    public static Map<String, String> raisedByNewIssue(
+            final Board board,
+            final @Nullable String story,
+            final @Nullable String priority,
+            final @Nullable String state) {
+        if (story == null || priority == null) {
+            return Map.of();
+        }
+        final String standing = state == null ? board.workflow().states().get(0) : state;
+        if (!StoryRules.openBeforeReview(board.workflow(), standing)) {
+            return Map.of();
+        }
+        final Story held = board.story(story).orElse(null);
+        if (held == null
+                || StoryRules.rank(held.priority()).isEmpty()
+                || StoryRules.rank(priority).isEmpty()
+                || StoryRules.rank(held.priority()).getAsInt()
+                        <= StoryRules.rank(priority).getAsInt()) {
+            return Map.of();
+        }
+        // Raised to the highest priority of its open issues with the new one among them, so a story
+        // already below another open issue is not left there by a save that touched it.
+        String target = priority;
+        final java.util.Optional<StoryRules.Floor> floor = StoryRules.highestOpen(board, story);
+        if (floor.isPresent()
+                && StoryRules.rank(floor.get().priority()).getAsInt()
+                        < StoryRules.rank(target).getAsInt()) {
+            target = floor.get().priority();
+        }
+        Priorities.check(board, story, target, false);
+        return Map.of(story, target);
+    }
+
+    private static Map<String, String> raised(
+            final Board board, final Board after, final Set<String> touched) {
+        final Map<String, String> raised = StoryRules.raisedBy(board, after, touched);
+        for (final Map.Entry<String, String> story : raised.entrySet()) {
+            Priorities.check(board, story.getKey(), story.getValue(), false);
+        }
+        return raised;
     }
 
     /**

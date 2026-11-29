@@ -739,6 +739,8 @@ class PlanStory {
       // The day it was closed is known again only from the planner's read after a move of the story itself.
       closedAt = destination == null ? source.closedAt : null,
       priority = source.priority,
+      // The least priority is the planner's, read anew after the save; a move of its issues may change it.
+      leastPriority = source.leastPriority,
       size = source.size,
       description = source.description,
       descriptionFormat = source.descriptionFormat,
@@ -760,6 +762,7 @@ class PlanStory {
       state = _planText(map, 'state'),
       closedAt = map['closedAt'] is String ? DateTime.tryParse(map['closedAt'] as String) : null,
       priority = map['priority'] is String ? map['priority'] as String : null,
+      leastPriority = map['leastPriority'] is String ? map['leastPriority'] as String : null,
       size = _planText(map, 'size'),
       description = _withoutMarker(_planText(map, 'description')),
       descriptionFormat = _planText(map, 'descriptionFormat'),
@@ -789,6 +792,10 @@ class PlanStory {
 
   /// Its reported priority, empty when unsaid.
   final String? priority;
+
+  /// The lowest priority it may be set to, the highest of its open issues before review as the planner judges it;
+  /// null when none of them has one or when unsaid.
+  final String? leastPriority;
 
   /// Its reported size, empty when unsaid or when it has none.
   final String size;

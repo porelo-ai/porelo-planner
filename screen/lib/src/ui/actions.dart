@@ -100,13 +100,14 @@ PlanningAction _movePlanningIssueAction(PlanningBoard board, PlanIssue issue, St
       run: () => unawaited(board.moveIssue(issue.id, to, shown: issue.state, revision: revision)),
     );
 
-/// Sets a story's priority at once, saved as a move is; the story's current priority is listed but cannot be chosen.
+/// Sets a story's priority at once, saved as a move is; the story's current priority, and one below its open issues,
+/// is listed but cannot be chosen.
 PlanningAction setPriorityAction(PlanningBoard board, PlanStory story, String priority) => PlanningAction(
   id: 'planning-priority ${story.id} $priority',
   label: 'Priority $priority',
   group: 'Priority',
   unavailable:
-      board.priorityUnavailable(story.id) ??
+      board.priorityChoiceUnavailable(story.id, priority) ??
       ((board.pendingPriorities[story.id] ?? story.priority) == priority ? 'it is the story\'s priority' : null),
   run: () => unawaited(board.setPriority(story.id, priority)),
 );

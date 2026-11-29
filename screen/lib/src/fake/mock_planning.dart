@@ -84,6 +84,19 @@ class MockPlanningSource implements PlanningSource {
     _changes.add((project, board));
   }
 
+  /// Names [least] as the lowest priority [story] of [project] may be set to, as the planner reports it from the
+  /// story's open issues, and shows the board.
+  void leastPriorityOf(String project, String story, String least) {
+    final current = board(project);
+    push(project, {
+      ...current,
+      'stories': [
+        for (final record in (current['stories'] as List).cast<Map<String, dynamic>>())
+          record['id'] == story ? {...record, 'leastPriority': least} : record,
+      ],
+    });
+  }
+
   /// Fails every watch with [error].
   void fail(Object error) => _changes.addError(error);
 
@@ -310,6 +323,14 @@ class MockPlanningSource implements PlanningSource {
     final found = stories.where((record) => record['id'] == story).firstOrNull;
     if (found == null) throw mockRefusal('NoSuchStory', {'story': story});
     if (found['priority'] == priority) return current['revision'] as String;
+    // As the planner: never below the highest priority of the story's open issues, which the board names.
+    final least = found['leastPriority'];
+    if (least is String && planningPriorities.indexOf(priority) > planningPriorities.indexOf(least)) {
+      throw mockRefusal('MoveNotAllowed', {
+        'item': story,
+        'reason': '$story cannot have a lower priority than its open issues.',
+      });
+    }
     final next = '${current['revision']}:priority';
     push(project, {
       ...current,

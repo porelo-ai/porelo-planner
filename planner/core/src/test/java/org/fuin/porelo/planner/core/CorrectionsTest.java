@@ -295,6 +295,32 @@ class CorrectionsTest {
     }
 
     @Test
+    void aPriorityBelowTheStorysOpenIssuesIsRefusedAndOneAtOrAboveIsKept() {
+        // Harm: a correction that sets a story below its open issue, where the board then shows
+        // the breach it was meant to repair.
+        final Board plain = withPriorityWarning(Warning.noPriority());
+        final Board board =
+                new Board(
+                        plain.revision(),
+                        plain.workflow(),
+                        plain.stories(),
+                        plain.issues().stream().map(issue -> issue.withPriority("High")).toList(),
+                        plain.work());
+        final CountingStore store = new CountingStore(board);
+
+        final Throwable refused =
+                catchThrowable(() -> preview(store, asked("ST1", Warning.NO_PRIORITY, "Low")));
+
+        assertThat(refused).isInstanceOf(Moves.Refused.class);
+        assertThat(((Moves.Refused) refused).name()).isEqualTo(Corrections.REFUSED);
+        assertThat(refused.getMessage()).contains("High");
+        assertThat(store.saves).as("nothing written").isEmpty();
+        assertThat(preview(store, asked("ST1", Warning.NO_PRIORITY, "High")).writes())
+                .as("at the issue's priority")
+                .isEqualTo(new Writes(Map.of(), Map.of(), Map.of(), Map.of("ST1", "High")));
+    }
+
+    @Test
     void aPriorityCorrectionOfAnIssueIsNotOfferedSinceNoWriteHoldsAnIssuesPriority() {
         // Harm: a priority correction half carried out, or written as a story's, on an issue.
         final Board plain = board();

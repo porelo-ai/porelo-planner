@@ -268,6 +268,9 @@ public class BoardChangeController {
                                                 false,
                                                 List.of())));
         outcome.item = added.id();
+        added.raised().stream()
+                .filter(raised -> !outcome.raised.contains(raised))
+                .forEach(outcome.raised::add);
         final Set<String> targets = new java.util.HashSet<>(joined);
         targets.add(added.id());
         outcome.call.saved(added.board(), added.versions(), targets);
@@ -557,6 +560,7 @@ public class BoardChangeController {
         private BoardChanges.@Nullable Target story;
         private @Nullable List<BoardChanges.Target> blockers;
         private final List<String> stands = new ArrayList<>();
+        private final List<String> raised = new ArrayList<>();
         private @Nullable String state;
         private @Nullable Problem problem;
 
@@ -592,7 +596,10 @@ public class BoardChangeController {
                 final java.util.function.Supplier<BoardEdits.Saved> write) {
             final Board before = store.board();
             final BoardEdits.Saved saved = guarded(targets, write);
-            call.saved(saved.board(), saved.versions(), targets);
+            final Set<String> written = new java.util.LinkedHashSet<>(targets);
+            written.addAll(saved.raised());
+            call.saved(saved.board(), saved.versions(), written);
+            saved.raised().stream().filter(story -> !raised.contains(story)).forEach(raised::add);
             final Basis basis = Basis.of(before);
             final Basis after = Basis.of(saved.board());
             if (saved.versions().isEmpty()
@@ -696,7 +703,8 @@ public class BoardChangeController {
                             : ItemResult.OutcomeEnum.SAVED;
             final String id = item;
             final String version = id == null ? null : versions.get(id);
-            return new ItemResult(item, key, outcome, state, version, null, null);
+            return new ItemResult(
+                    item, key, outcome, state, version, raised.isEmpty() ? null : raised, null);
         }
     }
 }

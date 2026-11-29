@@ -195,10 +195,48 @@ final class CommandGroups {
             final CommandQueue queue,
             final PlanningStore store,
             final java.util.function.Function<String, Command> command) {
+        return one(queue, store, command, Map.of(), Basis.none());
+    }
+
+    /**
+     * Hands one command to a queue with the priorities of the stories it raises, in the same group,
+     * so the edit and the raise are one save.
+     *
+     * @param queue the project's queue
+     * @param store the project's store
+     * @param command makes the command from the id it is given
+     * @param raised each story raised, with its new priority, written after the command
+     * @param board the versions the stories raised are judged on; none for a story the command
+     *     writes
+     * @return the board the queue answered after the group, and what the command made
+     */
+    static Written one(
+            final CommandQueue queue,
+            final PlanningStore store,
+            final java.util.function.Function<String, Command> command,
+            final Map<String, String> raised,
+            final Basis board) {
         final String group = UUID.randomUUID().toString();
         final Command made = command.apply(group + "/0");
+        final List<Command> commands = new ArrayList<>(List.of(made));
+        raised.forEach(
+                (story, priority) -> {
+                    final Version version = board.of(story);
+                    if (version == null) {
+                        // The story is gone from the board the edit was judged on.
+                        throw new StoreException.NoSuchIssue(story);
+                    }
+                    commands.add(
+                            new Command.Write(
+                                    group + "/" + commands.size(),
+                                    story,
+                                    new Writes(
+                                            Map.of(), Map.of(), Map.of(), Map.of(story, priority)),
+                                    new Basis(Map.of(story, version)),
+                                    Recheck.none()));
+                });
         final CommandOutcome.Done done =
-                done(queue.submit(new CommandGroup(group, List.of(made))), store);
+                done(queue.submit(new CommandGroup(group, commands)), store);
         return new Written(done.board(), done.created().get(made.id()));
     }
 

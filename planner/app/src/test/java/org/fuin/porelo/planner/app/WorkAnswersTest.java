@@ -1129,4 +1129,20 @@ class WorkAnswersTest {
                 .as("a discussion's own task")
                 .isTrue();
     }
+
+    @Test
+    void aStorysPriorityCorrectionOffersNoChoiceBelowItsOpenIssues() {
+        // Harm: a window offering a priority the planner then refuses, or one that leaves the
+        // story below its open issue.
+        final org.fuin.porelo.planner.store.Correction all =
+                new org.fuin.porelo.planner.store.Correction(
+                        "Priority", org.fuin.porelo.planner.store.Story.PRIORITIES);
+        final List<org.fuin.porelo.planner.store.Warning> warnings =
+                List.of(org.fuin.porelo.planner.store.Warning.noPriority().offering(all));
+
+        assertThat(WorkAnswers.warnings(warnings, "High").getFirst().correction().choices())
+                .containsExactly("Highest", "High");
+        assertThat(WorkAnswers.warnings(warnings, null).getFirst().correction().choices())
+                .containsExactlyElementsOf(org.fuin.porelo.planner.store.Story.PRIORITIES);
+    }
 }

@@ -572,4 +572,256 @@ class DirectQueueTest {
                             assertThat(refused.unsent()).containsExactly(second, third);
                         });
     }
+
+    @Test
+    void aWriteOfAnItemAnEarlierCommandOfTheGroupWroteIsJudgedOnTheVersionThatLeft() {
+        // Harm: a story raised in the group of the list that raises it refused as changed, because
+        // the list moved the version the group was judged on.
+        final Story after =
+                new Story(
+                        "ST1",
+                        "A story",
+                        "Backlog",
+                        "Low",
+                        null,
+                        List.of("AB1"),
+                        "",
+                        null,
+                        true,
+                        null,
+                        List.of(),
+                        Version.of("after-list"));
+        final List<Basis> saved = new ArrayList<>();
+        final PlanningStore store =
+                new PlanningStore() {
+                    @Override
+                    public Board board() {
+                        return new Board(
+                                new Revision("held"),
+                                new Workflow(List.of("Backlog"), List.of(), List.of()),
+                                List.of(after),
+                                List.of(),
+                                new Work(Map.of(), List.of()));
+                    }
+
+                    @Override
+                    public Board refresh() {
+                        return board();
+                    }
+
+                    @Override
+                    public Board setStoryIssues(
+                            final Basis basis,
+                            final String story,
+                            final List<String> issues,
+                            final Recheck recheck) {
+                        return board();
+                    }
+
+                    @Override
+                    public Board save(
+                            final Basis basis, final Writes writes, final Recheck recheck) {
+                        saved.add(basis);
+                        return board();
+                    }
+                };
+        final Basis judged = new Basis(Map.of("ST1", Version.of("before")));
+
+        final CommandOutcome outcome =
+                new DirectQueue(store)
+                        .submit(
+                                new CommandGroup(
+                                        "g1",
+                                        List.of(
+                                                new Command.SetStoryIssues(
+                                                        "c1",
+                                                        "ST1",
+                                                        List.of("AB1"),
+                                                        judged,
+                                                        Recheck.none()),
+                                                new Command.Write(
+                                                        "c2",
+                                                        "ST1",
+                                                        new Writes(
+                                                                Map.of(),
+                                                                Map.of(),
+                                                                Map.of(),
+                                                                Map.of("ST1", "High")),
+                                                        judged,
+                                                        Recheck.none()))));
+
+        assertThat(outcome).isInstanceOf(CommandOutcome.Done.class);
+        assertThat(saved)
+                .singleElement()
+                .satisfies(
+                        basis ->
+                                assertThat(basis.of("ST1"))
+                                        .as("the version the list left")
+                                        .isEqualTo(Version.of("after-list")));
+    }
+
+    /** A store whose stories' versions move with each write, as a tracker's do. */
+    private static final class Moving implements PlanningStore {
+        final Map<String, String> versions = new java.util.LinkedHashMap<>();
+        int writes;
+
+        /** Answers no board after a list write, as a store that returns none does. */
+        boolean answersNothing;
+
+        /** Another writer's change of a story, made right after the next write answered. */
+        @Nullable String strangerAfterWrite;
+
+        Moving(final String... stories) {
+            for (final String story : stories) {
+                versions.put(story, story + "@0");
+            }
+        }
+
+        @Override
+        public Board board() {
+            return boardOf(Map.copyOf(versions));
+        }
+
+        private static Board boardOf(final Map<String, String> versions) {
+            return new Board(
+                    new Revision("r" + versions.hashCode()),
+                    new Workflow(List.of("Backlog"), List.of(), List.of()),
+                    versions.entrySet().stream()
+                            .map(
+                                    entry ->
+                                            new Story(
+                                                    entry.getKey(),
+                                                    "A story",
+                                                    "Backlog",
+                                                    "Low",
+                                                    null,
+                                                    List.of(),
+                                                    "",
+                                                    null,
+                                                    true,
+                                                    null,
+                                                    List.of(),
+                                                    Version.of(entry.getValue())))
+                            .toList(),
+                    List.of(),
+                    new Work(Map.of(), List.of()));
+        }
+
+        @Override
+        public Board refresh() {
+            return board();
+        }
+
+        private Board wrote(final String... stories) {
+            writes++;
+            for (final String story : stories) {
+                versions.put(story, story + "@" + writes);
+            }
+            final Board answered = board();
+            final @Nullable String stranger = strangerAfterWrite;
+            if (stranger != null) {
+                strangerAfterWrite = null;
+                versions.put(stranger, stranger + "@other");
+            }
+            return answered;
+        }
+
+        @Override
+        public Board setStoryIssues(
+                final Revision revision, final String story, final List<String> issues) {
+            final Board answered = wrote(story);
+            return answersNothing ? null : answered;
+        }
+
+        @Override
+        public Board save(final Revision revision, final Writes writes) {
+            return wrote(writes.priorities().keySet().toArray(new String[0]));
+        }
+    }
+
+    private static Command.SetStoryIssues list(final String id, final String story) {
+        return new Command.SetStoryIssues(
+                id,
+                story,
+                List.of(),
+                new Basis(Map.of(story, Version.of(story + "@0"))),
+                Recheck.none());
+    }
+
+    private static Command.Write raise(final String id, final String story) {
+        return new Command.Write(
+                id,
+                story,
+                new Writes(Map.of(), Map.of(), Map.of(), Map.of(story, "High")),
+                new Basis(Map.of(story, Version.of(story + "@0"))),
+                Recheck.none());
+    }
+
+    @Test
+    void
+            everyLaterCommandOfAGroupIsJudgedOnTheVersionTheEarlierWriteAnsweredHoweverManyComeBefore() {
+        // Harm: two writes in a row after a list joined into one save on the versions from before
+        // the list, so the raise of the story the list changed is refused as changed.
+        final Moving store = new Moving("ST2", "ST3");
+
+        final CommandOutcome outcome =
+                new DirectQueue(store)
+                        .submit(
+                                new CommandGroup(
+                                        "g1",
+                                        List.of(
+                                                list("c1", "ST2"),
+                                                raise("c2", "ST3"),
+                                                raise("c3", "ST2"))));
+
+        assertThat(outcome)
+                .as("the raise is not refused as changed")
+                .isInstanceOf(CommandOutcome.Done.class);
+        assertThat(store.versions.get("ST2"))
+                .as("the raise was written after the list")
+                .isEqualTo("ST2@2");
+    }
+
+    @Test
+    void aChangeByAnotherWriterBetweenTheTwoWritesIsRefusedAndNeverWrittenOver() {
+        // Harm: the raise taking whatever version stands after the list, so a priority another
+        // writer just set is lost.
+        final Moving store = new Moving("ST2");
+        store.strangerAfterWrite = "ST2";
+
+        final CommandOutcome outcome =
+                new DirectQueue(store)
+                        .submit(
+                                new CommandGroup(
+                                        "g1", List.of(list("c1", "ST2"), raise("c2", "ST2"))));
+
+        assertThat(outcome).isInstanceOf(CommandOutcome.Refused.class);
+        assertThat(((CommandOutcome.Refused) outcome).cause())
+                .isInstanceOf(StoreException.Changed.class);
+        assertThat(((CommandOutcome.Refused) outcome).done()).hasSize(1);
+        assertThat(store.versions.get("ST2"))
+                .as("the other writer's change stands")
+                .isEqualTo("ST2@other");
+    }
+
+    @Test
+    void aWriteThatAnsweredNoVersionLeavesTheNextCommandOnItsOwnBasis() {
+        // Harm: a version read from the store after a write that answered none, taking a change
+        // made meanwhile.
+        final Moving store = new Moving("ST2");
+        store.answersNothing = true;
+
+        final CommandOutcome outcome =
+                new DirectQueue(store)
+                        .submit(
+                                new CommandGroup(
+                                        "g1", List.of(list("c1", "ST2"), raise("c2", "ST2"))));
+
+        assertThat(outcome)
+                .as("judged on its own, now stale")
+                .isInstanceOf(CommandOutcome.Refused.class);
+        final CommandOutcome.Refused refused = (CommandOutcome.Refused) outcome;
+        assertThat(refused.done()).as("the list stands").hasSize(1);
+        assertThat(refused.cause()).isInstanceOf(StoreException.Changed.class);
+    }
 }

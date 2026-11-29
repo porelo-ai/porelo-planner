@@ -301,6 +301,21 @@ class BoardChangeEndpointTest {
     }
 
     @Test
+    void aNewOpenIssueAboveItsStoryRaisesTheStoryAndItsItemNamesIt() throws Exception {
+        // Harm: a story left below an issue made in it by a change, or a raise the answer does not
+        // tell, so the caller reads the story as it was.
+        stories.add(new Story("ST1", "Story", "Idea", "Low", null, List.of("AB1"), "", null));
+
+        change(
+                        "{\"creates\": [{\"key\": \"first\", \"repository\": \"porelo-store\","
+                                + " \"title\": \"T\", \"story\": \"ST1\", \"priority\": \"High\","
+                                + " \"parts\": {\"whatMustBeTrue\": \"X.\"}}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[0].raised[0]").value("ST1"));
+    }
+
+    @Test
     void aRefusedBoardChangeItemValidatesAgainstThePublishedSchema() throws Exception {
         // Harm: a schema error conceals the rule that refused an item of an agent's change.
         final String answer =

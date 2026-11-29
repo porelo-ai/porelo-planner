@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.core;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -11,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
@@ -22,8 +22,9 @@ import org.jspecify.annotations.Nullable;
  * Judges the fields of many issues and the priorities of many stories set in one call: each item is
  * checked by the rules its call alone keeps ({@link Edits#fields}, {@link Edits#storyIssues},
  * {@link Priorities#check}), an item the rules refuse is dropped with its refusal, and the rest is
- * written in one save. A story's priority set also carries to each of its issues the stories'
- * priority rule would otherwise find breached, found by {@link StoryRules}.
+ * written in one save. A story never stands below its open issues as the call leaves them: an issue
+ * set above its story, or joining a lower one, raises the story in the same save, and a story set
+ * below its issues is refused.
  */
 public final class FieldsOfMany {
 
@@ -59,8 +60,7 @@ public final class FieldsOfMany {
      *
      * @param item the issue's or the story's id
      * @param outcome what became of it
-     * @param raised for a story, the issues raised with its priority in the same save, otherwise
-     *     null
+     * @param raised for an issue, the stories raised with it in the same save, otherwise null
      * @param refusal why the item is refused, a {@link Moves.Refused} or a {@link WorkRefusal}, or
      *     null when it is not
      */
@@ -154,10 +154,10 @@ public final class FieldsOfMany {
 
     /**
      * Judges the call: every issue and every story is checked on its own against the board, an
-     * issue given a story joins it as {@link Edits#storyIssues} moves it, and a story's priority
-     * set raises each of its issues that the stories' priority rule would find breached, unless the
-     * call sends a priority for the issue, which then stands or, when it breaches, is refused for
-     * that issue. An issue another story holds, over which a task is at work, is refused.
+     * issue given a story joins it as {@link Edits#storyIssues} moves it, and a story never stands
+     * below its open issues as the call leaves them: an issue given a priority above its story's,
+     * or joining a lower story, raises the story, and a story given a priority below an open issue
+     * is refused. An issue another story holds, over which a task is at work, is refused.
      *
      * @param board the board the call is judged on
      * @param issues the issues' fields and stories, in the order sent
@@ -200,10 +200,10 @@ public final class FieldsOfMany {
         /** The priority each story is given. */
         private final Map<String, String> given = new LinkedHashMap<>();
 
-        /** The priority each issue is raised to. */
+        /** The priority each story is raised to because of an issue of the call. */
         private final Map<String, String> raisedTo = new LinkedHashMap<>();
 
-        /** The issues raised with each story's priority. */
+        /** The stories raised with each issue of the call. */
         private final Map<String, List<String>> raised = new LinkedHashMap<>();
 
         Judging(
@@ -232,7 +232,7 @@ public final class FieldsOfMany {
             }
             memberships();
             clashes();
-            raising();
+            floors();
             return answer();
         }
 
@@ -295,7 +295,8 @@ public final class FieldsOfMany {
             }
             final StoryAsk ask = stories.get(j);
             try {
-                priorityChange[j] = !Priorities.check(board, ask.story(), ask.priority()).none();
+                priorityChange[j] =
+                        !Priorities.check(board, ask.story(), ask.priority(), false).none();
             } catch (final Moves.Refused refused) {
                 storyRefusal[j] = refused;
             } catch (final IllegalArgumentException invalid) {
@@ -370,111 +371,210 @@ public final class FieldsOfMany {
         }
 
         /**
-         * Raises the issues the stories' priority rule needs raised, one found at a time on the
-         * board as it would stand: a story refused for an issue it cannot raise gives its priority
-         * up, an issue whose own priority breaches is refused.
+         * Keeps the rule that a story stands at or above its open issues on the board as the call
+         * leaves it: a story given a priority below them is refused, and a story the call's issues
+         * leave below them is raised, or, when it cannot be set, the issues of the call that reach
+         * above it are refused.
          */
-        private void raising() {
-            final Map<String, String> sent = new LinkedHashMap<>();
+        private void floors() {
+            for (int j = 0; j < stories.size(); j++) {
+                if (storyRefusal[j] == null && priorityChange[j]) {
+                    given.put(stories.get(j).story(), stories.get(j).priority());
+                }
+            }
+            final Set<String> unraisable = new HashSet<>();
+            while (true) {
+                final Board after = after();
+                final Map<String, StoryRules.Floor> below = StoryRules.floors(after);
+                @Nullable String refused = null;
+                for (final String story : given.keySet()) {
+                    if (below.containsKey(story)) {
+                        refused = story;
+                        break;
+                    }
+                }
+                if (refused != null) {
+                    final StoryRules.Floor floor = Objects.requireNonNull(below.get(refused));
+                    final String words =
+                            refused
+                                    + " cannot have a lower priority than its open issue "
+                                    + floor.issue()
+                                    + ".";
+                    for (int j = 0; j < stories.size(); j++) {
+                        if (storyRefusal[j] == null && stories.get(j).story().equals(refused)) {
+                            storyRefusal[j] =
+                                    new Moves.Refused(
+                                            "MoveNotAllowed",
+                                            words,
+                                            Moves.item(
+                                                    refused,
+                                                    board.story(refused)
+                                                            .map(Story::state)
+                                                            .orElse(""),
+                                                    "",
+                                                    words));
+                        }
+                    }
+                    given.remove(refused);
+                    continue;
+                }
+                final Map<String, String> needed = StoryRules.raisedBy(board, after, touched());
+                refuseAsksTheRaiseContradicts(needed, below, after);
+                needed.keySet().removeAll(unraisable);
+                boolean again = false;
+                for (final Map.Entry<String, String> story : needed.entrySet()) {
+                    try {
+                        Priorities.check(board, story.getKey(), story.getValue(), false);
+                    } catch (final Moves.Refused refusal) {
+                        // The rule cannot be kept for this story, so the issues of the call that
+                        // put an open issue above it are refused.
+                        unraisable.add(story.getKey());
+                        for (int i = 0; i < issues.size(); i++) {
+                            if (issueRefusal[i] == null && causes(i, story.getKey(), after)) {
+                                issueRefusal[i] = refusal;
+                                again = true;
+                            }
+                        }
+                    }
+                }
+                if (again) {
+                    continue;
+                }
+                needed.forEach(
+                        (story, to) -> {
+                            if (!unraisable.contains(story)) {
+                                raisedTo.put(story, to);
+                            }
+                        });
+                for (int i = 0; i < issues.size(); i++) {
+                    if (issueRefusal[i] != null) {
+                        continue;
+                    }
+                    for (final String story : raisedTo.keySet()) {
+                        if (causes(i, story, after)) {
+                            raised.computeIfAbsent(issues.get(i).issue(), key -> new ArrayList<>())
+                                    .add(story);
+                        }
+                    }
+                }
+                return;
+            }
+        }
+
+        /**
+         * Refuses a story's priority the call sends unchanged while its issues leave the story
+         * below an open issue, since the story is raised and cannot also keep what was sent.
+         */
+        private void refuseAsksTheRaiseContradicts(
+                final Map<String, String> needed,
+                final Map<String, StoryRules.Floor> below,
+                final Board after) {
+            for (int j = 0; j < stories.size(); j++) {
+                final String story = stories.get(j).story();
+                if (storyRefusal[j] != null || priorityChange[j] || !needed.containsKey(story)) {
+                    continue;
+                }
+                final StoryRules.Floor floor = Objects.requireNonNull(below.get(story));
+                final String words =
+                        story
+                                + " cannot have a lower priority than its open issue "
+                                + floor.issue()
+                                + ".";
+                storyRefusal[j] =
+                        new Moves.Refused(
+                                "MoveNotAllowed",
+                                words,
+                                Moves.item(
+                                        story,
+                                        board.story(story).map(Story::state).orElse(""),
+                                        "",
+                                        words));
+            }
+        }
+
+        /** The issues the call gives another priority or a story. */
+        private Set<String> touched() {
+            final Set<String> touched = new HashSet<>();
+            for (int i = 0; i < issues.size(); i++) {
+                final IssueAsk ask = issues.get(i);
+                if (issueRefusal[i] != null) {
+                    continue;
+                }
+                final boolean priority =
+                        ask.fields().named().contains(Fields.Field.PRIORITY)
+                                && board.issue(ask.issue())
+                                        .map(
+                                                held ->
+                                                        !Objects.equals(
+                                                                held.priority(),
+                                                                ask.fields().priority()))
+                                        .orElse(false);
+                if (priority || joins[i]) {
+                    touched.add(ask.issue());
+                }
+            }
+            return touched;
+        }
+
+        /**
+         * Whether an ask is what leaves the story below an open issue: the issue is given a
+         * priority above the story's, or joins the story with itself or an issue under it above it.
+         */
+        private boolean causes(final int i, final String story, final Board after) {
+            final IssueAsk ask = issues.get(i);
+            final OptionalInt own =
+                    board.story(story)
+                            .map(held -> StoryRules.rank(held.priority()))
+                            .orElse(OptionalInt.empty());
+            final boolean changes = touched().contains(ask.issue());
+            if (own.isEmpty() || !changes) {
+                return false;
+            }
+            for (final String id : StoryRules.openIssues(after, story)) {
+                final OptionalInt rank =
+                        after.issue(id)
+                                .map(held -> StoryRules.rank(held.priority()))
+                                .orElse(OptionalInt.empty());
+                if (rank.isEmpty() || rank.getAsInt() >= own.getAsInt()) {
+                    continue;
+                }
+                if (id.equals(ask.issue()) || joins[i] && isUnder(after, id, ask.issue())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** Whether an issue stands under another, at any depth. */
+        private static boolean isUnder(final Board on, final String issue, final String parent) {
+            @Nullable String at = on.issue(issue).map(Issue::parent).orElse(null);
+            for (int depth = 0; at != null && depth < 64; depth++) {
+                if (at.equals(parent)) {
+                    return true;
+                }
+                at = on.issue(at).map(Issue::parent).orElse(null);
+            }
+            return false;
+        }
+
+        /** The board as the call leaves it, before any story is raised. */
+        private Board after() {
+            final Map<String, String> priorities = new LinkedHashMap<>();
             for (int i = 0; i < issues.size(); i++) {
                 final IssueAsk ask = issues.get(i);
                 if (issueRefusal[i] == null
                         && ask.fields().named().contains(Fields.Field.PRIORITY)) {
-                    sent.put(ask.issue(), Objects.requireNonNull(ask.fields().priority()));
+                    priorities.put(ask.issue(), Objects.requireNonNull(ask.fields().priority()));
                 }
             }
-            for (int j = 0; j < stories.size(); j++) {
-                if (storyRefusal[j] == null && priorityChange[j]) {
-                    given.put(stories.get(j).story(), stories.get(j).priority());
-                    raised.put(stories.get(j).story(), new ArrayList<>());
+            final Map<String, List<String>> lists = new LinkedHashMap<>();
+            for (final Story story : board.stories()) {
+                final List<String> members = members(story).issues();
+                if (!members.equals(story.issues())) {
+                    lists.put(story.id(), members);
                 }
             }
-            while (true) {
-                final Map<String, String> issuePriorities = new HashMap<>(sent);
-                issuePriorities.putAll(raisedTo);
-                final StoryRules.@Nullable Breach breach = breach(issuePriorities);
-                if (breach == null) {
-                    return;
-                }
-                final String story = breach.item();
-                final String to = Objects.requireNonNull(given.get(story));
-                final String issue = breach.issues().getFirst();
-                if (sent.containsKey(issue)) {
-                    // The priority sent for the issue breaches, so it is refused for the issue;
-                    // the issue then stands as the board holds it, and the rule raises it as any
-                    // other, so no breach is saved unnamed.
-                    sent.remove(issue);
-                    for (int i = 0; i < issues.size(); i++) {
-                        if (issueRefusal[i] == null && issues.get(i).issue().equals(issue)) {
-                            issueRefusal[i] =
-                                    Edits.refused(
-                                            issue,
-                                            "priority",
-                                            "The priority is higher than the priority its story"
-                                                    + " is given in this call.");
-                        }
-                    }
-                    continue;
-                }
-                try {
-                    Edits.fields(board, issue, priority(to));
-                    raisedTo.put(issue, to);
-                    final List<String> carried =
-                            raised.computeIfAbsent(story, key -> new ArrayList<>());
-                    if (!carried.contains(issue)) {
-                        carried.add(issue);
-                    }
-                } catch (final Moves.Refused refused) {
-                    // The rule cannot be kept, so the story's priority is not set.
-                    for (int j = 0; j < stories.size(); j++) {
-                        if (stories.get(j).story().equals(story)) {
-                            storyRefusal[j] = refused;
-                        }
-                    }
-                    raised.getOrDefault(story, List.of()).forEach(raisedTo::remove);
-                    raised.remove(story);
-                    given.remove(story);
-                }
-            }
-        }
-
-        /** The first breach of a story given a priority, on the board as it would stand. */
-        private StoryRules.@Nullable Breach breach(final Map<String, String> issuePriorities) {
-            for (final StoryRules.Breach found : StoryRules.of(hypothetical(issuePriorities))) {
-                if (found.rule() == StoryRules.Rule.STORY_PRIORITY_BELOW_ISSUE
-                        && given.containsKey(found.item())) {
-                    return found;
-                }
-            }
-            return null;
-        }
-
-        /** The board as it would stand with the stories' priorities and these issues' set. */
-        private Board hypothetical(final Map<String, String> issuePriorities) {
-            return new Board(
-                    board.revision(),
-                    board.workflow(),
-                    board.stories().stream()
-                            .map(
-                                    story -> {
-                                        final @Nullable String to = given.get(story.id());
-                                        final Story held = members(story);
-                                        return to == null ? held : held.withPriority(to);
-                                    })
-                            .toList(),
-                    board.issues().stream()
-                            .map(
-                                    issue -> {
-                                        final @Nullable String to = issuePriorities.get(issue.id());
-                                        return to == null ? issue : issue.withPriority(to);
-                                    })
-                            .toList(),
-                    board.work(),
-                    board.repositories(),
-                    board.faults(),
-                    board.owner(),
-                    board.unlisted(),
-                    board.repositoryWarnings());
+            return StoryRules.leaving(board, priorities, given, lists);
         }
 
         /** The story with the issues of it as the call's joins leave them. */
@@ -542,25 +642,17 @@ public final class FieldsOfMany {
                     items.add(new Item(ask.issue(), Outcome.REFUSED, null, issueRefusal[i]));
                     continue;
                 }
-                final @Nullable String to = raisedTo.get(ask.issue());
-                if (fieldsChange[i] || to != null) {
-                    steps.add(new SetIssue(ask.issue(), withRaised(ask.fields(), to)));
+                if (fieldsChange[i]) {
+                    steps.add(new SetIssue(ask.issue(), ask.fields()));
                 }
                 items.add(
                         new Item(
                                 ask.issue(),
-                                fieldsChange[i] || joins[i] || to != null
-                                        ? Outcome.SAVED
-                                        : Outcome.UNCHANGED,
-                                null,
+                                fieldsChange[i] || joins[i] ? Outcome.SAVED : Outcome.UNCHANGED,
+                                raised.get(ask.issue()),
                                 null));
             }
-            raisedTo.forEach(
-                    (issue, to) -> {
-                        if (!liveAsk(issue)) {
-                            steps.add(new SetIssue(issue, priority(to)));
-                        }
-                    });
+            raisedTo.forEach((story, to) -> steps.add(new Priority(story, to)));
             for (int j = 0; j < stories.size(); j++) {
                 final String story = stories.get(j).story();
                 if (storyRefusal[j] != null) {
@@ -570,21 +662,11 @@ public final class FieldsOfMany {
                             new Item(
                                     story,
                                     priorityChange[j] ? Outcome.SAVED : Outcome.UNCHANGED,
-                                    raised.getOrDefault(story, List.of()),
+                                    null,
                                     null));
                 }
             }
             return new Judged(items, steps);
-        }
-
-        /** Whether an issue is asked and not refused, so its own step carries its raise. */
-        private boolean liveAsk(final String issue) {
-            for (int i = 0; i < issues.size(); i++) {
-                if (issueRefusal[i] == null && issues.get(i).issue().equals(issue)) {
-                    return true;
-                }
-            }
-            return false;
         }
 
         private List<Integer> live(final List<Integer> asks) {
@@ -629,20 +711,6 @@ public final class FieldsOfMany {
             }
             return all;
         }
-    }
-
-    private static Fields priority(final String priority) {
-        return new Fields(EnumSet.of(Fields.Field.PRIORITY), null, null, priority, null);
-    }
-
-    /** The fields with the priority an issue is raised to, as the issue's own are named. */
-    private static Fields withRaised(final Fields fields, final @Nullable String to) {
-        if (to == null) {
-            return fields;
-        }
-        final Set<Fields.Field> named = EnumSet.of(Fields.Field.PRIORITY);
-        named.addAll(fields.named());
-        return new Fields(named, fields.size(), fields.estimateMinutes(), to, fields.rank());
     }
 
     /** Whether naming the fields changes the issue. */

@@ -956,6 +956,82 @@ class MovesTest {
                 .isEqualTo("PL1: " + Warning.parentOutsideProject().text());
     }
 
+    /** ST1 at Low holds PL1, built and waiting for review at the highest priority, and PL2. */
+    private static Board reviewed(final @Nullable Warning warning) {
+        final Story low =
+                new Story("ST1", "A story", "Review", "Low", null, List.of("PL1", "PL2"), "", null);
+        return new Board(
+                new Revision("r1"),
+                new Workflow(
+                        List.of(
+                                "Idea",
+                                "Backlog",
+                                "Implementing",
+                                "Reworking",
+                                "Review",
+                                "Rework",
+                                "Finished",
+                                "Rejected"),
+                        List.of(),
+                        CLOSED,
+                        List.of("Implementing", "Reworking", "Review")),
+                List.of(warning == null ? low : low.withWarnings(List.of(warning))),
+                List.of(
+                        issue("PL1", "Review", null).withPriority("Highest"),
+                        issue("PL2", "Backlog", null).withPriority("Low")),
+                new Work(Map.of(), List.of()));
+    }
+
+    @Test
+    void anIssueGivenBackToTheWorkRaisesItsLowerStoryInTheSamePlan() {
+        // Harm: an issue moved back out of Review or a close that stands above its story, shown as
+        // a breach right after a save through the planner.
+        for (final String from : List.of("Review", "Finished")) {
+            final Board closed =
+                    new Board(
+                            new Revision("r1"),
+                            reviewed(null).workflow(),
+                            reviewed(null).stories(),
+                            List.of(
+                                    issue("PL1", from, null).withPriority("Highest"),
+                                    issue("PL2", "Backlog", null).withPriority("Low")),
+                            reviewed(null).work());
+
+            final Moves.Planned planned =
+                    Moves.check(closed, List.of(issue("PL1", "Backlog")), NO_RUNS);
+
+            assertThat(planned.priorities())
+                    .as("from %s", from)
+                    .containsExactly(entry("ST1", "Highest"));
+            assertThat(planned.writes().priorities()).containsExactly(entry("ST1", "Highest"));
+            assertThat(planned.none()).isFalse();
+            assertThat(Operation.MoveBatch.of(List.of(issue("PL1", "Backlog")), planned).carried())
+                    .as("the raised story is a target of the save")
+                    .contains("ST1");
+        }
+    }
+
+    @Test
+    void anIssueMovedIntoReviewOrACloseRaisesNothingAndOneInAnOpenStateAlreadyRaisesNothing() {
+        // Harm: a story rewritten by a move that gives it no new open issue.
+        final Board board = reviewed(null);
+
+        assertThat(Moves.check(board, List.of(issue("PL2", "Finished")), NO_RUNS).priorities())
+                .isEmpty();
+        assertThat(Moves.check(board, List.of(issue("PL2", "Idea")), NO_RUNS).priorities())
+                .isEmpty();
+    }
+
+    @Test
+    void aStoryTheBoardHoldsBackRefusesTheMoveThatWouldRaiseIt() {
+        // Harm: an issue given back to the work over a story the planner cannot write.
+        final Moves.Refused refused =
+                refused(reviewed(Warning.wrongParent()), List.of(issue("PL1", "Backlog")));
+
+        assertThat(refused.name()).isEqualTo("MoveNotAllowed");
+        assertThat(refused.parameters()).containsEntry("item", "ST1");
+    }
+
     private static Moves.Refused refused(final Board board, final List<Moves.Move> moves) {
         return refused(board, moves, NO_RUNS);
     }
