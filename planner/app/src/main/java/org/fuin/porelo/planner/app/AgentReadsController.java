@@ -1,13 +1,8 @@
 package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-import org.fuin.porelo.planner.app.answers.Breach;
 import org.fuin.porelo.planner.app.answers.Breaches;
 import org.fuin.porelo.planner.app.answers.IssueParts;
 import org.fuin.porelo.planner.app.answers.Outline;
@@ -15,9 +10,7 @@ import org.fuin.porelo.planner.app.answers.OutlineIssue;
 import org.fuin.porelo.planner.app.answers.OutlineStory;
 import org.fuin.porelo.planner.app.answers.SearchAnswer;
 import org.fuin.porelo.planner.app.answers.SearchMatch;
-import org.fuin.porelo.planner.app.answers.TextParts;
 import org.fuin.porelo.planner.core.AgentReads;
-import org.fuin.porelo.planner.core.SearchIndex;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.jspecify.annotations.Nullable;
@@ -39,11 +32,7 @@ public class AgentReadsController {
     /** The longest word a search takes. */
     private static final int LONGEST_WORD = 100;
 
-    private final Projects projects;
-
-    private final AgentReads.Splitter splitter;
-
-    private final ConcurrentMap<String, SearchIndex> indexes = new ConcurrentHashMap<>();
+    private final BoardReads reads;
 
     private PageReads pages = PageReads.plain();
 
@@ -58,7 +47,6 @@ public class AgentReadsController {
      *
      * @param projects the projects the window has given
      */
-    @Autowired
     public AgentReadsController(final Projects projects) {
         this(projects, IssueTextSplit.INSTANCE);
     }
@@ -70,8 +58,13 @@ public class AgentReadsController {
      * @param splitter splits an issue's text
      */
     AgentReadsController(final Projects projects, final AgentReads.Splitter splitter) {
-        this.projects = projects;
-        this.splitter = splitter;
+        this(new BoardReads(projects, splitter));
+    }
+
+    /** Makes the HTTP adapter with the application's board reads. */
+    @Autowired
+    public AgentReadsController(final BoardReads reads) {
+        this.reads = reads;
     }
 
     /**
@@ -87,12 +80,9 @@ public class AgentReadsController {
         final String name = BoardController.name(project);
         final AgentReads.Filters filters = PageReads.filters(request, true, name);
         PageReads.checkPage(request, name);
-        final Board board = board(name);
-        final AgentReads.Outline outline = AgentReads.outline(board, filters);
-        final List<Object> items =
-                new ArrayList<>(
-                        outline.stories().stream().map(AgentReadsController::story).toList());
-        items.addAll(outline.issues().stream().map(AgentReadsController::issue).toList());
+        final BoardReads.OutlineRead read = reads.outline(name, filters);
+        final Board board = read.board();
+        final List<Object> items = read.items();
         return pages.read(
                 board,
                 name,
@@ -132,26 +122,7 @@ public class AgentReadsController {
         } catch (final IllegalArgumentException e) {
             throw Refusal.invalidName("The issue id is invalid.", Map.of("project", name));
         }
-        final Board board = projects.store(name).board();
-        final AgentReads.IssueParts read =
-                AgentReads.parts(board, checked, IssueTextSplit.INSTANCE);
-        final var issue = read.issue();
-        final Map<String, String> held = read.split().parts();
-        return new IssueParts(
-                board.revision().value(),
-                issue.version().value(),
-                issue.id(),
-                issue.repository(),
-                issue.title(),
-                issue.state(),
-                issue.size(),
-                issue.priority(),
-                issue.worker().name(),
-                read.story(),
-                issue.blockedBy(),
-                held == null ? null : textParts(held),
-                held == null ? issue.text() : null,
-                held == null ? read.split().fault() : null);
+        return reads.issueParts(name, checked);
     }
 
     /**
@@ -162,18 +133,7 @@ public class AgentReadsController {
      */
     @GetMapping("/projects/{project}/breaches")
     public Breaches listBreaches(@PathVariable("project") final String project) {
-        final Board board = board(project);
-        return new Breaches(
-                board.revision().value(),
-                AgentReads.breaches(board).stream()
-                        .map(
-                                breach ->
-                                        new Breach(
-                                                Breach.RuleEnum.fromValue(breach.rule().spelled()),
-                                                breach.story(),
-                                                breach.issues(),
-                                                breach.words()))
-                        .toList());
+        return reads.breaches(BoardController.name(project));
     }
 
     /**
@@ -189,20 +149,10 @@ public class AgentReadsController {
         final String name = BoardController.name(project);
         final List<String> words = words(request, name);
         PageReads.checkPage(request, name);
-        final Board board = projects.store(name).board();
+        final BoardReads.SearchRead read = reads.search(name, words);
+        final Board board = read.board();
         final AgentReads.Filters filters = new AgentReads.Filters(List.of(), List.of(), List.of());
-        final SearchIndex index = index(name, board);
-        final List<SearchMatch> matches =
-                AgentReads.searchAll(index, words).stream()
-                        .map(
-                                match ->
-                                        new SearchMatch(
-                                                match.id(),
-                                                SearchMatch.KindEnum.valueOf(match.kind().name()),
-                                                match.title(),
-                                                match.state(),
-                                                match.found()))
-                        .toList();
+        final List<SearchMatch> matches = read.matches();
         return pages.read(
                 board,
                 name,
@@ -217,28 +167,6 @@ public class AgentReadsController {
                                 page.items(),
                                 page.next() != null,
                                 page.next()));
-    }
-
-    private SearchIndex index(final String project, final Board board) {
-        final @Nullable SearchIndex held = indexes.get(project);
-        if (held != null && held.revision().equals(board.revision())) {
-            return held;
-        }
-        return Objects.requireNonNull(
-                indexes.compute(
-                        project,
-                        (key, current) -> {
-                            if (current != null && current.revision().equals(board.revision())) {
-                                return current;
-                            }
-                            return current == null
-                                    ? SearchIndex.of(board, splitter)
-                                    : current.update(board, splitter);
-                        }));
-    }
-
-    private Board board(final String project) {
-        return projects.store(BoardController.name(project)).board();
     }
 
     // The query is read from the request, since a list parameter would split a word at a comma.
@@ -262,31 +190,5 @@ public class AgentReadsController {
                     Map.of("project", name));
         }
         return List.of(given);
-    }
-
-    private static OutlineStory story(final AgentReads.OutlineStory story) {
-        return new OutlineStory(
-                story.id(),
-                story.title(),
-                story.state(),
-                story.priority(),
-                story.issues().stream().map(AgentReadsController::issue).toList());
-    }
-
-    private static OutlineIssue issue(final AgentReads.OutlineIssue issue) {
-        return new OutlineIssue(
-                issue.id(), issue.title(), issue.state(), issue.size(), issue.priority());
-    }
-
-    private static TextParts textParts(final Map<String, String> parts) {
-        return new TextParts(
-                parts.get("covers"),
-                parts.get("whyThisSize"),
-                parts.get("whatMustBeTrue"),
-                parts.get("plan"),
-                parts.get("acceptance"),
-                parts.get("openQuestions"),
-                parts.get("toBeChecked"),
-                parts.get("findings"));
     }
 }

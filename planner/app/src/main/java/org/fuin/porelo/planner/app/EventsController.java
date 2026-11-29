@@ -14,7 +14,6 @@ import org.fuin.porelo.planner.app.answers.Board;
 import org.fuin.porelo.planner.app.answers.PlanWork;
 import org.fuin.porelo.planner.app.answers.Refreshed;
 import org.fuin.porelo.planner.core.Changes;
-import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ReadProgress;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.git.LogText;
@@ -22,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -50,11 +50,9 @@ public class EventsController {
     /** How often a stream waiting for its first board tells how far the read has come. */
     private static final Duration LOAD_EVERY = Duration.ofSeconds(5);
 
-    private final ChangesRegistry changes;
+    private final WorkService work;
 
     private final Duration keepAlive;
-
-    private final TaskHelds helds;
 
     /**
      * Makes the controller.
@@ -65,11 +63,15 @@ public class EventsController {
      * @param helds the held items of the tasks, as the place watch read them
      */
     public EventsController(
-            final ChangesRegistry changes,
-            @Value("${planner.keep-alive:15s}") final Duration keepAlive,
-            final TaskHelds helds) {
-        this.changes = changes;
-        this.helds = helds;
+            final ChangesRegistry changes, final Duration keepAlive, final TaskHelds helds) {
+        this(new WorkService(changes, helds), keepAlive);
+    }
+
+    /** Makes the SSE adapter with the application's work service. */
+    @Autowired
+    public EventsController(
+            final WorkService work, @Value("${planner.keep-alive:15s}") final Duration keepAlive) {
+        this.work = work;
         this.keepAlive = StoreConfiguration.positive("planner.keep-alive", keepAlive);
     }
 
@@ -83,7 +85,7 @@ public class EventsController {
     public SseEmitter events(@PathVariable("project") final String project) {
         final String name = BoardController.name(project);
         // Refused here, before the stream starts, so an unknown project answers problem+json.
-        final PlanningStore store = changes.projects().store(name);
+        final WorkService.Follow follow = work.follow(name);
         final Instant began = Instant.now();
         final CompletableFuture<Changes.Subscription> first = new CompletableFuture<>();
         Thread.ofVirtual()
@@ -91,7 +93,7 @@ public class EventsController {
                 .start(
                         () -> {
                             try {
-                                first.complete(changes.subscribe(name));
+                                first.complete(follow.subscribe());
                             } catch (final RuntimeException e) {
                                 first.completeExceptionally(e);
                             }
@@ -119,7 +121,7 @@ public class EventsController {
             emitter.onError(any -> quick.close());
             Thread.ofVirtual()
                     .name("events-" + name)
-                    .start(() -> send(emitter, quick, store, name));
+                    .start(() -> send(emitter, quick, follow, name));
             return emitter;
         }
         emitter.onCompletion(() -> first.thenAccept(Changes.Subscription::close));
@@ -127,7 +129,7 @@ public class EventsController {
         emitter.onError(any -> first.thenAccept(Changes.Subscription::close));
         Thread.ofVirtual()
                 .name("events-" + name)
-                .start(() -> sendAfterLoad(emitter, first, store, began, name));
+                .start(() -> sendAfterLoad(emitter, first, follow, began, name));
         return emitter;
     }
 
@@ -135,13 +137,13 @@ public class EventsController {
     private void sendAfterLoad(
             final SseEmitter emitter,
             final CompletableFuture<Changes.Subscription> first,
-            final PlanningStore store,
+            final WorkService.Follow follow,
             final Instant began,
             final String name) {
         Changes.@Nullable Subscription subscription = null;
         try {
             while (subscription == null) {
-                load(emitter, store, began);
+                load(emitter, follow, began);
                 try {
                     subscription = first.get(LOAD_EVERY.toMillis(), TimeUnit.MILLISECONDS);
                 } catch (final TimeoutException e) {
@@ -160,13 +162,13 @@ public class EventsController {
             emitter.complete();
             return;
         }
-        send(emitter, subscription, store, name);
+        send(emitter, subscription, follow, name);
     }
 
     private static void load(
-            final SseEmitter emitter, final PlanningStore store, final Instant began)
+            final SseEmitter emitter, final WorkService.Follow follow, final Instant began)
             throws IOException {
-        final Optional<ReadProgress> progress = store.reading();
+        final Optional<ReadProgress> progress = follow.reading();
         final Map<String, Object> data = new LinkedHashMap<>();
         data.put("state", "reading");
         data.put("since", progress.map(ReadProgress::since).orElse(began).toString());
@@ -235,7 +237,7 @@ public class EventsController {
      */
     @PostMapping("/projects/{project}/refresh")
     public Refreshed refresh(@PathVariable("project") final String project) {
-        return new Refreshed(changes.refresh(BoardController.name(project)));
+        return new Refreshed(work.refresh(BoardController.name(project)));
     }
 
     /**
@@ -246,23 +248,22 @@ public class EventsController {
     private void send(
             final SseEmitter emitter,
             final Changes.Subscription subscription,
-            final PlanningStore store,
+            final WorkService.Follow follow,
             final String name) {
         try {
             final BoardChanges sent = new BoardChanges();
             // A project given anew in the meantime has closed it; its old board is not sent.
             if (subscription.open()) {
-                sent.send(
-                        emitter, board(subscription.firstFrame(), store.tracker(), helds.in(name)));
+                sent.send(emitter, follow.board(subscription.firstFrame()));
             }
             final Duration step = keepAlive.compareTo(LOAD_EVERY) < 0 ? keepAlive : LOAD_EVERY;
             Instant lastSent = Instant.now();
             Instant readSince = Instant.now();
             // A look right after the first board takes about a second: its progress is told at
             // once, so the window sees it end with done rather than never see it.
-            boolean reading = subscription.open() && store.reading().isPresent();
+            boolean reading = subscription.open() && follow.reading().isPresent();
             if (reading) {
-                load(emitter, store, Instant.now());
+                load(emitter, follow, Instant.now());
                 lastSent = Instant.now();
             }
             while (subscription.open()) {
@@ -270,17 +271,14 @@ public class EventsController {
                 if (!subscription.open()) {
                     break;
                 }
-                final boolean readsNow = store.reading().isPresent();
+                final boolean readsNow = follow.reading().isPresent();
                 if (readsNow && !reading) {
                     readSince = Instant.now().minus(step);
                 }
-                final Optional<ChangesRegistry.ReadFailure> failed = changes.lastFailure(name);
+                final Optional<ChangesRegistry.ReadFailure> failed = follow.lastFailure();
                 final Instant since = readSince;
                 final boolean changed =
-                        next.isPresent()
-                                && sent.send(
-                                        emitter,
-                                        board(next.get(), store.tracker(), helds.in(name)));
+                        next.isPresent() && sent.send(emitter, follow.board(next.get()));
                 final boolean readFailed =
                         !readsNow
                                 && reading
@@ -302,7 +300,7 @@ public class EventsController {
                 } else if (changed) {
                     // The change was this step's word; no progress, end or keep-alive follows it.
                 } else if (readsNow) {
-                    load(emitter, store, Instant.now());
+                    load(emitter, follow, Instant.now());
                     lastSent = Instant.now();
                 } else if (reading) {
                     // A read that changed nothing sends no board; the window is told it ended.
@@ -326,20 +324,5 @@ public class EventsController {
             subscription.close();
             emitter.complete();
         }
-    }
-
-    private static Board board(
-            final Changes.Frame frame,
-            final org.fuin.porelo.planner.store.Tracker tracker,
-            final TaskHelds.Counts held) {
-        return BoardController.boardOf(
-                held,
-                frame.board(),
-                frame.work(),
-                frame.reasons(),
-                tracker,
-                frame.held().stream()
-                        .map(org.fuin.porelo.planner.app.answers.HeldSave.class::cast)
-                        .toList());
     }
 }

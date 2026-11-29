@@ -1,0 +1,470 @@
+package org.fuin.porelo.planner.app;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+import org.fuin.porelo.planner.app.answers.IssueList;
+import org.fuin.porelo.planner.app.answers.IssueReply;
+import org.fuin.porelo.planner.app.answers.ItemRefreshed;
+import org.fuin.porelo.planner.app.answers.PlanningStartTask;
+import org.fuin.porelo.planner.app.answers.ReadingReply;
+import org.fuin.porelo.planner.app.answers.StageResultReply;
+import org.fuin.porelo.planner.app.answers.StoryReply;
+import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
+import org.fuin.porelo.planner.app.answers.StoryWorkProposal;
+import org.fuin.porelo.planner.app.answers.StoryWorkReply;
+import org.fuin.porelo.planner.app.answers.TaskEventReply;
+import org.fuin.porelo.planner.core.AgentReads;
+import org.fuin.porelo.planner.core.HandedResults;
+import org.fuin.porelo.planner.core.IdeaDiscussion;
+import org.fuin.porelo.planner.core.OpenWork;
+import org.fuin.porelo.planner.core.ReadingCycle;
+import org.fuin.porelo.planner.core.StoryRules;
+import org.fuin.porelo.planner.core.WorkOrder;
+import org.fuin.porelo.planner.core.WorkProposal;
+import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Role;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.git.LogText;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+/** Runs the work use cases and reads board answers from their run snapshots without HTTP. */
+@Service
+public class WorkService {
+    private static final Logger LOG = LoggerFactory.getLogger(WorkService.class);
+    private final Projects projects;
+    private final ChangesRegistry changes;
+    private final ReportReading reading;
+    private final TaskHelds helds;
+
+    /** Makes the use cases over the supplied projects and announcements. */
+    public WorkService(final Projects projects, final ChangesRegistry changes) {
+        this(projects, changes, ReportReading.idle(), new TaskHelds());
+    }
+
+    /** Makes the use cases with task report reading and held task counts. */
+    @Autowired
+    public WorkService(
+            final Projects projects,
+            final ChangesRegistry changes,
+            final ReportReading reading,
+            final TaskHelds helds) {
+        this.projects = projects;
+        this.changes = changes;
+        this.reading = reading;
+        this.helds = helds;
+    }
+
+    /** A checked start body whose repository role names still need the project's definitions. */
+    public record StartBody(
+            WorkRequests.Request request, @Nullable List<RepositoryChoice> repositories) {
+        /** Copies the checked repository choices so they stay as they were checked. */
+        public StartBody {
+            repositories = repositories == null ? null : List.copyOf(repositories);
+        }
+    }
+
+    /** A repository's checked choices with only the name supplied for its main's role. */
+    public record RepositoryChoice(
+            String repository,
+            List<String> issues,
+            String name,
+            String role,
+            String agent,
+            String model,
+            String brief,
+            @Nullable String effort,
+            List<WorkProposal.Assignment> helpers) {
+        /** Copies the choices so they remain stable while the start is checked. */
+        public RepositoryChoice {
+            issues = List.copyOf(issues);
+            helpers = List.copyOf(helpers);
+        }
+
+        /** Resolves the role from the board, never from role rights supplied by a caller. */
+        WorkProposal.Repository resolve(final Map<String, Role> roles) {
+            final Role defined = roles.get(role);
+            if (defined == null) {
+                throw WorkRefusal.invalidSettings();
+            }
+            return new WorkProposal.Repository(
+                    repository,
+                    issues,
+                    new WorkProposal.Main(name, defined, agent, model, brief, effort, ""),
+                    helpers);
+        }
+    }
+
+    /**
+     * Offers tasks after checking the board's target and resolving the main roles; the run's record
+     * takes the project's lock itself, so the board read before it decides nothing.
+     *
+     * @param project the project's name
+     * @param story the story's checked id
+     * @param body the start's body, read only once the story is found, so a missing story is told
+     *     before a body it would refuse
+     * @return the offers the window starts
+     */
+    public StoryWorkOrder orderStoryWork(
+            final String project, final String story, final Supplier<StartBody> body) {
+        final Projects.Given given = projects.given(project);
+        final Board board = given.store().board();
+        WorkViews.found(board, story);
+        final StartBody start = body.get();
+        final WorkRequests.Request request = start.request();
+        if (!board.workflow().states().contains(request.to())) {
+            throw WorkRefusal.invalidSettings();
+        }
+        final WorkOrder.Decision parsed = WorkRequests.decision(request);
+        final List<RepositoryChoice> repositories = start.repositories();
+        final WorkOrder.Decision decision =
+                new WorkOrder.Decision(
+                        parsed.mode(),
+                        parsed.seen(),
+                        repositories == null
+                                ? null
+                                : repositories.stream()
+                                        .map(repository -> repository.resolve(board.work().roles()))
+                                        .toList(),
+                        parsed.comment(),
+                        parsed.readingRounds(),
+                        parsed.issueReadingRounds(),
+                        parsed.issues());
+        try {
+            final WorkRun.Order order =
+                    given.work().order(story, request.to(), decision, WorkRequests.start(request));
+            LOG.info(
+                    "Offered {} tasks for story {} of project {} toward {}",
+                    order.tasks().size(),
+                    LogText.of(story),
+                    LogText.of(project),
+                    LogText.of(request.to()));
+            return WorkAnswers.order(order);
+        } finally {
+            changes.saved(project);
+        }
+    }
+
+    /** The stories and their board for HTTP pagination against the same revision. */
+    public record Stories(
+            Board board,
+            List<org.fuin.porelo.planner.app.answers.Story> stories,
+            org.fuin.porelo.planner.app.answers.OpenWork open) {}
+
+    /** The unassigned issues and their board for HTTP pagination. */
+    public record Issues(Board board, List<org.fuin.porelo.planner.app.answers.Issue> issues) {}
+
+    /** Answers the workflow and the store's supported features. */
+    public org.fuin.porelo.planner.app.answers.Workflow workflow(final String project) {
+        final PlanningStore store = projects.store(project);
+        return WorkViews.workflowOf(store.board(), store.keepsReasons(), store.tracker());
+    }
+
+    /** Reads the selected stories from one board and run snapshot. */
+    public Stories stories(final String project, final AgentReads.Filters filters) {
+        return projects.work(project)
+                .view(
+                        (board, snapshot) -> {
+                            final OpenWork.Counter counter = new OpenWork.Counter(board);
+                            final Map<String, String> least = StoryRules.leastPriorities(board);
+                            return new Stories(
+                                    board,
+                                    board.stories().stream()
+                                            .filter(story -> filters.matches(board, story))
+                                            .map(
+                                                    story ->
+                                                            WorkViews.story(
+                                                                    helds.in(project),
+                                                                    board,
+                                                                    story,
+                                                                    snapshot,
+                                                                    counter,
+                                                                    least.get(story.id())))
+                                            .toList(),
+                                    WorkViews.open(counter.board()));
+                        });
+    }
+
+    /** Reads a story's details with its local work. */
+    public StoryReply story(final String project, final String story) {
+        final Projects.Given given = projects.given(project);
+        final String format = given.store().textFormat().name();
+        return given.work()
+                .view(
+                        (board, snapshot) ->
+                                WorkViews.storyDetail(
+                                        helds.in(project), board, snapshot, story, format));
+    }
+
+    /** Reads exactly the issues of one story. */
+    public IssueList storyIssues(final String project, final String story) {
+        return projects.work(project)
+                .view(
+                        (board, snapshot) ->
+                                new IssueList(
+                                        board.revision().value(),
+                                        WorkViews.issues(
+                                                board,
+                                                WorkViews.found(board, story),
+                                                snapshot,
+                                                OpenWork.minutesLeft(board)),
+                                        null));
+    }
+
+    /** Reads selected issues that belong to no story. */
+    public Issues issues(final String project, final AgentReads.Filters filters) {
+        return projects.work(project)
+                .view(
+                        (board, snapshot) ->
+                                new Issues(
+                                        board,
+                                        WorkViews.noStory(
+                                                board,
+                                                snapshot,
+                                                OpenWork.minutesLeft(board),
+                                                filters::matches)));
+    }
+
+    /** Reads an issue's details with its local work. */
+    public IssueReply issue(final String project, final String issue) {
+        final Projects.Given given = projects.given(project);
+        final String format = given.store().textFormat().name();
+        return given.work()
+                .view((board, snapshot) -> WorkViews.issueDetail(board, snapshot, issue, format));
+    }
+
+    /**
+     * Reads an item as {@link #story} or {@link #issue} does, after its refresh from the tracker.
+     *
+     * @param project the project's name
+     * @param item the story's or the issue's id
+     * @return the item as the board holds it now
+     */
+    public ItemRefreshed refreshed(final String project, final String item) {
+        final Projects.Given given = projects.given(project);
+        final String format = given.store().textFormat().name();
+        return given.work()
+                .view(
+                        (board, snapshot) -> {
+                            if (board.story(item).isPresent()) {
+                                return new ItemRefreshed(
+                                        board.revision().value(),
+                                        WorkViews.storyDetail(
+                                                        helds.in(project),
+                                                        board,
+                                                        snapshot,
+                                                        item,
+                                                        format)
+                                                .story(),
+                                        null);
+                            }
+                            return new ItemRefreshed(
+                                    board.revision().value(),
+                                    null,
+                                    WorkViews.issueDetail(board, snapshot, item, format).issue());
+                        });
+    }
+
+    /** Records an idea discussion offer without saving or announcing a board. */
+    public PlanningStartTask discussIdea(final String project, final String idea) {
+        final Projects.Given given = projects.given(project);
+        final IdeaDiscussion discussion = IdeaDiscussion.offer(given.store().board(), idea);
+        final String offer = java.util.UUID.randomUUID().toString();
+        try {
+            given.work().discussed(offer);
+        } catch (final UnsupportedOperationException unavailable) {
+            throw WorkRefusal.notOffered(project, "This store does not save work.");
+        }
+        return WorkAnswers.discussion(offer, discussion);
+    }
+
+    /** Proposes work without recording or starting it. */
+    public StoryWorkProposal proposeStoryWork(
+            final String project, final String checked, final WorkRequests.Proposal body) {
+        return WorkAnswers.proposal(
+                projects.work(project).propose(checked, body.to(), body.issues()));
+    }
+
+    /** Records a task event and announces its board and report. */
+    public TaskEventReply taskEvent(
+            final String project, final String task, final WorkRun.Report report) {
+        try {
+            final WorkRun.Answer answer = projects.work(project).report(task, report);
+            LOG.info(
+                    "Task {} of project {} reported {}{}",
+                    LogText.of(task),
+                    LogText.of(project),
+                    report.event(),
+                    report.ended() == null
+                            ? ""
+                            : report.ended().finished() ? ", finished" : ", not finished");
+            // A task's event may follow a report of its own, so its reports are read soon.
+            reading.soon(project);
+            return new TaskEventReply(
+                    answer.revision(),
+                    WorkAnswers.knownWork(answer.board(), answer.work(), helds.in(project)),
+                    WorkAnswers.starts(answer.tasks(), answer.work().places()));
+        } catch (final UnsupportedOperationException unavailable) {
+            throw WorkRefusal.notOffered(project, "This store does not save work.");
+        } finally {
+            changes.saved(project);
+            // Where an issue's work waits is read again after each event of the project's tasks.
+            changes.taskReported(project);
+        }
+    }
+
+    /** Checks and saves a stage result once for its offer. */
+    public StageResultReply handStageResult(
+            final String project, final String task, final WorkRequests.ResultHandIn handIn) {
+        try {
+            final WorkRun work = projects.work(project);
+            final HandedResults.Answer answer = work.result(task, handIn.offer(), handIn.handIn());
+            LOG.info(
+                    "Task {} of project {} handed in its result: {}",
+                    LogText.of(task),
+                    LogText.of(project),
+                    answer.outcome());
+            final WorkRun.Snapshot snapshot = work.snapshot();
+            final List<org.fuin.porelo.planner.app.answers.Issue> issues = new ArrayList<>();
+            for (final String id : answer.issues()) {
+                answer.board()
+                        .issue(id)
+                        .ifPresent(
+                                issue ->
+                                        issues.add(
+                                                WorkViews.issue(answer.board(), issue, snapshot)));
+            }
+            return new StageResultReply(
+                    StageResultReply.OutcomeEnum.fromValue(answer.outcome()),
+                    answer.board().revision().value(),
+                    issues);
+        } catch (final UnsupportedOperationException unavailable) {
+            throw WorkRefusal.notOffered(project, "This planner does not save a stage's result.");
+        } finally {
+            changes.saved(project);
+        }
+    }
+
+    /** Reads the current run, or null when no local record exists. */
+    public StoryWorkReply getStoryWork(final String project, final String checked) {
+        return projects.work(project)
+                .view(
+                        (board, snapshot) -> {
+                            final Story found = WorkViews.found(board, checked);
+                            return new StoryWorkReply(
+                                    WorkAnswers.work(
+                                            board,
+                                            snapshot.runs().get(found.id()),
+                                            helds.in(project)));
+                        });
+    }
+
+    /** Stops follow-ups against the named run. */
+    public StoryWorkReply stopStoryWork(
+            final String project, final String checked, final @Nullable String run) {
+        final Projects.Given given = projects.given(project);
+        try {
+            final WorkRun.Run stopped = given.work().stop(checked, run);
+            LOG.info(
+                    "Stopped the work on story {} of project {}",
+                    LogText.of(checked),
+                    LogText.of(project));
+            return new StoryWorkReply(
+                    WorkAnswers.work(given.store().board(), stopped, helds.in(project)));
+        } finally {
+            changes.saved(project);
+        }
+    }
+
+    /** Applies a choice to the completed reading the caller saw. */
+    public ReadingReply chooseReading(
+            final String project, final String checked, final WorkRequests.ReadingRequest body) {
+        final String story = body.story();
+        try {
+            final WorkRun.Answer answer =
+                    projects.work(project)
+                            .choose(
+                                    story,
+                                    checked,
+                                    body.round(),
+                                    ReadingCycle.Choice.valueOf(body.choice()),
+                                    body.comment(),
+                                    body.seen(),
+                                    body.settings());
+            final WorkRun.Snapshot snapshot = new WorkRun.Snapshot(0, Map.of(story, answer.work()));
+            return new ReadingReply(
+                    WorkViews.issue(
+                            answer.board(), answer.board().issue(checked).orElseThrow(), snapshot),
+                    WorkAnswers.knownWork(answer.board(), answer.work(), helds.in(project)),
+                    answer.revision(),
+                    WorkAnswers.starts(answer.tasks(), answer.work().places()));
+        } catch (final UnsupportedOperationException unavailable) {
+            throw WorkRefusal.notOffered(project, "This store does not save work.");
+        } finally {
+            changes.saved(project);
+        }
+    }
+
+    /** Makes a service for a stream adapter from its existing dependencies. */
+    WorkService(final ChangesRegistry changes, final TaskHelds helds) {
+        this(changes.projects(), changes, ReportReading.idle(), helds);
+    }
+
+    /** Captures the project's store identity before a stream subscribes asynchronously. */
+    public Follow follow(final String project) {
+        return new Follow(project, projects.store(project));
+    }
+
+    /** Refreshes the project's board and announces it to its followers. */
+    public @Nullable String refresh(final String project) {
+        return changes.refresh(project);
+    }
+
+    /** A stream's captured project, keeping a replacement project's store out of its reads. */
+    public final class Follow {
+        private final String project;
+        private final PlanningStore store;
+
+        private Follow(final String project, final PlanningStore store) {
+            this.project = project;
+            this.store = store;
+        }
+
+        /** Opens the subscription; a failure is still available to the HTTP adapter. */
+        public org.fuin.porelo.planner.core.Changes.Subscription subscribe() {
+            return changes.subscribe(project);
+        }
+
+        /** Reads progress from the store this stream captured. */
+        public java.util.Optional<org.fuin.porelo.planner.store.ReadProgress> reading() {
+            return store.reading();
+        }
+
+        /** Reads the last failed reload without ending a live subscription. */
+        public java.util.Optional<ChangesRegistry.ReadFailure> lastFailure() {
+            return changes.lastFailure(project);
+        }
+
+        /** Maps a frame with the captured store's tracker and current held task counts. */
+        public org.fuin.porelo.planner.app.answers.Board board(
+                final org.fuin.porelo.planner.core.Changes.Frame frame) {
+            return WorkViews.boardOf(
+                    helds.in(project),
+                    frame.board(),
+                    frame.work(),
+                    frame.reasons(),
+                    store.tracker(),
+                    frame.held().stream()
+                            .map(org.fuin.porelo.planner.app.answers.HeldSave.class::cast)
+                            .toList());
+        }
+    }
+}

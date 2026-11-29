@@ -1,0 +1,422 @@
+package org.fuin.porelo.planner.app;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.fuin.porelo.planner.app.answers.ChangedItem;
+import org.fuin.porelo.planner.app.answers.IssueDetail;
+import org.fuin.porelo.planner.app.answers.IssueReply;
+import org.fuin.porelo.planner.app.answers.OpenCount;
+import org.fuin.porelo.planner.app.answers.Phase;
+import org.fuin.porelo.planner.app.answers.RuleBreach;
+import org.fuin.porelo.planner.app.answers.State;
+import org.fuin.porelo.planner.app.answers.StoryDetail;
+import org.fuin.porelo.planner.app.answers.StoryReply;
+import org.fuin.porelo.planner.app.answers.Tracker;
+import org.fuin.porelo.planner.core.OpenWork;
+import org.fuin.porelo.planner.core.StoryRules;
+import org.fuin.porelo.planner.core.WorkRules;
+import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.RepositoryWarning;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.UnlistedIssue;
+import org.fuin.porelo.planner.store.WorkRule;
+import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.github.BodySections;
+import org.jspecify.annotations.Nullable;
+
+/** Maps board and run snapshots to the contract records without HTTP. */
+final class WorkViews {
+    static final Pattern WHAT_MUST_BE_TRUE =
+            Pattern.compile(
+                    "(?m)^\\*\\*What must be true\\.\\*\\*[ \\t]*(.+(?:\\r?\\n(?!\\s*\\n).+)*)");
+
+    private WorkViews() {}
+
+    static Tracker tracker(final org.fuin.porelo.planner.store.Tracker tracker) {
+        return new Tracker(
+                switch (tracker.kind()) {
+                    case GITHUB -> Tracker.KindEnum.GITHUB;
+                    case GIT -> Tracker.KindEnum.GIT;
+                    case LOCAL -> Tracker.KindEnum.LOCAL;
+                },
+                tracker.items(),
+                tracker.defaultItems());
+    }
+
+    static org.fuin.porelo.planner.app.answers.Workflow workflowOf(
+            final Board board,
+            final boolean reasons,
+            final org.fuin.porelo.planner.store.Tracker tracker) {
+        final Workflow workflow = board.workflow();
+        final WorkRules.Checked checked = WorkRules.check(workflow, board.work());
+        final List<org.fuin.porelo.planner.app.answers.WorkRule> work = new ArrayList<>();
+        checked.rules().forEach((state, rule) -> work.add(rule(state, rule)));
+        return new org.fuin.porelo.planner.app.answers.Workflow(
+                board.revision().value(),
+                tracker(tracker),
+                workflow.states().stream()
+                        .map(
+                                state ->
+                                        new State(
+                                                state,
+                                                State.KindEnum.fromValue(
+                                                        kind(workflow, checked, state)),
+                                                workflow.measured().contains(state)))
+                        .toList(),
+                workflow.phases().stream()
+                        .map(phase -> new Phase(phase.name(), phase.states()))
+                        .toList(),
+                work,
+                Stream.concat(board.faults().stream(), checked.faults().stream()).toList(),
+                reasons);
+    }
+
+    static org.fuin.porelo.planner.app.answers.Board boardOf(
+            final TaskHelds.Counts held,
+            final Board board,
+            final WorkRun.Snapshot snapshot,
+            final boolean reasons,
+            final org.fuin.porelo.planner.store.Tracker tracker,
+            final List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves) {
+        final org.fuin.porelo.planner.app.answers.Workflow workflow =
+                workflowOf(board, reasons, tracker);
+        final OpenWork.Counter counter = new OpenWork.Counter(board);
+        final Map<String, String> least = StoryRules.leastPriorities(board);
+        return new org.fuin.porelo.planner.app.answers.Board(
+                workflow.revision(),
+                workflow.tracker(),
+                board.names(),
+                board.repositoryWarnings().stream().map(WorkViews::repositoryWarning).toList(),
+                workflow.states(),
+                workflow.phases(),
+                workflow.work(),
+                workflow.faults(),
+                reasons,
+                board.stories().stream()
+                        .map(
+                                story ->
+                                        story(
+                                                held,
+                                                board,
+                                                story,
+                                                snapshot,
+                                                counter,
+                                                least.get(story.id())))
+                        .toList(),
+                board.unlisted().stream().map(WorkViews::unlistedIssue).toList(),
+                open(counter.board()),
+                StoryRules.of(board).stream()
+                        .map(
+                                breach ->
+                                        new RuleBreach(
+                                                breach.item(),
+                                                RuleBreach.RuleEnum.fromValue(
+                                                        breach.rule().spelled()),
+                                                breach.words()))
+                        .toList(),
+                heldSaves,
+                noStory(board, snapshot, counter.minutes(), issue -> true));
+    }
+
+    static List<ChangedItem> changed(
+            final TaskHelds.Counts counts, final WorkRun work, final List<String> ids) {
+        return work.view(
+                (board, snapshot) -> {
+                    final OpenWork.Counter counter = new OpenWork.Counter(board);
+                    final Map<String, String> least = StoryRules.leastPriorities(board);
+                    final List<ChangedItem> items = new ArrayList<>();
+                    for (final String id : ids) {
+                        final List<Issue> issues =
+                                board.issues().stream().filter(i -> i.id().equals(id)).toList();
+                        final List<Story> stories =
+                                board.stories().stream().filter(s -> s.id().equals(id)).toList();
+                        final List<UnlistedIssue> unlisted =
+                                board.unlisted().stream().filter(u -> u.id().equals(id)).toList();
+                        final int held = issues.size() + stories.size() + unlisted.size();
+                        if (held != 1) {
+                            items.add(new ChangedItem(id, true, null, null, null));
+                        } else if (!issues.isEmpty()) {
+                            items.add(
+                                    new ChangedItem(
+                                            id,
+                                            false,
+                                            issue(board, issues.getFirst(), snapshot),
+                                            null,
+                                            null));
+                        } else if (!stories.isEmpty()) {
+                            items.add(
+                                    new ChangedItem(
+                                            id,
+                                            false,
+                                            null,
+                                            story(
+                                                    counts,
+                                                    board,
+                                                    stories.getFirst(),
+                                                    snapshot,
+                                                    counter,
+                                                    least.get(id)),
+                                            null));
+                        } else {
+                            items.add(
+                                    new ChangedItem(
+                                            id,
+                                            false,
+                                            null,
+                                            null,
+                                            unlistedIssue(unlisted.getFirst())));
+                        }
+                    }
+                    return items;
+                });
+    }
+
+    static org.fuin.porelo.planner.app.answers.UnlistedIssue unlistedIssue(
+            final UnlistedIssue issue) {
+        return new org.fuin.porelo.planner.app.answers.UnlistedIssue(
+                issue.version().value(),
+                issue.id(),
+                issue.repository(),
+                issue.title(),
+                issue.kind() == UnlistedIssue.Kind.STORY ? "story" : "issue",
+                issue.link(),
+                issue.author(),
+                issue.authorAssociation() == null
+                        ? null
+                        : org.fuin.porelo.planner.app.answers.UnlistedIssue.AuthorAssociationEnum
+                                .fromValue(issue.authorAssociation()));
+    }
+
+    static StoryReply storyDetail(
+            final TaskHelds.Counts held,
+            final Board board,
+            final WorkRun.Snapshot snapshot,
+            final String checked,
+            final String format) {
+        final Story story = found(board, checked);
+        final OpenWork.Counter counter = new OpenWork.Counter(board);
+        return new StoryReply(
+                board.revision().value(),
+                new StoryDetail(
+                        story.version().value(),
+                        story.id(),
+                        story.title(),
+                        story.state(),
+                        closedAt(story),
+                        story.priority(),
+                        StoryRules.leastPriorities(board).get(story.id()),
+                        story.size(),
+                        story.labels(),
+                        story.link(),
+                        issues(board, story, snapshot, counter.minutes()),
+                        WorkAnswers.work(board, snapshot.runs().get(story.id()), held),
+                        storyOpen(counter.story(story)),
+                        WorkAnswers.warnings(
+                                story.warnings(),
+                                StoryRules.leastPriorities(board).get(story.id())),
+                        story.description(),
+                        format));
+    }
+
+    static List<org.fuin.porelo.planner.app.answers.Issue> noStory(
+            final Board board,
+            final WorkRun.Snapshot snapshot,
+            final Map<String, Double> minutes,
+            final java.util.function.Predicate<Issue> selected) {
+        final Set<String> assigned = StoryRules.inStories(board);
+        return board.issues().stream()
+                .filter(issue -> !assigned.contains(issue.id()) && selected.test(issue))
+                // A stable state sort keeps the store's priority and rank within each state.
+                .sorted(Comparator.comparingInt(issue -> place(board, issue.state())))
+                .map(issue -> WorkAnswers.issue(board, issue, snapshot, minutes))
+                .toList();
+    }
+
+    static int place(final Board board, final String state) {
+        final int place = board.workflow().states().indexOf(state);
+        return place < 0 ? Integer.MAX_VALUE : place;
+    }
+
+    static @Nullable String whatMustBeTrue(final String text) {
+        final Matcher lead = WHAT_MUST_BE_TRUE.matcher(text);
+        if (lead.find()) {
+            return lead.group(1).strip();
+        }
+        try {
+            return BodySections.read(text)
+                    .section(BodySections.WHAT_MUST_BE_TRUE_SECTION)
+                    .orElse(null);
+        } catch (final IllegalArgumentException e) {
+            // A text longer than any body a tracker holds has no section to read.
+            return null;
+        }
+    }
+
+    static IssueReply issueDetail(
+            final Board board,
+            final WorkRun.Snapshot snapshot,
+            final String checked,
+            final String format) {
+        final Issue issue =
+                board.issue(checked).orElseThrow(() -> new StoreException.NoSuchIssue(checked));
+        final org.fuin.porelo.planner.app.answers.Issue view = issue(board, issue, snapshot);
+        return new IssueReply(
+                board.revision().value(),
+                new IssueDetail(
+                        issue.version().value(),
+                        issue.id(),
+                        issue.repository(),
+                        issue.title(),
+                        issue.state(),
+                        view.stateSince(),
+                        issue.size(),
+                        issue.priority(),
+                        issue.labels(),
+                        view.minutesLeft(),
+                        issue.blockedBy(),
+                        view.waitsOn(),
+                        issue.parent(),
+                        issue.link(),
+                        view.worker(),
+                        view.rounds(),
+                        view.roundsMost(),
+                        view.atWork(),
+                        view.needsYou(),
+                        view.readingStopped(),
+                        view.noRunHere(),
+                        IssueDetail.AttentionEnum.fromValue(view.attention().getValue()),
+                        view.findings(),
+                        view.warnings(),
+                        issue.text(),
+                        format,
+                        board.issues().stream()
+                                .filter(other -> issue.id().equals(other.parent()))
+                                .map(Issue::id)
+                                .toList(),
+                        whatMustBeTrue(issue.text())));
+    }
+
+    static Story found(final Board board, final String id) {
+        return board.story(id).orElseThrow(() -> new StoreException.NoSuchStory(id));
+    }
+
+    static String kind(
+            final Workflow workflow, final WorkRules.Checked checked, final String state) {
+        if (workflow.closed().contains(state)) {
+            return "CLOSED";
+        }
+        return checked.rules().containsKey(state) ? "WORKING" : "WAITING";
+    }
+
+    static org.fuin.porelo.planner.app.answers.WorkRule rule(
+            final String state, final WorkRule rule) {
+        return new org.fuin.porelo.planner.app.answers.WorkRule(
+                state,
+                rule.from(),
+                rule.done(),
+                rule.then(),
+                rule.blocked(),
+                org.fuin.porelo.planner.app.answers.WorkRule.PerEnum.fromValue(
+                        rule.per().name().toLowerCase(Locale.ROOT)),
+                rule.modes(),
+                rule.order(),
+                rule.models());
+    }
+
+    static org.fuin.porelo.planner.app.answers.Story story(
+            final TaskHelds.Counts held,
+            final Board board,
+            final Story story,
+            final WorkRun.Snapshot snapshot,
+            final OpenWork.Counter counter,
+            final @Nullable String leastPriority) {
+        return new org.fuin.porelo.planner.app.answers.Story(
+                story.version().value(),
+                story.id(),
+                story.title(),
+                story.state(),
+                closedAt(story),
+                story.priority(),
+                leastPriority,
+                story.size(),
+                story.labels(),
+                story.link(),
+                issues(board, story, snapshot, counter.minutes()),
+                WorkAnswers.work(board, snapshot.runs().get(story.id()), held),
+                storyOpen(counter.story(story)),
+                WorkAnswers.warnings(story.warnings(), leastPriority));
+    }
+
+    static @Nullable String closedAt(final Story story) {
+        final java.time.Instant at = story.closedAt();
+        return at == null ? null : at.toString();
+    }
+
+    static org.fuin.porelo.planner.app.answers.@Nullable OpenWork storyOpen(
+            final @Nullable OpenWork open) {
+        return open == null ? null : open(open);
+    }
+
+    static org.fuin.porelo.planner.app.answers.OpenWork open(final OpenWork open) {
+        return new org.fuin.porelo.planner.app.answers.OpenWork(
+                open.states().stream().map(WorkViews::count).toList(),
+                open.blocked(),
+                open.sizes().stream().map(WorkViews::count).toList(),
+                open.unsized(),
+                open.left(),
+                WorkAnswers.decimal(open.minutes()),
+                open.unestimated(),
+                open.review());
+    }
+
+    static OpenCount count(final OpenWork.Count count) {
+        return new OpenCount(count.name(), count.issues());
+    }
+
+    static List<org.fuin.porelo.planner.app.answers.Issue> issues(
+            final Board board,
+            final Story story,
+            final WorkRun.Snapshot snapshot,
+            final Map<String, Double> minutes) {
+        final List<org.fuin.porelo.planner.app.answers.Issue> issues = new ArrayList<>();
+        for (final String id : story.issues()) {
+            // An id on two issues shows each, warned, so neither is hidden.
+            board.issues().stream()
+                    .filter(issue -> issue.id().equals(id))
+                    .forEach(
+                            issue ->
+                                    issues.add(WorkAnswers.issue(board, issue, snapshot, minutes)));
+        }
+        return issues;
+    }
+
+    static org.fuin.porelo.planner.app.answers.Issue issue(
+            final Board board, final Issue issue, final WorkRun.Snapshot snapshot) {
+        return WorkAnswers.issue(board, issue, snapshot);
+    }
+
+    static org.fuin.porelo.planner.app.answers.RepositoryWarning repositoryWarning(
+            final RepositoryWarning warning) {
+        final org.fuin.porelo.planner.store.@Nullable Correction correction = warning.correction();
+        return new org.fuin.porelo.planner.app.answers.RepositoryWarning(
+                warning.repository(),
+                warning.kind(),
+                warning.missing(),
+                warning.defaults(),
+                warning.differing(),
+                correction == null
+                        ? null
+                        : new org.fuin.porelo.planner.app.answers.Correction(
+                                correction.kind(), correction.choices()));
+    }
+}

@@ -1,0 +1,133 @@
+package org.fuin.porelo.planner.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.planner.core.AgentReads;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.ProjectRepository;
+import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Work;
+import org.fuin.porelo.planner.store.Workflow;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** Agent reads over a fake store, without HTTP, paging or background refreshes. */
+class BoardReadsServiceTest {
+    private final AtomicInteger reads = new AtomicInteger();
+    private final AtomicInteger splits = new AtomicInteger();
+    private final AtomicInteger refreshes = new AtomicInteger();
+    private Board board = board("r1", "Keep the data.");
+    private Projects projects;
+    private BoardReads service;
+
+    @BeforeEach
+    void serve() {
+        final PlanningStore store =
+                new PlanningStore() {
+                    @Override
+                    public Board board() {
+                        reads.incrementAndGet();
+                        return board;
+                    }
+
+                    @Override
+                    public Board refresh() {
+                        refreshes.incrementAndGet();
+                        return board;
+                    }
+                };
+        projects = new Projects((project, repository, branch) -> store);
+        projects.put("alpha", "https://example.org/alpha.git", null);
+        projects.put("beta", "https://example.org/beta.git", null);
+        service =
+                new BoardReads(
+                        projects,
+                        text -> {
+                            splits.incrementAndGet();
+                            return IssueTextSplit.INSTANCE.split(text);
+                        });
+        reads.set(0);
+    }
+
+    @AfterEach
+    void close() {
+        projects.forgetAll();
+    }
+
+    private static Board board(final String revision, final String text) {
+        return new Board(
+                new Revision(revision),
+                new Workflow(List.of("Backlog", "Finished"), List.of(), List.of("Finished")),
+                List.of(
+                        new Story(
+                                "ST1", "Story", "Backlog", "High", null, List.of("AA1"), "", null)),
+                List.of(
+                        new Issue(
+                                "AA1", "alpha", "Issue", "Backlog", null, List.of(), null, null,
+                                text)),
+                new Work(Map.of(), List.of()),
+                ProjectRepository.named(List.of("alpha")));
+    }
+
+    @Test
+    void eachAnswerUsesExactlyOneHeldBoardAndNeverRefreshesIt() {
+        // Harm: a read could mix revisions or unexpectedly reach a remote store.
+        final List<Runnable> calls =
+                List.of(
+                        () ->
+                                service.outline(
+                                        "alpha",
+                                        new AgentReads.Filters(List.of(), List.of(), List.of())),
+                        () -> service.issueParts("alpha", "AA1"),
+                        () -> service.breaches("alpha"),
+                        () -> service.search("alpha", List.of("data")),
+                        () -> service.query("alpha", "SELECT id FROM issues"));
+        for (final Runnable call : calls) {
+            reads.set(0);
+            call.run();
+            assertThat(reads.get()).as("one revision supplies the complete answer").isEqualTo(1);
+        }
+        assertThat(refreshes.get()).as("reads never fetch a board anew").isZero();
+    }
+
+    @Test
+    void searchCachesAreLazySeparateByProjectAndUpdatedAfterTextChanges() {
+        // Harm: a cached search could answer another project's text or text no longer held.
+        assertThat(splits.get()).as("registering a project builds no search index").isZero();
+        assertThat(service.search("alpha", List.of("data")).matches())
+                .as("the held issue matches")
+                .hasSize(1);
+        service.search("alpha", List.of("keep"));
+        assertThat(splits.get()).as("searches of one revision reuse their index").isEqualTo(1);
+        service.search("beta", List.of("data"));
+        assertThat(splits.get()).as("another project has its own index").isEqualTo(2);
+        board = board("r2", "Preserve files.");
+        assertThat(service.search("alpha", List.of("data")).matches())
+                .as("old words no longer match")
+                .isEmpty();
+        assertThat(service.search("alpha", List.of("files")).matches())
+                .as("new words match")
+                .hasSize(1);
+        assertThat(splits.get()).as("only the changed issue was split again").isEqualTo(3);
+    }
+
+    @Test
+    void aQueryReturnsTheBoardRevisionAndRunGenerationItRead() {
+        // Harm: a query continuation could be tied to a different generation than its rows.
+        final var read = service.query("alpha", "SELECT id FROM issues");
+        assertThat(read.revision()).as("the rows' board revision").isEqualTo("r1");
+        assertThat(read.generation())
+                .as("the runs' generation")
+                .isEqualTo(projects.work("alpha").snapshot().generation());
+        assertThat(read.answer().rows())
+                .as("the issue on that board")
+                .containsExactly(List.of("AA1"));
+    }
+}

@@ -3,34 +3,23 @@ package org.fuin.porelo.planner.app;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import org.fuin.porelo.planner.app.answers.BatchSaved;
 import org.fuin.porelo.planner.app.answers.ChangedItem;
 import org.fuin.porelo.planner.app.answers.CorrectionPreview;
 import org.fuin.porelo.planner.app.answers.CorrectionSaved;
 import org.fuin.porelo.planner.app.answers.IssueAdded;
-import org.fuin.porelo.planner.app.answers.IssueDetail;
 import org.fuin.porelo.planner.app.answers.IssueList;
 import org.fuin.porelo.planner.app.answers.IssueReply;
 import org.fuin.porelo.planner.app.answers.ItemRefreshed;
 import org.fuin.porelo.planner.app.answers.Moved;
-import org.fuin.porelo.planner.app.answers.OpenCount;
-import org.fuin.porelo.planner.app.answers.Phase;
 import org.fuin.porelo.planner.app.answers.PlanningStartTask;
 import org.fuin.porelo.planner.app.answers.PrioritySaved;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
-import org.fuin.porelo.planner.app.answers.RuleBreach;
 import org.fuin.porelo.planner.app.answers.StageResultReply;
-import org.fuin.porelo.planner.app.answers.State;
-import org.fuin.porelo.planner.app.answers.StoryDetail;
 import org.fuin.porelo.planner.app.answers.StoryList;
 import org.fuin.porelo.planner.app.answers.StoryReply;
 import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
@@ -41,29 +30,13 @@ import org.fuin.porelo.planner.app.answers.Tracker;
 import org.fuin.porelo.planner.app.answers.WorkerSaved;
 import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.core.Corrections;
-import org.fuin.porelo.planner.core.HandedResults;
-import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.Moves;
-import org.fuin.porelo.planner.core.OpenWork;
-import org.fuin.porelo.planner.core.ReadingCycle;
-import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.WorkRefusal;
-import org.fuin.porelo.planner.core.WorkRules;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
-import org.fuin.porelo.planner.store.Issue;
-import org.fuin.porelo.planner.store.PlanningStore;
-import org.fuin.porelo.planner.store.RepositoryWarning;
-import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.UnlistedIssue;
-import org.fuin.porelo.planner.store.WorkRule;
-import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.git.LogText;
-import org.fuin.porelo.planner.store.github.BodySections;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -86,10 +59,6 @@ import tools.jackson.databind.JsonNode;
 @RestController
 public class BoardController {
 
-    private static final Pattern WHAT_MUST_BE_TRUE =
-            Pattern.compile(
-                    "(?m)^\\*\\*What must be true\\.\\*\\*[ \\t]*(.+(?:\\r?\\n(?!\\s*\\n).+)*)");
-
     /** A preview's digest as the planner answers it. */
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
 
@@ -104,15 +73,9 @@ public class BoardController {
 
     private static final Logger LOG = LoggerFactory.getLogger(BoardController.class);
 
-    private final Projects projects;
-
-    private final ChangesRegistry changes;
-
     private final BoardService boardService;
 
-    private final ReportReading reading;
-
-    private final TaskHelds helds;
+    private final WorkService work;
 
     private PageReads pages = PageReads.plain();
 
@@ -160,34 +123,20 @@ public class BoardController {
             final ReportReading reading,
             final TaskHelds helds) {
         this(
-                projects,
-                changes,
-                reading,
-                helds,
-                new BoardService(projects, changes, queues, Problems.ITEMS));
+                new BoardService(projects, changes, queues, Problems.ITEMS),
+                new WorkService(projects, changes, reading, helds));
     }
 
     /**
      * Makes the controller.
      *
-     * @param projects the projects the window has given
-     * @param changes tells a followed project's windows of a save
-     * @param reading reads a project's task reports soon after one of its tasks' events
-     * @param helds the held items of the tasks, as the place watch read them
      * @param boardService the board's write use cases
+     * @param work the runs' use cases and the board's reads
      */
     @Autowired
-    public BoardController(
-            final Projects projects,
-            final ChangesRegistry changes,
-            final ReportReading reading,
-            final TaskHelds helds,
-            final BoardService boardService) {
-        this.projects = projects;
-        this.changes = changes;
-        this.reading = reading;
-        this.helds = helds;
+    public BoardController(final BoardService boardService, final WorkService work) {
         this.boardService = boardService;
+        this.work = work;
     }
 
     /**
@@ -423,27 +372,6 @@ public class BoardController {
     }
 
     /**
-     * A repository's warning as the board answers it.
-     *
-     * @param warning the warning
-     * @return the answer
-     */
-    static org.fuin.porelo.planner.app.answers.RepositoryWarning repositoryWarning(
-            final RepositoryWarning warning) {
-        final org.fuin.porelo.planner.store.@Nullable Correction correction = warning.correction();
-        return new org.fuin.porelo.planner.app.answers.RepositoryWarning(
-                warning.repository(),
-                warning.kind(),
-                warning.missing(),
-                warning.defaults(),
-                warning.differing(),
-                correction == null
-                        ? null
-                        : new org.fuin.porelo.planner.app.answers.Correction(
-                                correction.kind(), correction.choices()));
-    }
-
-    /**
      * A correction's body checked: exactly one item, a warning's kind and a choice spelled as a
      * state's or a priority's name; whether the correction offers the choice is checked on the
      * board.
@@ -648,8 +576,7 @@ public class BoardController {
     @GetMapping("/projects/{project}/workflow")
     public org.fuin.porelo.planner.app.answers.Workflow workflow(
             @PathVariable("project") final String project) {
-        final PlanningStore store = projects.store(name(project));
-        return workflowOf(store.board(), store.keepsReasons(), store.tracker());
+        return work.workflow(name(project));
     }
 
     /**
@@ -659,14 +586,7 @@ public class BoardController {
      * @return the answer
      */
     static Tracker tracker(final org.fuin.porelo.planner.store.Tracker tracker) {
-        return new Tracker(
-                switch (tracker.kind()) {
-                    case GITHUB -> Tracker.KindEnum.GITHUB;
-                    case GIT -> Tracker.KindEnum.GIT;
-                    case LOCAL -> Tracker.KindEnum.LOCAL;
-                },
-                tracker.items(),
-                tracker.defaultItems());
+        return WorkViews.tracker(tracker);
     }
 
     /**
@@ -681,28 +601,7 @@ public class BoardController {
             final Board board,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker) {
-        final Workflow workflow = board.workflow();
-        final WorkRules.Checked checked = WorkRules.check(workflow, board.work());
-        final List<org.fuin.porelo.planner.app.answers.WorkRule> work = new ArrayList<>();
-        checked.rules().forEach((state, rule) -> work.add(rule(state, rule)));
-        return new org.fuin.porelo.planner.app.answers.Workflow(
-                board.revision().value(),
-                tracker(tracker),
-                workflow.states().stream()
-                        .map(
-                                state ->
-                                        new State(
-                                                state,
-                                                State.KindEnum.fromValue(
-                                                        kind(workflow, checked, state)),
-                                                workflow.measured().contains(state)))
-                        .toList(),
-                workflow.phases().stream()
-                        .map(phase -> new Phase(phase.name(), phase.states()))
-                        .toList(),
-                work,
-                Stream.concat(board.faults().stream(), checked.faults().stream()).toList(),
-                reasons);
+        return WorkViews.workflowOf(board, reasons, tracker);
     }
 
     /**
@@ -723,46 +622,7 @@ public class BoardController {
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
             final List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves) {
-        final org.fuin.porelo.planner.app.answers.Workflow workflow =
-                workflowOf(board, reasons, tracker);
-        final OpenWork.Counter counter = new OpenWork.Counter(board);
-        final Map<String, String> least = StoryRules.leastPriorities(board);
-        return new org.fuin.porelo.planner.app.answers.Board(
-                workflow.revision(),
-                workflow.tracker(),
-                board.names(),
-                board.repositoryWarnings().stream()
-                        .map(BoardController::repositoryWarning)
-                        .toList(),
-                workflow.states(),
-                workflow.phases(),
-                workflow.work(),
-                workflow.faults(),
-                reasons,
-                board.stories().stream()
-                        .map(
-                                story ->
-                                        story(
-                                                held,
-                                                board,
-                                                story,
-                                                snapshot,
-                                                counter,
-                                                least.get(story.id())))
-                        .toList(),
-                board.unlisted().stream().map(BoardController::unlistedIssue).toList(),
-                open(counter.board()),
-                StoryRules.of(board).stream()
-                        .map(
-                                breach ->
-                                        new RuleBreach(
-                                                breach.item(),
-                                                RuleBreach.RuleEnum.fromValue(
-                                                        breach.rule().spelled()),
-                                                breach.words()))
-                        .toList(),
-                heldSaves,
-                noStory(board, snapshot, counter.minutes(), issue -> true));
+        return WorkViews.boardOf(held, board, snapshot, reasons, tracker, heldSaves);
     }
 
     /**
@@ -776,72 +636,7 @@ public class BoardController {
      */
     static List<ChangedItem> changed(
             final TaskHelds.Counts counts, final WorkRun work, final List<String> ids) {
-        return work.view(
-                (board, snapshot) -> {
-                    final OpenWork.Counter counter = new OpenWork.Counter(board);
-                    final Map<String, String> least = StoryRules.leastPriorities(board);
-                    final List<ChangedItem> items = new ArrayList<>();
-                    for (final String id : ids) {
-                        final List<Issue> issues =
-                                board.issues().stream().filter(i -> i.id().equals(id)).toList();
-                        final List<Story> stories =
-                                board.stories().stream().filter(s -> s.id().equals(id)).toList();
-                        final List<UnlistedIssue> unlisted =
-                                board.unlisted().stream().filter(u -> u.id().equals(id)).toList();
-                        final int held = issues.size() + stories.size() + unlisted.size();
-                        if (held != 1) {
-                            items.add(new ChangedItem(id, true, null, null, null));
-                        } else if (!issues.isEmpty()) {
-                            items.add(
-                                    new ChangedItem(
-                                            id,
-                                            false,
-                                            issue(board, issues.getFirst(), snapshot),
-                                            null,
-                                            null));
-                        } else if (!stories.isEmpty()) {
-                            items.add(
-                                    new ChangedItem(
-                                            id,
-                                            false,
-                                            null,
-                                            story(
-                                                    counts,
-                                                    board,
-                                                    stories.getFirst(),
-                                                    snapshot,
-                                                    counter,
-                                                    least.get(id)),
-                                            null));
-                        } else {
-                            items.add(
-                                    new ChangedItem(
-                                            id,
-                                            false,
-                                            null,
-                                            null,
-                                            unlistedIssue(unlisted.getFirst())));
-                        }
-                    }
-                    return items;
-                });
-    }
-
-    /** Maps an open issue that is no item of the project, which the window only shows. */
-    private static org.fuin.porelo.planner.app.answers.UnlistedIssue unlistedIssue(
-            final UnlistedIssue issue) {
-        return new org.fuin.porelo.planner.app.answers.UnlistedIssue(
-                issue.version().value(),
-                issue.id(),
-                issue.repository(),
-                issue.title(),
-                issue.kind() == UnlistedIssue.Kind.STORY ? "story" : "issue",
-                issue.link(),
-                issue.author(),
-                issue.authorAssociation() == null
-                        ? null
-                        : org.fuin.porelo.planner.app.answers.UnlistedIssue.AuthorAssociationEnum
-                                .fromValue(issue.authorAssociation()));
+        return WorkViews.changed(counts, work, ids);
     }
 
     /**
@@ -856,40 +651,21 @@ public class BoardController {
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
         final AgentReads.Filters filters = PageReads.filters(request, true, name);
-        final WorkRun work = projects.work(name);
-        return work.view(
-                (board, snapshot) -> {
-                    final OpenWork.Counter counter = new OpenWork.Counter(board);
-                    final Map<String, String> least = StoryRules.leastPriorities(board);
-                    final List<org.fuin.porelo.planner.app.answers.Story> stories =
-                            board.stories().stream()
-                                    .filter(story -> filters.matches(board, story))
-                                    .map(
-                                            story ->
-                                                    story(
-                                                            helds.in(name),
-                                                            board,
-                                                            story,
-                                                            snapshot,
-                                                            counter,
-                                                            least.get(story.id())))
-                                    .toList();
-                    final var open = open(counter.board());
-                    return pages.read(
-                            board,
-                            name,
-                            "stories",
-                            filters,
-                            List.of(),
-                            request,
-                            stories,
-                            page ->
-                                    new StoryList(
-                                            board.revision().value(),
-                                            page.items(),
-                                            open,
-                                            page.next()));
-                });
+        final WorkService.Stories read = work.stories(name, filters);
+        return pages.read(
+                read.board(),
+                name,
+                "stories",
+                filters,
+                List.of(),
+                request,
+                read.stories(),
+                page ->
+                        new StoryList(
+                                read.board().revision().value(),
+                                page.items(),
+                                read.open(),
+                                page.next()));
     }
 
     /**
@@ -903,43 +679,7 @@ public class BoardController {
     public StoryReply story(
             @PathVariable("project") final String project, @PathVariable("story") final String id) {
         final String checked = storyId(project, id);
-        final Projects.Given given = projects.given(name(project));
-        final String format = given.store().textFormat().name();
-        final WorkRun work = given.work();
-        return work.view(
-                (board, snapshot) ->
-                        storyDetail(helds.in(name(project)), board, snapshot, checked, format));
-    }
-
-    private static StoryReply storyDetail(
-            final TaskHelds.Counts held,
-            final Board board,
-            final WorkRun.Snapshot snapshot,
-            final String checked,
-            final String format) {
-        final Story story = found(board, checked);
-        final OpenWork.Counter counter = new OpenWork.Counter(board);
-        return new StoryReply(
-                board.revision().value(),
-                new StoryDetail(
-                        story.version().value(),
-                        story.id(),
-                        story.title(),
-                        story.state(),
-                        closedAt(story),
-                        story.priority(),
-                        StoryRules.leastPriorities(board).get(story.id()),
-                        story.size(),
-                        story.labels(),
-                        story.link(),
-                        issues(board, story, snapshot, counter.minutes()),
-                        WorkAnswers.work(board, snapshot.runs().get(story.id()), held),
-                        storyOpen(counter.story(story)),
-                        WorkAnswers.warnings(
-                                story.warnings(),
-                                StoryRules.leastPriorities(board).get(story.id())),
-                        story.description(),
-                        format));
+        return work.story(name(project), checked);
     }
 
     /**
@@ -953,17 +693,7 @@ public class BoardController {
     public IssueList storyIssues(
             @PathVariable("project") final String project, @PathVariable("story") final String id) {
         final String checked = storyId(project, id);
-        return projects.work(name(project))
-                .view(
-                        (board, snapshot) ->
-                                new IssueList(
-                                        board.revision().value(),
-                                        issues(
-                                                board,
-                                                found(board, checked),
-                                                snapshot,
-                                                OpenWork.minutesLeft(board)),
-                                        null));
+        return work.storyIssues(name(project), checked);
     }
 
     /**
@@ -985,47 +715,16 @@ public class BoardController {
                     "The story query parameter must be none.", Map.of("project", name));
         }
         final AgentReads.Filters filters = PageReads.filters(request, false, name);
-        return projects.work(name)
-                .view(
-                        (board, snapshot) ->
-                                pages.read(
-                                        board,
-                                        name,
-                                        "issues",
-                                        filters,
-                                        List.of(),
-                                        request,
-                                        noStory(
-                                                board,
-                                                snapshot,
-                                                OpenWork.minutesLeft(board),
-                                                filters::matches),
-                                        page ->
-                                                new IssueList(
-                                                        board.revision().value(),
-                                                        page.items(),
-                                                        page.next())));
-    }
-
-    /** Shares the unassigned rows and their order between the list and the stream. */
-    private static List<org.fuin.porelo.planner.app.answers.Issue> noStory(
-            final Board board,
-            final WorkRun.Snapshot snapshot,
-            final Map<String, Double> minutes,
-            final java.util.function.Predicate<Issue> selected) {
-        final Set<String> assigned = StoryRules.inStories(board);
-        return board.issues().stream()
-                .filter(issue -> !assigned.contains(issue.id()) && selected.test(issue))
-                // A stable state sort keeps the store's priority and rank within each state.
-                .sorted(Comparator.comparingInt(issue -> place(board, issue.state())))
-                .map(issue -> WorkAnswers.issue(board, issue, snapshot, minutes))
-                .toList();
-    }
-
-    /** A state's place in the workflow's order; one the workflow lacks comes after them all. */
-    private static int place(final Board board, final String state) {
-        final int place = board.workflow().states().indexOf(state);
-        return place < 0 ? Integer.MAX_VALUE : place;
+        final WorkService.Issues read = work.issues(name, filters);
+        return pages.read(
+                read.board(),
+                name,
+                "issues",
+                filters,
+                List.of(),
+                request,
+                read.issues(),
+                page -> new IssueList(read.board().revision().value(), page.items(), page.next()));
     }
 
     /**
@@ -1039,10 +738,7 @@ public class BoardController {
     public IssueReply issue(
             @PathVariable("project") final String project, @PathVariable("issue") final String id) {
         final String checked = checked(project, () -> Ids.issue(id), "issue");
-        final Projects.Given given = projects.given(name(project));
-        final String format = given.store().textFormat().name();
-        return given.work()
-                .view((board, snapshot) -> issueDetail(board, snapshot, checked, format));
+        return work.issue(name(project), checked);
     }
 
     /**
@@ -1059,91 +755,7 @@ public class BoardController {
         final String checked = checked(project, () -> Ids.issue(id), "item");
         final String name = name(project);
         boardService.refreshItem(name, checked);
-        final Projects.Given given = projects.given(name);
-        final String format = given.store().textFormat().name();
-        return given.work()
-                .view(
-                        (board, snapshot) -> {
-                            if (board.story(checked).isPresent()) {
-                                return new ItemRefreshed(
-                                        board.revision().value(),
-                                        storyDetail(
-                                                        helds.in(name),
-                                                        board,
-                                                        snapshot,
-                                                        checked,
-                                                        format)
-                                                .story(),
-                                        null);
-                            }
-                            return new ItemRefreshed(
-                                    board.revision().value(),
-                                    null,
-                                    issueDetail(board, snapshot, checked, format).issue());
-                        });
-    }
-
-    /**
-     * What must be true as an issue's text holds it: the paragraph its lead opens, or, in a
-     * tracker's body, a section of its own for a text of several paragraphs.
-     */
-    private static @Nullable String whatMustBeTrue(final String text) {
-        final Matcher lead = WHAT_MUST_BE_TRUE.matcher(text);
-        if (lead.find()) {
-            return lead.group(1).strip();
-        }
-        try {
-            return BodySections.read(text)
-                    .section(BodySections.WHAT_MUST_BE_TRUE_SECTION)
-                    .orElse(null);
-        } catch (final IllegalArgumentException e) {
-            // A text longer than any body a tracker holds has no section to read.
-            return null;
-        }
-    }
-
-    private static IssueReply issueDetail(
-            final Board board,
-            final WorkRun.Snapshot snapshot,
-            final String checked,
-            final String format) {
-        final Issue issue =
-                board.issue(checked).orElseThrow(() -> new StoreException.NoSuchIssue(checked));
-        final org.fuin.porelo.planner.app.answers.Issue view = issue(board, issue, snapshot);
-        return new IssueReply(
-                board.revision().value(),
-                new IssueDetail(
-                        issue.version().value(),
-                        issue.id(),
-                        issue.repository(),
-                        issue.title(),
-                        issue.state(),
-                        view.stateSince(),
-                        issue.size(),
-                        issue.priority(),
-                        issue.labels(),
-                        view.minutesLeft(),
-                        issue.blockedBy(),
-                        view.waitsOn(),
-                        issue.parent(),
-                        issue.link(),
-                        view.worker(),
-                        view.rounds(),
-                        view.roundsMost(),
-                        view.atWork(),
-                        view.needsYou(),
-                        view.readingStopped(),
-                        view.noRunHere(),
-                        IssueDetail.AttentionEnum.fromValue(view.attention().getValue()),
-                        view.findings(),
-                        view.warnings(),
-                        issue.text(),
-                        format,
-                        board.issues().stream()
-                                .filter(other -> issue.id().equals(other.parent()))
-                                .map(Issue::id)
-                                .toList(),
-                        whatMustBeTrue(issue.text())));
+        return work.refreshed(name, checked);
     }
 
     /**
@@ -1156,15 +768,7 @@ public class BoardController {
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
         final String idea = WorkRequests.idea(WorkRequests.read(request));
-        final Projects.Given given = projects.given(name);
-        final IdeaDiscussion discussion = IdeaDiscussion.offer(given.store().board(), idea);
-        final String offer = java.util.UUID.randomUUID().toString();
-        try {
-            given.work().discussed(offer);
-        } catch (final UnsupportedOperationException unavailable) {
-            throw notOffered(name);
-        }
-        return WorkAnswers.discussion(offer, discussion);
+        return work.discussIdea(name, idea);
     }
 
     /** Computes the proposal from one board without starting or recording work. */
@@ -1175,8 +779,7 @@ public class BoardController {
             final HttpServletRequest request) {
         final String checked = storyId(project, id);
         final WorkRequests.Proposal body = WorkRequests.proposal(WorkRequests.read(request));
-        return WorkAnswers.proposal(
-                projects.work(name(project)).propose(checked, body.to(), body.issues()));
+        return work.proposeStoryWork(name(project), checked, body);
     }
 
     /**
@@ -1189,36 +792,17 @@ public class BoardController {
             final HttpServletRequest request) {
         final String checked = storyId(project, id);
         final JsonNode json = WorkRequests.read(request);
-        final Projects.Given given = projects.given(name(project));
-        final Board board = given.store().board();
-        final Story story = found(board, checked);
-        final String to = WorkRequests.target(json);
-        if (!board.workflow().states().contains(to)) {
-            throw WorkRefusal.invalidSettings();
-        }
-        final WorkRequests.Request body =
-                WorkRequests.request(json, story.state(), to, board.work().roles());
-        if (!project.equals(body.project()) || !checked.equals(body.story())) {
-            throw WorkRefusal.invalidSettings();
-        }
-        try {
-            final WorkRun.Order order =
-                    given.work()
-                            .order(
-                                    checked,
-                                    to,
-                                    WorkRequests.decision(body),
-                                    WorkRequests.start(body));
-            LOG.info(
-                    "Offered {} tasks for story {} of project {} toward {}",
-                    order.tasks().size(),
-                    LogText.of(checked),
-                    LogText.of(name(project)),
-                    LogText.of(to));
-            return WorkAnswers.order(order);
-        } finally {
-            changes.saved(name(project));
-        }
+        return work.orderStoryWork(
+                name(project),
+                checked,
+                () -> {
+                    final WorkService.StartBody body = WorkRequests.startBody(json);
+                    if (!project.equals(body.request().project())
+                            || !checked.equals(body.request().story())) {
+                        throw WorkRefusal.invalidSettings();
+                    }
+                    return body;
+                });
     }
 
     /** Records a report against its saved offer and answers still-valid next Start arguments. */
@@ -1230,29 +814,7 @@ public class BoardController {
         final String name = name(project);
         final WorkRun.Report report = WorkRequests.event(WorkRequests.read(request, 131072));
         WorkRun.checkedReport(task, report);
-        try {
-            final WorkRun.Answer answer = projects.work(name).report(task, report);
-            LOG.info(
-                    "Task {} of project {} reported {}{}",
-                    LogText.of(task),
-                    LogText.of(name),
-                    report.event(),
-                    report.ended() == null
-                            ? ""
-                            : report.ended().finished() ? ", finished" : ", not finished");
-            // A task's event may follow a report of its own, so its reports are read soon.
-            reading.soon(name);
-            return new TaskEventReply(
-                    answer.revision(),
-                    WorkAnswers.knownWork(answer.board(), answer.work(), helds.in(name)),
-                    WorkAnswers.starts(answer.tasks(), answer.work().places()));
-        } catch (final UnsupportedOperationException unavailable) {
-            throw notOffered(name);
-        } finally {
-            changes.saved(name);
-            // Where an issue's work waits is read again after each event of the project's tasks.
-            changes.taskReported(name);
-        }
+        return work.taskEvent(name, task, report);
     }
 
     /**
@@ -1272,34 +834,7 @@ public class BoardController {
             final HttpServletRequest request) {
         final String name = name(project);
         final WorkRequests.ResultHandIn handIn = WorkRequests.stageResult(request);
-        try {
-            final WorkRun work = projects.work(name);
-            final HandedResults.Answer answer = work.result(task, handIn.offer(), handIn.handIn());
-            LOG.info(
-                    "Task {} of project {} handed in its result: {}",
-                    LogText.of(task),
-                    LogText.of(name),
-                    answer.outcome());
-            final WorkRun.Snapshot snapshot = work.snapshot();
-            final List<org.fuin.porelo.planner.app.answers.Issue> issues = new ArrayList<>();
-            for (final String id : answer.issues()) {
-                answer.board()
-                        .issue(id)
-                        .ifPresent(issue -> issues.add(issue(answer.board(), issue, snapshot)));
-            }
-            return new StageResultReply(
-                    StageResultReply.OutcomeEnum.fromValue(answer.outcome()),
-                    answer.board().revision().value(),
-                    issues);
-        } catch (final UnsupportedOperationException unavailable) {
-            throw new Refusal(
-                    "NotOffered",
-                    HttpStatus.NOT_IMPLEMENTED,
-                    "This planner does not save a stage's result.",
-                    Map.of("project", name));
-        } finally {
-            changes.saved(name);
-        }
+        return work.handStageResult(name, task, handIn);
     }
 
     /** Reads the current run, preserving null when no local record exists. */
@@ -1308,16 +843,7 @@ public class BoardController {
             @PathVariable("project") final String project,
             @PathVariable("story") final String story) {
         final String checked = storyId(project, story);
-        return projects.work(name(project))
-                .view(
-                        (board, snapshot) -> {
-                            final Story found = found(board, checked);
-                            return new StoryWorkReply(
-                                    WorkAnswers.work(
-                                            board,
-                                            snapshot.runs().get(found.id()),
-                                            helds.in(name(project))));
-                        });
+        return work.getStoryWork(name(project), checked);
     }
 
     /** Cancels follow-ups while leaving active tasks for the window to stop and report. */
@@ -1328,18 +854,7 @@ public class BoardController {
             final HttpServletRequest request) {
         final String checked = storyId(project, story);
         final String run = WorkRequests.stop(request);
-        final Projects.Given given = projects.given(name(project));
-        try {
-            final WorkRun.Run stopped = given.work().stop(checked, run);
-            LOG.info(
-                    "Stopped the work on story {} of project {}",
-                    LogText.of(checked),
-                    LogText.of(name(project)));
-            return new StoryWorkReply(
-                    WorkAnswers.work(given.store().board(), stopped, helds.in(name(project))));
-        } finally {
-            changes.saved(name(project));
-        }
+        return work.stopStoryWork(name(project), checked, run);
     }
 
     /** Applies a choice to the exact stopped reading the window saw. */
@@ -1350,38 +865,8 @@ public class BoardController {
             final HttpServletRequest request) {
         final String checked = checked(project, () -> Ids.issue(issue), "issue");
         final WorkRequests.ReadingRequest body = WorkRequests.reading(WorkRequests.read(request));
-        final String story = storyId(project, body.story());
-        final String name = name(project);
-        try {
-            final WorkRun.Answer answer =
-                    projects.work(name)
-                            .choose(
-                                    story,
-                                    checked,
-                                    body.round(),
-                                    ReadingCycle.Choice.valueOf(body.choice()),
-                                    body.comment(),
-                                    body.seen(),
-                                    body.settings());
-            final WorkRun.Snapshot snapshot = new WorkRun.Snapshot(0, Map.of(story, answer.work()));
-            return new ReadingReply(
-                    issue(answer.board(), answer.board().issue(checked).orElseThrow(), snapshot),
-                    WorkAnswers.knownWork(answer.board(), answer.work(), helds.in(name)),
-                    answer.revision(),
-                    WorkAnswers.starts(answer.tasks(), answer.work().places()));
-        } catch (final UnsupportedOperationException unavailable) {
-            throw notOffered(name);
-        } finally {
-            changes.saved(name);
-        }
-    }
-
-    private static Refusal notOffered(final String project) {
-        return new Refusal(
-                "NotOffered",
-                HttpStatus.NOT_IMPLEMENTED,
-                "This store does not save work.",
-                Map.of("project", project));
+        storyId(project, body.story());
+        return work.chooseReading(name(project), checked, body);
     }
 
     /**
@@ -1403,10 +888,6 @@ public class BoardController {
         return checked(project, () -> Ids.story(id), "story");
     }
 
-    private static Story found(final Board board, final String id) {
-        return board.story(id).orElseThrow(() -> new StoreException.NoSuchStory(id));
-    }
-
     // The project's name is checked first, so a refusal never names one the planner does not take.
     private static String checked(
             final String project, final Supplier<String> check, final String kind) {
@@ -1416,102 +897,6 @@ public class BoardController {
         } catch (final IllegalArgumentException e) {
             throw Refusal.invalidName("The " + kind + " id is invalid.", Map.of("project", name));
         }
-    }
-
-    private static String kind(
-            final Workflow workflow, final WorkRules.Checked checked, final String state) {
-        if (workflow.closed().contains(state)) {
-            return "CLOSED";
-        }
-        return checked.rules().containsKey(state) ? "WORKING" : "WAITING";
-    }
-
-    private static org.fuin.porelo.planner.app.answers.WorkRule rule(
-            final String state, final WorkRule rule) {
-        return new org.fuin.porelo.planner.app.answers.WorkRule(
-                state,
-                rule.from(),
-                rule.done(),
-                rule.then(),
-                rule.blocked(),
-                org.fuin.porelo.planner.app.answers.WorkRule.PerEnum.fromValue(
-                        rule.per().name().toLowerCase(Locale.ROOT)),
-                rule.modes(),
-                rule.order(),
-                rule.models());
-    }
-
-    private static org.fuin.porelo.planner.app.answers.Story story(
-            final TaskHelds.Counts held,
-            final Board board,
-            final Story story,
-            final WorkRun.Snapshot snapshot,
-            final OpenWork.Counter counter,
-            final @Nullable String leastPriority) {
-        return new org.fuin.porelo.planner.app.answers.Story(
-                story.version().value(),
-                story.id(),
-                story.title(),
-                story.state(),
-                closedAt(story),
-                story.priority(),
-                leastPriority,
-                story.size(),
-                story.labels(),
-                story.link(),
-                issues(board, story, snapshot, counter.minutes()),
-                WorkAnswers.work(board, snapshot.runs().get(story.id()), held),
-                storyOpen(counter.story(story)),
-                WorkAnswers.warnings(story.warnings(), leastPriority));
-    }
-
-    /** The day a story's test passed, as the time it closed as done, or null while it is not. */
-    private static @Nullable String closedAt(final Story story) {
-        final java.time.Instant at = story.closedAt();
-        return at == null ? null : at.toString();
-    }
-
-    private static org.fuin.porelo.planner.app.answers.@Nullable OpenWork storyOpen(
-            final @Nullable OpenWork open) {
-        return open == null ? null : open(open);
-    }
-
-    private static org.fuin.porelo.planner.app.answers.OpenWork open(final OpenWork open) {
-        return new org.fuin.porelo.planner.app.answers.OpenWork(
-                open.states().stream().map(BoardController::count).toList(),
-                open.blocked(),
-                open.sizes().stream().map(BoardController::count).toList(),
-                open.unsized(),
-                open.left(),
-                WorkAnswers.decimal(open.minutes()),
-                open.unestimated(),
-                open.review());
-    }
-
-    private static OpenCount count(final OpenWork.Count count) {
-        return new OpenCount(count.name(), count.issues());
-    }
-
-    private static List<org.fuin.porelo.planner.app.answers.Issue> issues(
-            final Board board,
-            final Story story,
-            final WorkRun.Snapshot snapshot,
-            final Map<String, Double> minutes) {
-        final List<org.fuin.porelo.planner.app.answers.Issue> issues = new ArrayList<>();
-        for (final String id : story.issues()) {
-            // An id on two issues shows each, warned, so neither is hidden.
-            board.issues().stream()
-                    .filter(issue -> issue.id().equals(id))
-                    .forEach(
-                            issue ->
-                                    issues.add(WorkAnswers.issue(board, issue, snapshot, minutes)));
-        }
-        return issues;
-    }
-
-    private static org.fuin.porelo.planner.app.answers.Issue issue(
-            final Board board, final Issue issue, final WorkRun.Snapshot snapshot) {
-        return WorkAnswers.issue(board, issue, snapshot);
     }
 
     /** A store's words cut to the bound the description sets on a fault. */

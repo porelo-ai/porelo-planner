@@ -979,53 +979,14 @@ public final class WorkRequests {
         return text(body, "to");
     }
 
-    /**
-     * Reads a start's body, the role of each repository's main taken from the work rules by the
-     * name sent back.
-     *
-     * @param body the body
-     * @param from the story's state
-     * @param to the state the work goes toward
-     * @param roles the roles the project's work rules define, by name
-     * @return the checked request
-     */
-    static Request request(
-            final JsonNode body,
-            final String from,
-            final String to,
-            final Map<String, Role> roles) {
-        fields(
-                body,
-                Set.of(
-                        "project",
-                        "story",
-                        "to",
-                        "mode",
-                        "seen",
-                        "repositories",
-                        "comment",
-                        "readingRounds",
-                        "issueReadingRounds",
-                        "issues",
-                        "replaces",
-                        "passOver"));
-        final List<Repository> repositories;
-        if (body.has("repositories")) {
-            repositories = new ArrayList<>();
-            for (final JsonNode repository : array(body, "repositories")) {
-                repositories.add(repository(repository, roles));
-            }
-        } else {
-            repositories = null;
-        }
+    private static Request requestFields(
+            final JsonNode body, final String to, final @Nullable List<Repository> repositories) {
         final List<IssueLimit> overrides;
         if (body.has("issueReadingRounds")) {
             overrides = new ArrayList<>();
             for (final JsonNode limit : array(body, "issueReadingRounds")) {
                 fields(limit, Set.of("issue", "rounds"));
-                overrides.add(
-                        new IssueLimit(
-                                text(limit, "issue"), rounds(limit.path("rounds"), from, to)));
+                overrides.add(new IssueLimit(text(limit, "issue"), rounds(limit.path("rounds"))));
             }
         } else {
             overrides = null;
@@ -1038,7 +999,7 @@ public final class WorkRequests {
                 seenOrRefused(body),
                 repositories,
                 body.has("comment") ? text(body, "comment") : null,
-                body.has("readingRounds") ? rounds(body.path("readingRounds"), from, to) : null,
+                body.has("readingRounds") ? rounds(body.path("readingRounds")) : null,
                 overrides,
                 chosen(body),
                 body.has("replaces") ? run(body, "replaces") : null,
@@ -1167,7 +1128,46 @@ public final class WorkRequests {
                 request.issues());
     }
 
-    private static Repository repository(final JsonNode node, final Map<String, Role> roles) {
+    /** Validates a start's transport shape, retaining role names for service resolution. */
+    static WorkService.StartBody startBody(final JsonNode body) {
+        fields(
+                body,
+                Set.of(
+                        "project",
+                        "story",
+                        "to",
+                        "mode",
+                        "seen",
+                        "repositories",
+                        "comment",
+                        "readingRounds",
+                        "issueReadingRounds",
+                        "issues",
+                        "replaces",
+                        "passOver"));
+        final List<WorkService.RepositoryChoice> repositories;
+        if (body.has("repositories")) {
+            repositories = new ArrayList<>();
+            for (final JsonNode repository : array(body, "repositories")) {
+                repositories.add(repositoryChoice(repository));
+            }
+        } else {
+            repositories = null;
+        }
+        return new WorkService.StartBody(requestFields(body, target(body), null), repositories);
+    }
+
+    private record MainChoice(
+            String name,
+            String role,
+            String agent,
+            String model,
+            String brief,
+            @Nullable String effort,
+            @Nullable String chosenBy,
+            @Nullable List<Offer> offered) {}
+
+    private static WorkService.RepositoryChoice repositoryChoice(final JsonNode node) {
         fields(node, Set.of("repository", "issues", "main", "subAgents"));
         final List<String> issues = new ArrayList<>();
         for (final JsonNode issue : array(node, "issues")) {
@@ -1180,10 +1180,11 @@ public final class WorkRequests {
         fields(
                 main,
                 Set.of("name", "role", "agent", "model", "brief", "effort", "chosenBy", "offered"));
-        final Main worker =
-                new Main(
+        final String role = text(main.path("role"), "name");
+        final MainChoice worker =
+                new MainChoice(
                         text(main, "name"),
-                        role(main, roles),
+                        role,
                         text(main, "agent"),
                         text(main, "model"),
                         text(main, "brief"),
@@ -1220,7 +1221,31 @@ public final class WorkRequests {
                             effort(sub),
                             chosenBy(sub)));
         }
-        return new Repository(text(node, "repository"), issues, worker, helpers);
+        return new WorkService.RepositoryChoice(
+                text(node, "repository"),
+                issues,
+                worker.name(),
+                worker.role(),
+                worker.agent(),
+                worker.model(),
+                worker.brief(),
+                worker.effort(),
+                helpers.stream()
+                        .map(
+                                sub ->
+                                        new org.fuin.porelo.planner.core.WorkProposal.Assignment(
+                                                sub.id(),
+                                                sub.issue(),
+                                                sub.name(),
+                                                sub.kind(),
+                                                sub.agent(),
+                                                sub.model(),
+                                                sub.workingState(),
+                                                sub.brief(),
+                                                sub.choice(),
+                                                sub.effort(),
+                                                ""))
+                        .toList());
     }
 
     private static WorkProposal.Repository coreRepository(final Repository repository) {
@@ -1253,22 +1278,6 @@ public final class WorkRequests {
                                                 sub.effort(),
                                                 ""))
                         .toList());
-    }
-
-    /**
-     * The role of a main sent back: an object whose string name the work rules define, which alone
-     * is read; a changed role is the core's to refuse against the one offered.
-     */
-    private static Role role(final JsonNode main, final Map<String, Role> roles) {
-        final JsonNode role = main.path("role");
-        if (!role.isObject()) {
-            throw WorkRefusal.invalidSettings();
-        }
-        final Role defined = roles.get(text(role, "name"));
-        if (defined == null) {
-            throw WorkRefusal.invalidSettings();
-        }
-        return defined;
     }
 
     /** An effort sent back: absent or null for none, else a sound name. */
@@ -1324,7 +1333,7 @@ public final class WorkRequests {
         return value;
     }
 
-    private static Number rounds(final JsonNode node, final String from, final String to) {
+    private static Number rounds(final JsonNode node) {
         // Any number is judged by the core after the versions seen, so a changed item is told so.
         if (!node.isNumber()) {
             throw WorkRefusal.invalidSettings();

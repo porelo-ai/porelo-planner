@@ -8,12 +8,8 @@ import org.fuin.porelo.planner.app.answers.QueryAnswer;
 import org.fuin.porelo.planner.app.answers.QueryColumn;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.query.Answer;
-import org.fuin.porelo.planner.core.query.Catalog;
 import org.fuin.porelo.planner.core.query.Column;
-import org.fuin.porelo.planner.core.query.Query;
 import org.fuin.porelo.planner.core.query.QueryRefusal;
-import org.fuin.porelo.planner.core.views.Caller;
-import org.fuin.porelo.planner.core.views.ModelViews;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -38,12 +34,7 @@ public class QueryController {
     /** What every refusal of the request's own shape says. */
     private static final String INVALID = "The query request is invalid.";
 
-    /** Today one person owns every run the planner holds and is a member of its project. */
-    private static final Caller CALLER = new Caller("planner-person", true);
-
-    private final Projects projects;
-    private final TaskHelds helds;
-    private final QueryRecords records;
+    private final BoardReads reads;
     private PageReads pages = PageReads.plain();
 
     /** Uses the application's HTTP mapper for complete page measurements. */
@@ -59,11 +50,14 @@ public class QueryController {
      * @param helds the held items of the tasks, as the place watch read them
      * @param records Porelo's records of the project's tasks
      */
-    @Autowired
     QueryController(final Projects projects, final TaskHelds helds, final QueryRecords records) {
-        this.projects = projects;
-        this.helds = helds;
-        this.records = records;
+        this(new BoardReads(projects, helds, records));
+    }
+
+    /** Makes the query adapter with the application's board reads. */
+    @Autowired
+    QueryController(final BoardReads reads) {
+        this.reads = reads;
     }
 
     /**
@@ -90,27 +84,12 @@ public class QueryController {
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
         final QueryRequest body = body(request);
-        final var read =
-                projects.work(name)
-                        .view(
-                                (board, snapshot) -> {
-                                    final Catalog catalog =
-                                            ModelViews.of(
-                                                    board,
-                                                    snapshot,
-                                                    CALLER,
-                                                    run -> CALLER.person(),
-                                                    helds.in(name)::of,
-                                                    records.of(name));
-                                    try {
-                                        return new Read(
-                                                board.revision().value(),
-                                                snapshot.generation(),
-                                                Query.answer(body.text(), catalog));
-                                    } catch (final QueryRefusal refusal) {
-                                        throw Refusal.query(refusal);
-                                    }
-                                });
+        final BoardReads.QueryRead read;
+        try {
+            read = reads.query(name, body.text());
+        } catch (final QueryRefusal refusal) {
+            throw Refusal.query(refusal);
+        }
         final Answer answer = read.answer();
         final List<QueryColumn> columns = new ArrayList<>();
         for (final Column column : answer.columns()) {
@@ -142,9 +121,6 @@ public class QueryController {
     static String cursorKey(final String revision, final long generation) {
         return revision + "/" + generation;
     }
-
-    /** What the board and the work were read as, and the answer over them. */
-    private record Read(String revision, long generation, Answer answer) {}
 
     /** A row's cells as the answer states them: an instant is its ISO-8601 text. */
     static List<@Nullable Object> cells(final List<@Nullable Object> row) {
