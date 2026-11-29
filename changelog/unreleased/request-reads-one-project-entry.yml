@@ -1,0 +1,2 @@
+title: One request now reads the store and the work run of a project from one entry, so a project given anew in between no longer pairs the new store with the old run.
+type: fixed

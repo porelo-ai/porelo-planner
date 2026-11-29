@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.WrittenVersions;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -81,21 +82,25 @@ public class BoardChangeController {
     public BatchSaved applyBoardChange(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
+        final Projects.Given given = projects.given(name);
         final BoardChangeRequests.Change change =
-                BoardChangeRequests.change(request, () -> projects.store(name).board());
+                BoardChangeRequests.change(request, () -> given.store().board());
         try {
-            return applied(name, change);
+            return applied(name, given, change);
         } finally {
             changes.saved(name);
         }
     }
 
-    private BatchSaved applied(final String name, final BoardChangeRequests.Change change) {
-        final PlanningStore store = projects.store(name);
+    private BatchSaved applied(
+            final String name,
+            final Projects.Given given,
+            final BoardChangeRequests.Change change) {
+        final PlanningStore store = given.store();
         final Board read = store.board();
         final Set<String> keys = new java.util.HashSet<>();
         change.creates().forEach(item -> keys.add(item.key()));
-        final Call call = new Call(name, changed -> changedItems(name, changed), read);
+        final Call call = new Call(name, changed -> changedItems(given.work(), changed), read);
 
         final List<Outcome> creates = new ArrayList<>();
         final List<BoardChanges.Item> asked = new ArrayList<>();
@@ -221,10 +226,9 @@ public class BoardChangeController {
 
     /** The items an ItemChanged refusal names, as the board holds them now, or gone. */
     private List<ChangedItem> changedItems(
-            final String name, final StoreException.Changed changed) {
+            final WorkRun work, final StoreException.Changed changed) {
         try {
-            return BoardController.changed(
-                    TaskHelds.Counts.NONE, projects.work(name), changed.ids());
+            return BoardController.changed(TaskHelds.Counts.NONE, work, changed.ids());
         } catch (final RuntimeException unreadable) {
             // The refusal stands; only the items it would show cannot be read now.
             return changed.ids().stream()

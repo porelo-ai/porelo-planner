@@ -76,8 +76,9 @@ public class BoardEdits {
      * and answers what it wrote.
      */
     private CommandGroups.Written written(
-            final String project, final Function<String, Command> command) {
-        final PlanningStore store = projects.store(project);
+            final String project,
+            final PlanningStore store,
+            final Function<String, Command> command) {
         return CommandGroups.one(queues.queue(project, store), store, command);
     }
 
@@ -165,9 +166,10 @@ public class BoardEdits {
             final Basis seen,
             final NewIdeas.Idea idea,
             final List<String> shape) {
+        final Projects.Given given = projects.given(project);
         try {
             final Added added =
-                    projects.work(project)
+                    given.work()
                             .newStory(
                                     board -> {
                                         Edits.unchanged(
@@ -183,6 +185,7 @@ public class BoardEdits {
                                                             board, new Operation.StoryFromIdea()),
                                                     written(
                                                             project,
+                                                            given.store(),
                                                             id ->
                                                                     new Command.CreateIdea(
                                                                             id,
@@ -233,9 +236,10 @@ public class BoardEdits {
             final NewIdeas.@Nullable Story story,
             final List<String> existing,
             final List<String> shape) {
+        final Projects.Given given = projects.given(project);
         try {
             final Added added =
-                    projects.work(project)
+                    given.work()
                             .newStory(
                                     existing,
                                     board -> {
@@ -260,6 +264,7 @@ public class BoardEdits {
                                                                     checked)),
                                                     written(
                                                             project,
+                                                            given.store(),
                                                             id ->
                                                                     new Command.CreateStory(
                                                                             id,
@@ -290,11 +295,12 @@ public class BoardEdits {
      */
     public Saved setFields(
             final String project, final String issue, final Basis seen, final Fields fields) {
+        final Projects.Given given = projects.given(project);
         try {
-            return projects.work(project)
+            return given.work()
                     .alone(
                             () -> {
-                                final PlanningStore store = projects.store(project);
+                                final PlanningStore store = given.store();
                                 final Board board = store.board();
                                 Edits.unchanged(
                                         board,
@@ -306,6 +312,7 @@ public class BoardEdits {
                                                 board,
                                                 written(
                                                         project,
+                                                        given.store(),
                                                         id ->
                                                                 new Command.SetFields(
                                                                         id,
@@ -336,8 +343,9 @@ public class BoardEdits {
      */
     public Saved setStoryIssues(
             final String project, final String story, final Basis seen, final List<String> issues) {
+        final Projects.Given given = projects.given(project);
         try {
-            return projects.work(project)
+            return given.work()
                     .storyIssues(
                             story,
                             issues,
@@ -366,6 +374,7 @@ public class BoardEdits {
                                                 board,
                                                 written(
                                                         project,
+                                                        given.store(),
                                                         id ->
                                                                 new Command.SetStoryIssues(
                                                                         id,
@@ -373,7 +382,7 @@ public class BoardEdits {
                                                                         issues,
                                                                         seen,
                                                                         Recheck.none())),
-                                                projects.store(project),
+                                                given.store(),
                                                 new Operation.SetStoryIssues(story, issues),
                                                 seen);
                                 saved("the issues of story", story, project, saved.revision());
@@ -400,11 +409,12 @@ public class BoardEdits {
             final String issue,
             final Basis seen,
             final List<String> blockedBy) {
+        final Projects.Given given = projects.given(project);
         try {
-            return projects.work(project)
+            return given.work()
                     .alone(
                             () -> {
-                                final PlanningStore store = projects.store(project);
+                                final PlanningStore store = given.store();
                                 final Board board = store.board();
                                 Edits.unchanged(
                                         board,
@@ -426,6 +436,7 @@ public class BoardEdits {
                                                 board,
                                                 written(
                                                         project,
+                                                        given.store(),
                                                         id ->
                                                                 new Command.SetBlockers(
                                                                         id, issue, blockedBy, seen,
@@ -455,11 +466,12 @@ public class BoardEdits {
      */
     public Saved setText(
             final String project, final String id, final Basis seen, final TextEdit edit) {
+        final Projects.Given given = projects.given(project);
         try {
-            return projects.work(project)
+            return given.work()
                     .alone(
                             () -> {
-                                final PlanningStore store = projects.store(project);
+                                final PlanningStore store = given.store();
                                 final Board board = store.board();
                                 Edits.unchanged(
                                         board,
@@ -477,6 +489,7 @@ public class BoardEdits {
                                                     board,
                                                     written(
                                                             project,
+                                                            given.store(),
                                                             command ->
                                                                     new Command.SetText(
                                                                             command,
@@ -521,11 +534,12 @@ public class BoardEdits {
      *     could not hold once added
      */
     public Saved addUnlistedIssue(final String project, final String issue, final Basis seen) {
+        final Projects.Given given = projects.given(project);
         try {
-            return projects.work(project)
+            return given.work()
                     .alone(
                             () -> {
-                                final PlanningStore store = projects.store(project);
+                                final PlanningStore store = given.store();
                                 if (!store.addsUnlistedIssues()) {
                                     throw new UnsupportedOperationException(
                                             PlanningStore.NOT_OFFERED);
@@ -543,6 +557,7 @@ public class BoardEdits {
                                                     board,
                                                     written(
                                                             project,
+                                                            given.store(),
                                                             id ->
                                                                     new Command.AddUnlisted(
                                                                             id,
@@ -580,12 +595,16 @@ public class BoardEdits {
      * @param text the comment's text
      */
     public void comment(final String project, final String issue, final String text) {
-        projects.work(project)
+        final Projects.Given given = projects.given(project);
+        given.work()
                 .alone(
                         () -> {
-                            final PlanningStore store = projects.store(project);
+                            final PlanningStore store = given.store();
                             Edits.comment(store.board(), issue, text);
-                            written(project, id -> new Command.Comment(id, issue, text));
+                            written(
+                                    project,
+                                    given.store(),
+                                    id -> new Command.Comment(id, issue, text));
                             // Its words are the person's, so only that it was written is logged.
                             LOG.info(
                                     "Wrote a comment on issue {} of project {}",

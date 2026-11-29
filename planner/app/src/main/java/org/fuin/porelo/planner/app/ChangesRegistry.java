@@ -268,12 +268,13 @@ public final class ChangesRegistry implements AutoCloseable {
         if (known != null) {
             return known.changes().subscribe();
         }
-        final PlanningStore store = projects.store(project);
+        final Projects.Given given = projects.given(project);
+        final PlanningStore store = given.store();
         final Changes changes =
                 new Changes(
                         store,
                         () -> idle(project),
-                        projects.work(project),
+                        given.work(),
                         board ->
                                 HeldSavesController.answers(
                                         project,

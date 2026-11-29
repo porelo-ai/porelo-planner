@@ -149,7 +149,8 @@ public class HeldSavesController {
             @PathVariable("save") final String save) {
         final String name = BoardController.name(project);
         final String id = saveId(name, save);
-        final PlanningStore store = projects.store(name);
+        final Projects.Given given = projects.given(name);
+        final PlanningStore store = given.store();
         final HeldSaves saves = held.of(name);
         try {
             held(name, saves, id);
@@ -185,7 +186,7 @@ public class HeldSavesController {
                 known = Map.of();
             } else {
                 final BoardEdits.Saved saved =
-                        projects.work(name)
+                        given.work()
                                 .alone(
                                         () -> {
                                             final Board before = store.board();

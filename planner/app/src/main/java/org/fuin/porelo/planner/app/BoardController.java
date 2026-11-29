@@ -1153,7 +1153,9 @@ public class BoardController {
             throw NewIssues.refused("seen", "The body names no versions seen.");
         }
         try {
-            return projects.work(name).withRuns(runs -> createIssue(name, seen, body, runs));
+            final Projects.Given given = projects.given(name);
+            return given.work()
+                    .withRuns(runs -> createIssue(name, given.store(), seen, body, runs));
         } catch (final StoreException.NotSavable e) {
             throw NewIssues.refused(e.field(), String.valueOf(e.getMessage()));
         } catch (final UnsupportedOperationException e) {
@@ -1167,10 +1169,10 @@ public class BoardController {
 
     private AddedIssue createIssue(
             final String name,
+            final PlanningStore store,
             final Basis seen,
             final WorkRequests.IssueRequest body,
             final Moves.Runs runs) {
-        final PlanningStore store = projects.store(name);
         final Board board = store.board();
         final NewIssue issue =
                 NewIssues.check(
@@ -1416,12 +1418,15 @@ public class BoardController {
      */
     BoardEdits.Saved workerOf(
             final String name, final String issue, final WorkRequests.WorkerRequest body) {
-        return projects.work(name).worker(issue, () -> saveWorker(name, issue, body));
+        final Projects.Given given = projects.given(name);
+        return given.work().worker(issue, () -> saveWorker(name, given.store(), issue, body));
     }
 
     private BoardEdits.Saved saveWorker(
-            final String name, final String issue, final WorkRequests.WorkerRequest body) {
-        final PlanningStore store = projects.store(name);
+            final String name,
+            final PlanningStore store,
+            final String issue,
+            final WorkRequests.WorkerRequest body) {
         final Board board = store.board();
         Edits.unchanged(board, body.seen(), Targets.of(board, new Operation.SetWorker(issue)));
         final Writes writes = Workers.check(board, issue, body.worker());
@@ -1475,15 +1480,18 @@ public class BoardController {
         final WorkRequests.PriorityRequest body = WorkRequests.priority(request, checked);
         try {
             // The priority touches no issue, so a running work does not hold it back.
-            return projects.work(name).alone(() -> savePriority(name, checked, body));
+            final Projects.Given given = projects.given(name);
+            return given.work().alone(() -> savePriority(name, given.store(), checked, body));
         } finally {
             changes.saved(name);
         }
     }
 
     private PrioritySaved savePriority(
-            final String name, final String story, final WorkRequests.PriorityRequest body) {
-        final PlanningStore store = projects.store(name);
+            final String name,
+            final PlanningStore store,
+            final String story,
+            final WorkRequests.PriorityRequest body) {
         final Board board = store.board();
         Edits.unchanged(
                 board, body.seen(), Targets.of(board, new Operation.SetStoryPriority(story)));
@@ -2115,10 +2123,11 @@ public class BoardController {
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
         final String idea = WorkRequests.idea(WorkRequests.read(request));
-        final IdeaDiscussion discussion = IdeaDiscussion.offer(board(name), idea);
+        final Projects.Given given = projects.given(name);
+        final IdeaDiscussion discussion = IdeaDiscussion.offer(given.store().board(), idea);
         final String offer = java.util.UUID.randomUUID().toString();
         try {
-            projects.work(name).discussed(offer);
+            given.work().discussed(offer);
         } catch (final UnsupportedOperationException unavailable) {
             throw notOffered(name);
         }
@@ -2147,7 +2156,8 @@ public class BoardController {
             final HttpServletRequest request) {
         final String checked = storyId(project, id);
         final JsonNode json = WorkRequests.read(request);
-        final Board board = board(project);
+        final Projects.Given given = projects.given(name(project));
+        final Board board = given.store().board();
         final Story story = found(board, checked);
         final String to = WorkRequests.target(json);
         if (!board.workflow().states().contains(to)) {
@@ -2160,7 +2170,7 @@ public class BoardController {
         }
         try {
             final WorkRun.Order order =
-                    projects.work(name(project))
+                    given.work()
                             .order(
                                     checked,
                                     to,
@@ -2285,14 +2295,15 @@ public class BoardController {
             final HttpServletRequest request) {
         final String checked = storyId(project, story);
         final String run = WorkRequests.stop(request);
+        final Projects.Given given = projects.given(name(project));
         try {
-            final WorkRun.Run stopped = projects.work(name(project)).stop(checked, run);
+            final WorkRun.Run stopped = given.work().stop(checked, run);
             LOG.info(
                     "Stopped the work on story {} of project {}",
                     LogText.of(checked),
                     LogText.of(name(project)));
             return new StoryWorkReply(
-                    WorkAnswers.work(board(project), stopped, helds.in(name(project))));
+                    WorkAnswers.work(given.store().board(), stopped, helds.in(name(project))));
         } finally {
             changes.saved(name(project));
         }
@@ -2330,10 +2341,6 @@ public class BoardController {
         } finally {
             changes.saved(name);
         }
-    }
-
-    private Board board(final String project) {
-        return projects.store(name(project)).board();
     }
 
     private static Refusal notOffered(final String project) {
