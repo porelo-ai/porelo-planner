@@ -849,7 +849,19 @@ public class BoardController {
      * @return the revision after the call and what became of each move
      */
     SavedMoves moveMany(final String name, final List<MoveIssues.Ask> asks) {
-        final Projects.Given given = projects.given(name);
+        return moveMany(name, projects.given(name), asks);
+    }
+
+    /**
+     * Moves many issues on the entry of the project the caller took once.
+     *
+     * @param name the project's checked name
+     * @param given the project's entry
+     * @param asks the moves
+     * @return the revision after the call and what became of each move
+     */
+    SavedMoves moveMany(
+            final String name, final Projects.Given given, final List<MoveIssues.Ask> asks) {
         try {
             return given.work()
                     .movingIssues(
@@ -1179,12 +1191,28 @@ public class BoardController {
      * @return the new issue's id and the board after the save
      */
     AddedIssue addIssue(final String name, final WorkRequests.IssueRequest body) {
+        if (body.seen() == null) {
+            // The body is judged before the project is looked up, as ever.
+            throw NewIssues.refused("seen", "The body names no versions seen.");
+        }
+        return addIssue(name, projects.given(name), body);
+    }
+
+    /**
+     * Adds an issue on the entry of the project the caller took once.
+     *
+     * @param name the project's checked name
+     * @param given the project's entry
+     * @param body the new issue
+     * @return the new issue's id and the board after the save
+     */
+    AddedIssue addIssue(
+            final String name, final Projects.Given given, final WorkRequests.IssueRequest body) {
         final Basis seen = body.seen();
         if (seen == null) {
             throw NewIssues.refused("seen", "The body names no versions seen.");
         }
         try {
-            final Projects.Given given = projects.given(name);
             return given.work()
                     .withRuns(runs -> createIssue(name, given.store(), seen, body, runs));
         } catch (final StoreException.NotSavable e) {
@@ -1455,7 +1483,23 @@ public class BoardController {
      */
     BoardEdits.Saved workerOf(
             final String name, final String issue, final WorkRequests.WorkerRequest body) {
-        final Projects.Given given = projects.given(name);
+        return workerOf(name, projects.given(name), issue, body);
+    }
+
+    /**
+     * Sets who works an issue on the entry of the project the caller took once.
+     *
+     * @param name the project's checked name
+     * @param given the project's entry
+     * @param issue the issue's checked id
+     * @param body the new worker and the versions seen
+     * @return the revision after the save
+     */
+    BoardEdits.Saved workerOf(
+            final String name,
+            final Projects.Given given,
+            final String issue,
+            final WorkRequests.WorkerRequest body) {
         return given.work().worker(issue, () -> saveWorker(name, given.store(), issue, body));
     }
 

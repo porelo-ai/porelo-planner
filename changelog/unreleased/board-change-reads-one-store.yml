@@ -1,0 +1,2 @@
+title: A board change reads its project's store once, so a project given anew while the change runs is never read by it.
+type: fixed

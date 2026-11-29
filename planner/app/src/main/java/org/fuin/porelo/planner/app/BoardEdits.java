@@ -338,7 +338,22 @@ public class BoardEdits {
      */
     public Saved setFields(
             final String project, final String issue, final Basis seen, final Fields fields) {
-        final Projects.Given given = projects.given(project);
+        return setFields(projects.given(project), project, issue, seen, fields);
+    }
+
+    /**
+     * As {@link #setFields} on the entry of the project the caller took once, so a change of
+     * several steps reads one store.
+     *
+     * @param given the project's entry, taken once by the caller
+     * @return the saved board and versions
+     */
+    public Saved setFields(
+            final Projects.Given given,
+            final String project,
+            final String issue,
+            final Basis seen,
+            final Fields fields) {
         try {
             return given.work()
                     .alone(
@@ -391,7 +406,22 @@ public class BoardEdits {
      */
     public Saved setStoryIssues(
             final String project, final String story, final Basis seen, final List<String> issues) {
-        final Projects.Given given = projects.given(project);
+        return setStoryIssues(projects.given(project), project, story, seen, issues);
+    }
+
+    /**
+     * As {@link #setStoryIssues} on the entry of the project the caller took once, so a change of
+     * several steps reads one store.
+     *
+     * @param given the project's entry, taken once by the caller
+     * @return the saved board and versions
+     */
+    public Saved setStoryIssues(
+            final Projects.Given given,
+            final String project,
+            final String story,
+            final Basis seen,
+            final List<String> issues) {
         try {
             return given.work()
                     .storyIssues(
@@ -464,7 +494,22 @@ public class BoardEdits {
             final String issue,
             final Basis seen,
             final List<String> blockedBy) {
-        final Projects.Given given = projects.given(project);
+        return setBlockedBy(projects.given(project), project, issue, seen, blockedBy);
+    }
+
+    /**
+     * As {@link #setBlockedBy} on the entry of the project the caller took once, so a change of
+     * several steps reads one store.
+     *
+     * @param given the project's entry, taken once by the caller
+     * @return the saved board and versions
+     */
+    public Saved setBlockedBy(
+            final Projects.Given given,
+            final String project,
+            final String issue,
+            final Basis seen,
+            final List<String> blockedBy) {
         try {
             return given.work()
                     .alone(
@@ -521,7 +566,22 @@ public class BoardEdits {
      */
     public Saved setText(
             final String project, final String id, final Basis seen, final TextEdit edit) {
-        final Projects.Given given = projects.given(project);
+        return setText(projects.given(project), project, id, seen, edit);
+    }
+
+    /**
+     * As {@link #setText} on the entry of the project the caller took once, so a change of several
+     * steps reads one store.
+     *
+     * @param given the project's entry, taken once by the caller
+     * @return the saved board and versions
+     */
+    public Saved setText(
+            final Projects.Given given,
+            final String project,
+            final String id,
+            final Basis seen,
+            final TextEdit edit) {
         try {
             return given.work()
                     .alone(

@@ -174,7 +174,7 @@ public class BoardChangeController {
             outcome.attempt(
                     () -> {
                         refusedKeys(outcome.blockers, refused);
-                        final String id = create(name, store, item, outcome);
+                        final String id = create(name, given, item, outcome);
                         made.put(item.key(), id);
                     });
             if (outcome.refused()) {
@@ -193,6 +193,7 @@ public class BoardChangeController {
                                         Set.of(id),
                                         () ->
                                                 edits.setBlockedBy(
+                                                        given,
                                                         name,
                                                         id,
                                                         seen(store),
@@ -202,7 +203,7 @@ public class BoardChangeController {
         for (int index = 0; index < updates.size(); index++) {
             final BoardChangeRequests.Update item = change.updates().get(index);
             final Outcome outcome = updates.get(index);
-            outcome.attempt(() -> update(name, store, item, outcome, made));
+            outcome.attempt(() -> update(name, given, item, outcome, made));
         }
 
         final List<ItemResult> results = new ArrayList<>();
@@ -240,9 +241,10 @@ public class BoardChangeController {
     /** Makes one new issue in its story and state, then writes its other parts. */
     private String create(
             final String name,
-            final PlanningStore store,
+            final Projects.Given given,
             final BoardChangeRequests.NewItem item,
             final Outcome outcome) {
+        final PlanningStore store = given.store();
         final Map<TextEdit.Part, String> rest = new LinkedHashMap<>(item.parts());
         final String mustBeTrue = rest.remove(TextEdit.Part.WHAT_MUST_BE_TRUE);
         final org.fuin.porelo.planner.store.@Nullable Worker worker = item.worker();
@@ -254,6 +256,7 @@ public class BoardChangeController {
                         () ->
                                 board.addIssue(
                                         name,
+                                        given,
                                         new WorkRequests.IssueRequest(
                                                 item.repository(),
                                                 item.title(),
@@ -282,6 +285,7 @@ public class BoardChangeController {
                     Set.of(added.id()),
                     () ->
                             edits.setText(
+                                    given,
                                     name,
                                     added.id(),
                                     seen(store),
@@ -297,10 +301,11 @@ public class BoardChangeController {
     /** Writes one existing issue's changes, each through the window's own call. */
     private void update(
             final String name,
-            final PlanningStore store,
+            final Projects.Given given,
             final BoardChangeRequests.Update item,
             final Outcome outcome,
             final Map<String, String> made) {
+        final PlanningStore store = given.store();
         final String issue = item.issue();
         final org.fuin.porelo.planner.store.Issue held =
                 store.board()
@@ -319,6 +324,7 @@ public class BoardChangeController {
                     Set.of(issue),
                     () ->
                             edits.setText(
+                                    given,
                                     name,
                                     issue,
                                     seen(store),
@@ -355,6 +361,7 @@ public class BoardChangeController {
                     Set.of(issue),
                     () ->
                             edits.setFields(
+                                    given,
                                     name,
                                     issue,
                                     seen(store),
@@ -374,6 +381,7 @@ public class BoardChangeController {
                     () ->
                             board.workerOf(
                                     name,
+                                    given,
                                     issue,
                                     new WorkRequests.WorkerRequest(worker, seen(store))));
         }
@@ -383,7 +391,9 @@ public class BoardChangeController {
                     store,
                     "blockers",
                     Set.of(issue),
-                    () -> edits.setBlockedBy(name, issue, seen(store), ids(blockers, made, issue)));
+                    () ->
+                            edits.setBlockedBy(
+                                    given, name, issue, seen(store), ids(blockers, made, issue)));
         }
         final String story = storyOf(outcome.story, made, issue);
         if (story != null) {
@@ -398,7 +408,7 @@ public class BoardChangeController {
                         store,
                         "story",
                         Set.of(issue, story),
-                        () -> edits.setStoryIssues(name, story, Basis.of(current), issues));
+                        () -> edits.setStoryIssues(given, name, story, Basis.of(current), issues));
             }
         }
         final String state = item.state();
@@ -409,6 +419,7 @@ public class BoardChangeController {
                             () ->
                                     board.moveMany(
                                             name,
+                                            given,
                                             List.of(
                                                     new MoveIssues.Ask(
                                                             issue,
