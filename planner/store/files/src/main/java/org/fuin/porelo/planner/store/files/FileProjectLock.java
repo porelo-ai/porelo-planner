@@ -2,8 +2,16 @@ package org.fuin.porelo.planner.store.files;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.EnumSet;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
@@ -20,14 +28,34 @@ import org.jspecify.annotations.Nullable;
 public final class FileProjectLock implements ProjectLock {
 
     /** One process lock per lock file, so every store of a project shares it. */
-    private static final ConcurrentHashMap<Path, ReentrantLock> IN_PROCESS =
-            new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Path, Shared> IN_PROCESS = new ConcurrentHashMap<>();
+
+    /**
+     * What the stores of one project in this process share: the process lock and who has the file.
+     */
+    private static final class Shared {
+
+        private final ReentrantLock lock = new ReentrantLock();
+
+        /** Whether a thread of this process holds the file lock, not one that only waits for it. */
+        private volatile boolean filed;
+    }
+
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
 
     private static final Duration POLL = Duration.ofMillis(50);
+
+    private final Shared shared;
 
     private final ReentrantLock inProcess;
 
     private final Path file;
+
+    /** Names the process that holds the file lock, as that process wrote it. */
+    private final Path holderFile;
+
+    /** The most of the holder file that is read. */
+    private static final int MOST_HOLDER = 64;
 
     /**
      * Makes a lock.
@@ -36,7 +64,9 @@ public final class FileProjectLock implements ProjectLock {
      */
     public FileProjectLock(final Path project) {
         this.file = project.toAbsolutePath().normalize().resolve("lock");
-        this.inProcess = IN_PROCESS.computeIfAbsent(file, any -> new ReentrantLock());
+        this.holderFile = file.resolveSibling("lock.holder");
+        this.shared = IN_PROCESS.computeIfAbsent(file, any -> new Shared());
+        this.inProcess = shared.lock;
     }
 
     @Override
@@ -71,9 +101,13 @@ public final class FileProjectLock implements ProjectLock {
                 final OptionalLong held = Platform.take(file, deadline == null);
                 if (held.isPresent()) {
                     final long token = held.getAsLong();
+                    shared.filed = true;
+                    noteHolder();
                     return Optional.of(
                             () -> {
                                 try {
+                                    forgetHolder();
+                                    shared.filed = false;
                                     Platform.release(token);
                                 } catch (final IOException e) {
                                     throw new UncheckedIOException(e);
@@ -98,6 +132,97 @@ public final class FileProjectLock implements ProjectLock {
         } catch (final RuntimeException | Error e) {
             inProcess.unlock();
             throw e;
+        }
+    }
+
+    @Override
+    public Optional<String> holder() {
+        // Only a thread that holds the file lock is the holder; one waiting behind another process
+        // holds the process lock too and is not.
+        if (shared.filed && !inProcess.isHeldByCurrentThread()) {
+            return Optional.of("this planner");
+        }
+        final String named = holderNamed();
+        return Optional.of(named == null ? "another process" : "process " + named);
+    }
+
+    /**
+     * Writes this process's id beside the lock file. The holder file is never opened in place: the
+     * name is written to a new file of its own in the same folder and moved over the holder file,
+     * so a pipe, a link or a hard link standing there is replaced and never opened, truncated or
+     * written through. A failure leaves no temporary file and never fails or blocks the lock.
+     */
+    private void noteHolder() {
+        @Nullable Path temporary = null;
+        try {
+            temporary =
+                    holderFile.resolveSibling(
+                            "lock.holder." + Long.toHexString(RANDOM.nextLong()) + ".tmp");
+            try {
+                // Owner-only from its creation, where the file system has such permissions.
+                Files.createFile(
+                        temporary,
+                        PosixFilePermissions.asFileAttribute(
+                                EnumSet.of(
+                                        PosixFilePermission.OWNER_READ,
+                                        PosixFilePermission.OWNER_WRITE)));
+            } catch (final UnsupportedOperationException e) {
+                Files.createFile(temporary);
+            }
+            Files.write(
+                    temporary,
+                    Long.toString(ProcessHandle.current().pid()).getBytes(StandardCharsets.UTF_8));
+            Files.move(
+                    temporary,
+                    holderFile,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+        } catch (final IOException | RuntimeException e) {
+            // The name is a courtesy: the lock is held whether or not it is written.
+            if (temporary != null) {
+                try {
+                    Files.deleteIfExists(temporary);
+                } catch (final IOException | RuntimeException again) {
+                    // Nothing more can be done for a courtesy file.
+                }
+            }
+        }
+    }
+
+    private void forgetHolder() {
+        try {
+            // Deleting never follows a link: it removes the link itself.
+            Files.deleteIfExists(holderFile);
+        } catch (final IOException | RuntimeException e) {
+            // A stale name is read only while the lock is held elsewhere, and then overwritten.
+        }
+    }
+
+    /**
+     * The process id the holder file names, or null when it is no regular file, is longer than the
+     * bound or names none. The file is judged and then read by two opens of its name; the gap
+     * between them is accepted, since the read is bounded and interruptible and only a log line
+     * depends on it.
+     */
+    private @Nullable String holderNamed() {
+        try {
+            final BasicFileAttributes found =
+                    Files.readAttributes(
+                            holderFile, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (!found.isRegularFile() || found.size() > MOST_HOLDER) {
+                return null;
+            }
+            final byte[] bytes;
+            try (var in = Files.newInputStream(holderFile, LinkOption.NOFOLLOW_LINKS)) {
+                bytes = in.readNBytes(MOST_HOLDER + 1);
+            }
+            if (bytes.length > MOST_HOLDER) {
+                return null;
+            }
+            final String text = new String(bytes, StandardCharsets.UTF_8).strip();
+            return text.matches("[0-9]{1,18}") ? text : null;
+        } catch (final IOException | RuntimeException e) {
+            return null;
         }
     }
 

@@ -21,6 +21,15 @@ public interface ProjectLock {
         return java.util.Optional.of(acquire());
     }
 
+    /**
+     * Says who holds the project now, for a message to the person while a wait goes on.
+     *
+     * @return the holder in words, never a path, or empty when the lock cannot tell
+     */
+    default java.util.Optional<String> holder() {
+        return java.util.Optional.empty();
+    }
+
     /** A held project. */
     interface Held extends AutoCloseable {
         @Override

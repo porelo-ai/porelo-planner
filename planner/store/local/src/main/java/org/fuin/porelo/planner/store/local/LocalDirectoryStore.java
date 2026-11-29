@@ -110,6 +110,8 @@ public final class LocalDirectoryStore implements PlanningStore {
 
     private final String own;
 
+    private final java.util.function.Consumer<String> warn;
+
     private volatile TrackedProject project;
 
     private volatile LocalReader.@Nullable Snapshot held;
@@ -179,6 +181,42 @@ public final class LocalDirectoryStore implements PlanningStore {
             final StageMetrics metrics,
             final Clock clock,
             final Duration lockWait) {
+        this(
+                directory,
+                standard,
+                files,
+                project,
+                again,
+                metrics,
+                clock,
+                lockWait,
+                message -> LOG.warn("{}", message));
+    }
+
+    /**
+     * Makes the store with its own sink for the warning of a wait.
+     *
+     * @param directory the project's items directory, which must exist
+     * @param standard the project's default items directory
+     * @param files the account's checks of the directory and its files
+     * @param project the project as its files name it at opening
+     * @param again gives the project as its files name it now, asked at each read
+     * @param metrics gives a stage's numbers
+     * @param clock tells when a stage's result is saved, which its entry keeps as its end
+     * @param lockWait how long a call waits for the lock before it is refused as busy
+     * @param warn takes a warning said while a call waits
+     */
+    LocalDirectoryStore(
+            final Path directory,
+            final Path standard,
+            final PrivateFiles files,
+            final TrackedProject project,
+            final TrackedStores.Source again,
+            final StageMetrics metrics,
+            final Clock clock,
+            final Duration lockWait,
+            final java.util.function.Consumer<String> warn) {
+        this.warn = warn;
         this.directory = directory;
         this.standard = standard;
         this.files = files;
@@ -919,8 +957,12 @@ public final class LocalDirectoryStore implements PlanningStore {
                     // The wait was cancelled: the flag stays set and the retire fails loudly.
                     throw new StoreException.Busy(own);
                 }
-                LOG.warn(
-                        "Retiring the store of {} still waits for a call that holds its lock", own);
+                warn.accept(
+                        "Retiring the local store of repository "
+                                + own
+                                + " still waits for "
+                                + lock.holder().orElse("another call")
+                                + " that holds its lock");
                 taken = lock.acquire(lockWait);
             }
             taken.get().close();

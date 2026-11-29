@@ -260,6 +260,40 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
+    void retireWarnsWhileItWaitsNamingTheProjectAndTheHolder() throws Exception {
+        // Harm: a retire that waits for a save says nothing, so a hang is not told to anyone.
+        final List<String> said = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final LocalDirectoryStore store =
+                new LocalDirectoryStore(
+                        items,
+                        items,
+                        files,
+                        PROJECT,
+                        () -> PROJECT,
+                        StageMetrics.NONE,
+                        CLOCK,
+                        java.time.Duration.ofMillis(50),
+                        said::add);
+        final var save = new org.fuin.porelo.planner.store.files.FileProjectLock(items).acquire();
+        final java.util.concurrent.CompletableFuture<Void> retiring =
+                java.util.concurrent.CompletableFuture.runAsync(store::retire);
+        try {
+            final long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (said.isEmpty() && System.nanoTime() < until) {
+                Thread.sleep(10);
+            }
+            assertThat(said).as("the warnings said").isNotEmpty();
+            assertThat(said.getFirst())
+                    .as("names the repository and the holder")
+                    .contains("repository plans")
+                    .contains("this planner");
+        } finally {
+            save.close();
+        }
+        retiring.get(5, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    @Test
     void retireOfAnInterruptedThreadEndsAtOnceAndKeepsTheFlag() throws Exception {
         // Harm: a retiring thread that is interrupted while a save holds the lock spins at full
         // speed and never returns.
