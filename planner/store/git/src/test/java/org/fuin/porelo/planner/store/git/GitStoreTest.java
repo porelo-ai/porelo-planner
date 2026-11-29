@@ -574,6 +574,17 @@ class GitStoreTest {
     }
 
     @Test
+    void aStoryWhoseListIsInDoubtIsToldEvenWhenItsHeadStatesTheFirstState() {
+        // Harm: a story with a reference the board lacks reads without a warning on one store and
+        // with one on another, when its stated state is the first.
+        final Board board =
+                store(List.of(story("ST1", "Idea", "store#ZZ9")), List.of(), List.of()).board();
+
+        assertThat(board.story("ST1").orElseThrow().warnings())
+                .contains(org.fuin.porelo.planner.store.Warning.noState());
+    }
+
+    @Test
     void aStoryNamingAnIssueIdHeldTwiceNeverStandsInItsOwnState() {
         // Harm: a story whose only issue id is on the board twice, both copies rejected, is read in
         // its head's state while a move of it is refused, since the id names no one issue.
@@ -716,7 +727,8 @@ class GitStoreTest {
                 .containsExactly(
                         List.of(
                                 org.fuin.porelo.planner.store.Warning.issueOutsideProject(
-                                        List.of("stories/ST3-Named.md of store"))),
+                                        List.of("stories/ST3-Named.md of store")),
+                                org.fuin.porelo.planner.store.Warning.noState()),
                         List.of(
                                 org.fuin.porelo.planner.store.Warning.idTwice(
                                         List.of(

@@ -2647,7 +2647,9 @@ class ItemsBoardReaderTest {
 
         assertThat(board.story("example-project#1").orElseThrow().warnings())
                 .as("the sub-issue outside the project warned on its story")
-                .containsExactly(org.fuin.porelo.planner.store.Warning.issueOutsideProject());
+                .containsExactly(
+                        org.fuin.porelo.planner.store.Warning.issueOutsideProject(),
+                        org.fuin.porelo.planner.store.Warning.noState());
         assertThat(github.calls)
                 .as("no read again of the list")
                 .containsExactly(
@@ -2698,7 +2700,9 @@ class ItemsBoardReaderTest {
 
         assertThat(board.story("example-project#1").orElseThrow().warnings())
                 .as("the sub-issue still missing warned on its story")
-                .containsExactly(org.fuin.porelo.planner.store.Warning.issueOutsideProject());
+                .containsExactly(
+                        org.fuin.porelo.planner.store.Warning.issueOutsideProject(),
+                        org.fuin.porelo.planner.store.Warning.noState());
         assertThat(github.calls.stream().filter(call -> call.startsWith("projectItems")))
                 .as("the list read once and then as often as the bound allows")
                 .hasSize(1 + ItemsBoardReader.MOST_REREADS);
@@ -2754,7 +2758,9 @@ class ItemsBoardReaderTest {
 
         assertThat(board.story("example-project#1").orElseThrow().warnings())
                 .as("the story warned for its sub-issue outside the project")
-                .containsExactly(org.fuin.porelo.planner.store.Warning.issueOutsideProject());
+                .containsExactly(
+                        org.fuin.porelo.planner.store.Warning.issueOutsideProject(),
+                        org.fuin.porelo.planner.store.Warning.noState());
         assertThat(github.calls)
                 .as("only the fields and the items")
                 .containsExactly("projectFields after null", "projectItems after null");

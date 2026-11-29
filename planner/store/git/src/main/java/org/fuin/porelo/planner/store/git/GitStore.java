@@ -2240,24 +2240,12 @@ public final class GitStore implements PlanningStore {
             workflow.storyRule()
                     .flatMap(rule -> rule.behind(derived, behindIds, states))
                     .ifPresent(warnings::add);
-        } else if (given != null
-                && !dropped
-                && !outside
-                && !doubled
-                && workflow.board().beforeBuilding(given)) {
-            // Without issues that tell a state, an open story stands in the state its head states
-            // when that comes before building and its issue list is whole, as on a GitHub board.
-            state = given;
-            stored = true;
         } else {
-            // Otherwise in the first state, told when its head named another state or an issue of
-            // it stands outside the workflow: a state outside the workflow is never kept, so a
-            // move of the story is never offered from a state the workflow lacks.
-            state = workflow.states().get(0);
-            stored = false;
-            if (outside || doubled || (given != null && !given.equals(state))) {
-                warnings.add(Warning.noState());
-            }
+            // Without issues that tell a state: the one rule every store reads it by, so a state
+            // outside the workflow is never kept and a move is never offered from one.
+            final boolean whole = !dropped && !outside && !doubled;
+            state = workflow.board().ownState(given, whole, warnings);
+            stored = whole && given != null && workflow.board().beforeBuilding(given);
         }
         // A state its head gives is its own stored value, so it counts toward its version; one its
         // issues give does not.

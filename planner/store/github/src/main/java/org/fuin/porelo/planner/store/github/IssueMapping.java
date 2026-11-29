@@ -772,28 +772,9 @@ public final class IssueMapping {
         };
     }
 
-    /**
-     * The state of an open story with no issue left to follow: its own Status field when that names
-     * a state before building, otherwise the first state, told when the field names another state.
-     */
-    private static String own(
-            final ItemView item, final Workflow workflow, final List<Warning> warnings) {
-        final String named = item.fields().getOrDefault(FieldNames.STATUS, "");
-        if (workflow.beforeBuilding(named)) {
-            return named;
-        }
-        return first(item, workflow, warnings);
-    }
-
-    /** The workflow's first state, told when the story's own Status field names another. */
-    private static String first(
-            final ItemView item, final Workflow workflow, final List<Warning> warnings) {
-        final String named = item.fields().getOrDefault(FieldNames.STATUS, "");
-        final String first = workflow.states().get(0);
-        if (!named.isEmpty() && !named.equals(first)) {
-            warnings.add(Warning.noState());
-        }
-        return first;
+    /** The story's own Status field, empty when it has none. */
+    private static String statusOf(final ItemView item) {
+        return item.fields().getOrDefault(FieldNames.STATUS, "");
     }
 
     private static Story story(
@@ -892,8 +873,7 @@ public final class IssueMapping {
                 // Its issues give no state the workflow knows, or only closed ones while another
                 // stands outside the workflow, which counts as open: the first state, told, as the
                 // Git store says it; a story in no state offers no move.
-                state = workflow.states().get(0);
-                warnings.add(Warning.noState());
+                state = workflow.ownState(statusOf(item), false, warnings);
             } else {
                 final String followed = states.storyState(known);
                 if (followed == null && states.fault().isPresent()) {
@@ -908,10 +888,12 @@ public final class IssueMapping {
                     // keeps the first state and is told.
                     if (followed != null) {
                         state = followed;
-                    } else if (whole && heldIssues.size() == own.size()) {
-                        state = own(item, workflow, warnings);
                     } else {
-                        state = first(item, workflow, warnings);
+                        state =
+                                workflow.ownState(
+                                        statusOf(item),
+                                        whole && heldIssues.size() == own.size(),
+                                        warnings);
                     }
                 }
                 if (followed != null) {

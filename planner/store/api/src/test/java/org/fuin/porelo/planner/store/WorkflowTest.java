@@ -1,0 +1,55 @@
+package org.fuin.porelo.planner.store;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** The one rule an open story with no issue left is read by. */
+class WorkflowTest {
+
+    private static final Workflow WORKFLOW =
+            new Workflow(
+                    List.of("Idea", "Backlog", "Review", "Rework", "Finished"),
+                    List.of(),
+                    List.of("Finished"),
+                    List.of("Review"));
+
+    private static String read(
+            final String given, final boolean whole, final List<Warning> warnings) {
+        return WORKFLOW.ownState(given, whole, warnings);
+    }
+
+    // Harm: two stores read one story in two states, or one warns where the other does not.
+    @Test
+    void aWholeListKeepsAStateBeforeBuildingAndNothingElse() {
+        final List<Warning> told = new ArrayList<>();
+
+        assertThat(read("Backlog", true, told)).as("before building").isEqualTo("Backlog");
+        assertThat(read("Idea", true, told)).as("the first state").isEqualTo("Idea");
+        assertThat(read(null, true, told)).as("none given").isEqualTo("Idea");
+        assertThat(read("", true, told)).as("empty given").isEqualTo("Idea");
+        assertThat(told).as("nothing to tell").isEmpty();
+    }
+
+    @Test
+    void aWholeListWithAStateAfterOrOutsideTheWorkflowFallsBackToTheFirstStateTold() {
+        for (final String given : new String[] {"Review", "Rework", "Finished", "Parked"}) {
+            final List<Warning> told = new ArrayList<>();
+
+            assertThat(read(given, true, told)).as(given).isEqualTo("Idea");
+            assertThat(told).as(given + " told").containsExactly(Warning.noState());
+        }
+    }
+
+    @Test
+    void aListInDoubtIsAlwaysTheFirstStateAndTold() {
+        for (final String given : new String[] {null, "", "Idea", "Backlog", "Parked"}) {
+            final List<Warning> told = new ArrayList<>();
+
+            assertThat(read(given, false, told)).as("given " + given).isEqualTo("Idea");
+            assertThat(told).as("given " + given + " told").containsExactly(Warning.noState());
+        }
+    }
+}

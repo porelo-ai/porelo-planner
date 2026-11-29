@@ -633,7 +633,9 @@ class IssueMappingTest {
         assertThat(mapped.stories())
                 .as("the story warned on its card and not whole")
                 .extracting(Story::warnings, Story::issuesWhole)
-                .containsExactly(Tuple.tuple(List.of(Warning.issueOutsideProject()), false));
+                .containsExactly(
+                        Tuple.tuple(
+                                List.of(Warning.issueOutsideProject(), Warning.noState()), false));
     }
 
     @Test
@@ -1036,7 +1038,7 @@ class IssueMappingTest {
                 .containsExactly(Tuple.tuple("example-project#1", false));
         assertThat(mapped.stories().get(0).warnings())
                 .as("the story warned, its body not shown")
-                .containsExactly(Warning.bodyTooLong());
+                .containsExactly(Warning.bodyTooLong(), Warning.noState());
         assertThat(mapped.faults()).as("no fault").isEmpty();
         assertThat(mapped.stories().get(0).description())
                 .as("the board holds no body beyond GitHub's bound")
@@ -1211,7 +1213,8 @@ class IssueMappingTest {
                 .containsExactly(Tuple.tuple("Medium", false));
         assertThat(mapped.stories().get(0).warnings())
                 .as("both warned")
-                .containsExactly(Warning.issueOutsideProject(), Warning.noPriority());
+                .containsExactly(
+                        Warning.issueOutsideProject(), Warning.noState(), Warning.noPriority());
         assertThat(mapped.faults()).as("no fault").isEmpty();
     }
 
@@ -1327,6 +1330,21 @@ class IssueMappingTest {
                         Tuple.tuple("example-project#5", "Idea", false),
                         Tuple.tuple("example-project#6", "Idea", true),
                         Tuple.tuple("example-project#8", "Idea", true));
+    }
+
+    @Test
+    void aStoryWhoseListIsInDoubtIsToldEvenWhenItsStatusIsTheFirstState() {
+        // Harm: a story with an issue outside the project reads without a warning here and with
+        // one on the Git store, when its stated state is the first.
+        final Item story =
+                new Item("example-project", 1)
+                        .story()
+                        .field(FieldNames.STATUS, "Idea")
+                        .subNode("I_elsewhere_9");
+
+        final IssueMapping.Mapped mapped = read(story);
+
+        assertThat(mapped.stories().get(0).warnings()).contains(Warning.noState());
     }
 
     @Test

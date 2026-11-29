@@ -84,6 +84,32 @@ public record Workflow(
     }
 
     /**
+     * The state an open story with no issue left to tell one stands in, the one rule every store
+     * reads it by: its own state when its issue list is whole and the state comes before building,
+     * otherwise the first state, told with {@link Warning#noState()} when the list is in doubt or
+     * its own state names another.
+     *
+     * @param given the state the story itself states, or null or empty when it states none
+     * @param whole whether the story's issue list is whole: no reference dropped, no issue outside
+     *     the workflow or the board, no id held twice
+     * @param warnings takes the warning the reading adds
+     * @return the story's state
+     */
+    public String ownState(
+            final @org.jspecify.annotations.Nullable String given,
+            final boolean whole,
+            final List<Warning> warnings) {
+        if (whole && given != null && beforeBuilding(given)) {
+            return given;
+        }
+        final String first = states.get(0);
+        if (!whole || (given != null && !given.isEmpty() && !given.equals(first))) {
+            warnings.add(Warning.noState());
+        }
+        return first;
+    }
+
+    /**
      * A named group of states, shown as one column of the board.
      *
      * @param name the phase's name
