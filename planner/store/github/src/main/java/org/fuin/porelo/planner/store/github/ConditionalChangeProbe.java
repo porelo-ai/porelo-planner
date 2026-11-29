@@ -249,6 +249,7 @@ public final class ConditionalChangeProbe implements ChangeProbe, Pace {
     private boolean unchanged(final Snapshot current, final boolean pages) {
         final Tags known;
         final long began;
+        final long heldAtStart = pace.holdsNow();
         final boolean adopting;
         synchronized (this) {
             final Tags waiting = pending;
@@ -287,7 +288,7 @@ public final class ConditionalChangeProbe implements ChangeProbe, Pace {
         failed = null;
         final ConditionalReads.Answer lowest = look.lowest();
         if (lowest != null) {
-            pace.seen(lowest.remaining(), lowest.limit());
+            pace.seen(lowest.remaining(), lowest.limit(), heldAtStart);
         }
         if (look.unchanged()) {
             synchronized (this) {
@@ -321,6 +322,7 @@ public final class ConditionalChangeProbe implements ChangeProbe, Pace {
     @Override
     public boolean waitsChanged(final Snapshot current) {
         final ProjectConfig config = current.config();
+        final long heldAtStart = pace.holdsNow();
         final Set<String> repositories = new TreeSet<>();
         for (final Snapshot.Waited wait : current.waits().values()) {
             // A name GitHub gave in no form of an address is a wait the board holds as unknown.
@@ -371,7 +373,7 @@ public final class ConditionalChangeProbe implements ChangeProbe, Pace {
                 }
                 return waitsDue();
             }
-            pace.seen(answer.remaining(), answer.limit());
+            pace.seen(answer.remaining(), answer.limit(), heldAtStart);
             if (answer.changed()) {
                 changed = true;
                 seen.put(repository, answer.etag());

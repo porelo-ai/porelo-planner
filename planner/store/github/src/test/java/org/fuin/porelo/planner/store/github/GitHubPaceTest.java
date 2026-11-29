@@ -6,7 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.forge.github.Conditional;
 import org.fuin.porelo.forge.github.GitHubException;
 import org.fuin.porelo.forge.github.GitHubExceptions;
 import org.junit.jupiter.api.Test;
@@ -61,7 +65,7 @@ class GitHubPaceTest {
         // and the polls stay held until the old wait ends.
         pace.spent(Duration.ofMinutes(30));
 
-        pace.seen(4999L, 5000L);
+        pace.seen(4999L, 5000L, pace.holdsNow());
 
         assertThat(pace.hold()).as("the hold after an answer with requests left").isNull();
         assertThat(pace.faults()).as("the board's faults").isEmpty();
@@ -70,7 +74,7 @@ class GitHubPaceTest {
     @Test
     void aSpentLimitIsNotAlsoToldAsLow() {
         // Harm: the board says the limit is spent and, at once, that it is only low.
-        pace.seen(1L, 5000L);
+        pace.seen(1L, 5000L, pace.holdsNow());
         pace.spent(Duration.ofMinutes(2));
 
         assertThat(pace.faults())
@@ -111,5 +115,105 @@ class GitHubPaceTest {
                 .isInstanceOf(GitHubException.class);
 
         assertThat(pace.hold()).as("the hold after the reader's refusal").isNull();
+    }
+
+    @Test
+    void aReadStartedBeforeASpentLimitDoesNotEndTheHoldItMeets() throws Exception {
+        // Harm: a read that began before another project's read met the spent limit ends the hold
+        // when it answers, and every look asks GitHub again while the limit is still spent.
+        final CountDownLatch inside = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final RepositoryIssues.Pages slow =
+                pace.answering(
+                        (token, owner, repository, page, etag) -> {
+                            inside.countDown();
+                            try {
+                                release.await();
+                            } catch (final InterruptedException e) {
+                                throw new IllegalStateException(e);
+                            }
+                            return new Conditional<>(null, "\"t\"", false, null, null);
+                        });
+        final CompletableFuture<?> read =
+                CompletableFuture.runAsync(() -> slow.page("t", "o", "r", 1, null));
+        assertThat(inside.await(5, TimeUnit.SECONDS)).as("the read began").isTrue();
+        pace.spent(Duration.ofMinutes(5));
+        release.countDown();
+        read.get(5, TimeUnit.SECONDS);
+
+        assertThat(pace.hold()).as("the hold after the older read answered").isNotNull();
+    }
+
+    @Test
+    void anOlderReadsAnswerWithRequestsLeftDoesNotEndTheHoldItMeets() throws Exception {
+        // Harm: a read that began before the limit was spent names requests left in its answer,
+        // which ends the newer hold, and every look asks GitHub again while the limit is spent.
+        final CountDownLatch inside = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final RepositoryIssues.Pages slow =
+                pace.answering(
+                        (token, owner, repository, page, etag) -> {
+                            inside.countDown();
+                            try {
+                                release.await();
+                            } catch (final InterruptedException e) {
+                                throw new IllegalStateException(e);
+                            }
+                            return new Conditional<>(
+                                    null,
+                                    "\"t\"",
+                                    false,
+                                    new org.fuin.porelo.forge.github.RateLimit(
+                                            5000L, 4999L, Instant.now().plusSeconds(3600), null),
+                                    null);
+                        });
+        final CompletableFuture<?> read =
+                CompletableFuture.runAsync(() -> slow.page("t", "o", "r", 1, null));
+        assertThat(inside.await(5, TimeUnit.SECONDS)).as("the read began").isTrue();
+        pace.spent(Duration.ofMinutes(5));
+        release.countDown();
+        read.get(5, TimeUnit.SECONDS);
+
+        assertThat(pace.hold()).as("the hold after the older read answered").isNotNull();
+    }
+
+    @Test
+    void aLookBegunBeforeASpentLimitDoesNotEndTheHoldWithWhatItSaw() {
+        // Harm: a look that began before another read met the spent limit ends the hold by the
+        // requests left its own answers named, and every look asks GitHub again.
+        final long began = pace.holdsNow();
+        pace.spent(Duration.ofMinutes(5));
+
+        pace.seen(4000L, 5000L, began);
+
+        assertThat(pace.hold()).as("the hold after the older look's answer").isNotNull();
+    }
+
+    @Test
+    void aShorterRefusalStillMakesAnOlderLookOlder() {
+        // Harm: a refusal that does not lengthen the hold is not counted, so a look begun before
+        // it still ends the hold.
+        pace.spent(Duration.ofMinutes(5));
+        final long began = pace.holdsNow();
+        pace.spent(Duration.ofMinutes(1));
+
+        pace.seen(4000L, 5000L, began);
+
+        assertThat(pace.hold()).as("the hold after the older look's answer").isNotNull();
+    }
+
+    @Test
+    void anOlderAnswerDoesNotReplaceWhatTheLimitWasLastSaidToBe() {
+        // Harm: an older answer says the limit is not low after a newer one said it is.
+        final long began = pace.holdsNow();
+        pace.spent(Duration.ofMinutes(1));
+        pace.seen(1L, 5000L, pace.holdsNow());
+        now.set(now.get().plus(Duration.ofMinutes(5)));
+
+        pace.seen(4000L, 5000L, began);
+
+        assertThat(pace.faults())
+                .as("the board's faults")
+                .anySatisfy(f -> assertThat(f).contains("low"));
     }
 }

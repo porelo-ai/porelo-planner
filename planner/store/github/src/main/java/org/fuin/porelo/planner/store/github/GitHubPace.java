@@ -39,6 +39,9 @@ public final class GitHubPace implements Pace {
 
     private @Nullable Instant heldUntil;
 
+    /** Counts the holds set, so a read that began before a hold does not end it. */
+    private long holds;
+
     private @Nullable Long remaining;
 
     private @Nullable Long limit;
@@ -91,6 +94,8 @@ public final class GitHubPace implements Pace {
                 wait == null || wait.isNegative() || wait.isZero() ? withoutAWord : wait;
         final Instant until = now.plus(named.compareTo(MOST_WAIT) > 0 ? MOST_WAIT : named);
         final Instant before = heldUntil;
+        // Every refusal counts: a read begun before it is older than what it says of the limit.
+        holds++;
         if (before == null || until.isAfter(before)) {
             heldUntil = until;
             return until;
@@ -99,13 +104,15 @@ public final class GitHubPace implements Pace {
     }
 
     /**
-     * Notes what an answer said of the rate limit.
+     * Notes what an answer said of the rate limit. An answer that began before the latest refusal
+     * is older than it: it neither ends the hold nor replaces what the limit was last said to be.
      *
      * @param left the requests left, or null when the answer did not say
      * @param of the requests allowed in the window, or null when the answer did not say
+     * @param began what {@link #holdsNow} answered before the read that gave the answer began
      */
-    public synchronized void seen(final @Nullable Long left, final @Nullable Long of) {
-        if (left != null && of != null && of > 0) {
+    synchronized void seen(final @Nullable Long left, final @Nullable Long of, final long began) {
+        if (left != null && of != null && of > 0 && holds == began) {
             remaining = left;
             limit = of;
             if (left > 0) {
@@ -242,13 +249,9 @@ public final class GitHubPace implements Pace {
      */
     public GitHubChanges.ItemPages watching(final GitHubChanges.ItemPages pages) {
         return (token, owner, number, after, perPage, fieldIds, etag) ->
-                limited(
-                        read(
-                                () ->
-                                        pages.page(
-                                                token, owner, number, after, perPage, fieldIds,
-                                                etag),
-                                true));
+                limitedRead(
+                        () -> pages.page(token, owner, number, after, perPage, fieldIds, etag),
+                        true);
     }
 
     /**
@@ -271,14 +274,20 @@ public final class GitHubPace implements Pace {
      */
     public RepositoryIssues.Pages answering(final RepositoryIssues.Pages pages) {
         return (token, owner, repository, page, etag) ->
-                limited(read(() -> pages.page(token, owner, repository, page, etag), false));
+                limitedRead(() -> pages.page(token, owner, repository, page, etag), false);
     }
 
-    /** Notes the rate limit an answer names, as the looks are paced by it. */
-    private <T> Conditional<T> limited(final Conditional<T> answer) {
+    /**
+     * Makes a read and notes the rate limit its answer names, as the looks are paced by it; the
+     * answer ends a hold only when the read began after it.
+     */
+    private <T> Conditional<T> limitedRead(
+            final java.util.function.Supplier<Conditional<T>> read, final boolean notes) {
+        final long began = holdsNow();
+        final Conditional<T> answer = read(read, notes, began);
         final RateLimit limit = answer.rateLimit();
         if (limit != null) {
-            seen(limit.remaining(), limit.limit());
+            seen(limit.remaining(), limit.limit(), began);
         }
         return answer;
     }
@@ -288,6 +297,11 @@ public final class GitHubPace implements Pace {
      * meets holds every look when the read notes it.
      */
     private <T> T read(final java.util.function.Supplier<T> read, final boolean notes) {
+        return read(read, notes, holdsNow());
+    }
+
+    private <T> T read(
+            final java.util.function.Supplier<T> read, final boolean notes, final long began) {
         final T answer;
         try {
             answer = read.get();
@@ -298,9 +312,22 @@ public final class GitHubPace implements Pace {
             throw e;
         }
         synchronized (this) {
-            heldUntil = null;
+            // Only an answer that began after the hold ends it.
+            if (holds == began) {
+                heldUntil = null;
+            }
         }
         return answer;
+    }
+
+    /**
+     * Counts the refusals so far, for a read to take before it begins and give {@link #seen} with
+     * its answer.
+     *
+     * @return the count
+     */
+    synchronized long holdsNow() {
+        return holds;
     }
 
     /** The time left of the hold, or null when none holds. */
