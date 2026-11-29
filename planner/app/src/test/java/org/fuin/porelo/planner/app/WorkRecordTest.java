@@ -3513,4 +3513,94 @@ class WorkRecordTest {
             return real.readItemFile(file, most);
         }
     }
+
+    @Test
+    void aSecondWriteInOneLockedActionKeepsAMarkLaidInByAnotherSave() throws Exception {
+        // A mark laid in while the writer holds the lock stays, however often the writer writes.
+        final WorkRun.Run base = writeTaskRecord("workstation");
+        final WorkRun.Run mine = probeRun(base, "00000000-0000-0000-0000-000000000008", "ST8");
+        final WorkRun.Run theirs = probeRun(base, "00000000-0000-0000-0000-000000000009", "ST9");
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            final WorkRun.Record record =
+                    records.open("project", "https://example.org/store.git", null);
+            final java.util.concurrent.atomic.AtomicReference<WorkRun.Mark> theirMark =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            final CountDownLatch read = new CountDownLatch(1);
+            final CountDownLatch marked = new CountDownLatch(1);
+            final CompletableFuture<Void> other =
+                    CompletableFuture.runAsync(
+                            () -> {
+                                try {
+                                    read.await();
+                                } catch (final InterruptedException e) {
+                                    throw new IllegalStateException(e);
+                                }
+                                theirMark.set(
+                                        record.mark(
+                                                "save-9",
+                                                now -> {
+                                                    final Map<String, WorkRun.Run> runs =
+                                                            new java.util.LinkedHashMap<>(
+                                                                    now.runs());
+                                                    runs.put("ST9", theirs);
+                                                    return new WorkRun.Snapshot(
+                                                            now.generation() + 1,
+                                                            runs,
+                                                            now.ideas(),
+                                                            now.results());
+                                                }));
+                                marked.countDown();
+                            });
+            record.locked(
+                    session -> {
+                        final WorkRun.Snapshot first = session.read();
+                        read.countDown();
+                        try {
+                            marked.await();
+                        } catch (final InterruptedException e) {
+                            throw new IllegalStateException(e);
+                        }
+                        final Map<String, WorkRun.Run> runs =
+                                new java.util.LinkedHashMap<>(first.runs());
+                        runs.put("ST8", mine);
+                        final WorkRun.Snapshot x =
+                                new WorkRun.Snapshot(
+                                        first.generation() + 1,
+                                        runs,
+                                        first.ideas(),
+                                        first.results());
+                        session.write(x);
+                        session.write(
+                                new WorkRun.Snapshot(
+                                        x.generation() + 1, x.runs(), x.ideas(), x.results()));
+                        return true;
+                    });
+            other.get(10, TimeUnit.SECONDS);
+            final WorkRun.Snapshot stored = record.locked(WorkRun.Session::read);
+            // The other save ends, so closing does not wait for it.
+            record.abandon(theirMark.get());
+            assertThat(stored.runs()).as("the runs as stored").containsKeys("ST8", "ST9");
+        }
+    }
+
+    private static WorkRun.Run probeRun(
+            final WorkRun.Run run, final String id, final String story) {
+        return new WorkRun.Run(
+                id,
+                story,
+                run.to(),
+                run.mode(),
+                run.comment(),
+                run.coordinator(),
+                run.readingRounds(),
+                run.issueReadingRounds(),
+                run.repositories(),
+                run.since(),
+                List.of(),
+                Map.of(),
+                false,
+                false,
+                null);
+    }
 }

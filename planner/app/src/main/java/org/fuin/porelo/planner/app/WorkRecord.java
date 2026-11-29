@@ -1289,7 +1289,9 @@ public final class WorkRecord implements AutoCloseable {
                                 : snapshot;
                 store(written);
                 if (writer) {
-                    expected = written;
+                    // The caller builds its next write from this one, so what it saw is this one,
+                    // not the merged record, and the next write is laid onto the record again.
+                    expected = snapshot;
                 }
             } finally {
                 mutex.unlock();
