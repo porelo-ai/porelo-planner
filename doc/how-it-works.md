@@ -108,7 +108,8 @@ What it answers:
   - **Refused with `401`**, `WWW-Authenticate: porelo-planner-request-1`, an empty body and one line in the log: a
     request without one valid signature, with two, with an `Authorization` header, more than 60 s off the planner's
     clock, with a nonce already taken, or with a body larger than 267264 bytes. That is the longest title and body
-    GitHub takes with their JSON; a new idea, story or issue may have 1048576 bytes, a stage's result 1052672.
+    GitHub takes with their JSON; the bounds are 1048576 bytes for a new idea, story or issue and 1052672 bytes for
+    a stage's result.
   - **No CORS header is ever sent.**
   - **Every other answer carries `Porelo-Answer`**, an HMAC under the token over the request's nonce, the status and
     the body, so the window takes no board or result from a stranger; the changes stream proves its opening this way.
