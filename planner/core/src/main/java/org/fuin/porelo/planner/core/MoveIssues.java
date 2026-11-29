@@ -10,9 +10,9 @@ import org.fuin.porelo.planner.store.Issue;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Judges many issues moved to their states in one call: each move the rules allow is kept and saved
- * with the others in one save, each the rules refuse is dropped with its refusal. The rules are
- * those of {@link Moves}.
+ * Judges many issues and stories moved to their states in one call: each move the rules allow is
+ * kept and saved with the others in one save, each the rules refuse is dropped with its refusal.
+ * The rules are those of {@link Moves}.
  */
 public final class MoveIssues {
 
@@ -27,9 +27,9 @@ public final class MoveIssues {
     }
 
     /**
-     * One issue asked to move, through the states it passes on its way, in order.
+     * One issue or story asked to move, through the states an issue passes on its way, in order.
      *
-     * @param issue the issue's id
+     * @param issue the issue's or the story's id
      * @param to the state it moves to
      * @param reason the person's one sentence why the issue is closed, or null for none; it goes
      *     with the last step alone
@@ -136,8 +136,18 @@ public final class MoveIssues {
             final Ask ask = asks.get(i);
             if (twice.contains(ask.issue())) {
                 refusals[i] = notAllowed(board, ask, "Each move must name exactly one item, once.");
+            } else if (Moves.completed(board.workflow(), ask.to())) {
+                refusals[i] =
+                        notAllowed(
+                                board,
+                                ask,
+                                "Only the person sets "
+                                        + ask.to()
+                                        + ", in the window; an agent's call never does.");
             } else if (ask.reason() != null && !keepsReasons) {
                 refusals[i] = notAllowed(board, ask, "this store keeps no reason");
+            } else if (!ask.through().isEmpty() && story(board, ask)) {
+                refusals[i] = notAllowed(board, ask, "A story passes no states on its way.");
             } else if (!ask.through().isEmpty()) {
                 refusals[i] = steps(board, ask, runs);
             }
@@ -156,7 +166,7 @@ public final class MoveIssues {
         List<Moves.Move> moves = List.of();
         while (true) {
             final List<Integer> live = live(refusals);
-            moves = live.stream().map(i -> move(asks.get(i))).toList();
+            moves = live.stream().map(i -> move(board, asks.get(i))).toList();
             if (moves.isEmpty()) {
                 planned = NOTHING;
                 break;
@@ -194,11 +204,15 @@ public final class MoveIssues {
             final Ask ask = asks.get(i);
             if (refusals[i] != null) {
                 items.add(new Item(ask.issue(), Outcome.REFUSED, null, refusals[i]));
-            } else if (planned.issues().containsKey(ask.issue())
-                    || planned.issueReasons().containsKey(ask.issue())) {
+            } else if (story(board, ask)
+                    ? planned.stories().containsKey(ask.issue())
+                            || planned.storyReasons().containsKey(ask.issue())
+                            || carried(board, ask.issue(), planned)
+                    : planned.issues().containsKey(ask.issue())
+                            || planned.issueReasons().containsKey(ask.issue())) {
                 items.add(new Item(ask.issue(), Outcome.SAVED, ask.to(), null));
             } else {
-                final String state = board.issue(ask.issue()).map(Issue::state).orElse(ask.to());
+                final String state = stateOf(board, ask.issue()).orElse(ask.to());
                 items.add(new Item(ask.issue(), Outcome.UNCHANGED, state, null));
             }
         }
@@ -305,6 +319,9 @@ public final class MoveIssues {
         if (item == null) {
             item = refused.parameters().get("issue");
         }
+        if (item == null) {
+            item = refused.parameters().get("story");
+        }
         for (final int i : live) {
             if (asks.get(i).issue().equals(item)) {
                 return i;
@@ -313,12 +330,30 @@ public final class MoveIssues {
         return -1;
     }
 
-    private static Moves.Move move(final Ask ask) {
-        return new Moves.Move(false, ask.issue(), ask.to(), ask.reason());
+    /** Whether the save moves an issue of the story along, though the story stands already. */
+    private static boolean carried(
+            final Board board, final String story, final Moves.Planned planned) {
+        return board.story(story).orElseThrow().issues().stream()
+                .anyMatch(planned.issues()::containsKey);
+    }
+
+    /** A move of a story when the board holds a story of the id, of an issue otherwise. */
+    private static Moves.Move move(final Board board, final Ask ask) {
+        return new Moves.Move(story(board, ask), ask.issue(), ask.to(), ask.reason());
+    }
+
+    private static boolean story(final Board board, final Ask ask) {
+        return board.story(ask.issue()).isPresent();
+    }
+
+    private static java.util.Optional<String> stateOf(final Board board, final String id) {
+        return board.story(id)
+                .map(org.fuin.porelo.planner.store.Story::state)
+                .or(() -> board.issue(id).map(Issue::state));
     }
 
     private static Moves.Refused notAllowed(final Board board, final Ask ask, final String reason) {
-        final String from = board.issue(ask.issue()).map(Issue::state).orElse("");
+        final String from = stateOf(board, ask.issue()).orElse("");
         return new Moves.Refused(
                 "MoveNotAllowed", reason, Moves.item(ask.issue(), from, ask.to(), reason));
     }

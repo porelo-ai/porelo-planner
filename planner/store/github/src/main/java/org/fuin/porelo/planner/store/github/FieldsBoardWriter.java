@@ -1245,7 +1245,8 @@ public final class FieldsBoardWriter implements BoardWriter {
         /**
          * Plans an item's move into a state: a closed state is the close with its reason alone, one
          * call that writes no {@code Status}; an open state is the issue's {@code Status} and a
-         * reopen of a closed item, while a story, which has no {@code Status}, is only reopened.
+         * reopen of a closed item, while a story, whose issues give its state, is only reopened,
+         * unless no issue is left to give it: its open state is then its own {@code Status}.
          */
         void state(final String id, final ItemView item, final String state, final boolean story) {
             final Workflow workflow = current.config().workflow();
@@ -1255,7 +1256,7 @@ public final class FieldsBoardWriter implements BoardWriter {
             final boolean closed = workflow.closed().contains(state);
             // The first closed state is done; any later one, such as Rejected, is not planned.
             final boolean notPlanned = closed && workflow.closed().indexOf(state) > 0;
-            if (!closed && !story) {
+            if (!closed && (!story || current.board().noIssueLeft(id))) {
                 option(id, item, FieldNames.STATUS, state);
             }
             final boolean changes =

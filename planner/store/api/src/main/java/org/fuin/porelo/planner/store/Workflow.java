@@ -62,6 +62,28 @@ public record Workflow(
     }
 
     /**
+     * Whether a state of this workflow comes before building: before F, the first open measured
+     * state in the workflow's order, where a story starts to be built.
+     *
+     * @param state the state asked about
+     * @return true for an open state of the workflow ahead of F; false for any other, and for every
+     *     state of a workflow that measures no open state
+     */
+    public boolean beforeBuilding(final String state) {
+        if (closed.contains(state)) {
+            return false;
+        }
+        final int at = states.indexOf(state);
+        for (int first = 0; first < states.size(); first++) {
+            final String each = states.get(first);
+            if (!closed.contains(each) && measured.contains(each)) {
+                return at >= 0 && at < first;
+            }
+        }
+        return false;
+    }
+
+    /**
      * A named group of states, shown as one column of the board.
      *
      * @param name the phase's name

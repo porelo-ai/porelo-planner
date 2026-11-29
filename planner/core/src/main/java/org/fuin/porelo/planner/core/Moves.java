@@ -428,6 +428,16 @@ public final class Moves {
         final boolean fromClosed = board.workflow().closed().contains(from);
         final boolean toClosed = board.workflow().closed().contains(move.to());
         if (move.story()
+                && !fromClosed
+                && !toClosed
+                && board.noIssueLeft(move.id())
+                && board.workflow().beforeBuilding(move.to())) {
+            // No issue left to follow, none or only rejected ones: the story stands in its own
+            // state, which may be any before building, so the board and its tracker agree.
+            checkReason(board.workflow(), move, from);
+            return;
+        }
+        if (move.story()
                 && (!fromClosed && !toClosed
                         || fromClosed && toClosed && !from.equals(move.to()))) {
             // Open to open, or one close turned into another: a story is moved only to close it or,
@@ -440,6 +450,10 @@ public final class Moves {
         checkReason(board.workflow(), move, from);
     }
 
+    /**
+     * Whether a story has no issue left whose state it could follow: none, or only rejected ones,
+     * closed but not completed.
+     */
     /**
      * A reason is one plain sentence, kept only with a move that closes its item: never on a move
      * into an open state, or on an issue standing in its target already, so no reason is ever

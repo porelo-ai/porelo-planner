@@ -88,7 +88,7 @@ class MoveIssuesTest {
                 judge(
                         true,
                         ask("PL1", "Review"),
-                        ask("PL2", "Finished"),
+                        ask("PL2", "Rejected"),
                         ask("PL3", "Rejected"),
                         ask("PL4", "Nowhere"),
                         new MoveIssues.Ask("PL5", "Backlog", "Why not."));
@@ -123,7 +123,7 @@ class MoveIssuesTest {
                 .as("the three moves allowed, written together")
                 .containsOnly(
                         Map.entry("PL1", "Review"),
-                        Map.entry("PL2", "Finished"),
+                        Map.entry("PL2", "Rejected"),
                         Map.entry("PL3", "Rejected"));
         assertThat(judged.moves()).as("only the allowed moves are carried").hasSize(3);
         assertThat(judged.saves()).as("a save is needed").isTrue();
@@ -167,7 +167,7 @@ class MoveIssuesTest {
         final MoveIssues.Judged judged =
                 MoveIssues.judge(
                         board,
-                        List.of(ask("PL1", "Review"), ask("PL2", "Finished")),
+                        List.of(ask("PL1", "Review"), ask("PL2", "Rejected")),
                         false,
                         running,
                         NO_RUNS);
@@ -185,14 +185,14 @@ class MoveIssuesTest {
                         });
         assertThat(judged.planned().issues())
                 .as("the other move is saved")
-                .containsOnly(Map.entry("PL2", "Finished"));
+                .containsOnly(Map.entry("PL2", "Rejected"));
     }
 
     @Test
     void anIssueNamedTwiceIsRefusedEachTimeAndTheOthersAreSaved() {
         // Harm: whichever of two moves of one issue came last winning unseen.
         final MoveIssues.Judged judged =
-                judge(false, ask("PL1", "Review"), ask("PL1", "Finished"), ask("PL2", "Finished"));
+                judge(false, ask("PL1", "Review"), ask("PL1", "Rejected"), ask("PL2", "Rejected"));
 
         assertThat(judged.items())
                 .as("what became of each move")
@@ -203,7 +203,7 @@ class MoveIssuesTest {
                         tuple("", MoveIssues.Outcome.SAVED));
         assertThat(judged.planned().issues())
                 .as("only the issue named once is written")
-                .containsOnly(Map.entry("PL2", "Finished"));
+                .containsOnly(Map.entry("PL2", "Rejected"));
     }
 
     @Test
@@ -211,13 +211,13 @@ class MoveIssuesTest {
         // Harm: a move the window could make as one batch refused because its parts were judged
         // one by one.
         final MoveIssues.Judged together =
-                judge(false, ask("PL6", "Finished"), ask("PL6.1", "Finished"));
+                judge(false, ask("PL6", "Rejected"), ask("PL6.1", "Rejected"));
         assertThat(together.planned().issues())
                 .as("both closed in one save")
-                .containsOnly(Map.entry("PL6", "Finished"), Map.entry("PL6.1", "Finished"));
+                .containsOnly(Map.entry("PL6", "Rejected"), Map.entry("PL6.1", "Rejected"));
 
         final MoveIssues.Judged alone =
-                judge(false, ask("PL6", "Finished"), ask("PL2", "Finished"));
+                judge(false, ask("PL6", "Rejected"), ask("PL2", "Rejected"));
         assertThat(alone.items())
                 .as("the parent closed over its open sub-issue, and the other move")
                 .extracting(MoveIssuesTest::refusalName, MoveIssues.Item::outcome)
@@ -226,7 +226,7 @@ class MoveIssuesTest {
                         tuple("", MoveIssues.Outcome.SAVED));
         assertThat(alone.planned().issues())
                 .as("the other move is saved")
-                .containsOnly(Map.entry("PL2", "Finished"));
+                .containsOnly(Map.entry("PL2", "Rejected"));
     }
 
     @Test
@@ -235,8 +235,8 @@ class MoveIssuesTest {
         final MoveIssues.Judged judged =
                 judge(
                         false,
-                        new MoveIssues.Ask("PL1", "Finished", "Done."),
-                        ask("PL2", "Finished"));
+                        new MoveIssues.Ask("PL1", "Rejected", "Done."),
+                        ask("PL2", "Rejected"));
 
         assertThat(judged.items())
                 .as("what became of each move")
@@ -249,7 +249,7 @@ class MoveIssuesTest {
     @Test
     void anIssueTheBoardLacksIsRefusedAsNoSuchIssueAndTheOthersAreSaved() {
         // Harm: a missing issue turning a whole batch into an error nothing is saved under.
-        final MoveIssues.Judged judged = judge(false, ask("PL9", "Review"), ask("PL2", "Finished"));
+        final MoveIssues.Judged judged = judge(false, ask("PL9", "Review"), ask("PL2", "Rejected"));
 
         assertThat(judged.items())
                 .as("what became of each move")
@@ -295,17 +295,17 @@ class MoveIssuesTest {
         // Harm: an agent taking an issue through its stages with a call per state, or a stage
         // passed without the rules a move of its own meets.
         final MoveIssues.Judged judged =
-                judge(false, through("PL5", List.of("Backlog"), "Review"), ask("PL2", "Finished"));
+                judge(false, through("PL5", List.of("Backlog"), "Review"), ask("PL2", "Rejected"));
 
         assertThat(judged.items())
                 .extracting(
                         MoveIssues.Item::issue, MoveIssues.Item::outcome, MoveIssues.Item::state)
                 .containsExactly(
                         tuple("PL5", MoveIssues.Outcome.SAVED, "Review"),
-                        tuple("PL2", MoveIssues.Outcome.SAVED, "Finished"));
+                        tuple("PL2", MoveIssues.Outcome.SAVED, "Rejected"));
         assertThat(judged.planned().issues())
                 .as("the save carries the target; the app writes the stages before it")
-                .containsOnly(Map.entry("PL5", "Review"), Map.entry("PL2", "Finished"));
+                .containsOnly(Map.entry("PL5", "Review"), Map.entry("PL2", "Rejected"));
     }
 
     @Test
@@ -316,7 +316,7 @@ class MoveIssuesTest {
                 judge(
                         false,
                         through("PL5", List.of("Backlog", "Nowhere"), "Review"),
-                        ask("PL2", "Finished"));
+                        ask("PL2", "Rejected"));
 
         assertThat(judged.items().get(0).outcome()).isEqualTo(MoveIssues.Outcome.REFUSED);
         assertThat(judged.items().get(0).refusal())
@@ -332,7 +332,7 @@ class MoveIssuesTest {
                         });
         assertThat(judged.planned().issues())
                 .as("nothing of the refused issue's move is saved")
-                .containsOnly(Map.entry("PL2", "Finished"));
+                .containsOnly(Map.entry("PL2", "Rejected"));
     }
 
     @Test

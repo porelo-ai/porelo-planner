@@ -2170,12 +2170,17 @@ paths:
     post:
       operationId: moveIssues
       x-mcp: true
-      summary: Move many issues to their states, saving what the rules allow
+      summary: Move many issues and stories to their states, saving what the rules allow
       description: >-
-        Moves many issues to their states in one call, by the rules saveMoves keeps: the planner previews the batch on
-        the board as it stands, drops each move the rules refuse with its refusal, and saves the rest in one save
-        against the board it previewed, all or none; a move into a state only a person sets is refused as the rules
-        say, and a move that would stop running work is refused (WorkRunning), since no person confirms it here. A
+        Moves many issues and stories to their states in one call, by the rules saveMoves keeps: a story enters a
+        working state only by its work, and is otherwise moved only to close it or to reopen it, unless no issue is
+        left to it (none, or only issues closed as not planned): such a story moves to any open state before the first
+        measured state, written as its own state. A story closed as not planned closes its open issues with it; a
+        reopened story moves none of its issues. The completed state (Finished) is the person's to set, in the window:
+        a move of an issue or a story into it is refused (MoveNotAllowed). The planner previews the batch on the board
+        as it stands, drops each move the rules refuse with its refusal, and saves the rest in one save against the
+        board it previewed, all or none; a move that would stop running work is refused (WorkRunning), since no
+        person confirms it here. A
         board changed between the preview and the save is previewed again once; changed again, nothing is saved and the
         call answers ItemChanged. The answer names every issue sent once, in the order sent: SAVED with its new state,
         UNCHANGED when it stood there already, or REFUSED with the refusal as the call alone would have answered it.
@@ -6987,13 +6992,15 @@ components:
           items:
             $ref: '#/components/schemas/StateMove'
     StateMove:
-      description: One issue moved to a state, each issue once in a batch.
+      description: One issue or story moved to a state, each once in a batch.
       type: object
       additionalProperties: false
       required: [issue, to]
       properties:
         issue:
-          $ref: '#/components/schemas/IssueId'
+          description: The issue's or the story's id; a story passes no states on its way (no through).
+          allOf:
+            - $ref: '#/components/schemas/IssueId'
         to:
           type: string
           pattern: '^[A-Za-z][A-Za-z0-9 _-]{0,63}$'

@@ -1342,6 +1342,44 @@ class FieldsBoardWriterTest {
         assertThat(github.updates)
                 .as("reopened, as it is moved out of the state it was shown in")
                 .containsExactly("example-project#10 Opening[open=true, notPlanned=false]");
+        assertThat(github.mutations)
+                .as("no Status of its own, since its issue gives its state")
+                .isEmpty();
+    }
+
+    @Test
+    void anOpenStoryWithNoIssueLeftMovedToAnOpenStateWritesItsOwnStatus() {
+        // Harm: a story without issues moved to Backlog stays in the workflow's first state on
+        // GitHub, so the board, its page and GitHub disagree.
+        final ItemView story = storyItem("ST1", 10, List.of());
+        final GitHub github = new GitHub().holding(story);
+        final Snapshot current =
+                new Snapshot(
+                        new Board(
+                                SHOWN,
+                                WORKFLOW,
+                                List.of(
+                                        new Story(
+                                                "ST1",
+                                                story.title(),
+                                                "Idea",
+                                                "High",
+                                                null,
+                                                List.of(),
+                                                "",
+                                                story.link())),
+                                List.of(),
+                                new Work(Map.of(), List.of()),
+                                CONFIG.repositories()),
+                        Map.of("ST1", story),
+                        CONFIG);
+
+        github.writer().save(current, SHOWN, new Writes(Map.of(), Map.of("ST1", "Backlog")));
+
+        assertThat(github.mutations)
+                .as("the story's own Status written")
+                .containsExactly(List.of(FieldValue.option("PVTI_ST1", "F_Status", "O_Backlog")));
+        assertThat(github.updates).as("neither closed nor reopened").isEmpty();
     }
 
     @Test

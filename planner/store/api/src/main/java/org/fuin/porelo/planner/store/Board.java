@@ -298,6 +298,29 @@ public record Board(
     }
 
     /**
+     * Whether a story has no issue left to give it its state: it holds none, or only issues closed
+     * as not planned, so it stands in its own. A story whose issue list is not whole, or that names
+     * an issue the board lacks, has one left for all the board knows; so has a story the board does
+     * not hold.
+     *
+     * @param id the story's id
+     * @return whether the story stands in its own state
+     */
+    public boolean noIssueLeft(final String id) {
+        final @Nullable Story story = story(id).orElse(null);
+        if (story == null || !story.issuesWhole()) {
+            return false;
+        }
+        for (final String each : story.issues()) {
+            final @Nullable Issue issue = issue(each).orElse(null);
+            if (issue == null || workflow.closed().indexOf(issue.state()) <= 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Finds an issue.
      *
      * @param id the issue's id

@@ -52,6 +52,9 @@ class MoveIssuesEndpointTest {
 
     private Work work = work(List.of());
 
+    /** The board's stories, none unless a test gives some. */
+    private List<org.fuin.porelo.planner.store.Story> stories = List.of();
+
     private Board current = board("r1");
 
     private MockMvc mvc;
@@ -103,10 +106,10 @@ class MoveIssuesEndpointTest {
         return new Board(
                 new Revision(revision),
                 new Workflow(
-                        List.of("Idea", "Backlog", "Building", "Review", "Finished"),
+                        List.of("Idea", "Backlog", "Building", "Review", "Finished", "Rejected"),
                         List.of(),
-                        List.of("Finished")),
-                List.of(),
+                        List.of("Finished", "Rejected")),
+                stories,
                 issues,
                 work);
     }
@@ -228,8 +231,8 @@ class MoveIssuesEndpointTest {
         moveIssues(
                         "{\"moves\": ["
                                 + "{\"issue\": \"AB1\", \"to\": \"Review\"},"
-                                + "{\"issue\": \"AB2\", \"to\": \"Finished\"},"
-                                + "{\"issue\": \"AB3\", \"to\": \"Finished\","
+                                + "{\"issue\": \"AB2\", \"to\": \"Rejected\"},"
+                                + "{\"issue\": \"AB3\", \"to\": \"Rejected\","
                                 + " \"reason\": \"Done.\"},"
                                 + "{\"issue\": \"AB4\", \"to\": \"Nowhere\"},"
                                 + "{\"issue\": \"AB5\", \"to\": \"Backlog\", \"reason\": \"Why.\"}"
@@ -266,8 +269,8 @@ class MoveIssuesEndpointTest {
                 .as("the three moves the rules allow, and no other")
                 .containsOnly(
                         Map.entry("AB1", "Review"),
-                        Map.entry("AB2", "Finished"),
-                        Map.entry("AB3", "Finished"));
+                        Map.entry("AB2", "Rejected"),
+                        Map.entry("AB3", "Rejected"));
         assertThat(reasons)
                 .as("the reason of the closing move is kept with it")
                 .containsOnlyKeys("AB3");
@@ -322,7 +325,7 @@ class MoveIssuesEndpointTest {
 
         moveIssues(
                         "{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"},"
-                                + " {\"issue\": \"AB2\", \"to\": \"Finished\"}]}")
+                                + " {\"issue\": \"AB2\", \"to\": \"Rejected\"}]}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
                 .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
@@ -365,17 +368,17 @@ class MoveIssuesEndpointTest {
         // Harm: stages collapsed into one save, so the store's history lacks the states passed, or
         // saved out of order.
         moveIssues(
-                        "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Finished\","
+                        "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Rejected\","
                                 + " \"through\": [\"Backlog\", \"Review\"]}]}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results[0].item").value("AB5"))
                 .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[0].state").value("Finished"))
+                .andExpect(jsonPath("$.results[0].state").value("Rejected"))
                 .andExpect(jsonPath("$.versions.AB5").exists());
 
         assertThat(savedStatesOf("AB5"))
                 .as("one save per stage, then the target")
-                .containsExactly("Backlog", "Review", "Finished");
+                .containsExactly("Backlog", "Review", "Rejected");
         assertThat(saveCalls).as("three saves, no more").isEqualTo(3);
     }
 
@@ -384,7 +387,7 @@ class MoveIssuesEndpointTest {
             throws Exception {
         // Harm: the stages before a refused one saved, leaving the issue stranded half way.
         moveIssues(
-                        "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Finished\","
+                        "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Rejected\","
                                 + " \"through\": [\"Backlog\", \"Nowhere\", \"Review\"]},"
                                 + " {\"issue\": \"AB1\", \"to\": \"Review\"}]}")
                 .andExpect(status().isOk())
@@ -407,7 +410,7 @@ class MoveIssuesEndpointTest {
         failingSave = 2;
 
         moveIssues(
-                        "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Finished\","
+                        "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Rejected\","
                                 + " \"through\": [\"Backlog\", \"Review\"]}]}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
@@ -423,7 +426,7 @@ class MoveIssuesEndpointTest {
     void statesPassedThatAreNoListOfAtMostTwentyStateNamesAreRefusedBeforeAnySave()
             throws Exception {
         // Harm: a malformed list of stages read as a shorter one, or partly saved.
-        final String head = "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Finished\", ";
+        final String head = "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Rejected\", ";
         for (final String through :
                 List.of(
                         "\"through\": \"Backlog\"",
@@ -437,6 +440,64 @@ class MoveIssuesEndpointTest {
                     .andExpect(status().isUnprocessableContent())
                     .andExpect(jsonPath("$.type").value("urn:porelo-planner:MoveNotAllowed"));
         }
+
+        assertThat(saveCalls).as("the store is not asked").isZero();
+    }
+
+    @Test
+    void aStoryIsMovedByTheStoryRulesBesideIssuesAndNeverSetFinished() throws Exception {
+        // Harm: an agent cannot close a story, its id answering NoSuchIssue; or an agent finishes
+        // a story only the person accepts.
+        stories =
+                List.of(
+                        new org.fuin.porelo.planner.store.Story(
+                                "ST1",
+                                "Done",
+                                "Review",
+                                "High",
+                                null,
+                                List.of("AB2", "AB3"),
+                                "",
+                                null),
+                        new org.fuin.porelo.planner.store.Story(
+                                "ST2", "Open", "Backlog", "High", null, List.of("AB1"), "", null));
+        current = board("r1");
+
+        moveIssues(
+                        """
+                        {"moves":[{"issue":"ST1","to":"Rejected"},
+                                  {"issue":"ST2","to":"Finished"}]}
+                        """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].item").value("ST1"))
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[0].state").value("Rejected"))
+                .andExpect(jsonPath("$.results[1].item").value("ST2"))
+                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(
+                        jsonPath("$.results[1].refusal.type")
+                                .value("urn:porelo-planner:MoveNotAllowed"));
+
+        assertThat(saved).as("one save").hasSize(1);
+        assertThat(saved.getFirst().stories())
+                .as("the story's own write")
+                .containsEntry("ST1", "Rejected");
+        assertThat(saved.getFirst().issues())
+                .as("its open issues rejected with it")
+                .containsEntry("AB2", "Rejected")
+                .containsEntry("AB3", "Rejected");
+    }
+
+    @Test
+    void anAgentsCallNeverSetsAnIssueFinished() throws Exception {
+        // Harm: an agent finishes an issue only the person accepts, after the live test.
+        moveIssues("{\"moves\": [{\"issue\": \"AB2\", \"to\": \"Finished\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
+                .andExpect(
+                        jsonPath("$.results[0].refusal.type")
+                                .value("urn:porelo-planner:MoveNotAllowed"))
+                .andExpect(jsonPath("$.results[0].refusal.parameters.item").value("AB2"));
 
         assertThat(saveCalls).as("the store is not asked").isZero();
     }
