@@ -5,10 +5,24 @@
 > **Crazy chicken - just hatched.** Interfaces, formats and even the purpose may change any day. Use it only to try
 > ideas, never to build on.
 
-Porelo Planner serves a project's stories and issues to the Porelo window over a REST API described in OpenAPI, with
+Porelo Planner is the bridge between a project's issue tracker, such as GitHub Issues, and the agents that do the
+work in Porelo's tasks. It is no issue tracker itself: the stories and issues stay where people keep them. For
+example, a person opens the board in the Porelo window, asks for a story's work, and the planner proposes which issue
+is built first and by which agent and model; the window starts those tasks, and as each ends the planner moves its
+issue on in the tracker with the person's own login.
+
+## How it is installed
+
+From the same package repositories as Porelo, as `porelo-planner`: a `.deb` and an `.rpm` for x86-64, and on Windows
+an MSIX or a ZIP. The window starts the planner as it needs it. The
+[documentation](doc/index.md#how-it-is-installed) names what each package needs and how to check where it came from.
+
+## In short, technically
+
+The planner serves a project's stories and issues to the Porelo window over a REST API described in OpenAPI, with
 Server-Sent Events for changes. It runs as a GraalVM native executable on the computer the window runs on, and reads
-and writes the stories and issues in Git with the person's own Git login. Its [parts](planner/README.md) are compiled
-into that one executable; the window's planning [screen](screen/README.md), a Flutter package the window embeds, is
-built beside it, with a [test app](screen-app/README.md) that shows the screen alone and is only run from the source.
-The CI's [clean-up](cleanup/README.md) of old snapshot executables is built beside them and never shipped.
+and writes the stories and issues in the tracker or in Git with the person's own login. Its [parts](planner/README.md)
+are compiled into that one executable; the window's planning [screen](screen/README.md), a Flutter package the window
+embeds, is built beside it, with a [test app](screen-app/README.md) that shows the screen alone and is only run from
+the source. The CI's [clean-up](cleanup/README.md) of old snapshot executables is built beside them and never shipped.
 See the [documentation](doc/index.md), [contributing guide](CONTRIBUTING.md), and [security policy](SECURITY.md).
