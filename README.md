@@ -6,10 +6,15 @@
 > ideas, never to build on.
 
 Porelo Planner is the bridge between a project's issue tracker, such as GitHub Issues, and the agents that do the
-work in Porelo's tasks. It is no issue tracker itself: the stories and issues stay where people keep them. For
-example, a person opens the board in the Porelo window, asks for a story's work, and the planner proposes which issue
-is built first and by which agent and model; the window starts those tasks, and as each ends the planner moves its
-issue on in the tracker with the person's own login.
+work in Porelo's tasks.
+
+- **No tracker of its own**: the stories and issues stay where people keep them.
+- **It plans the work**: which issue is built first, and by which agent and model.
+- **It writes back what happened**, with the person's own login.
+
+For example, a person opens the board in the Porelo window, asks for a story's work, and the planner proposes which
+issue is built first and by which agent and model; the window starts those tasks, and as each ends the planner moves
+its issue on in the tracker with the person's own login.
 
 ## How it is installed
 

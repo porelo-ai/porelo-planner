@@ -1,10 +1,14 @@
 # Porelo Planner
 
-The planner is no issue tracker and replaces none, neither Jira nor GitHub Issues. The project's stories, the larger
-pieces of work, and the issues each story is made of stay in its tracker, such as GitHub Issues and a GitHub project,
-where people keep writing and reading them as before. The planner is the bridge between that tracker and the agents
-that do the work: it reads the tracker's stories and issues, plans which tasks run, in which order and by which agent,
-and writes back to the tracker what happened.
+Porelo Planner is the bridge between your project's issue tracker and the agents that do the work in Porelo's
+tasks.
+
+- **No tracker of its own.** It replaces neither Jira nor GitHub Issues: the stories, the larger pieces of work, and
+  the issues each story is made of stay in the tracker, such as GitHub Issues and a GitHub project, where people keep
+  writing and reading them as before.
+- **It plans the work.** It reads the tracker's stories and issues and plans which tasks run, in which order and by
+  which agent.
+- **It writes back what happened**, so the tracker always shows where the work stands.
 
 ![The planner between the issue tracker and Porelo's tasks](images/planner-bridge.svg)
 
