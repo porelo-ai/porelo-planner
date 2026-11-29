@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.store.github;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.lang.reflect.Proxy;
 import java.net.URI;
@@ -22,6 +23,7 @@ import org.fuin.porelo.forge.github.model.IssuesCreateRequestIssueFieldValuesInn
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
@@ -120,6 +122,17 @@ class GitHubStoreHeldTest {
 
         private boolean recentIssues;
 
+        /** Whether the story holds the second issue as its sub-issue, and that issue's title. */
+        private boolean storyHoldsTwo;
+
+        private String twoTitle = "Two";
+
+        /** The second issue's title as the item list gives it, or null for the one read by id. */
+        private @Nullable String twoTitleListed;
+
+        /** When the second issue changed, as an issue read by id gives it. */
+        private Instant twoAt = SAVED;
+
         @Override
         public GitHubGraphQl.ProjectFields projectFields(
                 final String token, final String owner, final int number, final String after) {
@@ -173,10 +186,14 @@ class GitHubStoreHeldTest {
             calls.add("projectItems");
             final List<GitHubGraphQl.ProjectItem> items = new ArrayList<>();
             if (storyOnProject) {
-                items.add(story(listedTitle, listedAt));
+                items.add(story(listedTitle, listedAt, storyHoldsTwo));
             }
             if (second && secondListed) {
-                items.add(issue2());
+                items.add(
+                        issue2(
+                                twoTitleListed != null ? twoTitleListed : twoTitle,
+                                twoTitleListed != null ? SAVED : twoAt,
+                                storyHoldsTwo));
             }
             if (recentIssues) {
                 items.add(item("PVTI_3", "I_3", 3, "Recent three", BEFORE, null));
@@ -194,7 +211,7 @@ class GitHubStoreHeldTest {
             for (final String id : issueIds) {
                 final GitHubGraphQl.ProjectItem item =
                         "I_1".equals(id)
-                                ? storyOnProject ? story(title, updatedAt) : null
+                                ? storyOnProject ? story(title, updatedAt, storyHoldsTwo) : null
                                 : "I_3".equals(id)
                                         ? item("PVTI_3", "I_3", 3, "Recent three", BEFORE, null)
                                         : "I_4".equals(id)
@@ -205,7 +222,9 @@ class GitHubStoreHeldTest {
                                                         "Recent four",
                                                         BEFORE,
                                                         null)
-                                                : second ? issue2() : null;
+                                                : second
+                                                        ? issue2(twoTitle, twoAt, storyHoldsTwo)
+                                                        : null;
                 on.add(
                         item == null
                                 ? null
@@ -219,12 +238,26 @@ class GitHubStoreHeldTest {
             return new GitHubGraphQl.IssueBoard(on, COST);
         }
 
-        private static GitHubGraphQl.ProjectItem story(final String title, final Instant at) {
-            return item("PVTI_1", "I_1", 1, title, at, IssueMapping.STORY_TYPE);
+        private static GitHubGraphQl.ProjectItem story(
+                final String title, final Instant at, final boolean holdsTwo) {
+            return item(
+                    "PVTI_1",
+                    "I_1",
+                    1,
+                    title,
+                    at,
+                    IssueMapping.STORY_TYPE,
+                    null,
+                    holdsTwo
+                            ? List.of(
+                                    new GitHubGraphQl.IssueRef(
+                                            "I_2", 12L, 2, OWNER + "/example-project"))
+                            : List.of());
         }
 
-        private static GitHubGraphQl.ProjectItem issue2() {
-            return item("PVTI_2", "I_2", 2, "Two", SAVED, null);
+        private static GitHubGraphQl.ProjectItem issue2(
+                final String title, final Instant at, final boolean held) {
+            return item("PVTI_2", "I_2", 2, title, at, null, held ? "I_1" : null, List.of());
         }
 
         private static GitHubGraphQl.ProjectItem item(
@@ -234,7 +267,21 @@ class GitHubStoreHeldTest {
                 final String title,
                 final Instant at,
                 final @Nullable String type) {
+            return item(itemId, issueId, number, title, at, type, null, List.of());
+        }
+
+        private static GitHubGraphQl.ProjectItem item(
+                final String itemId,
+                final String issueId,
+                final int number,
+                final String title,
+                final Instant at,
+                final @Nullable String type,
+                final @Nullable String parent,
+                final List<GitHubGraphQl.IssueRef> children) {
             final GitHubGraphQl.IssueRefs none = new GitHubGraphQl.IssueRefs(List.of(), NONE, 0);
+            final GitHubGraphQl.IssueRefs subIssues =
+                    new GitHubGraphQl.IssueRefs(children, NONE, children.size());
             return new GitHubGraphQl.ProjectItem(
                     itemId,
                     false,
@@ -249,8 +296,8 @@ class GitHubStoreHeldTest {
                             at,
                             OWNER + "/example-project",
                             List.of(),
-                            null,
-                            none,
+                            parent,
+                            subIssues,
                             none,
                             NONE,
                             type,
@@ -619,5 +666,133 @@ class GitHubStoreHeldTest {
                 .as("GitHub's reads after the probe saw the change")
                 .containsExactly("projectFields", "projectItems");
         assertThat(storyTitle(polled)).as("the board read whole").isEqualTo("One, read whole");
+    }
+
+    @Test
+    void anItemChangedOnGitHubIsReadAnewAloneOnRequest() {
+        // Harm: an agent that changed an issue by hand on GitHub waits for the next poll, or makes
+        // the planner read the whole project, before the board shows it.
+        final GitHub github = new GitHub();
+        final GitHubStore store = store(github, TrackerChanges.NONE);
+        final Board before = store.refresh();
+        github.calls.clear();
+        github.issueReads.clear();
+        github.title = "Changed by hand";
+        github.updatedAt = SAVED;
+
+        final Board read = store.refreshItem("example-project#1");
+
+        assertThat(github.issueReads).as("only the item asked for is read").containsExactly("I_1");
+        assertThat(github.calls).as("no whole read").noneMatch("projectItems"::equals);
+        assertThat(storyTitle(read))
+                .as("the item as GitHub holds it now")
+                .isEqualTo("Changed by hand");
+        assertThat(read.revision()).as("a new revision").isNotEqualTo(before.revision());
+        assertThat(storyTitle(store.board())).as("the board held").isEqualTo("Changed by hand");
+    }
+
+    @Test
+    void anItemGitHubNoLongerHoldsAnswersNoSuchIssue() {
+        // Harm: an item deleted on GitHub stays on the board as if it stood.
+        final GitHub github = new GitHub();
+        final GitHubStore store = store(github, TrackerChanges.NONE);
+        store.refresh();
+        github.storyOnProject = false;
+
+        assertThatThrownBy(() -> store.refreshItem("example-project#1"))
+                .as("the item gone")
+                .isInstanceOf(StoreException.NoSuchIssue.class);
+        assertThat(store.board().stories()).as("the board no longer holds it").isEmpty();
+    }
+
+    @Test
+    void anItemTheBoardDoesNotHoldAnswersNoSuchIssueWithoutAskingGitHub() {
+        final GitHub github = new GitHub();
+        final GitHubStore store = store(github, TrackerChanges.NONE);
+        store.refresh();
+        github.calls.clear();
+
+        assertThatThrownBy(() -> store.refreshItem("example-project#9"))
+                .as("an id the board lacks")
+                .isInstanceOf(StoreException.NoSuchIssue.class);
+        assertThat(github.calls).as("GitHub not asked").isEmpty();
+    }
+
+    @Test
+    void aStoryIsReadAnewWithItsIssues() {
+        // Harm: a story read anew alone keeps its issues as they stood, so its derived state and
+        // its card disagree with GitHub.
+        final GitHub github = new GitHub();
+        github.second = true;
+        github.secondListed = true;
+        github.storyHoldsTwo = true;
+        final GitHubStore store = store(github, TrackerChanges.NONE);
+        store.refresh();
+        github.issueReads.clear();
+        github.twoTitle = "Two, changed by hand";
+        github.twoAt = SAVED.plusSeconds(60);
+
+        final Board read = store.refreshItem("example-project#1");
+
+        assertThat(github.issueReads)
+                .as("the story and its issue read")
+                .containsExactlyInAnyOrder("I_1", "I_2");
+        assertThat(read.issue("example-project#2"))
+                .as("its issue as GitHub holds it now")
+                .hasValueSatisfying(
+                        issue -> assertThat(issue.title()).isEqualTo("Two, changed by hand"));
+    }
+
+    @Test
+    void anIssueAddedToAStoryByHandIsReadAnewInsideTheStory() {
+        // Harm: an issue put under a story on GitHub and read anew alone stays outside the story,
+        // since the story, which lists it, was not read again with it.
+        final GitHub github = new GitHub();
+        github.second = true;
+        github.secondListed = true;
+        final GitHubStore store = store(github, TrackerChanges.NONE);
+        store.refresh();
+        assertThat(store.board().story("example-project#1").orElseThrow().issues())
+                .as("the story holds no issue yet")
+                .isEmpty();
+        github.issueReads.clear();
+        github.storyHoldsTwo = true;
+        github.twoAt = SAVED.plusSeconds(60);
+
+        final Board read = store.refreshItem("example-project#2");
+
+        assertThat(github.issueReads).as("the issue and its new story read").contains("I_1", "I_2");
+        assertThat(read.story("example-project#1").orElseThrow().issues())
+                .as("the story now holds the issue")
+                .containsExactly("example-project#2");
+    }
+
+    @Test
+    void anIssueIsReadAnewAloneAndStaysThroughAWholeReadWhoseListLags() {
+        // Harm: the next whole read, whose list GitHub has not brought up to date, takes the
+        // item read anew back to what it was.
+        final GitHub github = new GitHub();
+        github.second = true;
+        github.secondListed = true;
+        final GitHubStore store = store(github, TrackerChanges.NONE);
+        store.refresh();
+        github.issueReads.clear();
+        github.twoTitle = "Two, changed by hand";
+        github.twoAt = SAVED.plusSeconds(60);
+
+        final Board read = store.refreshItem("example-project#2");
+        github.twoTitleListed = "Two";
+        final Board whole = store.refresh();
+
+        assertThat(github.issueReads)
+                .as("only the issue read by id")
+                .contains("I_2")
+                .doesNotContain("I_1");
+        assertThat(read.issue("example-project#2").orElseThrow().title())
+                .as("the issue read anew")
+                .isEqualTo("Two, changed by hand");
+        assertThat(whole.issue("example-project#2").orElseThrow().title())
+                .as("after a whole read whose list still lags")
+                .isEqualTo("Two, changed by hand");
     }
 }

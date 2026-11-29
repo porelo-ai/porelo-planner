@@ -52,6 +52,22 @@ public interface PlanningStore {
     Board refresh();
 
     /**
+     * Reads one issue, or one story with its issues, from the tracker again and makes the board
+     * with it the one every method answers from, so a change made in the tracker by hand shows
+     * without a read of the whole project.
+     *
+     * @param id the board's id of the issue or story
+     * @return the board with the item as the tracker holds it now
+     * @throws StoreException.NoSuchIssue if the board holds no such item, or the tracker no longer
+     *     does
+     * @throws StoreException.Unreachable if the tracker could not be reached
+     * @throws UnsupportedOperationException if the store does not read single items
+     */
+    default Board refreshItem(final String id) {
+        throw new UnsupportedOperationException(NOT_OFFERED);
+    }
+
+    /**
      * Reads the store again on the planner's own schedule, while a window follows the project; a
      * store whose source asked it to wait answers the board it holds instead, naming the wait among
      * its faults. A person's reload is {@link #refresh()}.

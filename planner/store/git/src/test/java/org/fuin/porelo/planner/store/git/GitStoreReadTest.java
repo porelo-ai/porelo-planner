@@ -248,6 +248,17 @@ class GitStoreReadTest {
     }
 
     @Test
+    void anItemIsNotReadAnewAloneSinceTheGitStoreReadsItsFilesWhole() throws Exception {
+        // Harm: a store that reads no single item answers an item read anew with a board, so the
+        // window takes a read that never happened for one that did.
+        final GitStore store = store(null);
+
+        assertThatThrownBy(() -> store.refreshItem("PL1"))
+                .as("the one-item read the Git store does not offer")
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
     void theWorkRulesAreReadFromTheOwnRepositoryAndTheirAbsenceIsAFault() throws Exception {
         // Without its rules the board is still read; with them, work starts by the project's own.
         final GitStore store = store(null);

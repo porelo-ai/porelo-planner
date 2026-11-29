@@ -71,6 +71,11 @@ final class LoggedStore implements PlanningStore {
     }
 
     @Override
+    public Board refreshItem(final String id) {
+        return BoardLog.read(project, store.refreshItem(id));
+    }
+
+    @Override
     public Board poll() {
         return BoardLog.read(project, store.poll());
     }

@@ -39,6 +39,7 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.PrioritySaved.class, 2),
                     Map.entry(org.fuin.porelo.planner.app.answers.IssueAdded.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.CorrectionSaved.class, 2),
+                    Map.entry(org.fuin.porelo.planner.app.answers.ItemRefreshed.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.Problem.class, 5),
                     Map.entry(org.fuin.porelo.planner.app.answers.ProblemParameters.class, 31),
                     Map.entry(org.fuin.porelo.planner.app.answers.Board.class, 15),

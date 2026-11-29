@@ -64,6 +64,9 @@ class ApiMatchesDescriptionTest {
                     Map.entry("StoryDetail", org.fuin.porelo.planner.app.answers.StoryDetail.class),
                     Map.entry("IssueList", org.fuin.porelo.planner.app.answers.IssueList.class),
                     Map.entry("IssueReply", org.fuin.porelo.planner.app.answers.IssueReply.class),
+                    Map.entry(
+                            "ItemRefreshed",
+                            org.fuin.porelo.planner.app.answers.ItemRefreshed.class),
                     Map.entry("Issue", org.fuin.porelo.planner.app.answers.Issue.class),
                     Map.entry("Wait", org.fuin.porelo.planner.app.answers.Wait.class),
                     Map.entry("IssueDetail", org.fuin.porelo.planner.app.answers.IssueDetail.class),

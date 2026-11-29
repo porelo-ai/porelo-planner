@@ -348,6 +348,45 @@ paths:
         '504':
           $ref: '#/components/responses/Unreachable'
 
+  /projects/{project}/items/{item}/refresh:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Item'
+    post:
+      operationId: refreshItem
+      x-mcp: true
+      summary: Read one issue or story anew
+      description: >-
+        Reads one issue, or one story with its issues, from the tracker before it answers, so a change made there by
+        hand shows without a read of the whole project. The item is laid onto the board held and answered as getIssue
+        or getStory answers it, with the board's revision; every stream of the project is told the board, also when an
+        item found gone answers NoSuchIssue. It waits for the tracker: a few seconds for one item, and a whole read
+        when no board is held yet or the project's files changed, within the time an agent's POST waits. An item the
+        board does not hold, or the tracker no longer holds, answers NoSuchIssue; a project kept in Git or in a local
+        directory, and the mock mode, answer NotOffered, since refreshProject reads them whole.
+      tags: [board]
+      responses:
+        '200':
+          description: The item as the tracker holds it now, at the board's revision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemRefreshed'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NoSuchIssue'
+        '501':
+          $ref: '#/components/responses/NotOffered'
+        '502':
+          $ref: '#/components/responses/StoreRefused'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+        '504':
+          $ref: '#/components/responses/Unreachable'
+
   /projects/{project}/stories:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -2378,6 +2417,15 @@ components:
         character a path segment cannot carry; the planner decodes the segment before it checks the id.
       schema:
         $ref: '#/components/schemas/IssueId'
+    Item:
+      name: item
+      in: path
+      required: true
+      description: >-
+        An issue's or a story's identifier, in the forms IssueId takes. The `#` of a tracker reference is
+        percent-encoded in the path, `%23`; the planner decodes the segment before it checks the id.
+      schema:
+        $ref: '#/components/schemas/IssueId'
     Save:
       name: save
       in: path
@@ -3161,7 +3209,8 @@ components:
       description: >-
         This planner's store saves no moves, adds no issues, saves no workers, saves no priorities, adds no
         stories, sets no issue's fields, story's issues, issue's blockers or item's title and text, writes no comment,
-        adds no issue made outside the project, saves no stage's result or offers no correction of the warning named,
+        adds no issue made outside the project, saves no stage's result, reads no single item anew (every store
+        but the GitHub store, and the mock mode) or offers no correction of the warning named,
         a repository's Labels by a store that holds no repository's labels among them; the Git store sets no item's
         labels, on an edit or a new issue; the mock mode previews and saves moves, saves workers, adds
         stories and takes the edits by hand, labels among them, into its in-memory board, but adds no issues, adds no
@@ -4808,6 +4857,24 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Revision'
             - type: 'null'
+
+    ItemRefreshed:
+      description: >-
+        One item read anew at one revision: `story` when the item is a story, with its issues, `issue` when it is an
+        issue; exactly one of the two is present.
+      type: object
+      required: [revision]
+      properties:
+        revision:
+          $ref: '#/components/schemas/Revision'
+        story:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          allOf:
+            - $ref: '#/components/schemas/StoryDetail'
+        issue:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          allOf:
+            - $ref: '#/components/schemas/IssueDetail'
 
     StoryList:
       description: Stories at one revision.

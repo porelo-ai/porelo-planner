@@ -604,6 +604,86 @@ public final class GitHubStore implements PlanningStore {
         return served(read);
     }
 
+    /**
+     * Reads one issue, or one story with its issues, by id onto the board held, beside the saves:
+     * laid on the newest board in one step, as a read after a save is, and held over GitHub's lists
+     * until they show it, so the next whole read does not take it back. A whole read under way
+     * reads it again before its fold, as it does a save's items. With no board held yet, or project
+     * files changed since the board was read, the board is read whole instead, which holds the item
+     * too.
+     */
+    @Override
+    public Board refreshItem(final String id) {
+        return served(
+                guarded(
+                                () -> {
+                                    if (snapshot == null) {
+                                        return onBoard(current(), id);
+                                    }
+                                    final Snapshot held = current();
+                                    if (!held.config().commit().equals(configNow().commit())) {
+                                        return onBoard(
+                                                readWhole(configNow(), WholeRead.CONFIG), id);
+                                    }
+                                    final Touched.Ids asked = itemIds(held, id);
+                                    final long began = saves.begin();
+                                    final Snapshot fresh;
+                                    try {
+                                        fresh = merged(fetchWithChildren(held, asked), began);
+                                        if (fresh != null) {
+                                            forgetUnread(asked, began);
+                                        }
+                                    } finally {
+                                        synchronized (fold) {
+                                            if (inFlight != null) {
+                                                pending.add(asked);
+                                            }
+                                        }
+                                    }
+                                    return onBoard(
+                                            fresh != null
+                                                    ? fresh
+                                                    : readWhole(configNow(), WholeRead.ITEM),
+                                            id);
+                                })
+                        .board());
+    }
+
+    /** The board read, once it is known to hold the item as one story or issue of its own. */
+    private static Snapshot onBoard(final Snapshot read, final String id) {
+        final Board board = read.board();
+        if (board.story(id).isEmpty() && board.issue(id).isEmpty()) {
+            throw new StoreException.NoSuchIssue(id);
+        }
+        return read;
+    }
+
+    /** The ids to read for an item: an issue alone, a story with every issue it holds. */
+    private static Touched.Ids itemIds(final Snapshot held, final String id) {
+        final ItemView item = held.items().get(id);
+        if (item == null || held.board().story(id).isEmpty() && held.board().issue(id).isEmpty()) {
+            // Archived, outside the project's repositories or an id two items share: no one item.
+            throw new StoreException.NoSuchIssue(id);
+        }
+        final Set<String> issues = new LinkedHashSet<>();
+        final Set<String> items = new LinkedHashSet<>();
+        issues.add(item.issueId());
+        items.add(item.itemId());
+        held.board()
+                .story(id)
+                .ifPresent(
+                        story -> {
+                            for (final String issue : story.issues()) {
+                                final ItemView child = held.items().get(issue);
+                                if (child != null) {
+                                    issues.add(child.issueId());
+                                    items.add(child.itemId());
+                                }
+                            }
+                        });
+        return new Touched.Ids(issues, items, Set.of(), Set.of());
+    }
+
     /** Why the board is read whole, named in the log so a read after the first can be explained. */
     private enum WholeRead {
         FIRST("no board is held yet"),
@@ -614,7 +694,8 @@ public final class GitHubStore implements PlanningStore {
         PROBED("the change check saw a change"),
         RELOAD("a read anew was asked for"),
         RESULT("a stage result names an issue the board does not hold"),
-        WRITTEN("a write completed with no board held");
+        WRITTEN("a write completed with no board held"),
+        ITEM("an item read anew was read under other project files");
 
         private final String words;
 
@@ -2471,8 +2552,13 @@ public final class GitHubStore implements PlanningStore {
                             // A child moved to another parent also leaves the parent held, whose
                             // sub-issues the board lists it under until that parent is read.
                             final @Nullable String was = parentOf(held.raw().get(id));
-                            if (was != null && !was.equals(parentOf(item))) {
+                            final @Nullable String now = parentOf(item);
+                            if (was != null && !was.equals(now)) {
                                 children.add(was);
+                            }
+                            // And the parent it has now lists it, which the board may not hold yet.
+                            if (now != null && !now.equals(was)) {
+                                children.add(now);
                             }
                         });
         children.removeAll(delta.issues());
@@ -2640,6 +2726,31 @@ public final class GitHubStore implements PlanningStore {
             if (unread == read) {
                 unread = null;
             }
+        }
+    }
+
+    /**
+     * Forgets as unread the items a read by id gave, once it is held; what a save named unread
+     * after the read began stays, since that read may not show it.
+     */
+    private void forgetUnread(final Touched.Ids read, final long began) {
+        synchronized (holding) {
+            final Touched.Ids pending = unread;
+            if (pending == null || unreadFailed >= began) {
+                return;
+            }
+            final Set<String> issues = new LinkedHashSet<>(pending.issues());
+            issues.removeAll(read.issues());
+            final Set<String> items = new LinkedHashSet<>(pending.items());
+            items.removeAll(read.items());
+            unread =
+                    issues.isEmpty()
+                                    && items.isEmpty()
+                                    && pending.numbered().isEmpty()
+                                    && pending.databaseIds().isEmpty()
+                            ? null
+                            : new Touched.Ids(
+                                    issues, items, pending.numbered(), pending.databaseIds());
         }
     }
 

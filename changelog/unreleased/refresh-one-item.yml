@@ -1,0 +1,2 @@
+title: An agent or the window reads one issue, or one story with its issues, from GitHub anew with refreshItem, without a read of the whole project.
+type: added

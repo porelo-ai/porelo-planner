@@ -288,6 +288,31 @@ class GitHubStoreFailedSaveTest {
     }
 
     @Test
+    void anItemReadAnewByRequestIsNoLongerNamedUnreadAfterASaveWhoseReadFailed() {
+        // Harm: an item the person had read anew keeps the fault that it was saved and not read
+        // again, though the board shows it as GitHub holds it.
+        final Reads reads = new Reads();
+        final GitHubStore store = store(reads, (current, writes) -> writes.issueTaken("I_one"));
+        store.board();
+        reads.byIdFailure = new IllegalStateException("HTTP 502");
+        assertThatThrownBy(() -> store.save(new Revision("r1"), nothing()))
+                .isInstanceOf(StoreException.class);
+        assertThat(store.board().faults())
+                .as("the fault while it is unread")
+                .anySatisfy(fault -> assertThat(fault).startsWith(GitHubStore.UNREAD_SAVED));
+        reads.byIdFailure = null;
+
+        final Board read = store.refreshItem("PL1");
+
+        assertThat(read.faults())
+                .as("the faults once the item was read anew")
+                .noneSatisfy(fault -> assertThat(fault).startsWith(GitHubStore.UNREAD_SAVED));
+        assertThat(store.board().faults())
+                .as("the faults of the board held")
+                .noneSatisfy(fault -> assertThat(fault).startsWith(GitHubStore.UNREAD_SAVED));
+    }
+
+    @Test
     void whatASaveLeftUnreadStaysNamedWhenItsReadAgainMeetsTheFilesAtAnotherCommit() {
         // Harm: the items a save wrote and GitHub was never asked for again are forgotten once a
         // read again finds the project's files at another commit, so the board shows them as

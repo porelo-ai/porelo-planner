@@ -21,6 +21,7 @@ import org.fuin.porelo.planner.app.answers.IssueAdded;
 import org.fuin.porelo.planner.app.answers.IssueDetail;
 import org.fuin.porelo.planner.app.answers.IssueList;
 import org.fuin.porelo.planner.app.answers.IssueReply;
+import org.fuin.porelo.planner.app.answers.ItemRefreshed;
 import org.fuin.porelo.planner.app.answers.ItemResult;
 import org.fuin.porelo.planner.app.answers.LabelCall;
 import org.fuin.porelo.planner.app.answers.MoveWarning;
@@ -1990,6 +1991,56 @@ public class BoardController {
         final String format = given.store().textFormat().name();
         return given.work()
                 .view((board, snapshot) -> issueDetail(board, snapshot, checked, format));
+    }
+
+    /**
+     * Reads one issue, or one story with its issues, from the tracker anew, tells every stream of
+     * the project the board with it, and answers it as {@link #issue} or {@link #story} does.
+     *
+     * @param project the project's name
+     * @param id the issue's or story's id
+     * @return the item as the tracker holds it now
+     */
+    @PostMapping("/projects/{project}/items/{item}/refresh")
+    public ItemRefreshed refreshItem(
+            @PathVariable("project") final String project, @PathVariable("item") final String id) {
+        final String checked = checked(project, () -> Ids.issue(id), "item");
+        final String name = name(project);
+        final Projects.Given given = projects.given(name);
+        try {
+            given.store().refreshItem(checked);
+        } catch (final UnsupportedOperationException e) {
+            throw new Refusal(
+                    "NotOffered",
+                    HttpStatus.NOT_IMPLEMENTED,
+                    "This planner reads no single item anew; refreshProject reads the project"
+                            + " whole.",
+                    Map.of("project", name));
+        } finally {
+            // Also after a refusal: an item found gone is dropped from the board the streams show.
+            changes.saved(name);
+        }
+        final String format = given.store().textFormat().name();
+        return given.work()
+                .view(
+                        (board, snapshot) -> {
+                            if (board.story(checked).isPresent()) {
+                                return new ItemRefreshed(
+                                        board.revision().value(),
+                                        storyDetail(
+                                                        helds.in(name),
+                                                        board,
+                                                        snapshot,
+                                                        checked,
+                                                        format)
+                                                .story(),
+                                        null);
+                            }
+                            return new ItemRefreshed(
+                                    board.revision().value(),
+                                    null,
+                                    issueDetail(board, snapshot, checked, format).issue());
+                        });
     }
 
     /**
