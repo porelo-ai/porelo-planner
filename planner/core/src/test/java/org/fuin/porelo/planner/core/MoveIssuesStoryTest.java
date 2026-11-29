@@ -284,6 +284,35 @@ class MoveIssuesStoryTest {
     }
 
     @Test
+    void anOpenStoryMovedToTheStateItStandsInIsUnchangedNeverRefused() {
+        // Harm: an agent that asks a story into the state it stands in is told it may not, from
+        // Review to Review, where an issue in that case is simply unchanged.
+        final MoveIssues.Judged judged =
+                judge(
+                        new MoveIssues.Ask("ST3", "Review", null),
+                        new MoveIssues.Ask("ST1", "Backlog", null));
+
+        assertThat(judged.items())
+                .as("both stand where they were asked to")
+                .extracting(MoveIssues.Item::outcome, MoveIssues.Item::state)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(MoveIssues.Outcome.UNCHANGED, "Review"),
+                        org.assertj.core.groups.Tuple.tuple(
+                                MoveIssues.Outcome.UNCHANGED, "Backlog"));
+        assertThat(judged.planned().none()).as("nothing is written").isTrue();
+    }
+
+    @Test
+    void anOpenStoryMovedToItsOwnStateWithAReasonIsStillRefusedForTheReason() {
+        // Harm: a reason sent with a move that closes nothing is dropped unsaid.
+        final MoveIssues.Item item =
+                judge(new MoveIssues.Ask("ST3", "Review", "Because.")).items().getFirst();
+
+        assertThat(item.outcome()).isEqualTo(MoveIssues.Outcome.REFUSED);
+        assertThat(refusalName(item)).isEqualTo("MoveNotAllowed");
+    }
+
+    @Test
     void aStoryInItsStateAlreadyIsUnchanged() {
         final MoveIssues.Item item =
                 judge(new MoveIssues.Ask("ST5", "Idea", null)).items().getFirst();

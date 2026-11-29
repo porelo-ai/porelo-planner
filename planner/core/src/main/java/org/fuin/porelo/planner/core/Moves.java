@@ -464,6 +464,15 @@ public final class Moves {
             from = issue.state();
             manual = issue.worker() == Worker.MANUAL;
         }
+        if (move.story()
+                && from.equals(move.to())
+                && !board.workflow().closed().contains(from)
+                && board.workflow().states().contains(from)) {
+            // An open story moved to the state it stands in is no move: nothing is judged but a
+            // reason, which only a close takes, and the answer is that nothing changed.
+            checkReason(board.workflow(), move, from);
+            return;
+        }
         if (working.contains(move.to()) && !manual) {
             checkWorkElsewhere(board, move, runs);
         }

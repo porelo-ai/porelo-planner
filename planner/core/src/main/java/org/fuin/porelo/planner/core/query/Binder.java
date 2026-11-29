@@ -16,6 +16,20 @@ import org.jspecify.annotations.Nullable;
  */
 final class Binder {
 
+    /** The columns that hold an issue's or a story's id, sorted by repository and number. */
+    private static final java.util.Set<String> IDENTITIES =
+            java.util.Set.of("id", "issue", "story", "parent", "blocker", "openBlocker");
+
+    /**
+     * Whether a column holds ids, which sort by repository and then by number.
+     *
+     * @param column the column's name
+     * @return true for a column of ids
+     */
+    static boolean identity(final String column) {
+        return IDENTITIES.contains(column);
+    }
+
     private final View view;
     private final Map<String, Integer> index = new HashMap<>();
     private final Counter counter;
@@ -57,7 +71,11 @@ final class Binder {
             if (type == Type.LIST) {
                 throw binder.operator(key.column(), type, "ORDER BY");
             }
-            order.add(new Plan.SortKey(at, key.descending()));
+            order.add(
+                    new Plan.SortKey(
+                            at,
+                            key.descending(),
+                            type == Type.STRING && identity(key.column().text())));
         }
         return new Plan(view, selected, List.copyOf(columns), where, List.copyOf(order));
     }

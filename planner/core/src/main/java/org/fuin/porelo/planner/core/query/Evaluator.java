@@ -51,7 +51,10 @@ final class Evaluator {
                 if (x == null || y == null) {
                     compared = x == null ? (y == null ? 0 : 1) : -1;
                 } else {
-                    compared = Values.compare(x, y);
+                    compared =
+                            key.identity()
+                                    ? Values.compareIds((String) x, (String) y)
+                                    : Values.compare(x, y);
                 }
                 if (compared != 0) {
                     return key.descending() ? -compared : compared;

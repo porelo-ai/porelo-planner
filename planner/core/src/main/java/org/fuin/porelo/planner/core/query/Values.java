@@ -32,6 +32,56 @@ final class Values {
         throw new IllegalStateException("A cell does not hold the class its column's type names.");
     }
 
+    /**
+     * Compares two ids: by repository, then by number, where an id is {@code
+     * <repository>#<number>}; an id of another form is its own repository with no number, so it
+     * keeps its text order and the order stays total.
+     */
+    static int compareIds(final String a, final String b) {
+        final int hashA = a.lastIndexOf('#');
+        final int hashB = b.lastIndexOf('#');
+        final boolean refA = isNumber(a, hashA);
+        final boolean refB = isNumber(b, hashB);
+        final int repositories =
+                (refA ? a.substring(0, hashA) : a).compareTo(refB ? b.substring(0, hashB) : b);
+        if (repositories != 0) {
+            return repositories;
+        }
+        if (!refA && !refB) {
+            return 0;
+        }
+        if (refA != refB) {
+            // The id of another form stands before a numbered one of the same text.
+            return refA ? 1 : -1;
+        }
+        final BigDecimal numberA = new BigDecimal(a.substring(hashA + 1));
+        final BigDecimal numberB = new BigDecimal(b.substring(hashB + 1));
+        final int numbers = numberA.compareTo(numberB);
+        // One number written two ways, as #007 and #7, falls back to the text, so only the same
+        // id compares equal.
+        return numbers != 0 ? numbers : a.compareTo(b);
+    }
+
+    private static boolean isNumber(final String id, final int hash) {
+        if (hash <= 0 || hash == id.length() - 1) {
+            return false;
+        }
+        // A repository's name holds no space: words that end in a number, such as an outside
+        // wait's, are no id and keep their text order.
+        for (int at = 0; at < hash; at++) {
+            if (Character.isWhitespace(id.charAt(at))) {
+                return false;
+            }
+        }
+        for (int at = hash + 1; at < id.length(); at++) {
+            final char c = id.charAt(at);
+            if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean finite(final double value) {
         return !Double.isNaN(value) && !Double.isInfinite(value);
     }

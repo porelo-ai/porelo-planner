@@ -60,7 +60,7 @@ final class PageReads {
         } catch (final WorkRefusal refusal) {
             if (refusal.name().equals("InvalidName")) {
                 throw Refusal.invalidName(
-                        String.valueOf(refusal.getMessage()), Map.of("project", project));
+                        String.valueOf(refusal.getMessage()), named(refusal, project));
             }
             throw refusal;
         }
@@ -100,7 +100,7 @@ final class PageReads {
         } catch (final WorkRefusal refusal) {
             if (refusal.name().equals("InvalidName")) {
                 throw Refusal.invalidName(
-                        String.valueOf(refusal.getMessage()), Map.of("project", project));
+                        String.valueOf(refusal.getMessage()), named(refusal, project));
             }
             throw refusal;
         }
@@ -147,10 +147,20 @@ final class PageReads {
         } catch (final WorkRefusal refusal) {
             if (refusal.name().equals("InvalidName")) {
                 throw Refusal.invalidName(
-                        String.valueOf(refusal.getMessage()), Map.of("project", project));
+                        String.valueOf(refusal.getMessage()), named(refusal, project));
             }
             throw refusal;
         }
+    }
+
+    /** The project, and the part a refusal names, such as a continuation of another selection. */
+    private static Map<String, String> named(final WorkRefusal refusal, final String project) {
+        final Map<String, String> parameters = new java.util.LinkedHashMap<>();
+        parameters.put("project", project);
+        if (refusal.parameters().get("part") instanceof String part) {
+            parameters.put("part", part);
+        }
+        return parameters;
     }
 
     private static String digest(final String value) {

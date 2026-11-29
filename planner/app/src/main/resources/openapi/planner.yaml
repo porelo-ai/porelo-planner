@@ -2525,7 +2525,7 @@ components:
       description: >-
         QuerySyntax(position,expected,found) for a text outside the language, a bound of it or a word it does not
         take; QueryTooLong(characters,most); UnknownView(view,views); UnknownColumn(view,column,columns);
-        WrongType(view,column,expected,position); InvalidName for a cursor that is not this text's or a project name
+        WrongType(view,column,expected,position); InvalidName naming the part `next` for a cursor that is not this text's, or a project name
         that is not one; InvalidSettings(detail) for a body that is malformed JSON, no object, holds a member other
         than `text` and `after`, holds a `text` that is no non-empty string or an `after` that is neither a string
         nor null, or is larger than 65536 bytes (room for a text of 4000 code points escaped as surrogate pairs and a
@@ -6907,6 +6907,8 @@ components:
               description: >-
                 The text part a refused text write is about, by its heading as the text writes it (What must be true,
                 Plan), or `title`; empty when the write names no one part.
+                For an InvalidName refusal of a page's continuation that belongs to another selection, `next`, beside
+                the project.
             fault:
               type: string
               description: What is wrong in the part a refused text write names.

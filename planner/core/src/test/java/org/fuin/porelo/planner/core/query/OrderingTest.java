@@ -65,4 +65,31 @@ class OrderingTest {
                 .containsExactly("state", "id", "labels");
         assertThat(answer.rows()).containsExactly(List.of("Backlog", "A3", List.of("y", "z")));
     }
+
+    // Harm: an id in a repository's own numbering sorts as text, so #54 stands after #403 and an
+    // agent reading the newest issues first reads them in the wrong order.
+    @Test
+    void anIdOfARepositoryAndANumberSortsByRepositoryThenByNumber() {
+        final List<@org.jspecify.annotations.Nullable Object[]> rows = new java.util.ArrayList<>();
+        for (final String id :
+                List.of("porelo#403", "other#9", "porelo#54", "ST5", "porelo#7", "Zeta")) {
+            rows.add(Fixtures.row(id, "Backlog", null, null, null, null, false, List.of(), null));
+        }
+        final Catalog catalog = Fixtures.catalog(rows);
+
+        assertThat(
+                        Query.answer("SELECT id FROM issues ORDER BY id", catalog).rows().stream()
+                                .map(row -> row.get(0))
+                                .toList())
+                .as("ascending: other ids keep their text order")
+                .containsExactly("ST5", "Zeta", "other#9", "porelo#7", "porelo#54", "porelo#403");
+        assertThat(
+                        Query.answer("SELECT id FROM issues ORDER BY id DESC", catalog)
+                                .rows()
+                                .stream()
+                                .map(row -> row.get(0))
+                                .toList())
+                .as("descending is the reverse")
+                .containsExactly("porelo#403", "porelo#54", "porelo#7", "other#9", "Zeta", "ST5");
+    }
 }

@@ -773,8 +773,9 @@ public final class IssueMapping {
     }
 
     /** The story's own Status field, empty when it has none. */
-    private static String statusOf(final ItemView item) {
-        return item.fields().getOrDefault(FieldNames.STATUS, "");
+    private static @Nullable String statusOf(final ItemView item) {
+        final String status = item.fields().getOrDefault(FieldNames.STATUS, "");
+        return status.isEmpty() ? null : status;
     }
 
     private static Story story(

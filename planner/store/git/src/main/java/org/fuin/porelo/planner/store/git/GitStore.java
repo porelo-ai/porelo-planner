@@ -2245,7 +2245,7 @@ public final class GitStore implements PlanningStore {
             // outside the workflow is never kept and a move is never offered from one.
             final boolean whole = !dropped && !outside && !doubled;
             state = workflow.board().ownState(given, whole, warnings);
-            stored = whole && given != null && workflow.board().beforeBuilding(given);
+            stored = workflow.board().keepsOwnState(given, whole);
         }
         // A state its head gives is its own stored value, so it counts toward its version; one its
         // issues give does not.

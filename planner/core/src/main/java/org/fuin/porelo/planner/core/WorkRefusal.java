@@ -35,6 +35,18 @@ public final class WorkRefusal extends RuntimeException {
                 Map.of());
     }
 
+    /**
+     * Refuses a continuation that belongs to another selection, naming the continuation: the part
+     * {@code next}.
+     */
+    public static WorkRefusal otherSelection() {
+        return new WorkRefusal(
+                "InvalidName",
+                "The continuation belongs to another selection; read the selection again from its"
+                        + " start.",
+                Map.of("part", "next"));
+    }
+
     /** Refuses mandatory metadata that cannot fit even without any listed items. */
     public static WorkRefusal pageTooLarge() {
         return new WorkRefusal(

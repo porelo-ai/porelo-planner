@@ -489,6 +489,32 @@ class MoveIssuesEndpointTest {
     }
 
     @Test
+    void aStoryMovedToTheStateItStandsInAnswersUnchangedAndWritesNothing() throws Exception {
+        // Harm: an agent that moves a story to the state it stands in is refused, from Review to
+        // Review, where an issue in that case is unchanged.
+        stories =
+                List.of(
+                        new org.fuin.porelo.planner.store.Story(
+                                "ST1",
+                                "Done",
+                                "Review",
+                                "High",
+                                null,
+                                List.of("AB2", "AB3"),
+                                "",
+                                null));
+        current = board("r1");
+
+        moveIssues("{\"moves\":[{\"issue\":\"ST1\",\"to\":\"Review\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].item").value("ST1"))
+                .andExpect(jsonPath("$.results[0].outcome").value("UNCHANGED"))
+                .andExpect(jsonPath("$.results[0].state").value("Review"));
+
+        assertThat(saved).as("nothing saved").isEmpty();
+    }
+
+    @Test
     void anAgentsCallNeverSetsAnIssueFinished() throws Exception {
         // Harm: an agent finishes an issue only the person accepts, after the live test.
         moveIssues("{\"moves\": [{\"issue\": \"AB2\", \"to\": \"Finished\"}]}")

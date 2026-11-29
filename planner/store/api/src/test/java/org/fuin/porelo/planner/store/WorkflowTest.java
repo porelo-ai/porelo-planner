@@ -29,18 +29,26 @@ class WorkflowTest {
         assertThat(read("Backlog", true, told)).as("before building").isEqualTo("Backlog");
         assertThat(read("Idea", true, told)).as("the first state").isEqualTo("Idea");
         assertThat(read(null, true, told)).as("none given").isEqualTo("Idea");
-        assertThat(read("", true, told)).as("empty given").isEqualTo("Idea");
         assertThat(told).as("nothing to tell").isEmpty();
     }
 
     @Test
     void aWholeListWithAStateAfterOrOutsideTheWorkflowFallsBackToTheFirstStateTold() {
-        for (final String given : new String[] {"Review", "Rework", "Finished", "Parked"}) {
+        for (final String given : new String[] {"", "Review", "Rework", "Finished", "Parked"}) {
             final List<Warning> told = new ArrayList<>();
 
             assertThat(read(given, true, told)).as(given).isEqualTo("Idea");
             assertThat(told).as(given + " told").containsExactly(Warning.noState());
         }
+    }
+
+    @Test
+    void theRuleKeepsTheStateItReportsKept() {
+        assertThat(WORKFLOW.keepsOwnState("Backlog", true)).isTrue();
+        assertThat(WORKFLOW.keepsOwnState("Idea", false)).isFalse();
+        assertThat(WORKFLOW.keepsOwnState("Review", true)).isFalse();
+        assertThat(WORKFLOW.keepsOwnState(null, true)).isFalse();
+        assertThat(WORKFLOW.keepsOwnState("", true)).isFalse();
     }
 
     @Test

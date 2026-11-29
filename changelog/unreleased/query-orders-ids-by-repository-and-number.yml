@@ -1,0 +1,2 @@
+title: A query's ORDER BY on an id sorts by repository and then by number, so an issue 54 stands before 403.
+type: fixed

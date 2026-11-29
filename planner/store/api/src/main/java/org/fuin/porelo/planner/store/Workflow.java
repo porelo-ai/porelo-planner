@@ -99,14 +99,28 @@ public record Workflow(
             final @org.jspecify.annotations.Nullable String given,
             final boolean whole,
             final List<Warning> warnings) {
-        if (whole && given != null && beforeBuilding(given)) {
+        if (given != null && keepsOwnState(given, whole)) {
             return given;
         }
         final String first = states.get(0);
-        if (!whole || (given != null && !given.isEmpty() && !given.equals(first))) {
+        // An empty stated state is a state named, not none: it is told as any other that differs.
+        if (!whole || (given != null && !given.equals(first))) {
             warnings.add(Warning.noState());
         }
         return first;
+    }
+
+    /**
+     * Whether {@link #ownState} keeps the state a story states itself: its list is whole and the
+     * state comes before building. The one place that condition is written.
+     *
+     * @param given the state the story states, or null when it states none
+     * @param whole whether the story's issue list is whole
+     * @return true when the story stands in the state it states
+     */
+    public boolean keepsOwnState(
+            final @org.jspecify.annotations.Nullable String given, final boolean whole) {
+        return whole && given != null && beforeBuilding(given);
     }
 
     /**

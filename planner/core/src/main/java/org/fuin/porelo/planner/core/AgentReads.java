@@ -205,9 +205,10 @@ public final class AgentReads {
                 final String heldRevision = in.readUTF();
                 final String heldScope = in.readUTF();
                 final int position = in.readInt();
-                if (in.available() != 0 || !heldScope.equals(scope) || position < 1) {
+                if (in.available() != 0 || position < 1) {
                     throw WorkRefusal.invalidPage();
                 }
+                if (!heldScope.equals(scope)) throw WorkRefusal.otherSelection();
                 if (!heldRevision.equals(revision)) throw WorkRefusal.pageChanged();
                 if (position >= count) throw WorkRefusal.invalidPage();
                 return position;

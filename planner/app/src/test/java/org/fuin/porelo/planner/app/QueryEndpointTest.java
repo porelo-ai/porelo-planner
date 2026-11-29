@@ -327,7 +327,9 @@ class QueryEndpointTest {
 
         askBody(body("SELECT id FROM issues", first))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.title").value("InvalidName"));
+                .andExpect(jsonPath("$.title").value("InvalidName"))
+                .andExpect(jsonPath("$.parameters.part").value("next"))
+                .andExpect(jsonPath("$.parameters.project").value("alpha"));
         current = board(3000, "c2");
         askBody(body(text, first))
                 .andExpect(status().isConflict())

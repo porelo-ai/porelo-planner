@@ -212,6 +212,12 @@ class AgentReadsTest {
                     .isInstanceOf(WorkRefusal.class)
                     .extracting(e -> ((WorkRefusal) e).name())
                     .isEqualTo("InvalidName");
+            assertThatThrownBy(() -> AgentReads.page("r1", scope, items, 1, next, p -> 1))
+                    .as("the refusal names the continuation, not the project")
+                    .isInstanceOfSatisfying(
+                            WorkRefusal.class,
+                            refusal ->
+                                    assertThat(refusal.parameters()).containsEntry("part", "next"));
         }
         for (final String bad : List.of("", "not-a-cursor", "%%%", "A".repeat(5000))) {
             assertThatThrownBy(

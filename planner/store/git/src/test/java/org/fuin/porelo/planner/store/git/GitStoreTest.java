@@ -574,6 +574,20 @@ class GitStoreTest {
     }
 
     @Test
+    void aHeadWithAnEmptyStateIsTold() {
+        // Harm: a head that states an empty state reads like one that states none.
+        final Board board =
+                store(List.of(story("ST1", ""), story("ST2", null)), List.of(), List.of()).board();
+
+        assertThat(board.story("ST1").orElseThrow().warnings())
+                .as("an empty state is named")
+                .contains(org.fuin.porelo.planner.store.Warning.noState());
+        assertThat(board.story("ST2").orElseThrow().warnings())
+                .as("none stated, none told")
+                .isEmpty();
+    }
+
+    @Test
     void aStoryWhoseListIsInDoubtIsToldEvenWhenItsHeadStatesTheFirstState() {
         // Harm: a story with a reference the board lacks reads without a warning on one store and
         // with one on another, when its stated state is the first.
