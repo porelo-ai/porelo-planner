@@ -17,7 +17,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
@@ -110,6 +112,15 @@ public final class GitStore implements PlanningStore {
     private final AtomicReference<@Nullable StoreException> lastFailure = new AtomicReference<>();
 
     private final List<Consumer<Board>> listeners = new CopyOnWriteArrayList<>();
+
+    /** Makes the swap of the board and the line up of its telling one step. */
+    private final Object swapping = new Object();
+
+    /** The boards swapped in and not yet told, in the order they were swapped in. */
+    private final Queue<Board> untold = new ConcurrentLinkedQueue<>();
+
+    /** Whether a thread is telling the listeners, which then tells every board lined up after. */
+    private final AtomicBoolean telling = new AtomicBoolean();
 
     /** How long a save waits for a check or another save of the project. */
     private final Duration lockWait;
@@ -1792,7 +1803,8 @@ public final class GitStore implements PlanningStore {
     }
 
     /**
-     * Registers a listener told of every new board, on the thread that made it.
+     * Registers a listener told of every new board in the order the boards were held, by one thread
+     * at a time, so the last board it got is the one held.
      *
      * @param listener the listener
      */
@@ -1851,12 +1863,11 @@ public final class GitStore implements PlanningStore {
 
     /** Rebuilds the board after a round of pushes, which tells what became of the saves. */
     private void pushed() {
-        // A refresh that swapped the board meanwhile is built on and tried again.
-        for (int attempt = 0; attempt < 3; attempt++) {
+        // A refresh that swapped the board meanwhile is built on and tried again, until it ends.
+        boolean done = false;
+        while (!done) {
             final Snapshot snapshot = current.get();
-            if (snapshot == null || retired.get() || swappedAfterPush(snapshot)) {
-                return;
-            }
+            done = snapshot == null || retired.get() || swappedAfterPush(snapshot);
         }
     }
 
@@ -1889,12 +1900,15 @@ public final class GitStore implements PlanningStore {
                             snapshot.commits(),
                             snapshot.parts(),
                             moved ? Instant.MIN : snapshot.checked());
-            if (!current.compareAndSet(snapshot, next)) {
-                return false;
+            synchronized (swapping) {
+                if (!current.compareAndSet(snapshot, next)) {
+                    return false;
+                }
+                if (!snapshot.board().equals(board)) {
+                    untold.add(board);
+                }
             }
-            if (!snapshot.board().equals(board)) {
-                listeners.forEach(listener -> listener.accept(board));
-            }
+            tellUntold();
             return true;
         } catch (final RuntimeException e) {
             lastFailure.set(
@@ -1966,11 +1980,46 @@ public final class GitStore implements PlanningStore {
         final Snapshot next =
                 new Snapshot(
                         board(commits, parts), Map.copyOf(commits), Map.copyOf(parts), checked);
-        final Snapshot previous = current.getAndSet(next);
-        if (previous == null || !previous.board().equals(next.board())) {
-            listeners.forEach(listener -> listener.accept(next.board()));
+        synchronized (swapping) {
+            final Snapshot previous = current.getAndSet(next);
+            if (previous == null || !previous.board().equals(next.board())) {
+                untold.add(next.board());
+            }
         }
+        tellUntold();
         return next;
+    }
+
+    /**
+     * Tells the listeners the boards lined up, one thread at a time and with no lock held, so a
+     * board swapped in later is never told before one swapped in earlier.
+     */
+    private void tellUntold() {
+        RuntimeException failure = null;
+        while (!untold.isEmpty() && telling.compareAndSet(false, true)) {
+            try {
+                for (Board board = untold.poll(); board != null; board = untold.poll()) {
+                    for (final Consumer<Board> listener : listeners) {
+                        // One listener that fails tells nothing less to the others or to the
+                        // boards after it; the first failure is raised once all are told.
+                        try {
+                            listener.accept(board);
+                        } catch (final RuntimeException e) {
+                            if (failure == null) {
+                                failure = e;
+                            } else {
+                                failure.addSuppressed(e);
+                            }
+                        }
+                    }
+                }
+            } finally {
+                telling.set(false);
+            }
+        }
+        if (failure != null) {
+            throw failure;
+        }
     }
 
     private Board board(final Map<String, String> commits, final Map<String, Part> parts) {

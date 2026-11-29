@@ -1,0 +1,2 @@
+title: A listener of a Git store now ends on the board the store holds, even when a push and a refresh change the board at the same time, and a push that finds the board swapped again tries on until it is done.
+type: fixed

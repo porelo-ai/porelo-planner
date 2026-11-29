@@ -17,6 +17,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import org.fuin.porelo.planner.store.Basis;
@@ -871,6 +872,124 @@ class GitStoreTest {
         assertThat(told)
                 .as("the first board and the changed one, not the unchanged one")
                 .hasSize(2);
+    }
+
+    @Test
+    void aListenerEndsOnTheBoardHeldWhenAPushToldItWhileARefreshSwappedANewerOne()
+            throws Exception {
+        // Harm: the window's last change event shows an older board than the planner holds, and
+        // stays so until the next change.
+        endsOnTheBoardHeld(false);
+    }
+
+    @Test
+    void aListenerThatFailsLeavesNoBoardUntoldToTheOthers() throws Exception {
+        // Harm: one failing listener leaves the boards queued after its own untold, so the last
+        // board told is not the board held, until the next change.
+        endsOnTheBoardHeld(true);
+    }
+
+    private void endsOnTheBoardHeld(final boolean oneFails) throws Exception {
+        final AtomicBoolean pending = new AtomicBoolean();
+        final LocalRefs refs =
+                new LocalRefs() {
+                    @Override
+                    public Optional<String> local(final String repository) {
+                        return pending.get() && repository.equals("other")
+                                ? Optional.of("c".repeat(40))
+                                : Optional.empty();
+                    }
+
+                    @Override
+                    public void move(final String r, final String to, final String expected) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public void delete(final String repository, final String expected) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public String fetchRemote(
+                            final String r, final CloneUrl url, final String branch) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public List<String> changed(
+                            final String r, final String from, final String to) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public List<String> added(final String r, final String from, final String to) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public List<String> commits(
+                            final String r, final String base, final String tip) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public String replay(final String r, final String commit, final String onto) {
+                        throw new UnsupportedOperationException();
+                    }
+                };
+        final LocalSaves saves =
+                new LocalSaves(
+                        List.of(OWN, OTHER), remote, refs, Runnable::run, LimitFactors.DEFAULT);
+        final GitStore store =
+                new GitStore(
+                        List.of(OWN, OTHER),
+                        remote,
+                        READER,
+                        inProcess(),
+                        clock,
+                        Duration.ofSeconds(10),
+                        4,
+                        queue,
+                        saves,
+                        LimitFactors.DEFAULT);
+        final CountDownLatch inside = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final List<Board> told = new CopyOnWriteArrayList<>();
+        store.listen(
+                board -> {
+                    if (!board.faults().isEmpty() && inside.getCount() > 0) {
+                        // The push thread's tell, held while a refresh swaps a newer board.
+                        inside.countDown();
+                        try {
+                            release.await(10, TimeUnit.SECONDS);
+                        } catch (final InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                    told.add(board);
+                });
+        if (oneFails) {
+            store.listen(
+                    board -> {
+                        if (pending.get()) {
+                            throw new IllegalStateException("a listener that fails");
+                        }
+                    });
+        }
+        store.board();
+        pending.set(true);
+        final Thread push = Thread.ofVirtual().start(saves::push);
+        assertThat(inside.await(10, TimeUnit.SECONDS)).as("the push told its board").isTrue();
+        remote.heads.put("store", "e".repeat(40));
+        store.refresh();
+        release.countDown();
+        push.join(10_000);
+
+        final Board held = store.board();
+        assertThat(told).as("both boards told").hasSizeGreaterThanOrEqualTo(2);
+        assertThat(told.getFirst()).as("the push's board is not the one held").isNotEqualTo(held);
+        assertThat(told.getLast()).as("the board the last tell gave").isEqualTo(held);
     }
 
     @Test
