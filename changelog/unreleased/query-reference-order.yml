@@ -1,0 +1,2 @@
+title: Query ordering uses each view's reference columns and places references before other text in ascending order.
+type: fixed

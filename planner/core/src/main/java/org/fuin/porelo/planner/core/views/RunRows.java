@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core.views;
 
 import static org.fuin.porelo.planner.core.views.Rows.column;
+import static org.fuin.porelo.planner.core.views.Rows.reference;
 
 import java.util.Comparator;
 import java.util.List;
@@ -19,7 +20,7 @@ final class RunRows {
     private static final List<Column> COLUMNS =
             List.of(
                     column("id", Type.STRING, false, "The run's id."),
-                    column("story", Type.STRING, false, "The story the run works."),
+                    reference("story", false, "The story the run works."),
                     column("to", Type.STRING, false, "The state the run works toward."),
                     column("mode", Type.STRING, false, "The run's mode."),
                     column("coordinator", Type.STRING, false, "The run's coordinator."),

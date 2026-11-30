@@ -33,26 +33,23 @@ final class Values {
     }
 
     /**
-     * Compares two ids: by repository, then by number, where an id is {@code
-     * <repository>#<number>}; an id of another form is its own repository with no number, so it
-     * keeps its text order and the order stays total.
+     * Compares references by repository, number and spelling, before all other text. Values of
+     * another form keep their text order; a reference has the form {@code <repository>#<number>}.
      */
     static int compareIds(final String a, final String b) {
         final int hashA = a.lastIndexOf('#');
         final int hashB = b.lastIndexOf('#');
         final boolean refA = isNumber(a, hashA);
         final boolean refB = isNumber(b, hashB);
-        final int repositories =
-                (refA ? a.substring(0, hashA) : a).compareTo(refB ? b.substring(0, hashB) : b);
+        if (refA != refB) {
+            return refA ? -1 : 1;
+        }
+        if (!refA) {
+            return a.compareTo(b);
+        }
+        final int repositories = a.substring(0, hashA).compareTo(b.substring(0, hashB));
         if (repositories != 0) {
             return repositories;
-        }
-        if (!refA && !refB) {
-            return 0;
-        }
-        if (refA != refB) {
-            // The id of another form stands before a numbered one of the same text.
-            return refA ? 1 : -1;
         }
         final BigDecimal numberA = new BigDecimal(a.substring(hashA + 1));
         final BigDecimal numberB = new BigDecimal(b.substring(hashB + 1));

@@ -11,7 +11,7 @@ final class Fixtures {
 
     static final List<Column> ISSUE_COLUMNS =
             List.of(
-                    new Column("id", Type.STRING, false, "The issue's id."),
+                    new Column("id", Type.STRING, false, "The issue's id.", true),
                     new Column("state", Type.STRING, false, "Where the issue stands."),
                     new Column("priority", Type.STRING, true, "How soon."),
                     new Column("size", Type.STRING, true, "How big."),

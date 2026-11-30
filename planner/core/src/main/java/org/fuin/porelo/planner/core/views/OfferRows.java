@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core.views;
 
 import static org.fuin.porelo.planner.core.views.Rows.column;
+import static org.fuin.porelo.planner.core.views.Rows.reference;
 
 import java.util.List;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -20,7 +21,7 @@ final class OfferRows {
     private static final List<Column> COLUMNS =
             List.of(
                     column("run", Type.STRING, false, "The run's id."),
-                    column("story", Type.STRING, false, "The run's story."),
+                    reference("story", false, "The run's story."),
                     column("offer", Type.STRING, true, "The offer's id; the owner's only."),
                     column("repository", Type.STRING, false, "The repository the task works in."),
                     column("role", Type.STRING, true, "The role's name; null for an idea."),

@@ -24,7 +24,7 @@ record Plan(
      *
      * @param index the column's index in the view's rows
      * @param descending whether the key runs from the largest value
-     * @param identity whether the column holds ids, which sort by repository and number
+     * @param identity whether references sort by repository, number and spelling before other text
      */
     record SortKey(int index, boolean descending, boolean identity) {}
 }

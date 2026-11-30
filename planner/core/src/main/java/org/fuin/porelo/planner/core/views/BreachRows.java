@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core.views;
 
 import static org.fuin.porelo.planner.core.views.Rows.column;
+import static org.fuin.porelo.planner.core.views.Rows.reference;
 
 import java.util.List;
 import org.fuin.porelo.planner.core.AgentReads;
@@ -19,7 +20,7 @@ final class BreachRows {
                             Type.STRING,
                             false,
                             "IssueInNoStory, StoryPriorityBelowIssue or IssueBehindStory."),
-                    column("story", Type.STRING, true, "The story; null for an issue in no story."),
+                    reference("story", true, "The story; null for an issue in no story."),
                     column("issues", Type.LIST, false, "The issues the breach names."),
                     column("words", Type.STRING, false, "What is wrong, in words."));
 

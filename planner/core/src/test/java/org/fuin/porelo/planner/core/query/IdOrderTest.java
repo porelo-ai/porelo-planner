@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
+/** Reference spellings remain distinct and outside-wait words keep their text order. */
 class IdOrderTest {
 
     @Test
@@ -26,12 +27,5 @@ class IdOrderTest {
                 new ArrayList<>(List.of("waits for review #12", "waits for review #3"));
         ids.sort(Values::compareIds);
         assertThat(ids).containsExactly("waits for review #12", "waits for review #3");
-    }
-
-    @Test
-    void anOpenBlockerSortsAsTheIdItIs() {
-        // Harm: ORDER BY openBlocker keeps text order while ORDER BY parent sorts by number.
-        assertThat(Binder.identity("openBlocker")).isTrue();
-        assertThat(Binder.identity("title")).isFalse();
     }
 }

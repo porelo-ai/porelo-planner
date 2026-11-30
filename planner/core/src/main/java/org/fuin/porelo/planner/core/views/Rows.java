@@ -19,6 +19,11 @@ final class Rows {
         return new Column(name, type, nullable, description);
     }
 
+    /** Marks model references explicitly so a column's name never decides its ordering. */
+    static Column reference(final String name, final boolean nullable, final String description) {
+        return new Column(name, Type.STRING, nullable, description, true);
+    }
+
     static @Nullable Object[] row(final @Nullable Object... cells) {
         return cells;
     }

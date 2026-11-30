@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core.views;
 
 import static org.fuin.porelo.planner.core.views.Rows.column;
+import static org.fuin.porelo.planner.core.views.Rows.reference;
 
 import java.util.List;
 import org.fuin.porelo.planner.core.OpenWork;
@@ -16,7 +17,7 @@ final class StoryRows {
 
     private static final List<Column> COLUMNS =
             List.of(
-                    column("id", Type.STRING, false, "The story's id."),
+                    reference("id", false, "The story's id."),
                     column("title", Type.STRING, false, "The story's title."),
                     column("state", Type.STRING, false, "The story's state."),
                     column("priority", Type.STRING, false, "The story's priority."),

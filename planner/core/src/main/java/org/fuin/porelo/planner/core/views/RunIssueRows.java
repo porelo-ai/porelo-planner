@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core.views;
 
 import static org.fuin.porelo.planner.core.views.Rows.column;
+import static org.fuin.porelo.planner.core.views.Rows.reference;
 
 import java.util.List;
 import java.util.Map;
@@ -19,8 +20,8 @@ final class RunIssueRows {
     private static final List<Column> COLUMNS =
             List.of(
                     column("run", Type.STRING, false, "The run's id."),
-                    column("story", Type.STRING, false, "The run's story."),
-                    column("issue", Type.STRING, false, "The issue."),
+                    reference("story", false, "The run's story."),
+                    reference("issue", false, "The issue."),
                     column("rounds", Type.INTEGER, false, "The reading rounds used."),
                     column("roundsMost", Type.INTEGER, false, "The reading rounds allowed."),
                     column("stopped", Type.BOOLEAN, false, "Whether the reading stopped."),

@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core.views;
 
 import static org.fuin.porelo.planner.core.views.Rows.column;
+import static org.fuin.porelo.planner.core.views.Rows.reference;
 
 import java.util.List;
 import org.fuin.porelo.planner.core.query.Column;
@@ -15,12 +16,9 @@ final class BlockerRows {
 
     private static final List<Column> COLUMNS =
             List.of(
-                    column("issue", Type.STRING, false, "The issue that waits."),
-                    column(
-                            "blocker",
-                            Type.STRING,
-                            false,
-                            "The blocker's id, or the words of an outside wait."),
+                    reference("issue", false, "The issue that waits."),
+                    reference(
+                            "blocker", false, "The blocker's id, or the words of an outside wait."),
                     column(
                             "blockerState",
                             Type.STRING,

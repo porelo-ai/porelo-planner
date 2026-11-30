@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core.views;
 
 import static org.fuin.porelo.planner.core.views.Rows.column;
+import static org.fuin.porelo.planner.core.views.Rows.reference;
 
 import java.util.List;
 import org.fuin.porelo.planner.core.query.Column;
@@ -15,7 +16,7 @@ final class IssueRows {
 
     private static final List<Column> COLUMNS =
             List.of(
-                    column("id", Type.STRING, false, "The issue's id."),
+                    reference("id", false, "The issue's id."),
                     column("repository", Type.STRING, false, "The repository the issue stands in."),
                     column("title", Type.STRING, false, "The issue's title."),
                     column("state", Type.STRING, false, "The workflow state."),
@@ -26,10 +27,9 @@ final class IssueRows {
                             "When the issue entered its state; null when its store cannot tell."),
                     column("size", Type.STRING, true, "XS, S, M, L or XL; null when not sized."),
                     column("priority", Type.STRING, true, "The issue's priority."),
-                    column("parent", Type.STRING, true, "The parent issue's id."),
-                    column(
+                    reference("parent", true, "The parent issue's id."),
+                    reference(
                             "story",
-                            Type.STRING,
                             true,
                             "The story that holds the issue, also through a parent."),
                     column("storyState", Type.STRING, true, "The state of that story."),
@@ -42,7 +42,7 @@ final class IssueRows {
                             Type.DECIMAL,
                             true,
                             "The minutes left to build; null when none is known."),
-                    column("openBlocker", Type.STRING, true, "The first blocker that is not done."),
+                    reference("openBlocker", true, "The first blocker that is not done."),
                     column(
                             "behindStory",
                             Type.BOOLEAN,
