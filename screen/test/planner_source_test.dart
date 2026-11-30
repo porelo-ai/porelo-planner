@@ -647,6 +647,20 @@ void main() {
     expect((await _refusal(source.refreshProject('../demo'))).name, 'InvalidName', reason: 'checked before it is sent');
   });
 
+  // Harm: a Read anew the planner never got is taken as read, or one sent to another path reads nothing anew.
+  test('a read anew posts to the item and answers the revision after it', () async {
+    final (planner, source) = await _started();
+    planner.routes['POST /projects/demo/items/ST1/refresh'] = () => _Reply(200, {'revision': 'r2'});
+    expect(await source.refreshItem('demo', 'ST1'), 'r2', reason: 'the revision after the read');
+    expect(planner.targets.last, 'POST /projects/demo/items/ST1/refresh', reason: 'the contract names this call');
+    planner.routes['POST /projects/demo/items/I1/refresh'] = () =>
+        _Reply.problem('NotOffered', {}, 'This store is read whole.', 501);
+    expect((await _refusal(source.refreshItem('demo', 'I1'))).name, 'NotOffered', reason: 'a refusal keeps its name');
+    final calls = planner.calls.length;
+    expect((await _refusal(source.refreshItem('demo', '../I1'))).name, 'InvalidName', reason: 'checked before sent');
+    expect(planner.calls, hasLength(calls), reason: 'nothing reached the planner');
+  });
+
   // Harm: Reload planning, the one way out of a changed project, is refused for the change it should recover from.
   test('a refresh after the project repository changed tells the planner the new one and fetches it', () async {
     var repository = const PlannerProject('https://example.org/first.git');
@@ -1151,6 +1165,22 @@ void main() {
       expect(planner.calls, hasLength(calls), reason: 'nothing reached the planner');
     },
   );
+
+  // Harm: an issue's priority sent with another method, path or body than the planner reads is never saved.
+  test('an issue priority puts exactly its members on the issue\'s fields and reads the revision', () async {
+    final (planner, source) = await _started();
+    planner.routes['PUT /projects/demo/issues/I1/fields'] = () => _Reply(200, {'revision': 'r2'});
+    expect(await source.setIssuePriority('demo', 'I1', 'Highest', _seen), 'r2', reason: 'the revision after the save');
+    expect(planner.targets.last, 'PUT /projects/demo/issues/I1/fields');
+    expect(jsonDecode(planner.calls.last.body), {'priority': 'Highest', 'seen': _seen}, reason: 'only its members');
+    final calls = planner.calls.length;
+    expect(
+      (await _refusal(source.setIssuePriority('demo', 'I1', 'Urgent', _seen))).name,
+      'PriorityNotAllowed',
+      reason: 'a sixth priority is never sent',
+    );
+    expect(planner.calls, hasLength(calls), reason: 'nothing reached the planner');
+  });
 
   // Harm: a priority sent with another method, path or body than the planner reads is never saved, and one answered
   // without a revision is taken as saved.

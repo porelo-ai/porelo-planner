@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../client.dart';
 import '../models.dart';
 import '../planning_board.dart';
 import 'planning_correction.dart';
@@ -138,12 +139,49 @@ class PlanningNoStoryCard extends StatelessWidget {
         child: const Text('Hang into a story…'),
       ),
       PopupMenuItem(value: ('move', board.snapshot!.revision, board.generation), child: const Text('Move to…')),
+      PopupMenuItem(
+        key: Key('planning-read-anew ${issue.id}'),
+        value: ('read', board.snapshot!.revision, board.generation),
+        enabled: board.readAnewUnavailable(issue.id) == null,
+        child: const Text('Read anew'),
+      ),
+      PopupMenuItem(
+        key: Key('planning-issue-priority ${issue.id}'),
+        value: ('priority', board.snapshot!.revision, board.generation),
+        enabled: planningPriorities.any((priority) => board.issuePriorityUnavailable(issue, priority) == null),
+        child: const Text('Priority…'),
+      ),
     ],
     onSelected: (choice) => unawaited(_choose(context, issue, choice.$1, choice.$2, choice.$3)),
   );
 
   Future<void> _choose(BuildContext context, PlanIssue issue, String action, String revision, int generation) async {
     if (board.disposed || board.generation != generation) return;
+    if (action == 'read') {
+      await board.readAnew(issue.id);
+      return;
+    }
+    if (action == 'priority') {
+      final chosen = await showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: Text(planningShown('Priority of ${issue.id}', multiline: false)),
+          children: [
+            for (final priority in planningPriorities)
+              SimpleDialogOption(
+                key: Key('planning-issue-priority-to ${issue.id} $priority'),
+                onPressed: board.issuePriorityUnavailable(issue, priority) == null
+                    ? () => Navigator.pop(context, priority)
+                    : null,
+                child: Text(priority),
+              ),
+          ],
+        ),
+      );
+      if (chosen == null || board.disposed || board.generation != generation) return;
+      await board.setIssuePriority(issue, chosen);
+      return;
+    }
     if (action == 'hang') {
       final story = await showDialog<String>(
         context: context,

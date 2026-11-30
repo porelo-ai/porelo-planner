@@ -154,7 +154,21 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           Text(planningValue(story.title), style: Theme.of(context).textTheme.headlineSmall),
-          PlanningWebLink(link: story.link, label: 'Open story', openLink: openLink),
+          Wrap(
+            spacing: Space.small,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              PlanningWebLink(link: story.link, label: 'Open story', openLink: openLink),
+              TextButton.icon(
+                key: Key('planning-story-read-anew ${story.id}'),
+                onPressed: detail.board.readAnewUnavailable(story.id) == null
+                    ? () => unawaited(detail.board.readAnew(story.id))
+                    : null,
+                icon: const Icon(Icons.refresh, size: PlanningStyle.rowIcon),
+                label: Text(detail.board.readingAnew(story.id) ? 'Reading anew…' : 'Read anew'),
+              ),
+            ],
+          ),
           _head(context, story),
           if (detail.story != null) _description(context, story),
         ],

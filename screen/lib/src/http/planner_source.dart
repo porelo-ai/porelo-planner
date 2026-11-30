@@ -951,6 +951,20 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
   }
 
   @override
+  Future<String> setIssuePriority(String project, String issue, String priority, Map<String, String> seen) async {
+    if (!planningPriorities.contains(priority)) {
+      throw PlanningRefusal('PriorityNotAllowed', {'issue': issue}, 'the priority is none of $planningPriorities');
+    }
+    final answer = await _write(
+      project,
+      ['issues', _checked('issue', issue, _issueId), 'fields'],
+      {'priority': priority, 'seen': _seen(seen)},
+      method: 'PUT',
+    );
+    return answer['revision'] as String;
+  }
+
+  @override
   Future<String> setLabels(
     String project,
     String item,
@@ -1091,6 +1105,25 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
       throw const PlanningRefusal('BadAnswer', {}, 'the planner\'s answer is not a JSON object with a revision');
     }
     return revision as String?;
+  }
+
+  @override
+  Future<String> refreshItem(String project, String item) async {
+    // A read anew changes no state, so it follows a changed repository as a read does, as refreshProject does.
+    final given = await _told(project);
+    final uri = _uri(project, ['items', _checked('item', item, _itemId), 'refresh']);
+    Map<String, dynamic> answer;
+    // It may read the whole project first, when no board is held yet or the project's files changed: it waits as
+    // long as a write does.
+    try {
+      answer = await _call('POST', uri, null, wait: writeTimeout);
+    } on PlanningRefusal catch (refusal) {
+      if (refusal.name != 'NoSuchProject') rethrow;
+      await _retell(project, given);
+      answer = await _call('POST', uri, null, wait: writeTimeout);
+    }
+    await _stillBound(project, given);
+    return answer['revision'] as String;
   }
 
   @override

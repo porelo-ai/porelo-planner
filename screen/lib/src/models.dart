@@ -608,6 +608,7 @@ class PlanIssue {
       subAgents = source.subAgents,
       warnings = source.warnings,
       labels = source.labels,
+      priority = source.priority,
       // A moved issue's minutes are the planner's to say again, on the board read after the save.
       minutesLeft = state == source.state ? source.minutesLeft : null;
 
@@ -639,6 +640,7 @@ class PlanIssue {
       subAgents = map['subAgents'] is List ? _planList(map['subAgents'], PlanWorker.from) : null,
       warnings = PlanWarning.read(map['warnings']),
       labels = _planStrings(map['labels']),
+      priority = map['priority'] is String && (map['priority'] as String).isNotEmpty ? map['priority'] as String : null,
       minutesLeft = _planMinutes(map['minutesLeft']);
 
   /// The issue's identifier.
@@ -704,6 +706,9 @@ class PlanIssue {
   /// Its labels on the tracker, the topic labels and any of the person's own, in the planner's order; none when the
   /// planner named none.
   final List<String> labels;
+
+  /// Its reported priority; null when the planner named none.
+  final String? priority;
 
   /// For an issue left to build, the minutes expected of it less those its work took so far; null when not left to
   /// build, when nothing gives an expectation, or when the planner did not say.

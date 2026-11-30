@@ -323,6 +323,48 @@ class FakePlanningSource implements PlanningSource {
     return next;
   }
 
+  /// Every issue priority asked of it: the project, issue, priority and the revision it was asked at.
+  final List<(String, String, String, String)> issuePriorities = [];
+
+  /// A refusal of the next issue priority, set by a test.
+  Object? issuePriorityFailure;
+
+  @override
+  Future<String> setIssuePriority(String project, String issue, String priority, Map<String, String> seen) async {
+    issuePriorities.add((project, issue, priority, board['revision'] as String));
+    if (issuePriorityFailure case final failure?) throw failure;
+    mockCheckSeen(board, seen, [issue]);
+    final next = 'r${saves.length + added.length + priorities.length + issuePriorities.length + 1}';
+    replace({
+      ...board,
+      'revision': next,
+      'stories': [
+        for (final record in (board['stories'] as List).cast<Map<String, dynamic>>())
+          {
+            ...record,
+            'issues': [
+              for (final each in (record['issues'] as List? ?? const []).cast<Map<String, dynamic>>())
+                each['id'] == issue ? {...each, 'priority': priority} : each,
+            ],
+          },
+      ],
+    });
+    return next;
+  }
+
+  /// Every item asked to be read anew: the project and the item.
+  final List<(String, String)> itemRefreshes = [];
+
+  /// A refusal of the next read anew, set by a test.
+  Object? itemRefreshFailure;
+
+  @override
+  Future<String> refreshItem(String project, String item) async {
+    itemRefreshes.add((project, item));
+    if (itemRefreshFailure case final failure?) throw failure;
+    return board['revision'] as String;
+  }
+
   /// Every labels change asked of it: the project, item, whether it is a story, and the labels.
   final List<(String, String, bool, List<String>)> labelChanges = [];
 

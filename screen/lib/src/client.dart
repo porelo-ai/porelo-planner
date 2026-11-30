@@ -281,6 +281,11 @@ abstract interface class PlanningSource {
   /// or null for a tracked project that holds no board yet, whose read goes on and whose board comes on the watch.
   Future<String?> refreshProject(String project);
 
+  /// Has the planner read one story with its issues, or one issue, anew from the tracker, so a change made there by
+  /// hand shows without a read of the whole project; answers the board's revision after it. The board itself comes on
+  /// the watch. A store the planner reads only whole refuses it (NotOffered).
+  Future<String> refreshItem(String project, String item);
+
   /// Answers what [moves] would do against the board as the planner holds it, the items they change with their
   /// versions and what they can do harm by, writing nothing.
   Future<PlanningMovePreview> previewMoves(String project, List<PlanningMove> moves);
@@ -329,6 +334,10 @@ abstract interface class PlanningSource {
   /// Sets [story]'s priority, one of [planningPriorities], against the versions [seen]; saved as a move is, it
   /// answers the board's revision after the save, the same one when the story had that priority already.
   Future<String> setPriority(String project, String story, String priority, Map<String, String> seen);
+
+  /// Sets [issue]'s priority, one of [planningPriorities], checked against the versions [seen]; a priority above its
+  /// story's raises the story in the same save. Answers the board's revision.
+  Future<String> setIssuePriority(String project, String issue, String priority, Map<String, String> seen);
 
   /// Sets the topic labels [item], a story when [story] holds and an issue otherwise, carries after the save, each of
   /// [planningTopicLabels], against the versions [seen]; a label of the person's own on it stays. It answers the

@@ -1306,6 +1306,137 @@ class PlanningBoard extends ChangeNotifier {
     }
   }
 
+  /// The items being read anew from the tracker, by id.
+  final Set<String> _readingAnew = {};
+
+  /// Whether [id] is being read anew now.
+  bool readingAnew(String id) => _readingAnew.contains(id);
+
+  /// Why [id] cannot be read anew now, or null when it can. A read anew holds no move and no save: the board read
+  /// after it comes on the watch, as any other.
+  String? readAnewUnavailable(String id) =>
+      unavailableActions['RefreshItem'] ??
+      (_disposed || !live
+          ? 'the planning board is not live'
+          : id.isEmpty
+          ? 'the item has no id'
+          : _readingAnew.contains(id)
+          ? 'it is being read anew'
+          : null);
+
+  /// Has the planner read the story or issue [id] anew from the tracker, so a change made there by hand shows without
+  /// a read of the whole project. Answers whether the planner read it; a refusal's words stand in [actionProblem], and
+  /// a store that reads only whole takes the action off this board.
+  Future<bool> readAnew(String id) async {
+    if (readAnewUnavailable(id) case final reason?) {
+      actionProblem = 'Not read anew: $reason.';
+      _changed();
+      return false;
+    }
+    final source = backend;
+    final name = project;
+    _readingAnew.add(id);
+    _changed();
+    try {
+      await source.refreshItem(name, id);
+      return true;
+    } catch (error) {
+      if (_sameBoard(source, name)) {
+        reportActionProblem(error);
+        if (planningUnsupported(error) || planningRefused(error, 'NotYetBuilt')) {
+          unavailableActions['RefreshItem'] = planningFailureWords(error);
+        }
+      }
+      return false;
+    } finally {
+      _readingAnew.remove(id);
+      if (!_disposed) _changed();
+    }
+  }
+
+  /// Why [issue]'s priority cannot be set to [choice] now, or null when it can: as a story's, and its own priority.
+  String? issuePriorityUnavailable(PlanIssue issue, String choice) =>
+      unavailableActions['SetIssueFields'] ??
+      (_disposed || !live
+          ? 'the planning board is not live'
+          : snapshot == null || snapshot!.revision.trim().isEmpty
+          ? 'the planning revision was not reported'
+          : actionBusy || saving
+          ? 'waiting for the planner'
+          : seenOf([issue.id]).isEmpty
+          ? 'the issue is not on the board'
+          : heldBy(issue.warnings) ??
+                ((_issuePriorities[issue.id]?.priority ?? issue.priority) == choice
+                    ? 'it is the issue\'s priority'
+                    : null));
+
+  /// Issue priorities chosen and not yet carried by the board, by issue.
+  Map<String, String> get pendingIssuePriorities => {
+    for (final entry in _issuePriorities.entries) entry.key: entry.value.priority,
+  };
+
+  final Map<String, _PendingPriority> _issuePriorities = {};
+
+  /// Sets [issue]'s priority, one of [planningPriorities], against the version the board shows; a priority above its
+  /// story's raises the story in the same save, as the planner answers. Answers whether the planner took it; a
+  /// refusal's words stand in [actionProblem].
+  Future<bool> setIssuePriority(PlanIssue issue, String priority) async {
+    if (issuePriorityUnavailable(issue, priority) case final reason?) {
+      actionProblem = 'No priority: $reason.';
+      _changed();
+      return false;
+    }
+    _beginAction();
+    final source = backend;
+    final name = project;
+    final revision = snapshot!.revision;
+    final pending = _PendingPriority(priority, revision);
+    _issuePriorities[issue.id] = pending;
+    actionBusy = true;
+    _changed();
+    try {
+      final saved = await _saveChoice(
+        id: issue.id,
+        seen: issue.priority,
+        revision: revision,
+        source: source,
+        name: name,
+        valueOn: (board) => switch ([
+          ...board.stories.expand((story) => story.issues),
+          ...noStory,
+        ].where((each) => each.id == issue.id).firstOrNull) {
+          final found? => (value: found.priority),
+          null => null,
+        },
+        save: (seen) async {
+          pending.revision = snapshot?.revision ?? revision;
+          await source.setIssuePriority(name, issue.id, priority, seen);
+        },
+      );
+      if (_sameBoard(source, name) && identical(_issuePriorities[issue.id], pending)) {
+        if (!saved) {
+          _issuePriorities.remove(issue.id);
+        } else {
+          // Pending until a board carries it, so the same choice is not offered again meanwhile.
+          pending.answered = true;
+          if (snapshot case final current?) _reconcilePriorities(current);
+        }
+      }
+      return saved;
+    } catch (error) {
+      if (_sameBoard(source, name)) {
+        if (identical(_issuePriorities[issue.id], pending)) _issuePriorities.remove(issue.id);
+        reportActionProblem(error);
+        if (planningUnsupported(error) || planningRefused(error, 'NotYetBuilt')) {
+          unavailableActions['SetIssueFields'] = planningFailureWords(error);
+        }
+      }
+      return false;
+    } finally {
+      if (_sameBoard(source, name)) _endAction();
+    }
+  }
+
   /// The saves the planner keeps for the person on this board, as the last whole board named them; empty when none.
   List<PlanHeldSave> get heldSaves => snapshot?.heldSaves ?? const [];
 
@@ -1361,6 +1492,13 @@ class PlanningBoard extends ChangeNotifier {
     if (!reply.complete || reply.revision.isEmpty) return;
     _priorities.removeWhere((story, pending) {
       final reported = reply.stories.where((candidate) => candidate.id == story).firstOrNull;
+      return reported == null ||
+          reported.priority == pending.priority ||
+          pending.answered && reply.revision != pending.revision;
+    });
+    final issues = [...reply.stories.expand((story) => story.issues), if (_noStory case final list?) ...list.issues];
+    _issuePriorities.removeWhere((id, pending) {
+      final reported = issues.where((candidate) => candidate.id == id).firstOrNull;
       return reported == null ||
           reported.priority == pending.priority ||
           pending.answered && reply.revision != pending.revision;

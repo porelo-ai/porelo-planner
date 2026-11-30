@@ -156,6 +156,17 @@ class MockPlanningSource implements PlanningSource {
     return current['revision'] as String? ?? '';
   }
 
+  /// The items asked to be read anew, each with its project, in order.
+  final List<(String, String)> itemRefreshes = [];
+
+  /// Reads nothing anew, since the mock holds the board itself; answers the board's revision.
+  @override
+  Future<String> refreshItem(String project, String item) async {
+    final current = board(project);
+    itemRefreshes.add((project, item));
+    return current['revision'] as String? ?? '';
+  }
+
   /// The ideas offered a discussion, each with its project, in order.
   final List<(String, String)> ideas = [];
 
@@ -339,6 +350,53 @@ class MockPlanningSource implements PlanningSource {
         for (final record in stories)
           if (identical(record, found)) {...record, 'priority': priority} else record,
       ],
+    });
+    return next;
+  }
+
+  /// Issue priorities asked of it, each with its project, issue, priority and versions seen.
+  final List<Map<String, dynamic>> issuePriorityCalls = [];
+
+  /// Sets an issue's priority as the planner does, raising its story when the issue's is higher, and shows the board
+  /// at a new revision; the same priority answers the revision it was asked at.
+  @override
+  Future<String> setIssuePriority(String project, String issue, String priority, Map<String, String> seen) async {
+    issuePriorityCalls.add({'project': project, 'issue': issue, 'priority': priority, 'seen': seen});
+    if (moveGate case final gate?) await gate.future;
+    final current = board(project);
+    mockCheckSeen(current, seen, [issue]);
+    if (!planningPriorities.contains(priority)) throw mockRefusal('PriorityNotAllowed', {'issue': issue});
+    if (moveFailure case final failure?) throw failure;
+    final stories = (current['stories'] as List).cast<Map<String, dynamic>>();
+    final loose = (current['issues'] as List? ?? const []).cast<Map<String, dynamic>>();
+    final story = stories
+        .where((record) => (record['issues'] as List? ?? const []).any((each) => (each as Map)['id'] == issue))
+        .firstOrNull;
+    final issues = story == null ? loose : (story['issues'] as List).cast<Map<String, dynamic>>();
+    final found = issues.where((record) => record['id'] == issue).firstOrNull;
+    if (found == null) throw mockRefusal('NoSuchIssue', {'issue': issue});
+    if (found['priority'] == priority) return current['revision'] as String;
+    // As the planner: a priority above its story's raises the story in the same save.
+    final raised =
+        story != null &&
+        (story['priority'] is! String ||
+            planningPriorities.indexOf(priority) < planningPriorities.indexOf(story['priority'] as String));
+    List<Map<String, dynamic>> withPriority(List<Map<String, dynamic>> list) => [
+      for (final each in list)
+        if (identical(each, found)) {...each, 'priority': priority} else each,
+    ];
+    final next = '${current['revision']}:issue-priority';
+    push(project, {
+      ...current,
+      'revision': next,
+      'stories': [
+        for (final record in stories)
+          if (identical(record, story))
+            {...record, if (raised) 'priority': priority, 'issues': withPriority(issues)}
+          else
+            record,
+      ],
+      if (story == null) 'issues': withPriority(loose),
     });
     return next;
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../client.dart';
 import '../hooks.dart';
 import '../models.dart';
 import '../planning_board.dart';
@@ -111,6 +112,31 @@ PlanningAction setPriorityAction(PlanningBoard board, PlanStory story, String pr
       ((board.pendingPriorities[story.id] ?? story.priority) == priority ? 'it is the story\'s priority' : null),
   run: () => unawaited(board.setPriority(story.id, priority)),
 );
+
+/// Has the planner read a story with its issues, or one issue, anew from the tracker, so a change made there by hand
+/// shows without a read of the whole project.
+PlanningAction readAnewAction(PlanningBoard board, String id) => PlanningAction(
+  id: 'planning-read-anew $id',
+  label: 'Read anew',
+  unavailable: board.readAnewUnavailable(id),
+  run: () => unawaited(board.readAnew(id)),
+);
+
+/// Sets an issue's priority at once; a priority above its story's raises the story, as the planner answers. The
+/// issue's current priority is listed but cannot be chosen.
+PlanningAction setIssuePriorityAction(PlanningBoard board, PlanIssue issue, String priority) => PlanningAction(
+  id: 'planning-issue-priority ${issue.id} $priority',
+  label: 'Priority $priority',
+  group: 'Priority',
+  unavailable: board.issuePriorityUnavailable(issue, priority),
+  run: () => unawaited(board.setIssuePriority(issue, priority)),
+);
+
+/// What an issue's row offers: Read anew, and its priority.
+List<PlanningAction> issueRowActions(PlanningBoard board, PlanIssue issue) => [
+  readAnewAction(board, issue.id),
+  for (final priority in planningPriorities) setIssuePriorityAction(board, issue, priority),
+];
 
 /// Every story, issue and move, so each is reachable without a pointer gesture.
 List<PlanningAction> planningActions(PlanningBoards boards, PlanningHost host) => [
