@@ -335,14 +335,19 @@ public class WorkService {
     public StageResultReply handStageResult(
             final String project, final String task, final WorkRequests.ResultHandIn handIn) {
         try {
-            final Projects.Given given = projects.given(project);
-            // The result's texts are judged before the offer records any outcome, so a result
-            // refused here may be sent again, repaired or confirmed.
-            BoardTextChecks.judge(
-                    BoardTextChecks.result(given.store().board(), handIn.handIn().result()),
-                    handIn.confirm());
-            final WorkRun work = given.work();
-            final HandedResults.Answer answer = work.result(task, handIn.offer(), handIn.handIn());
+            final WorkRun work = projects.given(project).work();
+            // The result's texts are judged under the record's lock against the board read there,
+            // once the offer is known to take this result and before it records any outcome, so a
+            // result refused for its texts may be sent again, repaired or confirmed.
+            final HandedResults.Answer answer =
+                    work.result(
+                            task,
+                            handIn.offer(),
+                            handIn.handIn(),
+                            board ->
+                                    BoardTextChecks.judge(
+                                            BoardTextChecks.result(board, handIn.handIn().result()),
+                                            handIn.confirm()));
             LOG.info(
                     "Task {} of project {} handed in its result: {}",
                     LogText.of(task),

@@ -347,6 +347,25 @@ class StageResultHttpTest {
     }
 
     @Test
+    void aHandInOnAnUnknownOfferIsRefusedAsSuchWhateverItsPlanAdds() throws Exception {
+        // Harm: a task told its line is dated repairs and sends again a result for work it was
+        // never given, instead of learning that the offer is unknown.
+        started();
+
+        final JsonNode refused =
+                call(
+                        "/tasks/analyze/result",
+                        planHandIn(
+                                "0b1d6f0e-6c43-4e8e-9a51-6f5cbb5b3a11", "Checked on 2026-11-27."),
+                        404);
+
+        assertThat(refused.path("title").asString())
+                .as("the unknown offer refused before its texts are judged")
+                .isEqualTo("TaskNotAnswered");
+        assertThat(store.results).as("nothing is saved").isEmpty();
+    }
+
+    @Test
     void aResultNamingWhoAskedIsRefusedUntilConfirmedAndThenSaved() throws Exception {
         // Harm: a stage writes who asked into the board without the caller seeing the warning.
         final String offer = started();

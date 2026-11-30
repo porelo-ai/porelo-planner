@@ -778,6 +778,91 @@ class HandedResultsTest {
     }
 
     @Test
+    void aResultsTextsAreJudgedOnTheBoardReadUnderTheLockAndThatBoardIsKept() {
+        // Harm: a text written between a read before the lock and the result's save makes a line
+        // the result adds count as unchanged, so a dated line or one naming who asked slips in.
+        final Stage f = new Stage();
+        final WorkRun.Offered offer = f.started();
+        final String earlier = f.store.board().issue("AA1").orElseThrow().text();
+        final String written = "**What must be true.** It works.\n\n## Plan\n\nWritten meanwhile.";
+        f.record.onLock = () -> f.store.change("AA1", i -> withText(i, written));
+        final List<Board> judged = new ArrayList<>();
+        final List<Boolean> held = new ArrayList<>();
+
+        final HandedResults.Answer answer =
+                f.run.result(
+                        "task",
+                        offer.offer(),
+                        valid(),
+                        board -> {
+                            judged.add(board);
+                            held.add(f.record.held);
+                        });
+
+        assertThat(held).as("the judge runs once, under the record's lock").containsExactly(true);
+        assertThat(judged.getFirst().issue("AA1").orElseThrow().text())
+                .as("the judge sees the text written right before the lock")
+                .isEqualTo(written)
+                .isNotEqualTo(earlier);
+        assertThat(answer.outcome())
+                .as("the judged result is saved")
+                .isEqualTo(HandedResults.SAVED);
+    }
+
+    @Test
+    void aResultsJudgeThatRefusesRecordsNothingAndAnUnknownOfferIsNeverJudged() {
+        // Harm: a result refused for its texts cannot be sent again repaired, or an unknown offer
+        // answers a text refusal instead of saying it is unknown.
+        final Stage f = new Stage();
+        final WorkRun.Offered offer = f.started();
+        final WorkRun.Snapshot record = f.record.value;
+        final List<String> judged = new ArrayList<>();
+        final java.util.function.Consumer<Board> refusing =
+                board -> {
+                    judged.add(board.revision().value());
+                    throw new IllegalStateException("the texts are refused");
+                };
+
+        final WorkRefusal unknown =
+                catchThrowableOfType(
+                        WorkRefusal.class,
+                        () ->
+                                f.run.result(
+                                        "task",
+                                        "0b1d6f0e-6c43-4e8e-9a51-6f5cbb5b3a11",
+                                        valid(),
+                                        refusing));
+        assertThat(unknown.name()).as("the unknown offer's refusal").isEqualTo("TaskNotAnswered");
+        assertThat(judged).as("an unknown offer's texts are not judged").isEmpty();
+
+        assertThatThrownBy(() -> f.run.result("task", offer.offer(), valid(), refusing))
+                .as("the judge's refusal reaches the caller as it was thrown")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("the texts are refused");
+        assertThat(judged).as("the started offer's texts are judged once").hasSize(1);
+        assertThat(f.record.value).as("nothing is recorded").isEqualTo(record);
+        assertThat(f.store.results).as("nothing is saved").isEmpty();
+        assertThat(f.handIn(offer, valid()).outcome())
+                .as("the same offer takes the result sent again")
+                .isEqualTo(HandedResults.SAVED);
+    }
+
+    private static Issue withText(final Issue issue, final String text) {
+        return new Issue(
+                issue.id(),
+                issue.repository(),
+                issue.title(),
+                issue.state(),
+                issue.size(),
+                issue.blockedBy(),
+                issue.parent(),
+                issue.link(),
+                text,
+                issue.worker(),
+                issue.risk());
+    }
+
+    @Test
     void aReadersOrAPushingTasksOfferTakesNoResult() {
         // Prevents a reading or a build moving its issue by a result it was never asked for.
         final WorkRunTest.Fixture f = new WorkRunTest.Fixture();

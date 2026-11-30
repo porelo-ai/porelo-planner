@@ -4579,6 +4579,31 @@ public final class WorkRun implements RefusedEventResave {
      */
     public HandedResults.Answer result(
             final String task, final String offer, final HandedResults.HandIn handIn) {
+        return result(task, offer, handIn, board -> {});
+    }
+
+    /**
+     * As {@link #result(String, String, HandedResults.HandIn)}, with the result's texts judged
+     * under the record's lock: the refusals come in this order - a malformed task name, an unknown,
+     * void or foreign offer, an offer in flight, taking no result or not at work, then whatever
+     * {@code judge} throws, then the result's own faults. A refusal the judge throws records
+     * nothing, so the result may be sent again, repaired or confirmed.
+     *
+     * @param task the task's name, as the offer was bound to it when it started
+     * @param offer the offer
+     * @param handIn the hand-in
+     * @param judge judges the result's texts against the board read under the lock, the same board
+     *     the result is then checked against, and throws to refuse them
+     * @return the outcome, saved or missing
+     * @throws WorkRefusal {@code InvalidSettings} for a malformed task name, {@code
+     *     TaskNotAnswered} for an unknown, void or foreign offer, {@code ResultRefused} for an
+     *     offer that takes no result now or a result that is refused
+     */
+    public HandedResults.Answer result(
+            final String task,
+            final String offer,
+            final HandedResults.HandIn handIn,
+            final Consumer<Board> judge) {
         if (!Ids.isTask(task)) {
             throw WorkRefusal.invalidSettings();
         }
@@ -4642,6 +4667,11 @@ public final class WorkRun implements RefusedEventResave {
                                 throw HandedResults.refused(
                                         "offer: The offer's task is not at work.");
                             }
+                            // The texts are judged against the board as it stands under the lock,
+                            // so no write between a read and this one makes a line count as
+                            // unchanged, and only once the offer is known to take this result.
+                            final Board board = store.board();
+                            judge.accept(board);
                             final List<String> faults =
                                     HandedResults.check(kind, binding.issues(), handIn);
                             if (!faults.isEmpty()) {
@@ -4671,12 +4701,9 @@ public final class WorkRun implements RefusedEventResave {
                                                 missing));
                                 final HandedResults.Answer missed =
                                         new HandedResults.Answer(
-                                                HandedResults.MISSING,
-                                                store.board(),
-                                                binding.issues());
+                                                HandedResults.MISSING, board, binding.issues());
                                 return () -> missed;
                             }
-                            final Board board = store.board();
                             final String unowned = unowned(board, binding);
                             if (unowned != null) {
                                 final List<String> said = List.of("issues: " + unowned);
