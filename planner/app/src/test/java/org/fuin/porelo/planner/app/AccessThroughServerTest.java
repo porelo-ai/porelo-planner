@@ -8,10 +8,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import org.apache.catalina.Context;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.tomcat.TomcatWebServer;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -29,6 +33,24 @@ class AccessThroughServerTest {
     @AfterAll
     static void deleteRuntimeDirectory() throws IOException {
         RuntimeDirectories.delete(RUNTIME);
+    }
+
+    /** Keeps server leftovers inside the build directory, where clean removes them. */
+    @Test
+    void theEmbeddedServerKeepsItsBaseAndDocumentRootUnderTarget(
+            @Autowired final ServletWebServerApplicationContext application) throws IOException {
+        // Harm: repeated test runs fill the system's temporary directory with server leftovers.
+        final Path target = Path.of("target").toRealPath();
+        final TomcatWebServer server = (TomcatWebServer) application.getWebServer();
+        final Path base = server.getTomcat().getServer().getCatalinaBase().toPath().toRealPath();
+        assertThat(base.startsWith(target))
+                .as("Tomcat's base directory %s lies under %s", base, target)
+                .isTrue();
+        final Context context = (Context) server.getTomcat().getHost().findChild("");
+        final Path docbase = Path.of(context.getDocBase()).toRealPath();
+        assertThat(docbase.startsWith(target))
+                .as("Tomcat's document base %s lies under %s", docbase, target)
+                .isTrue();
     }
 
     @Test
