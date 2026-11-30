@@ -1,0 +1,2 @@
+title: A move made while another is being saved is asked about at once and saved in its turn without a second question, unless its save would warn of something not confirmed.
+type: changed

@@ -31,8 +31,8 @@ class _Source extends FakePlanningSource {
   /// The moves whose preview the planner refuses as not allowed, by id.
   final Set<String> notAllowed = {};
 
-  /// The moves whose preview finds the board moved on unseen to r9 first, their item changed as another person's change
-  /// would, by id.
+  /// The moves whose own preview, of the move alone, finds the board moved on unseen to r9 first, their item changed as
+  /// another person's change would, by id.
   final Set<String> movesOnAtPreviewOf = {};
 
   /// The refusal each move's save answers with, by id; the preview takes it.
@@ -43,8 +43,9 @@ class _Source extends FakePlanningSource {
     if (moves.any((move) => notAllowed.contains(move.id))) {
       return Future.error(PlanningRefusal('MoveNotAllowed', {}, '${moves.first.id} may not go there.'));
     }
-    for (final move in moves) {
-      if (movesOnAtPreviewOf.remove(move.id)) board = _changedElsewhere(board, move.id);
+    // At the move's own preview in its turn, not at a preview of the queue that asks about it early.
+    if (moves.length == 1 && movesOnAtPreviewOf.remove(moves.single.id)) {
+      board = _changedElsewhere(board, moves.single.id);
     }
     return super.previewMoves(project, moves);
   }

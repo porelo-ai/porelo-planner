@@ -97,6 +97,9 @@ class _Backend extends Fake implements PlanningSource {
   List<Map<String, dynamic>> warnings = const [];
   Object? previewFailure;
 
+  /// The warnings of a preview by the moves it holds, in place of [warnings] when set.
+  List<Map<String, dynamic>> Function(List<PlanningMove>)? warningsOf;
+
   /// Targets the next previews name beside the moved items, as a planner holding more than the board shows does.
   Map<String, String> moreTargets = const {};
 
@@ -114,7 +117,7 @@ class _Backend extends Fake implements PlanningSource {
       ],
       'digest': FakePlanningSource.digestAt(data['revision']),
       'issues': <Object>[],
-      'warnings': warnings,
+      'warnings': warningsOf?.call(moves) ?? warnings,
     });
   }
 
@@ -274,14 +277,16 @@ void main() {
     await slow.move('S2', 'Finished');
     await pumpEventQueue();
 
-    expect(source.previews, hasLength(1), reason: 'the second move waits for the late save');
+    // It is previewed at once, to be asked about while it waits, and saved only after the late save.
+    expect(source.written, 0, reason: 'the second move waits for the late save: nothing of it is saved');
     expect(slow.queuedMoves, ['S2'], reason: 'it was taken');
     expect(slow.displayedState(slow.stories.firstWhere((story) => story.id == 'S2')), 'Finished');
+    final previewed = source.previews.length;
 
     // Shown closed, its card is offered the reopen.
     await slow.move('S1', 'Backlog');
 
-    expect(source.previews, hasLength(1), reason: 'the card whose save may still land is not moved again');
+    expect(source.previews, hasLength(previewed), reason: 'the card whose save may still land is not moved again');
     expect(slow.moveProblem, contains('may still land'));
     expect(slow.waitsOnItsSave('S1'), isTrue);
   });
@@ -866,6 +871,136 @@ void main() {
     await pumpEventQueue();
     expect(backend.calls, hasLength(2), reason: 'the queued move was saved after it');
     expect(board.queuedMoves, isEmpty);
+  });
+
+  // Harm: a move made while another saves is asked about only once that save ends, so the person waits on a question
+  // the board could ask at once, or answers it about a board that moved on.
+  test('a move made while another saves is asked about at once, and saved in its turn without asking again', () async {
+    List<Map<String, dynamic>> alongTwo(List<PlanningMove> moves) => [
+      if (moves.any((move) => move.id == 'StoryTwo'))
+        {'kind': 'ISSUES_ALONG', 'item': 'StoryTwo', 'from': 'Ready', 'to': 'Rejected', 'issues': <Object>[]},
+    ];
+    backend.warningsOf = alongTwo;
+    backend.gate = Completer<void>();
+    final saved = board.move('StoryOne', 'Rejected');
+    await pumpEventQueue();
+    await board.move('StoryTwo', 'Rejected');
+    await pumpEventQueue();
+
+    expect(board.question?.key, 'StoryTwo', reason: 'asked while the first save is out');
+    expect(board.question?.queued, isTrue);
+    expect(board.question?.warnings.map((warning) => warning.kind), ['ISSUES_ALONG'], reason: 'its own warning');
+    expect(
+      backend.previewed.any((preview) => (preview['moves'] as List).length == 2),
+      isTrue,
+      reason: 'previewed with the move out before it',
+    );
+    await board.confirmMove();
+    expect(board.question, isNull);
+    expect(backend.calls, hasLength(1), reason: 'nothing of it is saved before the first save ends');
+
+    backend.gate!.complete();
+    await saved;
+    await pumpEventQueue();
+    expect(backend.calls, hasLength(2), reason: 'saved in its turn');
+    expect(board.question, isNull, reason: 'without a second question');
+    expect(backend.confirms.last, isTrue, reason: 'its confirmed warning goes with the save');
+    expect(board.queuedMoves, isEmpty);
+  });
+
+  // Harm: a move confirmed while it waited is saved although its save would do harm the person never saw.
+  test('a queued move confirmed at once is refused when its save would warn of something new', () async {
+    backend.warningsOf = (moves) => const [];
+    backend.gate = Completer<void>();
+    final saved = board.move('StoryOne', 'Rejected');
+    await pumpEventQueue();
+    await board.move('StoryTwo', 'Rejected');
+    await pumpEventQueue();
+    expect(board.question, isNull, reason: 'nothing to ask: it warned of nothing');
+
+    backend.warningsOf = (moves) => [
+      if (moves.any((move) => move.id == 'StoryTwo'))
+        {'kind': 'ISSUES_ALONG', 'item': 'StoryTwo', 'from': 'Ready', 'to': 'Rejected', 'issues': <Object>[]},
+    ];
+    backend.gate!.complete();
+    await saved;
+    await pumpEventQueue();
+
+    expect(backend.calls, hasLength(1), reason: 'the queued move is not saved');
+    expect(board.refusalOf('StoryTwo'), contains('ISSUES_ALONG'), reason: 'its card says why');
+    expect(board.queuedMoves, isEmpty);
+  });
+
+  // Harm: a queued move cancelled when asked is saved anyway.
+  test('a queued move cancelled when asked at once leaves the queue', () async {
+    backend.warningsOf = (moves) => [
+      if (moves.any((move) => move.id == 'StoryTwo'))
+        {'kind': 'ISSUES_ALONG', 'item': 'StoryTwo', 'from': 'Ready', 'to': 'Rejected', 'issues': <Object>[]},
+    ];
+    backend.gate = Completer<void>();
+    final saved = board.move('StoryOne', 'Rejected');
+    await pumpEventQueue();
+    await board.move('StoryTwo', 'Rejected');
+    await pumpEventQueue();
+    board.cancelMove();
+    expect(board.queuedMoves, isEmpty, reason: 'it left the queue');
+    expect(board.pending.keys, ['StoryOne'], reason: 'its card stands where it was');
+
+    backend.gate!.complete();
+    await saved;
+    await pumpEventQueue();
+    expect(backend.calls, hasLength(1), reason: 'only the first move was saved');
+  });
+
+  // Harm: planning opened anew while a queued move is asked about early unlocks the board under the save still out,
+  // so another move starts beside it.
+  test('planning opened anew during an early question drops that move and keeps the save out', () async {
+    backend.warningsOf = (moves) => [
+      if (moves.any((move) => move.id == 'StoryTwo'))
+        {'kind': 'ISSUES_ALONG', 'item': 'StoryTwo', 'from': 'Ready', 'to': 'Rejected', 'issues': <Object>[]},
+    ];
+    backend.gate = Completer<void>();
+    final saved = board.move('StoryOne', 'Rejected');
+    await pumpEventQueue();
+    await board.move('StoryTwo', 'Rejected');
+    await pumpEventQueue();
+    expect(board.question?.queued, isTrue);
+
+    unawaited(board.changeProject(backend, 'demo'));
+    await pumpEventQueue();
+    expect(board.question, isNull, reason: 'the question went');
+    expect(board.queuedMoves, isEmpty, reason: 'its move left the queue');
+    expect(board.saving, isTrue, reason: 'the first save still holds the board');
+    expect(board.moveProblem, contains('opened anew'), reason: 'said');
+
+    backend.gate!.complete();
+    await saved;
+    await pumpEventQueue();
+    expect(backend.calls, hasLength(1), reason: 'only the first move was saved');
+  });
+
+  // Harm: a card moved again while its early question stands saves the move the person replaced.
+  test('a card moved back while its early question stands drops the question and its move', () async {
+    backend.warningsOf = (moves) => [
+      if (moves.any((move) => move.id == 'StoryTwo'))
+        {'kind': 'ISSUES_ALONG', 'item': 'StoryTwo', 'from': 'Ready', 'to': 'Rejected', 'issues': <Object>[]},
+    ];
+    backend.gate = Completer<void>();
+    final saved = board.move('StoryOne', 'Rejected');
+    await pumpEventQueue();
+    await board.move('StoryTwo', 'Rejected');
+    await pumpEventQueue();
+    expect(board.question?.key, 'StoryTwo');
+
+    await board.move('StoryTwo', 'Ready');
+    await pumpEventQueue();
+    expect(board.question, isNull, reason: 'the replaced move is not asked about');
+    expect(board.queuedMoves, isEmpty, reason: 'back where it stands, nothing to save');
+
+    backend.gate!.complete();
+    await saved;
+    await pumpEventQueue();
+    expect(backend.calls, hasLength(1));
   });
 
   // Harm: completing a write after a closed window notifies a disposed model.

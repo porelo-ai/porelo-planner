@@ -138,7 +138,12 @@ class PlanningMoveQuestion {
     this.again = false,
     this.asksReason = false,
     this.corrects,
+    this.queued = false,
   }) : reason = ValueNotifier(move.reason ?? '');
+
+  /// Whether the move waits in the queue behind a save: confirmed, it stays queued and is saved in its turn without a
+  /// further question; cancelled, it leaves the queue.
+  final bool queued;
 
   /// The warning the move sets right as its correction offers, or null for a move the person made on the board.
   final PlanWarning? corrects;
@@ -372,6 +377,7 @@ class PlanningBoard extends ChangeNotifier {
   /// Answers the words said.
   String _refuseCard(String key, String words) {
     _pending.remove(key);
+    if (question case final asked? when asked.queued && asked.key == key) question = null;
     var said = words;
     final next = _queue.where((queued) => queued.key == key).lastOrNull;
     if (next != null) {
@@ -423,7 +429,7 @@ class PlanningBoard extends ChangeNotifier {
       return _drainQueue();
     }
     _dropCorrection();
-    unawaited(_startMove(next.key, next.move, snapshot!.revision, drained: true));
+    unawaited(_startMove(next.key, next.move, snapshot!.revision, drained: true, confirmed: next.confirmed));
   }
 
   /// Whether a move, a save or a reload is in progress.
@@ -1697,10 +1703,15 @@ class PlanningBoard extends ChangeNotifier {
     // A move still asked about was never confirmed, so it goes with the project it was shown for, said, and the save it
     // held ends, so the switch runs now.
     if (question case final asked?) {
-      _dropQuestion();
       _addProblem(planningShown('${asked.move.id} was not moved: planning was opened anew before it was confirmed.'));
-      _reopenQueued = false;
-      _finishOperation(drain: false);
+      if (asked.queued) {
+        // Asked early, it holds no save of its own: it leaves the queue, and the save it waited behind runs on.
+        _dropEarlyQuestion(asked);
+      } else {
+        _dropQuestion();
+        _reopenQueued = false;
+        _finishOperation(drain: false);
+      }
     }
     // Moves queued on this board are never saved against another one.
     if (!identical(backend, next) || project != name) _dropQueue();
@@ -2507,6 +2518,10 @@ class PlanningBoard extends ChangeNotifier {
     _beginAction();
     _moveTurns++;
     _cardRefusals.remove(key);
+    _earlyFailed.remove(key);
+    // The card's move asked about early is made again: the question about the move it replaces goes, and the new one
+    // is asked about in its place.
+    if (question case final asked? when asked.queued && asked.key == key) question = null;
     final inFlight = _pending[key];
     final place = _queue.indexWhere((queued) => queued.key == key);
     final waits = holdsMoves || _queue.isNotEmpty || _anyUnanswered || actionBusy || inFlight != null;
@@ -2538,6 +2553,7 @@ class PlanningBoard extends ChangeNotifier {
       ),
       source: backend,
       name: project,
+      confirmed: null,
     );
     if (place >= 0) _queue.removeAt(place);
     if (only) _pending.remove(key);
@@ -2547,11 +2563,124 @@ class PlanningBoard extends ChangeNotifier {
       if (inFlight == null || only) _pending[key] = queued.shown;
     }
     _changed();
+    unawaited(_askEarly());
   }
+
+  /// Whether a queued move is being previewed to be asked about at once.
+  bool _askingEarly = false;
+
+  /// The cards whose queued move could not be previewed early: each is asked about in its turn, and the moves behind
+  /// it are asked about at once meanwhile.
+  final Set<String> _earlyFailed = {};
+
+  /// Drops [asked], a queued move's early question: the move leaves the queue and its card stands where it was.
+  void _dropEarlyQuestion(PlanningMoveQuestion asked) {
+    question = null;
+    final at = _queue.indexWhere((queued) => queued.key == asked.key && queued.confirmed == null);
+    if (at >= 0) {
+      final queued = _queue.removeAt(at);
+      if (identical(_pending[queued.key], queued.shown)) _pending.remove(queued.key);
+    }
+    _changed();
+  }
+
+  /// A warning's identity across previews: its kind and the item it names.
+  static String _warningKey(PlanningMoveWarning warning) => '${warning.kind} ${warning.item}';
+
+  /// The move [key]'s card has out, as the planner was sent it.
+  PlanningMove _moveOf(String key, PendingPlanningMove shown) =>
+      shown.isIssue ? PlanningIssueMove(key.substring('issue '.length), shown.to) : PlanningStoryMove(key, shown.to);
+
+  /// Asks about the first queued move not asked about yet at once, while the saves before it run: it is previewed
+  /// with the moves out and queued before it, so its warnings count them, and only the warnings it adds are asked
+  /// about. A move whose own card has a save out, or whose preview cannot be had now, is asked about in its turn.
+  Future<void> _askEarly() async {
+    // Beside a story action nothing is sent: the action replaces the revision a preview would be judged on.
+    if (_disposed || _askingEarly || question != null || !takesMoves || actionBusy) return;
+    if (_queue.isEmpty) _earlyFailed.clear();
+    final at = _queue.indexWhere(
+      (queued) =>
+          queued.confirmed == null &&
+          !_earlyFailed.contains(queued.key) &&
+          identical(_pending[queued.key], queued.shown),
+    );
+    if (at < 0) return;
+    final queued = _queue[at];
+    if (!_sameBoard(queued.source, queued.name)) return;
+    final before = [
+      for (final entry in _pending.entries)
+        if (!_queuedOnly(entry.key)) _moveOf(entry.key, entry.value),
+      for (final earlier in _queue.take(at)) earlier.move,
+    ];
+    final source = backend;
+    final name = project;
+    final revision = snapshot!.revision;
+    _askingEarly = true;
+    final PlanningMovePreview preview;
+    final Set<String> already;
+    try {
+      preview = await source.previewMoves(name, [...before, queued.move]);
+      already = before.isEmpty
+          ? const {}
+          : {for (final warning in (await source.previewMoves(name, before)).warnings) _warningKey(warning)};
+    } catch (_) {
+      // Asked about in its turn, where the error is said; the moves behind it are asked about meanwhile.
+      _askingEarly = false;
+      _earlyFailed.add(queued.key);
+      return _askEarly();
+    } finally {
+      if (_disposed) _askingEarly = false;
+    }
+    _askingEarly = false;
+    if (!_sameBoard(source, name)) return;
+    final now = _queue.indexWhere((each) => identical(each, queued));
+    // The move was made again, taken back or started meanwhile: the next one is asked about instead.
+    if (now < 0 || question != null) return _askEarly();
+    final own = [
+      for (final warning in preview.warnings)
+        if (!already.contains(_warningKey(warning))) warning,
+      ..._localWarnings(queued.move, preview),
+    ];
+    final asksReason = _asksReason(queued.move);
+    if (own.isEmpty && !asksReason) {
+      _queue[now] = _withConfirmed(queued, queued.move, const []);
+      return _askEarly();
+    }
+    question = PlanningMoveQuestion(
+      queued.key,
+      queued.move,
+      PlanningMovePreview(
+        revision: preview.revision,
+        digest: preview.digest,
+        targets: preview.targets,
+        issues: preview.issues,
+        warnings: own,
+      ),
+      revision,
+      asksReason: asksReason,
+      queued: true,
+    );
+    _changed();
+  }
+
+  static _QueuedMove _withConfirmed(_QueuedMove queued, PlanningMove move, List<PlanningMoveWarning> confirmed) => (
+    key: queued.key,
+    move: move,
+    shown: queued.shown,
+    source: queued.source,
+    name: queued.name,
+    confirmed: confirmed,
+  );
 
   /// Previews and saves [move] of [key]'s pending card, made on the board at [revision]; a [drained] one keeps the
   /// words of the moves before it and adds its own.
-  Future<void> _startMove(String key, PlanningMove move, String revision, {bool drained = false}) async {
+  Future<void> _startMove(
+    String key,
+    PlanningMove move,
+    String revision, {
+    bool drained = false,
+    List<PlanningMoveWarning>? confirmed,
+  }) async {
     saving = true;
     if (!drained) {
       moveProblem = null;
@@ -2561,7 +2690,7 @@ class PlanningBoard extends ChangeNotifier {
     final source = backend;
     final name = project;
     _changed();
-    await _preview(key, move, revision, source, name);
+    await _preview(key, move, revision, source, name, confirmed: confirmed);
   }
 
   bool _current(int generation) => !_disposed && generation == _generation;
@@ -2578,6 +2707,7 @@ class PlanningBoard extends ChangeNotifier {
     PlanningSource source,
     String name, {
     bool again = false,
+    List<PlanningMoveWarning>? confirmed,
   }) async {
     final corrects = _pending[key]?.corrects;
     final PlanningMovePreview preview;
@@ -2637,6 +2767,30 @@ class PlanningBoard extends ChangeNotifier {
     }
     if (!_sameBoard(source, name)) return;
     final shown = preview.withWarnings(_localWarnings(move, preview));
+    if (confirmed != null) {
+      // Asked about at once when it was queued: saved without a further question, unless its save would do harm the
+      // person did not confirm.
+      final known = {for (final warning in confirmed) _warningKey(warning)};
+      final fresh = [
+        for (final warning in shown.warnings)
+          if (!known.contains(_warningKey(warning))) warning,
+      ];
+      if (fresh.isEmpty) {
+        await _save(key, move, shown, revision, source, name, confirmed: shown.warnings.isNotEmpty);
+        return;
+      }
+      final words = _refuseCard(
+        key,
+        planningShown(
+          '${move.id} was not moved: since it was confirmed, its move would also '
+          '${fresh.map((warning) => warning.kind).toSet().join(', ')}. Move it again.',
+        ),
+      );
+      _finishOperation();
+      _addProblem(words);
+      _changed();
+      return;
+    }
     final asksReason = _asksReason(move);
     // A correction's preview is always shown: the person confirms what it would change.
     if (shown.warnings.isEmpty && !again && !asksReason && corrects == null) {
@@ -2683,6 +2837,21 @@ class PlanningBoard extends ChangeNotifier {
     final asked = question;
     if (_disposed || asked == null || asked.reasonRefused != null) return;
     question = null;
+    if (asked.queued) {
+      final at = _queue.indexWhere((queued) => queued.key == asked.key && queued.confirmed == null);
+      if (at >= 0) {
+        for (final warning in asked.warnings) {
+          if (warning.kind == PlanningMoveWarning.runningWork && warning.local) runOf(warning.item).cancel();
+        }
+        final move = asked.asksReason ? asked.move.withReason(asked.reason.value) : asked.move;
+        _queue[at] = _withConfirmed(_queue[at], move, asked.warnings);
+      }
+      _changed();
+      // A reopen asked for while the question stood runs first, as after any question.
+      if (_reopenQueued) unawaited(_reopen());
+      _drainQueue();
+      return _askEarly();
+    }
     _changed();
     for (final warning in asked.warnings) {
       if (warning.kind == PlanningMoveWarning.runningWork && warning.local) runOf(warning.item).cancel();
@@ -2701,9 +2870,18 @@ class PlanningBoard extends ChangeNotifier {
 
   /// Drops the move asked about; nothing was sent, so its card stands where the planner reports it.
   void cancelMove() {
-    if (_disposed || question == null) return;
+    final asked = question;
+    if (_disposed || asked == null) return;
+    if (asked.queued) {
+      _dropEarlyQuestion(asked);
+      if (_reopenQueued) unawaited(_reopen());
+      _drainQueue();
+      unawaited(_askEarly());
+      return;
+    }
     _dropQuestion();
     _finishOperation();
+    unawaited(_askEarly());
   }
 
   void _dropQuestion() {
@@ -2904,6 +3082,7 @@ class PlanningBoard extends ChangeNotifier {
     // A reopen opens first, so the queued moves go on against the board it keeps shown.
     if (_reopenQueued) unawaited(_reopen());
     if (drain) _drainQueue();
+    unawaited(_askEarly());
   }
 
   /// Reloads and reconciles pending destinations while retaining their individual refusals; with [fetch], the
@@ -3803,7 +3982,17 @@ class _PendingPriority {
 }
 
 /// A move waiting in a board's queue: its card's key, the move, what its card shows, and the board it was made on.
-typedef _QueuedMove = ({String key, PlanningMove move, PendingPlanningMove shown, PlanningSource source, String name});
+///
+/// [confirmed] holds the warnings the person confirmed when the move was asked about at once, as it was queued; none
+/// when its preview warned of nothing, and null while it was not asked about yet.
+typedef _QueuedMove = ({
+  String key,
+  PlanningMove move,
+  PendingPlanningMove shown,
+  PlanningSource source,
+  String name,
+  List<PlanningMoveWarning>? confirmed,
+});
 
 /// The ids an `ItemChanged` refusal names, each once in its order, with ` (gone)` after one the planner no longer
 /// holds; empty for any other error.
