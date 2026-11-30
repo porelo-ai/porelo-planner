@@ -397,8 +397,59 @@ public class Problems {
             final StoreException refusal, final WebRequest request) {
         warnOfTheStore(refusal, refusal.subject(), String.valueOf(refusal.getMessage()));
         final Described described = described(refusal, changed -> items(changed, request));
-        return problem(
-                described.name(), described.status(), described.detail(), described.parameters());
+        final ResponseEntity<ProblemDetail> answer =
+                problem(
+                        described.name(),
+                        described.status(),
+                        described.detail(),
+                        refusal instanceof StoreException.Loading loading
+                                ? loading(loading, project(request))
+                                : described.parameters());
+        if (refusal instanceof StoreException.Loading) {
+            // The read goes on behind the answer, so the caller is told when to ask again.
+            return ResponseEntity.status(answer.getStatusCode())
+                    .header(org.springframework.http.HttpHeaders.RETRY_AFTER, RETRY_AFTER)
+                    .body(answer.getBody());
+        }
+        return answer;
+    }
+
+    /** The seconds a caller answered BoardLoading waits before it asks again. */
+    static final String RETRY_AFTER = "2";
+
+    /**
+     * The parameters of a BoardLoading answer: the project, how far the read has come and what it
+     * reads from.
+     *
+     * @param loading the refusal
+     * @param project the project the call named, or null where it cannot be named
+     * @return the parameters
+     */
+    static Map<String, Object> loading(
+            final StoreException.Loading loading, final @Nullable String project) {
+        final org.fuin.porelo.planner.store.ReadProgress progress = loading.progress();
+        final Map<String, Object> parameters = new java.util.LinkedHashMap<>();
+        if (project != null) {
+            parameters.put("project", project);
+        }
+        parameters.put("read", progress.read());
+        final Integer total = progress.total();
+        if (total != null) {
+            parameters.put("total", total);
+        }
+        parameters.put("since", progress.since().toString());
+        parameters.put("from", progress.from());
+        return parameters;
+    }
+
+    /** The project the call's path names, or null where it names none. */
+    private static @Nullable String project(final WebRequest request) {
+        final Object variables =
+                request.getAttribute(
+                        HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE,
+                        RequestAttributes.SCOPE_REQUEST);
+        final Object project = variables instanceof Map<?, ?> map ? map.get("project") : null;
+        return project instanceof String name ? name : null;
     }
 
     /**
@@ -514,6 +565,12 @@ public class Problems {
                             HttpStatus.SERVICE_UNAVAILABLE,
                             "The project is busy with another save; try again.",
                             Map.of("repository", subject));
+            case StoreException.Loading loading ->
+                    new Described(
+                            "BoardLoading",
+                            HttpStatus.SERVICE_UNAVAILABLE,
+                            detail,
+                            loading(loading, null));
             case StoreException.PartlySaved partly ->
                     new Described(
                             "PartlySaved",
@@ -598,8 +655,13 @@ public class Problems {
             final HttpStatus status,
             final String detail,
             final Map<String, ?> parameters) {
-        // Its kind alone: the detail may repeat what the call carried.
-        LOG.info("Refused a call: {} ({})", name, status.value());
+        // Its kind alone: the detail may repeat what the call carried. A board that loads is no
+        // refusal of the call, and an agent asks again every few seconds while it loads.
+        if ("BoardLoading".equals(name)) {
+            LOG.debug("Answered a call that the board loads ({})", status.value());
+        } else {
+            LOG.info("Refused a call: {} ({})", name, status.value());
+        }
         final ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setType(URI.create(TYPE + name));
         problem.setTitle(name);

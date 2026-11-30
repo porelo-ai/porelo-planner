@@ -45,6 +45,9 @@ public final class GitHubStoreOpener implements TrackedStores {
 
     private final Duration lockWait;
 
+    /** How long a reader with no board held waits for a store's whole read. */
+    private final Duration loadWait;
+
     /** Runs the change probe's look right after a read or save. */
     private final Executor looks;
 
@@ -216,7 +219,8 @@ public final class GitHubStoreOpener implements TrackedStores {
                 null,
                 () -> TrackerChanges.NONE,
                 pace,
-                null);
+                null,
+                GitHubStore.LOAD_WAIT);
     }
 
     /**
@@ -280,7 +284,8 @@ public final class GitHubStoreOpener implements TrackedStores {
                 null,
                 () -> TrackerChanges.NONE,
                 null,
-                null);
+                null,
+                GitHubStore.LOAD_WAIT);
     }
 
     private GitHubStoreOpener(
@@ -293,7 +298,9 @@ public final class GitHubStoreOpener implements TrackedStores {
             final @Nullable Supplier<BoardCopies> copies,
             final Supplier<TrackerChanges> changes,
             final @Nullable GitHubPace pace,
-            final RepositoryLabels.@Nullable Forge labels) {
+            final RepositoryLabels.@Nullable Forge labels,
+            final Duration loadWait) {
+        this.loadWait = loadWait;
         this.labels = labels;
         this.pace = pace;
         this.copies = copies;
@@ -325,7 +332,8 @@ public final class GitHubStoreOpener implements TrackedStores {
                 Objects.requireNonNull(copies),
                 changes,
                 pace,
-                labels);
+                labels,
+                loadWait);
     }
 
     /**
@@ -354,7 +362,8 @@ public final class GitHubStoreOpener implements TrackedStores {
                 copies,
                 () -> new GitHubChanges(paced, watched),
                 pace,
-                labels);
+                labels,
+                loadWait);
     }
 
     /**
@@ -376,7 +385,30 @@ public final class GitHubStoreOpener implements TrackedStores {
                 copies,
                 changes,
                 pace,
-                Objects.requireNonNull(forge, "forge"));
+                Objects.requireNonNull(forge, "forge"),
+                loadWait);
+    }
+
+    /**
+     * The same opener, whose stores answer a reader with no board held within the wait given that
+     * the board loads, while the whole read goes on.
+     *
+     * @param wait how long a reader waits for the whole read
+     * @return the opener
+     */
+    public GitHubStoreOpener answeringLoadWithin(final Duration wait) {
+        return new GitHubStoreOpener(
+                tokens,
+                readers,
+                writers,
+                probes,
+                lockWait,
+                looks,
+                copies,
+                changes,
+                pace,
+                labels,
+                Objects.requireNonNull(wait, "wait"));
     }
 
     @Override
@@ -411,7 +443,8 @@ public final class GitHubStoreOpener implements TrackedStores {
                 tokens,
                 lockWait,
                 touched,
-                looks);
+                looks,
+                loadWait);
     }
 
     /** The copies' place, or null when none is kept or it cannot be given now. */

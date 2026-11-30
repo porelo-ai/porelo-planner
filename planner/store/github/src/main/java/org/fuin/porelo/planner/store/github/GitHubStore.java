@@ -292,6 +292,32 @@ public final class GitHubStore implements PlanningStore {
 
     private final Duration lockWait;
 
+    /**
+     * How long a reader with no board held waits for the store's whole read before it is answered
+     * that the board loads, before the factor {@code services}.
+     */
+    public static final Duration LOAD_WAIT = Duration.ofSeconds(2);
+
+    /** How long a reader with no board held waits for the store's whole read. */
+    private final Duration loadWait;
+
+    /** Guards the store's own whole read for a reader with no board held. */
+    private final Object loads = new Object();
+
+    /** The store's own whole read for a reader with no board held; null before the first. */
+    private @Nullable CompletableFuture<Board> loading;
+
+    /** When that read began, told while its reader tells no progress yet. */
+    private Instant loadingSince = Instant.EPOCH;
+
+    /** The thread that runs that read, while it runs. */
+    private @Nullable Thread loader;
+
+    /**
+     * Whether the failure that read ended with was told to a caller, so the next ask reads anew.
+     */
+    private boolean failureTold;
+
     private final TokenSource tokens;
 
     private final Touched touched;
@@ -472,6 +498,33 @@ public final class GitHubStore implements PlanningStore {
             final Duration lockWait,
             final Touched touched,
             final Executor looks) {
+        this(config, again, parts, tokens, lockWait, touched, looks, LOAD_WAIT);
+    }
+
+    /**
+     * Makes the store with its own wait of a reader for the first board.
+     *
+     * @param config what the project is read with, as its files named it at opening
+     * @param again gives what the project is read with as its files name it now
+     * @param parts its parts
+     * @param tokens the person's token, asked for only to scrub it from a refusal's words
+     * @param lockWait how long a save waits for the first board, or beside a stage result's save,
+     *     before it is refused as busy
+     * @param touched what the writer's calls record they touched
+     * @param looks runs the change probe's look right after a read or save
+     * @param loadWait how long a reader with no board held waits for the whole read before it is
+     *     answered that the board loads
+     */
+    public GitHubStore(
+            final ProjectConfig config,
+            final Supplier<ProjectConfig> again,
+            final Parts parts,
+            final TokenSource tokens,
+            final Duration lockWait,
+            final Touched touched,
+            final Executor looks,
+            final Duration loadWait) {
+        this.loadWait = loadWait;
         this.looks = looks;
         this.config = config;
         this.again = again;
@@ -520,7 +573,129 @@ public final class GitHubStore implements PlanningStore {
             return served(current.board());
         }
         final Snapshot copied = fromCopy();
-        return copied != null ? served(copied.board()) : refresh();
+        if (copied != null) {
+            return served(copied.board());
+        }
+        // A save waits for the read as long as it waits for the store, and is then refused busy.
+        if (saving()) {
+            return refresh();
+        }
+        return loaded(PlanningStore.BOARD_WAIT.isBound() ? PlanningStore.BOARD_WAIT.get() : null);
+    }
+
+    /**
+     * The first board: the whole read runs on the store's own thread. A reader waits for it only
+     * {@link #loadWait} and is then told how far it has come, a write as long as a save waits for
+     * the store and is then refused as busy, and a call bound to neither for the whole read; the
+     * read goes on, bounded by its own silence limit, and a call after its end gets the board.
+     *
+     * @param wait how the call waits, or null for the whole read
+     */
+    private Board loaded(final PlanningStore.@Nullable BoardWait wait) {
+        final CompletableFuture<Board> read = firstRead();
+        try {
+            if (wait == null) {
+                return read.get();
+            }
+            final Duration bound = wait == PlanningStore.BoardWait.READ ? loadWait : lockWait;
+            return read.get(bound.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (final TimeoutException e) {
+            if (wait == PlanningStore.BoardWait.WRITE) {
+                throw new StoreException.Busy(config.own());
+            }
+            throw new StoreException.Loading(config.own(), reading().orElseGet(this::begun));
+        } catch (final ExecutionException e) {
+            synchronized (loads) {
+                if (loading == read) {
+                    failureTold = true;
+                }
+            }
+            final Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException refused) {
+                throw refused;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException(cause);
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new StoreException.Busy(config.own());
+        }
+    }
+
+    /** A read under way that tells no progress yet: begun, nothing read. */
+    private ReadProgress begun() {
+        final Instant since;
+        synchronized (loads) {
+            since = loadingSince;
+        }
+        return new ReadProgress(since, 0, null, null, "GitHub");
+    }
+
+    /**
+     * Joins the store's own whole read, or begins it on a thread of the store's own. A board held
+     * meanwhile is answered without a read; a read that ended with a refusal no caller waited for
+     * answers it to the next caller once, and only the caller after that begins a read anew.
+     */
+    private CompletableFuture<Board> firstRead() {
+        synchronized (loads) {
+            final Snapshot held = snapshot;
+            if (held != null) {
+                return CompletableFuture.completedFuture(served(held.board()));
+            }
+            final CompletableFuture<Board> running = loading;
+            if (running != null && !running.isDone()) {
+                return running;
+            }
+            if (running != null && running.isCompletedExceptionally() && !failureTold) {
+                failureTold = true;
+                return running;
+            }
+            refuseRetired();
+            final CompletableFuture<Board> mine = new CompletableFuture<>();
+            loading = mine;
+            failureTold = false;
+            loadingSince = Instant.now();
+            loader =
+                    Thread.ofVirtual()
+                            .name("planner-board-read")
+                            .start(
+                                    () -> {
+                                        try {
+                                            mine.complete(firstBoard());
+                                        } catch (final RuntimeException | Error e) {
+                                            mine.completeExceptionally(e);
+                                        } finally {
+                                            synchronized (loads) {
+                                                if (loader == Thread.currentThread()) {
+                                                    loader = null;
+                                                }
+                                            }
+                                        }
+                                    });
+            return mine;
+        }
+    }
+
+    /**
+     * The store's own read of the first board: whole, as a refresh reads it, unless a read beside
+     * it, such as a save's, held a board before this one began, which is then answered.
+     */
+    private Board firstBoard() {
+        refuseRetired();
+        final ProjectConfig now;
+        try {
+            now = configNow();
+        } catch (final RuntimeException e) {
+            throw refused(e);
+        }
+        final Board read = wholeBesideSaves(now, true, WholeRead.FIRST).board();
+        if (parts.labels().kept()) {
+            // As a refresh, the first read checks the repositories' labels.
+            readLabels(read.names(), false);
+        }
+        return served(read);
     }
 
     /**
@@ -1443,6 +1618,13 @@ public final class GitHubStore implements PlanningStore {
     @Override
     public void retire() {
         retired = true;
+        // The store's own read is of the project as it was given, which no caller waits for now.
+        synchronized (loads) {
+            final Thread reading = loader;
+            if (reading != null) {
+                reading.interrupt();
+            }
+        }
         // The next start shows the last board held, not one a write still waiting would replace.
         copyWriter.finish();
     }
@@ -2246,7 +2428,15 @@ public final class GitHubStore implements PlanningStore {
             // The read under way holds the reads, so joining it never waits for the lock.
             return awaitRead(running, saving());
         }
-        return readAlone(() -> wholeLeading(now, whole, why));
+        return readAlone(
+                () -> {
+                    // A first board another read held while this one waited for the reads is the
+                    // board asked for; reading it whole again only doubles the wait.
+                    final Snapshot held = snapshot;
+                    return why == WholeRead.FIRST && held != null
+                            ? held
+                            : wholeLeading(now, whole, why);
+                });
     }
 
     /**

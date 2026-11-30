@@ -25,6 +25,7 @@ import org.fuin.porelo.planner.store.git.LogText;
 import org.fuin.porelo.planner.store.git.PoreloProgram;
 import org.fuin.porelo.planner.store.github.ConditionalReads;
 import org.fuin.porelo.planner.store.github.GitHubChanges;
+import org.fuin.porelo.planner.store.github.GitHubStore;
 import org.fuin.porelo.planner.store.github.GitHubStoreOpener;
 import org.fuin.porelo.planner.store.github.ProjectQueries;
 import org.fuin.porelo.planner.store.github.ProjectWrites;
@@ -62,6 +63,21 @@ public class StoreConfiguration {
     @Bean
     public BoardService.ItemProblems itemProblems() {
         return Problems.ITEMS;
+    }
+
+    /**
+     * Binds how each call waits for a board its store still reads whole, after the token check: a
+     * read is told the board loads, a write waits as a save does and is then refused as busy.
+     *
+     * @return its registration
+     */
+    @Bean
+    public org.springframework.boot.web.servlet.FilterRegistrationBean<BoardWaits> boardWaits() {
+        final org.springframework.boot.web.servlet.FilterRegistrationBean<BoardWaits> registration =
+                new org.springframework.boot.web.servlet.FilterRegistrationBean<>(new BoardWaits());
+        registration.addUrlPatterns("/projects/*");
+        registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 1);
+        return registration;
     }
 
     /**
@@ -196,7 +212,9 @@ public class StoreConfiguration {
                         .keepingCopies(() -> boardCopies(environment, limits))
                         .lookingForChanges(
                                 GitHubChanges.ItemPages.over(rest), ProjectQueries.over(graphQl))
-                        .keepingLabels(RepositoryLabels.Forge.over(rest));
+                        .keepingLabels(RepositoryLabels.Forge.over(rest))
+                        // A reader is told the board loads rather than waiting for a whole read.
+                        .answeringLoadWithin(limits.services(GitHubStore.LOAD_WAIT));
         return TrackedStores.byKind(
                 Map.of(
                         GitHubStoreOpener.KIND,

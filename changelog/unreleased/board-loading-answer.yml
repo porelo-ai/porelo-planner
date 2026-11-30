@@ -1,0 +1,2 @@
+title: A read call while the planner reads a board whole with none held answers BoardLoading with the read's progress and a Retry-After within a short bound, and the screen shows that progress instead of an error.
+type: changed

@@ -715,9 +715,10 @@ class GitHubStoreLookTest {
     }
 
     @Test
-    void aReaderJoiningAWholeReadLongerThanASavesWaitGetsItsBoard() throws Exception {
-        // Harm: a second window opened during a long first read is refused as busy and its
-        // stream ends, while the read goes on.
+    void aReaderJoiningAWholeReadLongerThanItsWaitIsToldItLoadsAndThenGetsItsBoard()
+            throws Exception {
+        // Harm: a second reader during a long first read is refused as busy, or waits for all of
+        // it, while the read goes on.
         final GitHub github = new GitHub();
         github.add(1, true, "One");
         final GitHubStore store = store(github, new AtomicReference<>(writes -> {}));
@@ -729,7 +730,7 @@ class GitHubStoreLookTest {
                     if (first.getAndSet(false)) {
                         reading.countDown();
                         try {
-                            // Longer than the store's two seconds a save waits for a read.
+                            // Longer than the store's two seconds a reader waits for a read.
                             Thread.sleep(3000);
                         } catch (final InterruptedException e) {
                             Thread.currentThread().interrupt();
@@ -739,11 +740,22 @@ class GitHubStoreLookTest {
         final CompletableFuture<Board> firstRead = CompletableFuture.supplyAsync(store::refresh);
         assertThat(reading.await(5, TimeUnit.SECONDS)).as("the first read under way").isTrue();
 
+        assertThatThrownBy(
+                        () ->
+                                ScopedValue.where(
+                                                org.fuin.porelo.planner.store.PlanningStore
+                                                        .BOARD_WAIT,
+                                                org.fuin.porelo.planner.store.PlanningStore
+                                                        .BoardWait.READ)
+                                        .call(store::board))
+                .as("the joining reader, told the board loads")
+                .isInstanceOf(org.fuin.porelo.planner.store.StoreException.Loading.class);
+        final Board read = firstRead.get(5, TimeUnit.SECONDS);
         final Board joined = store.board();
 
         assertThat(joined.revision())
-                .as("the joining reader's board, the first read's")
-                .isEqualTo(firstRead.get(5, TimeUnit.SECONDS).revision());
+                .as("the reader's board after the read, the first read's")
+                .isEqualTo(read.revision());
     }
 
     @Test

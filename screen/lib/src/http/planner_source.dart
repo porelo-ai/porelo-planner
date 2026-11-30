@@ -603,6 +603,9 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
   }
 
   final Map<String, _Given> _given = {};
+
+  /// The watches open now, by project, so a board read answered BoardLoading tells them how far the read is.
+  final Map<String, Set<_Watch>> _watches = {};
   final Map<String, PlannerProject> _readSources = {};
   final Map<(String, String, String, String), (PlannerProject, StoryWorkProposal)> _proposals = {};
 
@@ -635,7 +638,17 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
   };
 
   /// Closes the connections it holds; calls after it fail.
-  void close() => _link.close();
+  void close() {
+    _closed = true;
+    _link.close();
+  }
+
+  /// Whether [close] ran, so a board read waiting for the planner's read asks no more.
+  bool _closed = false;
+
+  /// Whether a board read of [project] that the planner answered BoardLoading still has someone to show its progress
+  /// to: the source is open and a watch of the project stands.
+  bool _stillWatched(String project) => !_closed && (_watches[project]?.isNotEmpty ?? false);
 
   /// Never the token, so a log line or an error cannot show it.
   @override
@@ -647,6 +660,7 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
   @override
   Stream<PlanningSnapshot> watchStories(String project) {
     final watch = _Watch(this, project);
+    _watches.putIfAbsent(project, () => {}).add(watch);
     return PlanningWatch(
       watch.replies.stream,
       watch.reconnecting,
@@ -1283,6 +1297,8 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
     final given = await _told(project);
     Map<String, dynamic>? workflow;
     Map<String, dynamic>? board;
+    PlanningLoad? told;
+    var movedAt = DateTime.now();
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
         final readWorkflow = await _read(project, ['workflow']);
@@ -1292,6 +1308,22 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
         board = readBoard;
         break;
       } on PlanningRefusal catch (refusal) {
+        if (refusal.name == 'BoardLoading') {
+          // The planner reads the board whole and holds none yet: the read is shown going on, and asked again
+          // after the wait the planner names, until its board comes or the read is told no more.
+          // Nobody shows the read any more: the caller is gone, so the answer is its own and nothing asks again.
+          if (!_stillWatched(project)) rethrow;
+          final load = _loadOf(refusal);
+          final now = DateTime.now();
+          if (load != null && !_sameLoad(load, told)) movedAt = now;
+          if (now.difference(movedAt) >= loadStale) rethrow;
+          told = load ?? told;
+          if (told != null) _toldLoading(project, told);
+          await Future<void>.delayed(_retryAfter(refusal));
+          if (!_stillWatched(project)) rethrow;
+          attempt--;
+          continue;
+        }
         if (refusal.name != 'PageChanged') rethrow;
       }
     }
@@ -1317,6 +1349,46 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
     _workersNamed(snapshot.stories.expand((story) => story.issues));
     return snapshot;
   }
+
+  /// Tells [load] to every watch of [project] the planner's stream has told no read yet, so the board shows the read
+  /// going on rather than a failure; the stream's own `load` events and its board take over from it.
+  void _toldLoading(String project, PlanningLoad load) {
+    for (final watch in [...?_watches[project]]) {
+      if (watch.loading.value == null) watch._setLoad(load);
+    }
+  }
+
+  /// The read a BoardLoading answer names, or null where it names no start.
+  static PlanningLoad? _loadOf(PlanningRefusal refusal) {
+    final parameters = refusal.parameters;
+    final since = parameters['since'] is String ? DateTime.tryParse(parameters['since'] as String) : null;
+    if (since == null) return null;
+    int? count(Object? value) => value is int && value >= 0 ? value : null;
+    final from = parameters['from'];
+    return PlanningLoad(
+      since: since,
+      read: count(parameters['read']),
+      total: count(parameters['total']),
+      place: from is String && from.isNotEmpty && from.length <= 40 ? from : null,
+    );
+  }
+
+  static bool _sameLoad(PlanningLoad load, PlanningLoad? other) =>
+      other != null && load.since == other.since && load.read == other.read && load.total == other.total;
+
+  /// The wait a BoardLoading answer's Retry-After names, at least a second and at most [_mostRetry].
+  static Duration _retryAfter(PlanningRefusal refusal) {
+    final seconds = refusal.parameters[_retryAfterKey];
+    if (seconds is! int || seconds < 1) return const Duration(seconds: 1);
+    final wait = Duration(seconds: seconds);
+    return wait < _mostRetry ? wait : _mostRetry;
+  }
+
+  /// The longest wait a Retry-After is followed for; the stream tells a read more often than that.
+  static const _mostRetry = Duration(seconds: 10);
+
+  /// The key a refusal's Retry-After is kept under among its parameters, one the planner's parameters never use.
+  static const _retryAfterKey = '_retryAfter';
 
   /// The most pages a read follows after the first, so a planner that never ends its pages cannot hold it.
   static const _mostPages = 1000;
@@ -1600,7 +1672,17 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
       return json;
     }
     if (type == 'application/problem+json') {
-      if (_problem(_json(bytes)) case final refusal?) throw refusal;
+      if (_problem(_json(bytes)) case final refusal?) {
+        final retry = int.tryParse(response.headers.value(HttpHeaders.retryAfterHeader)?.trim() ?? '');
+        // A board that loads is asked for again after the wait the planner names, which rides with the refusal.
+        if (refusal.name != 'BoardLoading' || retry == null || retry < 1 || retry > 3600) throw refusal;
+        throw PlanningRefusal(
+          refusal.name,
+          Map.unmodifiable({...refusal.parameters, _retryAfterKey: retry}),
+          refusal.description,
+          refusal.notOffered,
+        );
+      }
     }
     throw PlanningRefusal(
       'Http$status',
@@ -1726,6 +1808,7 @@ class _Watch {
 
   void _cancel() {
     _ended = true;
+    source._watches[project]?.remove(this);
     _reconnect(false);
     _setLoad(null);
     _request?.abort();
@@ -1861,6 +1944,7 @@ class _Watch {
   void _end(PlanningRefusal failure, [StackTrace? stack]) {
     if (_ended) return;
     _ended = true;
+    source._watches[project]?.remove(this);
     _reconnect(false);
     _setLoad(null);
     replies.addError(failure, stack);

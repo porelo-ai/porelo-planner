@@ -190,6 +190,11 @@ class GitHubStoreTest {
                 CONFIG, () -> CONFIG, parts, origin -> TOKEN, Duration.ofMillis(200));
     }
 
+    private static GitHubStore store(
+            final GitHubStore.Parts parts, final java.util.function.Supplier<ProjectConfig> again) {
+        return new GitHubStore(CONFIG, again, parts, origin -> TOKEN, Duration.ofMillis(200));
+    }
+
     @Test
     void aFailureOfGitHubReachesTheWindowWithoutTheToken() {
         // Harm: the person's token shown in the window or written to the log.
@@ -240,6 +245,203 @@ class GitHubStoreTest {
             release.countDown();
             first.join();
         }
+    }
+
+    @Test
+    void aReaderDuringTheFirstWholeReadIsToldItLoadsWithinTheBoundAndGetsTheBoardAfterIt()
+            throws Exception {
+        // Harm: an agent's read waits for the whole read of a large board and is answered that the
+        // planner did not answer in time, never how far the read has come.
+        final CountDownLatch inside = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final org.fuin.porelo.planner.store.ReadProgress told =
+                new org.fuin.porelo.planner.store.ReadProgress(
+                        Instant.parse("2026-11-30T08:54:00Z"),
+                        400,
+                        2322,
+                        "example-project#400",
+                        "GitHub");
+        final BoardReader slow =
+                new BoardReader() {
+                    @Override
+                    public Snapshot read(final ProjectConfig config) {
+                        inside.countDown();
+                        try {
+                            // Bounded, so a read that is never released fails the test instead
+                            // of hanging it.
+                            release.await(30, TimeUnit.SECONDS);
+                        } catch (final InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return snapshot("one");
+                    }
+
+                    @Override
+                    public java.util.Optional<org.fuin.porelo.planner.store.ReadProgress>
+                            progress() {
+                        return release.getCount() > 0 && inside.getCount() == 0
+                                ? java.util.Optional.of(told)
+                                : java.util.Optional.empty();
+                    }
+                };
+        final GitHubStore store = store(GitHubStore.Parts.reading(slow, states -> null));
+        try {
+            final java.util.concurrent.CompletableFuture<Board> first =
+                    java.util.concurrent.CompletableFuture.supplyAsync(
+                            () ->
+                                    ScopedValue.where(
+                                                    org.fuin.porelo.planner.store.PlanningStore
+                                                            .BOARD_WAIT,
+                                                    org.fuin.porelo.planner.store.PlanningStore
+                                                            .BoardWait.READ)
+                                            .call(store::board),
+                            java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+            final long asked = System.nanoTime();
+            final Throwable answered =
+                    org.assertj.core.api.Assertions.catchThrowable(
+                            () -> first.get(4, TimeUnit.SECONDS));
+            final Duration waited = Duration.ofNanos(System.nanoTime() - asked);
+
+            assertThat(answered)
+                    .as("a reader during the read, answered within the bound")
+                    .isInstanceOf(java.util.concurrent.ExecutionException.class);
+            final Throwable loading = answered.getCause();
+            assertThat(loading.getClass().getSimpleName()).as("its refusal").isEqualTo("Loading");
+            assertThat(loading)
+                    .as("the read's progress in its words")
+                    .hasMessage("Loading the planning from GitHub: 400 of 2,322 entries");
+            assertThat(waited).as("the reader's wait").isLessThan(Duration.ofSeconds(3));
+
+            // A write's read of the board waits as a save does and is refused busy past it.
+            assertThatThrownBy(
+                            () ->
+                                    ScopedValue.where(
+                                                    org.fuin.porelo.planner.store.PlanningStore
+                                                            .BOARD_WAIT,
+                                                    org.fuin.porelo.planner.store.PlanningStore
+                                                            .BoardWait.WRITE)
+                                            .call(store::board))
+                    .as("a write's read of the board during the read")
+                    .isInstanceOf(StoreException.Busy.class);
+            // A save keeps its own wait for the read and is refused busy past it.
+            assertThatThrownBy(
+                            () -> store.save(new Revision("one"), new Writes(Map.of(), Map.of())))
+                    .as("a save during the read")
+                    .isInstanceOf(StoreException.Busy.class);
+        } finally {
+            release.countDown();
+        }
+        assertThat(store.board().revision().value())
+                .as("the board, once the read ended")
+                .isEqualTo("one");
+    }
+
+    @Test
+    void aFirstReadThatFailsAfterTheBoundTellsItsFailureToTheNextReaderBeforeReadingAnew()
+            throws Exception {
+        // Harm: a reader told the board loads never learns that the read failed, such as GitHub
+        // refusing the token, and every ask starts another whole read of the project.
+        final AtomicInteger reads = new AtomicInteger();
+        final CountDownLatch failing = new CountDownLatch(1);
+        final GitHubStore store =
+                new GitHubStore(
+                        CONFIG,
+                        () -> CONFIG,
+                        GitHubStore.Parts.reading(
+                                config -> {
+                                    final int read = reads.incrementAndGet();
+                                    try {
+                                        Thread.sleep(600);
+                                    } catch (final InterruptedException e) {
+                                        Thread.currentThread().interrupt();
+                                    }
+                                    if (read == 1) {
+                                        failing.countDown();
+                                        throw new IllegalStateException("GitHub did not answer");
+                                    }
+                                    return snapshot("two");
+                                },
+                                states -> null),
+                        origin -> TOKEN,
+                        Duration.ofMillis(200),
+                        new Touched(),
+                        Runnable::run,
+                        Duration.ofMillis(200));
+        final java.util.function.Supplier<Object> reader =
+                () -> {
+                    try {
+                        return ScopedValue.where(
+                                        org.fuin.porelo.planner.store.PlanningStore.BOARD_WAIT,
+                                        org.fuin.porelo.planner.store.PlanningStore.BoardWait.READ)
+                                .call(store::board);
+                    } catch (final RuntimeException e) {
+                        return e;
+                    }
+                };
+
+        assertThat(reader.get()).as("the first reader").isInstanceOf(StoreException.Loading.class);
+        // The next ask comes after the read failed, as an agent asks again after Retry-After.
+        assertThat(failing.await(5, TimeUnit.SECONDS)).as("the read failing").isTrue();
+        Thread.sleep(300);
+        final Object answered = reader.get();
+
+        assertThat(answered)
+                .as("the reader after the read failed, told its failure")
+                .isInstanceOf(StoreException.Unreachable.class);
+        assertThat(reads.get()).as("whole reads started until then").isEqualTo(1);
+        assertThat(reader.get())
+                .as("the reader after that, whose ask starts a new read")
+                .isInstanceOf(StoreException.Loading.class);
+        assertThat(reads.get()).as("whole reads started after the failure was told").isEqualTo(2);
+    }
+
+    @Test
+    void aBoardHeldWhileTheFirstReadWaitedToBeginIsAnsweredWithoutASecondWholeRead()
+            throws Exception {
+        // Harm: a save's read and the store's own first read both read a large board whole, one
+        // after the other, doubling the wait and GitHub's cost.
+        final AtomicInteger reads = new AtomicInteger();
+        final AtomicInteger asked = new AtomicInteger();
+        final CountDownLatch entered = new CountDownLatch(1);
+        final CountDownLatch go = new CountDownLatch(1);
+        final GitHubStore store =
+                store(
+                        GitHubStore.Parts.reading(
+                                config -> {
+                                    reads.incrementAndGet();
+                                    return snapshot("one");
+                                },
+                                states -> null),
+                        () -> {
+                            if (asked.getAndIncrement() == 0) {
+                                // The store's own read waits here, before it reads anything.
+                                entered.countDown();
+                                try {
+                                    go.await(5, TimeUnit.SECONDS);
+                                } catch (final InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                }
+                            }
+                            return CONFIG;
+                        });
+        final java.util.concurrent.CompletableFuture<Board> first =
+                java.util.concurrent.CompletableFuture.supplyAsync(
+                        store::board,
+                        java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+        assertThat(entered.await(5, TimeUnit.SECONDS)).as("the store's own read begun").isTrue();
+        try {
+            // A save's own read reads the board meanwhile; its write itself is not what is shown.
+            store.save(new Revision("one"), new Writes(Map.of(), Map.of()));
+        } catch (final RuntimeException e) {
+            // Only its read counts here.
+        }
+        assertThat(reads.get()).as("the save's whole read").isEqualTo(1);
+        go.countDown();
+
+        assertThat(first.get(5, TimeUnit.SECONDS).revision().value())
+                .as("the board the save's read holds")
+                .isEqualTo("one");
+        assertThat(reads.get()).as("whole reads in all").isEqualTo(1);
     }
 
     @Test

@@ -13,6 +13,23 @@ public interface PlanningStore {
     String NOT_OFFERED = "not offered by this store";
 
     /**
+     * How a call waits for the board while the store reads it whole and holds none yet; a store
+     * that always holds its board answers at once.
+     */
+    enum BoardWait {
+        /** A read: told after a short wait that the board loads, while the read goes on. */
+        READ,
+        /** A write: waits as long as a save waits for the store, and is then refused as busy. */
+        WRITE
+    }
+
+    /**
+     * How the call running now waits for a board the store does not hold yet; a call it is not
+     * bound for, such as the planner's own poll or a stream's first board, waits for the read.
+     */
+    ScopedValue<BoardWait> BOARD_WAIT = ScopedValue.newInstance();
+
+    /**
      * Answers the whole board.
      *
      * @return the board of the last refresh

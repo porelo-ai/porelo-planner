@@ -1991,6 +1991,91 @@ void main() {
     expect(watch.loading.value, isNull, reason: 'the board ends the read');
   });
 
+  // Harm: a board read while the planner reads the board whole shows "the planner could not read the board" though
+  // the read goes on and its board comes.
+  test('a board read answered BoardLoading shows the read going on and answers the board once it is read', () async {
+    final (planner, source) = await _started(timeout: const Duration(seconds: 5));
+    final streams = _Streams(planner, first: false);
+    final watch = source.watchStories('demo') as PlanningWatch;
+    final errors = <Object>[];
+    final watching = watch.listen((_) {}, onError: errors.add);
+    addTearDown(watching.cancel);
+    await _until(() => streams.opened.isNotEmpty, 'the stream');
+    var loading = true;
+    planner.routes['GET /projects/demo/workflow'] = () => loading
+        ? _Reply.raw(
+            503,
+            utf8.encode(
+              jsonEncode(
+                _problem(
+                  'BoardLoading',
+                  {'project': 'demo', 'read': 400, 'total': 2322, 'since': '2026-11-30T08:54:00Z', 'from': 'GitHub'},
+                  'Loading the planning from GitHub: 400 of 2,322 entries',
+                  503,
+                ),
+              ),
+            ),
+            headers: {'content-type': 'application/problem+json', 'retry-after': '1'},
+          )
+        : _Reply(200, _workflow(planner.workflowRevision));
+
+    final read = source.stories('demo');
+    await _until(() => watch.loading.value != null, 'the read told from the answer');
+    final told = watch.loading.value;
+    loading = false;
+    final board = await read;
+
+    expect(told?.words, 'Loading the planning from GitHub: 400 of 2,322 entries');
+    expect(told?.since, DateTime.utc(2026, 11, 30, 8, 54));
+    expect(board.revision, 'r1', reason: 'the board once the planner holds it');
+    expect(errors, isEmpty, reason: 'a board that loads is no failure');
+    expect(
+      planner.targets.where((target) => target == 'GET /projects/demo/workflow'),
+      hasLength(greaterThan(1)),
+      reason: 'asked again after the planner\'s wait',
+    );
+  });
+
+  // Harm: a board read whose board was closed keeps asking the planner every second for as long as it reads.
+  test('a board read answered BoardLoading stops asking once no watch of the project is open', () async {
+    final (planner, source) = await _started(
+      timeout: const Duration(seconds: 5),
+      loadStale: const Duration(minutes: 1),
+    );
+    final streams = _Streams(planner, first: false);
+    final watching = source.watchStories('demo').listen((_) {}, onError: (_) {});
+    await _until(() => streams.opened.isNotEmpty, 'the stream');
+    planner.routes['GET /projects/demo/workflow'] = () => _Reply.raw(
+      503,
+      utf8.encode(
+        jsonEncode(
+          _problem(
+            'BoardLoading',
+            {'project': 'demo', 'read': 400, 'total': 2322, 'since': '2026-11-30T08:54:00Z', 'from': 'GitHub'},
+            'Loading the planning from GitHub: 400 of 2,322 entries',
+            503,
+          ),
+        ),
+      ),
+      headers: {'content-type': 'application/problem+json', 'retry-after': '1'},
+    );
+    Object? failed;
+    final read = source.stories('demo').then<Object?>((_) => null, onError: (Object error) => failed = error);
+    await _until(() => planner.targets.contains('GET /projects/demo/workflow'), 'the first ask');
+
+    await watching.cancel();
+    await read.timeout(const Duration(seconds: 3), onTimeout: () => fail('the read still asks'));
+    final asks = planner.targets.where((target) => target == 'GET /projects/demo/workflow').length;
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+
+    expect(failed, isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'BoardLoading'));
+    expect(
+      planner.targets.where((target) => target == 'GET /projects/demo/workflow'),
+      hasLength(asks),
+      reason: 'no ask after the read ended',
+    );
+  });
+
   // Harm: a background read that changed nothing leaves its bar running, since no board ends it.
   test('a read the planner says is done ends its progress without a board', () async {
     final (planner, source) = await _started(backoff: Duration.zero);

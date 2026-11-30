@@ -24,6 +24,7 @@ public abstract sealed class StoreException extends RuntimeException
                 StoreException.NotSavable,
                 StoreException.InStory,
                 StoreException.Busy,
+                StoreException.Loading,
                 StoreException.PartlySaved,
                 StoreException.LabelsNotKept {
 
@@ -475,6 +476,51 @@ public abstract sealed class StoreException extends RuntimeException
          */
         public Busy(final String repository) {
             super(repository, "The project is busy with another save or check");
+        }
+    }
+
+    /**
+     * The store reads the project's board whole and holds no board to answer from yet; the read
+     * goes on, and a call after it ends gets the board.
+     */
+    public static final class Loading extends StoreException {
+        private static final long serialVersionUID = 1L;
+
+        /**
+         * How far the read has come; a record of plain values, so the refusal stays serializable.
+         */
+        private final transient ReadProgress progress;
+
+        /**
+         * Names the project's own repository and how far the read has come.
+         *
+         * @param repository the repository's name
+         * @param progress how far the read has come
+         */
+        public Loading(final String repository, final ReadProgress progress) {
+            super(repository, words(progress));
+            this.progress = progress;
+        }
+
+        /**
+         * Answers how far the read had come when the call was answered.
+         *
+         * @return the read's progress
+         */
+        public ReadProgress progress() {
+            return progress;
+        }
+
+        private static String words(final ReadProgress progress) {
+            final java.text.NumberFormat counts =
+                    java.text.NumberFormat.getIntegerInstance(java.util.Locale.US);
+            final Integer total = progress.total();
+            return "Loading the planning from "
+                    + progress.from()
+                    + ": "
+                    + counts.format(progress.read())
+                    + (total == null ? "" : " of " + counts.format(total))
+                    + " entries";
         }
     }
 
