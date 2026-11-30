@@ -636,7 +636,9 @@ paths:
         checked, and the sections under a heading of the person's own, every other byte of its text as it was. A member
         left out stays as it is; null removes the part with its lead or heading, and the title is never removed. The
         member sections names each section of the person's own by its heading: a text replaces it, null removes it with
-        its heading, and a heading the story lacks is added after its last line, in the order named. Also needs (the
+        its heading, and a heading the story lacks is added after its last line, in the order named. An optional as
+        renames an existing section's heading in place; its new heading must not already stand in the body, conflict
+        with another entry or be a part's heading or Also needs. Also needs (the
         story's issues, set through its issues), the other headings of a part and the fields are not written by this
         call; a member naming them, or a section whose heading is one of a part's, is refused (EditNotAllowed), and a
         body naming nothing is refused. A heading that stands twice in the story is refused when a section names it,
@@ -1074,9 +1076,13 @@ paths:
         was: what it covers, Why this size, What must be true, Plan, Acceptance, Open questions, To be checked and
         Findings. A member left out stays as it is; null removes the part with its lead or heading, except what the
         issue covers and What must be true, whose null is refused, and the title, which is never removed. Also
-        needs, a person's own headings, the fields and the stage comments are not written by this call; a member
-        naming them is
-        refused (EditNotAllowed), and a body naming nothing is refused. The member labels sets the item's topic
+        needs, the fields and the stage comments are not written by this call. The member sections writes or removes
+        sections under the person's own second-level headings; an optional as renames an existing heading in place.
+        A reserved or repeated source heading or an existing rename destination is refused. The member paragraphs
+        rewrites or removes loose paragraphs above the first section, excluding covers and named leads, by an exact
+        unique match with their original text from getIssueParts. All paragraph targets and renames are checked
+        against the body read before any replacement. An unknown member or a body naming nothing is refused
+        (EditNotAllowed). The member labels sets the item's topic
         labels (TopicLabels): a label outside them that the item carries stays, and a name outside them is refused
         (LabelNotAllowed) before anything is written. The Git store sets no labels (NotOffered). On GitHub the item is
         read back after the write, since GitHub drops labels without an error for an account that may not set them;
@@ -2058,8 +2064,9 @@ paths:
       summary: Read one issue by its text's parts
       description: >-
         Answers one issue of the board the planner holds with its fields and its text split into the parts setIssueText
-        writes, each by the same name; a part the text does not hold is absent. A text whose sections cannot be told
-        apart for certain answers its parts as null and the whole text in `text`, with the first thing to repair in
+        writes, each by the same name; a part the text does not hold is absent. Its own sections are answered by heading
+        in sections, and its loose leading paragraphs as exact target texts in paragraphs. A text whose sections cannot
+        be told apart for certain answers parts, sections and paragraphs as null and the whole text in `text`, with the first thing to repair in
         `fault`. An id two issues share answers NoSuchIssue.
       tags: [board]
       responses:
@@ -4120,10 +4127,12 @@ components:
           description: >-
             The field by the name its item carries it under on the board (state, worker, priority, size, title,
             labels, blockedBy, issues), or for a value the board does not hold by its own name (reason,
-            estimateMinutes, rank, and a text part such as whatMustBeTrue). A story's section under a heading of the
-            person's own is told as `section:` and its heading, so a held edit of several sections names each one.
+            estimateMinutes, rank, and a text part such as whatMustBeTrue). An issue's or a story's own section is
+            told as `section:` and its heading. A rename also gives `heading:` and its original heading, with the
+            new heading in saved. A loose paragraph gives `paragraph:` and its exact original text, with its
+            replacement in saved or no saved value for a removal.
           type: string
-          pattern: '^([a-z][A-Za-z]{0,63}|section:[^\x00-\x1f\x7f-\x9f\u2028\u2029#]{1,120})$'
+          pattern: '^([a-z][A-Za-z]{0,63}|(section|heading):[^\x00-\x1f\x7f-\x9f\u2028\u2029#]{1,120}|paragraph:[\s\S]{1,65536})$'
         now:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: string
@@ -4935,6 +4944,30 @@ components:
           description: The section Findings; null removes it.
           minLength: 1
           maxLength: 65536
+        sections:
+          $ref: '#/components/schemas/OwnSectionsEdit'
+        paragraphs:
+          description: >-
+            Loose paragraphs above the first section, with no lead and excluding the first covers paragraph.
+            Each text must match exactly one original paragraph as read, including its line endings (CRLF in a CRLF
+            body) and spaces;
+            each is named once. Replacements are applied at their original positions before the named parts.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [text, now]
+            properties:
+              text:
+                type: string
+                description: The whole loose paragraph as getIssueParts gives it, without its final line ending.
+                minLength: 1
+                maxLength: 65536
+              now:
+                type: [string, 'null']
+                description: One paragraph without a lead or heading, or null to remove it with its separating blank line.
+                minLength: 1
+                maxLength: 65536
         labels:
           $ref: '#/components/schemas/TopicLabels'
         seen:
@@ -4986,32 +5019,42 @@ components:
           minLength: 1
           maxLength: 65536
         sections:
-          type: array
-          description: >-
-            The sections under a heading of the person's own, each written or removed by its heading, in this order;
-            a heading is named once.
-          maxItems: 50
-          items:
-            type: object
-            additionalProperties: false
-            required: [heading, text]
-            properties:
-              heading:
-                type: string
-                description: >-
-                  The heading's text after the two hashes: one line without control characters or #, with no space at
-                  either end. It is none of a part's, nor Also needs.
-                minLength: 1
-                maxLength: 120
-              text:
-                type: [string, 'null']
-                description: The section's text without its heading, or null to remove the section.
-                minLength: 1
-                maxLength: 65536
+          $ref: '#/components/schemas/OwnSectionsEdit'
         labels:
           $ref: '#/components/schemas/TopicLabels'
         seen:
           $ref: '#/components/schemas/Seen'
+    OwnSectionsEdit:
+      type: array
+      description: >-
+        The sections under a heading of the person's own, each written or removed by its heading, in this order;
+        a heading is named once. A rename is checked against the body read before any of the edits.
+      maxItems: 50
+      items:
+        type: object
+        additionalProperties: false
+        required: [heading, text]
+        properties:
+          heading:
+            type: string
+            description: >-
+              The heading's text after the two hashes: one line without control characters or #, with no space at
+              either end. It is none of a part's, nor Also needs.
+            minLength: 1
+            maxLength: 120
+          as:
+            type: string
+            description: >-
+              A new heading for this existing section, renamed in place. It must be absent from the body and
+              from the other section entries, and must not be a part's heading or Also needs. Requires a non-null text.
+              Its text follows the same one-line rules as heading.
+            minLength: 1
+            maxLength: 120
+          text:
+            type: [string, 'null']
+            description: The section's text without its heading, or null to remove the section.
+            minLength: 1
+            maxLength: 65536
     EditSaved:
       description: The board's revision after the save and the new versions of what it changed.
       type: object
@@ -7035,7 +7078,7 @@ components:
     IssueParts:
       description: One issue with its fields and its text by parts.
       type: object
-      required: [revision, version, id, repository, title, state, size, priority, worker, story, blockedBy, parts]
+      required: [revision, version, id, repository, title, state, size, priority, worker, story, blockedBy, parts, sections, paragraphs]
       properties:
         revision:
           $ref: '#/components/schemas/Revision'
@@ -7067,6 +7110,24 @@ components:
           oneOf:
             - $ref: '#/components/schemas/TextParts'
             - type: 'null'
+        sections:
+          description: >-
+            Sections under the person's own second-level headings, by heading without the two hashes; no named
+            part or Also needs is included. Only ATX headings (`## Heading`) are listed: a heading underlined with
+            dashes, or one a text edit cannot name (such as one holding `#`, or over 120 characters), is left out and
+            stays as written. Null when the text cannot be split unambiguously.
+          type: [object, 'null']
+          additionalProperties:
+            type: string
+        paragraphs:
+          description: >-
+            The loose paragraphs in body order, above the first heading of the first or second level, without a
+            lead and excluding covers; text after a first-level heading is not among them. Each is the exact text to
+            name in setIssueText, keeping the body's own line endings inside it (CRLF in a CRLF body), without its
+            final line ending. Null when the text cannot be split unambiguously.
+          type: [array, 'null']
+          items:
+            type: string
         text:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           description: The whole text, given only when its parts are null.

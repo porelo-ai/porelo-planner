@@ -113,9 +113,43 @@ class TextEditTest {
     }
 
     @Test
-    void anIssueTakesNoSections() {
-        // Harm: a section of the person's own heading written into an issue's body, where the
-        // issue's parts and its stages read the same sections.
+    void anIssueTakesItsOwnSectionsAndParagraphsAsTextChanges() {
+        // Harm: an issue's own text is dropped as an empty edit before it reaches the store.
+        final TextEdit edit =
+                new TextEdit(
+                        TextEdit.Kind.ISSUE,
+                        null,
+                        Map.of(),
+                        Set.of(),
+                        null,
+                        List.of(new TextEdit.Section("Why", "Chosen.", "Decided")),
+                        List.of(new TextEdit.Paragraph("Filed.", null)));
+        assertThat(edit.none()).as("the edit names text").isFalse();
+        assertThat(edit.text()).as("the body changes").isTrue();
+        final TextEdit paragraph =
+                new TextEdit(
+                        TextEdit.Kind.ISSUE,
+                        null,
+                        Map.of(),
+                        Set.of(),
+                        null,
+                        List.of(),
+                        List.of(new TextEdit.Paragraph("Filed.", "Ready.")));
+        assertThat(paragraph.none()).as("a paragraph alone is a change").isFalse();
+        assertThat(paragraph.text()).as("a paragraph alone changes the body").isTrue();
+    }
+
+    @Test
+    void aRenameNeedsAHeadingAndCannotConflictWithAnotherEntry() {
+        // Harm: a malformed or overlapping rename creates an unintended section.
+        for (final String as : List.of("", " Plan", "Bad\nHeading", "# Plan")) {
+            assertThatThrownBy(() -> new TextEdit.Section("Why", "Text.", as))
+                    .as("the rename takes a heading")
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThatThrownBy(() -> new TextEdit.Section("Why", null, "Decided"))
+                .as("a removed section cannot also be renamed")
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(
                         () ->
                                 new TextEdit(
@@ -124,7 +158,35 @@ class TextEditTest {
                                         Map.of(),
                                         Set.of(),
                                         null,
-                                        List.of(new TextEdit.Section("Why", null))))
+                                        List.of(new TextEdit.Section("Why", "Text.", "Why"))))
+                .as("the new heading cannot be the existing heading")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(
+                        () ->
+                                new TextEdit(
+                                        TextEdit.Kind.ISSUE,
+                                        null,
+                                        Map.of(),
+                                        Set.of(),
+                                        null,
+                                        List.of(
+                                                new TextEdit.Section("Why", "Text.", "Decided"),
+                                                new TextEdit.Section("Decided", "Other."))))
+                .as("one entry cannot overwrite another entry's rename")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(
+                        () ->
+                                new TextEdit(
+                                        TextEdit.Kind.ISSUE,
+                                        null,
+                                        Map.of(),
+                                        Set.of(),
+                                        null,
+                                        List.of(),
+                                        List.of(
+                                                new TextEdit.Paragraph("Filed.", "New."),
+                                                new TextEdit.Paragraph("Filed.", null))))
+                .as("a paragraph is targeted once")
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

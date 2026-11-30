@@ -384,12 +384,26 @@ type is set, changed or cleared, so the next look sees a story made or unmade by
   questions*, *To be checked* and *Findings*, and a story's *What a user gains* and *The test*; a story's *Plan*,
   *Acceptance*, *Open questions* and *To be checked* are written as an issue's are. A part may be removed with its lead
   or heading, but for what an issue covers and *What must be true*.
-- **A story's own sections:** A story's second-level section under a heading of the person's own, such as *Why* or *The
-  shape*, is written by its heading: a text replaces its body up to the next heading of the first or second level, null
-  removes the heading, its body and the blank line before it, and a heading the story lacks is added after its last
-  line. Sections are applied in the order named. A heading that stands twice in the story is refused with its lines when
-  a section names it, a heading that is one of a part's or *Also needs* is refused, and a text holding a heading of the
-  first or second level is refused; nothing is written in either case.
+- **Own sections:** An issue's or a story's second-level section under a heading of the person's own is written through
+  `sections`, for example `{"heading":"Decided by the operator","text":"Chosen.","as":"Decided"}`. The optional `as`
+  renames an existing heading where it stands. The new heading follows the same one-line rules as `heading`, must not
+  already stand in the body or conflict with another entry, and must not be a part's heading or *Also needs*.
+  A non-null text replaces the section's body up to the next heading of the first or second level; null removes the
+  section with its heading and separator. A missing heading without `as` adds the section after the body's last line.
+  Sections are applied in the order named. A repeated source heading, a reserved heading, or a text holding a heading
+  of the first or second level is refused before anything is written. A removed section cannot also be renamed.
+- **Loose paragraphs:** `setIssueText` takes `paragraphs`, for example `{"text":"Filed for later.","now":null}` to
+  remove a loose paragraph with its separating blank line, or a non-null `now` to replace it in place. A loose
+  paragraph stands above the first section, opens with no named lead, and is not the first paragraph, which covers
+  the issue. Its `text` matches the whole original paragraph exactly, including spaces and internal line endings but
+  excluding its final line ending. A missing or repeated target is refused, naming its request entry and, for a
+  repeated target, the lines where it stands. All targets are resolved against the body
+  read before any replacement; paragraph edits precede named parts. A replacement is one paragraph with no lead or
+  heading. A target may be named only once.
+- **Reading editable text:** `getIssueParts` answers `sections` by the person's own headings and `paragraphs` as their
+  exact target texts, beside the named `parts`. Named headings and *Also needs* stay out of `sections`; leading parts
+  and the covers paragraph stay out of `paragraphs`. When the text cannot be split unambiguously, all three are null
+  and the whole `text` and the `fault` are given instead.
 - **Untouched parts:** *Also needs*, the headings of the person's own that no edit names, the fields and the stage
   comments are never written by it.
 - **Git store:** The Git store writes no text, so it answers NotOffered.

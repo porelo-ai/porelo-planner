@@ -442,8 +442,32 @@ public final class Edits {
                         "sections");
             }
         }
+        for (final TextEdit.Paragraph paragraph : edit.paragraphs()) {
+            final String now = paragraph.now();
+            final boolean blank = paragraph.text().isBlank() || now != null && now.isBlank();
+            if (blank
+                    || paragraph.text().codePointCount(0, paragraph.text().length()) > MOST_PART
+                    || now != null && now.codePointCount(0, now.length()) > MOST_PART) {
+                throw refused(
+                        new TextEdit.Refused(
+                                id,
+                                "paragraphs",
+                                blank ? TextEdit.Fault.BLANK_LINE : TextEdit.Fault.LENGTH,
+                                "",
+                                "A loose paragraph must have 1 to "
+                                        + MOST_PART
+                                        + " characters and not be blank."),
+                        "paragraphs");
+            }
+        }
         return new TextEdit(
-                edit.kind(), title, edit.written(), edit.removed(), edit.labels(), edit.sections());
+                edit.kind(),
+                title,
+                edit.written(),
+                edit.removed(),
+                edit.labels(),
+                edit.sections(),
+                edit.paragraphs());
     }
 
     /**

@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.fuin.porelo.planner.store.StageResult;
+import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.WorkRule;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,161 @@ class BodySectionsTest {
                     + "## Open questions\n\n- None.\n\n"
                     + "## To be checked\n\n- Measure it.\n\n"
                     + "## Findings\n\n- Found one.\n";
+
+    @Test
+    void anIssuesOwnSectionIsRewrittenAndRemovedWithoutChangingItsNeighbors() {
+        // Harm: an obsolete decision can only be repaired by hand, or its edit loses the plan.
+        final String body = "Covers.\n\n## Decided by the operator\n\nOld.\n\n## Plan\n\nKeep.\n";
+        for (final String ending : List.of("\n", "\r\n")) {
+            final String held = body.replace("\n", ending);
+            assertThat(BodySections.edited(ID, held, ownSection("New.")))
+                    .as("only the decision's text changes")
+                    .isEqualTo(held.replace("Old.", "New."));
+            assertThat(BodySections.edited(ID, held, ownSection(null)))
+                    .as("the decision removed with its heading")
+                    .isEqualTo(
+                            held.replace(
+                                    "## Decided by the operator"
+                                            + ending
+                                            + ending
+                                            + "Old."
+                                            + ending
+                                            + ending,
+                                    ""));
+        }
+    }
+
+    /** Keeps the decision's source heading the same for replacement and removal. */
+    private static TextEdit ownSection(final @Nullable String text) {
+        return new TextEdit(
+                TextEdit.Kind.ISSUE,
+                null,
+                Map.of(),
+                Set.of(),
+                null,
+                List.of(new TextEdit.Section("Decided by the operator", text)));
+    }
+
+    @Test
+    void aLooseParagraphBetweenLeadingPartsIsRewrittenOrRemovedInPlace() {
+        // Harm: removing a filed note eats a leading part or changes unrelated line endings.
+        for (final String ending : List.of("\n", "\r\n")) {
+            final String note = "Filed for later.\nStill waiting.".replace("\n", ending);
+            final String body =
+                    "Covers.\n\n**Why this size.** One module.\n\n".replace("\n", ending)
+                            + note
+                            + ending
+                            + ending
+                            + "**What must be true.** Kept.\n\n## Plan\n\nKeep this."
+                                    .replace("\n", ending);
+            assertThat(
+                            BodySections.edited(
+                                    ID, body, paragraphs(new TextEdit.Paragraph(note, "Ready."))))
+                    .as("the loose paragraph is rewritten where it stood")
+                    .isEqualTo(body.replace(note, "Ready."));
+            assertThat(
+                            BodySections.edited(
+                                    ID, body, paragraphs(new TextEdit.Paragraph(note, null))))
+                    .as("one separating blank line goes with the paragraph")
+                    .isEqualTo(body.replace(note + ending + ending, ""));
+        }
+        final String last = "Covers.\r\n\r\nFiled.";
+        assertThat(
+                        BodySections.edited(
+                                ID, last, paragraphs(new TextEdit.Paragraph("Filed.", null))))
+                .as(
+                        "a final paragraph takes its separator and preserves the preceding line's ending")
+                .isEqualTo("Covers.\r\n");
+    }
+
+    @Test
+    void paragraphTargetsAreResolvedAgainstTheBodyReadRatherThanEarlierReplacements() {
+        // Harm: a replacement becomes a later target and the wrong paragraph is overwritten.
+        final String body = "Covers.\n\nFirst.\n\nSecond.\n\n## Plan\n\nKeep.\n";
+        assertThat(
+                        BodySections.edited(
+                                ID,
+                                body,
+                                paragraphs(
+                                        new TextEdit.Paragraph("Second.", "First."),
+                                        new TextEdit.Paragraph("First.", "Rewritten."))))
+                .as("both original paragraphs are targeted")
+                .isEqualTo("Covers.\n\nRewritten.\n\nFirst.\n\n## Plan\n\nKeep.\n");
+    }
+
+    @Test
+    void anEqualLooseParagraphKeepsItsSpacesAndMixedLineEndings() {
+        // Harm: an unchanged paragraph needlessly rewrites the body and moves its version.
+        final String paragraph = "  Filed.\nStill waiting.  ";
+        final String body = "Covers.\r\n\r\n" + paragraph + "\r\n\r\n## Plan\n\nKeep.";
+        assertThat(
+                        BodySections.edited(
+                                ID, body, paragraphs(new TextEdit.Paragraph(paragraph, paragraph))))
+                .as("an equal text changes no byte")
+                .isEqualTo(body);
+    }
+
+    @Test
+    void aMissingRepeatedOrNamedParagraphCannotBeEditedAsALooseOne() {
+        // Harm: guessing among paragraphs removes a neighbor or a required leading part.
+        for (final String target : List.of("Missing.", "Covers.", "**Why this size.** Small.")) {
+            assertThatThrownBy(
+                            () ->
+                                    BodySections.edited(
+                                            ID,
+                                            "Covers.\n\n**Why this size.** Small.\n\nFiled.\n",
+                                            paragraphs(new TextEdit.Paragraph(target, null))))
+                    .as("only loose paragraphs can be named: %s", target)
+                    .isInstanceOf(TextEdit.Refused.class)
+                    .hasMessageContaining("not found");
+        }
+        assertThatThrownBy(
+                        () ->
+                                BodySections.edited(
+                                        ID,
+                                        "Covers.\n\nFiled.\n\nFiled.\n",
+                                        paragraphs(new TextEdit.Paragraph("Filed.", null))))
+                .as("a repeated paragraph gives no unique target")
+                .isInstanceOf(TextEdit.Refused.class)
+                .hasMessageContaining("more than once");
+    }
+
+    @Test
+    void aLooseParagraphCannotIntroduceALeadHeadingOrSecondParagraph() {
+        // Harm: a rewrite silently creates another part that later edits can overwrite.
+        for (final String now :
+                List.of(
+                        "",
+                        "One.\n\nTwo.",
+                        "## Plan",
+                        "# Heading",
+                        "### Heading",
+                        "**Why this size.** Small.",
+                        "One.\n**What must be true.** Other.",
+                        "Title\n---",
+                        "<h2>Heading</h2>")) {
+            assertThatThrownBy(
+                            () ->
+                                    BodySections.edited(
+                                            ID,
+                                            "Covers.\n\nFiled.\n",
+                                            paragraphs(new TextEdit.Paragraph("Filed.", now))))
+                    .as("a loose paragraph must remain a paragraph: %s", now)
+                    .isInstanceOf(TextEdit.Refused.class);
+        }
+    }
+
+    /** Sends all loose targets in one edit to guard resolution against the original body. */
+    private static TextEdit paragraphs(final TextEdit.Paragraph... paragraphs) {
+        return new TextEdit(
+                TextEdit.Kind.ISSUE,
+                null,
+                Map.of(),
+                Set.of(),
+                null,
+                List.of(),
+                List.of(paragraphs));
+    }
 
     @Test
     void aResultThatOverwritesThePlanLeavesAcceptanceAndEveryOtherByteAsItWas() {

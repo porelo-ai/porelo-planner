@@ -299,4 +299,81 @@ class BodySectionsOwnSectionsTest {
     private static TextEdit.Section section(final String heading, final @Nullable String text) {
         return new TextEdit.Section(heading, text);
     }
+
+    @Test
+    void anIssuesOrStorysOwnHeadingIsRenamedWhereItStands() {
+        // Harm: a renamed decision moves past the plan or changes another section's bytes.
+        final String body =
+                "Covers.\r\n\r\n## Decided by the operator\n\r\nOld.\r\n\r\n"
+                        + "## Plan\r\n\r\nKept.\r\n";
+        for (final TextEdit.Kind kind : TextEdit.Kind.values()) {
+            final TextEdit edit =
+                    new TextEdit(
+                            kind,
+                            null,
+                            Map.of(),
+                            Set.of(),
+                            null,
+                            List.of(
+                                    new TextEdit.Section(
+                                            "Decided by the operator", "New.", "Decided")));
+            assertThat(BodySections.edited(ID, body, edit))
+                    .as("the heading is renamed in place for %s", kind)
+                    .isEqualTo(
+                            body.replace("## Decided by the operator", "## Decided")
+                                    .replace("Old.", "New."));
+        }
+    }
+
+    @Test
+    void aRenameCannotTakeAReservedOrExistingHeadingOrGuessAMissingSection() {
+        // Harm: a rename merges two sections or disguises a named part as a person's section.
+        for (final String as : List.of("Plan", "Also needs", "The shape")) {
+            assertThat(
+                            catchThrowableOfType(
+                                    TextEdit.Refused.class,
+                                    () -> edited(STORY, new TextEdit.Section("Why", "New.", as))))
+                    .as("a conflicting destination %s", as)
+                    .isNotNull();
+        }
+        assertThat(
+                        catchThrowableOfType(
+                                TextEdit.Refused.class,
+                                () ->
+                                        edited(
+                                                STORY,
+                                                new TextEdit.Section(
+                                                        "Missing", "New.", "Decided"))))
+                .as("an in-place rename needs the old section")
+                .isNotNull();
+        final String repeated = "Words.\n\n## Why\n\nOne.\n\n## Why\n\nTwo.\n";
+        assertThat(
+                        catchThrowableOfType(
+                                TextEdit.Refused.class,
+                                () ->
+                                        edited(
+                                                repeated,
+                                                new TextEdit.Section("Why", "New.", "Decided"))))
+                .as("a rename must not guess which heading is meant")
+                .isNotNull();
+    }
+
+    @Test
+    void aRenameUsesTheWholeNameOfAnExistingUnderlinedHeading() {
+        // Harm: a multiline Setext heading is merged with a renamed section or blocks another name.
+        final String body = "Words.\n\n## Why\n\nOld.\n\nDecision\nrecord\n---\n\nKept.\n";
+        assertThat(
+                        catchThrowableOfType(
+                                TextEdit.Refused.class,
+                                () ->
+                                        edited(
+                                                body,
+                                                new TextEdit.Section(
+                                                        "Why", "New.", "Decision record"))))
+                .as("the whole existing underlined heading conflicts")
+                .isNotNull();
+        assertThat(edited(body, new TextEdit.Section("Why", "New.", "Decision")))
+                .as("one line of that heading alone is not its name")
+                .isEqualTo(body.replace("## Why", "## Decision").replace("Old.", "New."));
+    }
 }

@@ -89,6 +89,8 @@ public class BoardReads {
                 read.story(),
                 issue.blockedBy(),
                 held == null ? null : textParts(held),
+                held == null ? null : IssueTextSplit.ownSections(issue.text()),
+                held == null ? null : IssueTextSplit.paragraphs(issue.text()),
                 held == null ? issue.text() : null,
                 held == null ? read.split().fault() : null);
     }

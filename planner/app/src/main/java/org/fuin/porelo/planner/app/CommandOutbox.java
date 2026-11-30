@@ -282,6 +282,14 @@ final class CommandOutbox implements AutoCloseable {
      */
     static final String SECTION = "section:";
 
+    /** A section's optional new heading in the text command's named values. */
+    static final String AS = "as:";
+
+    /**
+     * A paragraph's ordinal key: its target is a value, so a long text is never a JSON field name.
+     */
+    static final String PARAGRAPH = "paragraph:";
+
     /**
      * A command's changes as data; the command's kind says which members it fills, the others stay
      * empty.
@@ -1474,6 +1482,17 @@ final class CommandOutbox implements AutoCloseable {
                 for (final TextEdit.Section section : edit.sections()) {
                     final String text = section.text();
                     parts.put(SECTION + section.heading(), text == null ? "" : text);
+                    final String as = section.as();
+                    if (as != null) {
+                        values.put(AS + section.heading(), as);
+                    }
+                }
+                int ordinal = 0;
+                for (final TextEdit.Paragraph paragraph : edit.paragraphs()) {
+                    final String now = paragraph.now();
+                    final String key = PARAGRAPH + ordinal++;
+                    values.put(key, paragraph.text());
+                    parts.put(key, now == null ? "" : now);
                 }
                 changes =
                         new Changes(
@@ -1690,6 +1709,7 @@ final class CommandOutbox implements AutoCloseable {
             case "text" -> {
                 final Map<TextEdit.Part, String> written = new EnumMap<>(TextEdit.Part.class);
                 final List<TextEdit.Section> sections = new ArrayList<>();
+                final List<TextEdit.Paragraph> paragraphs = new ArrayList<>();
                 changes.parts()
                         .forEach(
                                 (part, text) -> {
@@ -1697,6 +1717,17 @@ final class CommandOutbox implements AutoCloseable {
                                         sections.add(
                                                 new TextEdit.Section(
                                                         part.substring(SECTION.length()),
+                                                        text.isEmpty() ? null : text,
+                                                        changes.values()
+                                                                .get(
+                                                                        AS
+                                                                                + part.substring(
+                                                                                        SECTION
+                                                                                                .length()))));
+                                    } else if (part.startsWith(PARAGRAPH)) {
+                                        paragraphs.add(
+                                                new TextEdit.Paragraph(
+                                                        need(changes.values(), part),
                                                         text.isEmpty() ? null : text));
                                     } else {
                                         written.put(TextEdit.Part.valueOf(part), text);
@@ -1713,7 +1744,8 @@ final class CommandOutbox implements AutoCloseable {
                                 written,
                                 removed,
                                 changes.labelsSet() ? changes.labels() : null,
-                                sections),
+                                sections,
+                                paragraphs),
                         basis,
                         recheck);
             }

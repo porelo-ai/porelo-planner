@@ -975,8 +975,7 @@ class EditsEndpointTest {
     }
 
     @Test
-    void aMalformedSectionListOrAnIssuesSectionsAreRefusedBeforeAnythingIsWritten()
-            throws Exception {
+    void aMalformedSectionListIsRefusedBeforeAnythingIsWritten() throws Exception {
         // Harm: a heading that is no heading, or a section named twice, written as it came.
         for (final String call :
                 List.of(
@@ -996,10 +995,100 @@ class EditsEndpointTest {
                     .andExpect(jsonPath("$.title").value("EditNotAllowed"))
                     .andExpect(jsonPath("$.parameters.field").value("sections"));
         }
-        send("PUT", "/issues/AB1/text", "{\"sections\": [], \"seen\": " + Seens.of(current) + "}")
-                .andExpect(status().isUnprocessableContent())
-                .andExpect(jsonPath("$.title").value("EditNotAllowed"));
         assertThat(written).as("nothing refused is written").isEmpty();
+    }
+
+    @Test
+    void anIssuesOwnSectionAndLooseParagraphAreTakenTogether() throws Exception {
+        // Harm: an agent cannot repair a decision and a loose sentence through the planner.
+        send(
+                        "PUT",
+                        "/issues/AB1/text",
+                        "{\"sections\": [{\"heading\": \"Decided by the operator\","
+                                + "\"as\": \"Decided\", \"text\": \"Chosen.\"}],"
+                                + "\"paragraphs\": [{\"text\": \"Filed for later.\", \"now\": null}],"
+                                + "\"seen\": "
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isOk());
+        assertThat(written).as("one combined edit reaches the store").hasSize(1);
+        final JsonNode sent = JsonMapper.builder().build().valueToTree(written.getFirst());
+        assertThat(sent.path("kind").asString()).as("an issue edit").isEqualTo("ISSUE");
+        assertThat(sent.path("sections").size()).as("one section").isEqualTo(1);
+        assertThat(sent.at("/sections/0/heading").asString())
+                .as("the original heading")
+                .isEqualTo("Decided by the operator");
+        assertThat(sent.at("/sections/0/as").asString()).as("the new heading").isEqualTo("Decided");
+        assertThat(sent.at("/sections/0/text").asString())
+                .as("the section text")
+                .isEqualTo("Chosen.");
+        assertThat(sent.path("paragraphs").size()).as("one loose paragraph").isEqualTo(1);
+        assertThat(sent.at("/paragraphs/0/text").asString())
+                .as("the exact target")
+                .isEqualTo("Filed for later.");
+        assertThat(sent.at("/paragraphs/0/now").isNull()).as("the removal").isTrue();
+    }
+
+    @Test
+    void aStorySectionRenameKeepsItsNewHeadingThroughTheRequest() throws Exception {
+        // Harm: the story's rename is refused or silently turned into a body-only edit.
+        send(
+                        "PUT",
+                        "/stories/ST1/text",
+                        "{\"sections\": [{\"heading\": \"Why\","
+                                + "\"as\": \"Decided\", \"text\": \"Chosen.\"}], \"seen\": "
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isOk());
+        assertThat(written).as("one story edit reaches the store").hasSize(1);
+        final JsonNode sent = JsonMapper.builder().build().valueToTree(written.getFirst());
+        assertThat(sent.at("/sections/0/as").asString())
+                .as("the new heading is kept")
+                .isEqualTo("Decided");
+    }
+
+    @Test
+    void malformedParagraphsAndRenameTargetsAreRefusedBeforeWriting() throws Exception {
+        // Harm: malformed edits reach the store or a duplicate target is changed twice.
+        for (final String call :
+                List.of(
+                        "\"paragraphs\": null",
+                        "\"paragraphs\": {}",
+                        "\"paragraphs\": [3]",
+                        "\"paragraphs\": [{\"text\": \"Filed.\"}]",
+                        "\"paragraphs\": [{\"text\": null, \"now\": null}]",
+                        "\"paragraphs\": [{\"text\": \"Filed.\", \"now\": 3}]",
+                        "\"paragraphs\": [{\"text\": \"Filed.\", \"now\": null, \"x\": 1}]",
+                        "\"paragraphs\": [{\"text\": \"Filed.\", \"now\": null},"
+                                + "{\"text\": \"Filed.\", \"now\": \"New.\"}]",
+                        "\"sections\": [{\"heading\": \"Why\", \"text\": \"Chosen.\", \"as\": null}]",
+                        "\"sections\": [{\"heading\": \"Why\", \"text\": \"Chosen.\", \"as\": \"# Bad\"}]",
+                        "\"sections\": [{\"heading\": \"Why\", \"text\": null, \"as\": \"Decided\"}]")) {
+            send("PUT", "/issues/AB1/text", "{" + call + ", \"seen\": " + Seens.of(current) + "}")
+                    .andExpect(status().isUnprocessableContent())
+                    .andExpect(jsonPath("$.title").value("EditNotAllowed"));
+        }
+        send(
+                        "PUT",
+                        "/stories/ST1/text",
+                        "{\"paragraphs\": [], \"seen\": " + Seens.of(current) + "}")
+                .andExpect(status().isUnprocessableContent());
+        assertThat(written).as("no malformed edit is written").isEmpty();
+    }
+
+    @Test
+    void anIssuesOwnTextEditChecksTheVersionSeenBeforeWriting() throws Exception {
+        // Harm: an agent's cleanup overwrites an issue that changed since its read.
+        send(
+                        "PUT",
+                        "/issues/AB1/text",
+                        "{\"paragraphs\": [{\"text\": \"Filed.\", \"now\": null}],"
+                                + "\"seen\": "
+                                + Seens.stale(current)
+                                + "}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("ItemChanged"));
+        assertThat(written).as("the stale edit is refused before the store").isEmpty();
     }
 
     @Test

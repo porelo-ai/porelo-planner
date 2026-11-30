@@ -118,13 +118,27 @@ final class HeldChanges {
                 }
                 data.parts()
                         .forEach(
-                                (part, to) ->
+                                (part, to) -> {
+                                    if (part.startsWith(CommandOutbox.SECTION)) {
+                                        final String heading =
+                                                part.substring(CommandOutbox.SECTION.length());
+                                        final String as =
+                                                data.values().get(CommandOutbox.AS + heading);
+                                        if (as != null) {
+                                            unheld(id, "heading:" + heading, as);
+                                        }
+                                        unheld(id, part, to);
+                                    } else if (part.startsWith(CommandOutbox.PARAGRAPH)) {
                                         unheld(
                                                 id,
-                                                part.startsWith(CommandOutbox.SECTION)
-                                                        ? part
-                                                        : camel(part),
-                                                to));
+                                                CommandOutbox.PARAGRAPH
+                                                        + java.util.Objects.requireNonNull(
+                                                                data.values().get(part)),
+                                                to);
+                                    } else {
+                                        unheld(id, camel(part), to);
+                                    }
+                                });
                 data.removed().forEach(part -> unheld(id, camel(part), ""));
                 if (data.labelsSet()) {
                     // The write sets the topic labels alone and keeps every other label.

@@ -54,6 +54,20 @@ Edit its title or one of its parts in the window: what an issue covers, *Why thi
 *Plan*, *Acceptance*, *Open questions*, *To be checked* and *Findings*, or a story's *What a user gains* and
 *The test*. Every other part of the text, your own headings included, stays as it was.
 
+To change a section under your own heading or a loose paragraph between the issue's leading parts, ask your agent to
+read `getIssueParts` and send `setIssueText` with the issue's version read. For example, the following edit renames a
+decision heading where it stands and removes a filed note:
+
+```json
+{
+  "sections": [{"heading": "Decided by the operator", "as": "Decided", "text": "Chosen."}],
+  "paragraphs": [{"text": "Filed for later.", "now": null}]
+}
+```
+
+The agent adds `seen` from the version read. To rewrite the note, it sends the new paragraph in `now`. Every other
+byte stays as it was. A story's own section uses the same `sections` shape, including `as` to rename its heading.
+
 ## You see a warning on an item
 
 A warning names the item and what to repair, for example "the code block opened in line 12 under Plan never

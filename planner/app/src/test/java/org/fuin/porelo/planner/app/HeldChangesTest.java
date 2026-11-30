@@ -250,6 +250,54 @@ class HeldChangesTest {
     }
 
     @Test
+    void aHeldCleanupNamesTheExactParagraphAndBothHeadingsOfARename() {
+        // Harm: the owner cannot judge a held cleanup because its target or new heading is hidden.
+        final String paragraph = "Filed_For_Later.\r\nStill waiting.";
+        final Command.SetText command =
+                new Command.SetText(
+                        "c1",
+                        "AA1",
+                        new TextEdit(
+                                TextEdit.Kind.ISSUE,
+                                null,
+                                Map.of(),
+                                Set.of(),
+                                null,
+                                List.of(
+                                        new TextEdit.Section(
+                                                "Decided by the operator", "Chosen.", "Decided")),
+                                List.of(new TextEdit.Paragraph(paragraph, null))),
+                        Basis.of(BOARD),
+                        Recheck.none());
+        final List<HeldChange> changes = HeldChanges.of(told(command), BOARD, AT);
+        assertThat(changes)
+                .as("the held save describes every requested change")
+                .containsExactly(
+                        change(
+                                "AA1",
+                                "heading:Decided by the operator",
+                                null,
+                                null,
+                                null,
+                                "Decided"),
+                        change(
+                                "AA1",
+                                "section:Decided by the operator",
+                                null,
+                                null,
+                                null,
+                                "Chosen."),
+                        change("AA1", "paragraph:" + paragraph, null, null, null, null));
+        assertThat(changes)
+                .extracting(HeldChange::field)
+                .allSatisfy(
+                        field ->
+                                assertThat(field)
+                                        .as("every held field follows the served contract")
+                                        .matches(ApiMatchesDescriptionTest.HELD_FIELD));
+    }
+
+    @Test
     void aListIsJoinedAndACommentChangesNoField() {
         // Harm: a blocker list told unreadably, or a comment told as a field it never changes.
         final Command.SetBlockers blockers =

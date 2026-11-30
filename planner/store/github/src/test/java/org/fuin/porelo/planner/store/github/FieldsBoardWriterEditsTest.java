@@ -1233,6 +1233,100 @@ class FieldsBoardWriterEditsTest {
     }
 
     @Test
+    void anIssuesSectionAndLooseParagraphAreChangedInOneUpdateWithEveryOtherByteKept() {
+        // Harm: an issue cleanup drops a neighboring part or makes two partial body writes.
+        final String body =
+                "Covers.\r\n\r\n**Why this size.** Small.\r\n\r\nFiled.\r\n\r\n"
+                        + "**What must be true.** Kept.\r\n\r\n## Decided by the operator\r\n\r\nOld.\r\n\r\n"
+                        + "## Plan\r\n\r\nKeep.\r\n";
+        for (final boolean remove : List.of(false, true)) {
+            final ItemView read = text(one, "Title of " + ONE, body);
+            final GitHub github = github().holding(read);
+            final TextEdit edit =
+                    new TextEdit(
+                            TextEdit.Kind.ISSUE,
+                            null,
+                            Map.of(),
+                            Set.of(),
+                            null,
+                            List.of(
+                                    remove
+                                            ? new TextEdit.Section("Decided by the operator", null)
+                                            : new TextEdit.Section(
+                                                    "Decided by the operator",
+                                                    "Chosen.",
+                                                    "Decided")),
+                            List.of(new TextEdit.Paragraph("Filed.", remove ? null : "Ready.")));
+            github.writer().setText(texts(read), SHOWN, ONE, edit);
+            final String expected =
+                    remove
+                            ? body.replace("Filed.\r\n\r\n", "")
+                                    .replace("## Decided by the operator\r\n\r\nOld.\r\n\r\n", "")
+                            : body.replace("Filed.", "Ready.")
+                                    .replace("Decided by the operator", "Decided")
+                                    .replace("Old.", "Chosen.");
+            assertThat(github.updates)
+                    .as("one update changes only the named text")
+                    .containsExactly(new Update(null, expected));
+        }
+    }
+
+    @Test
+    void anUnknownRepeatedOrStaleParagraphEditMakesNoGitHubWrite() {
+        // Harm: an ambiguous or stale cleanup overwrites a person's newer issue body.
+        final String body = "Covers.\n\nFiled.\n\nFiled.\n\n## Plan\n\nKeep.\n";
+        final ItemView read = text(one, "Title of " + ONE, body);
+        for (final String target : List.of("Missing.", "Filed.")) {
+            final GitHub github = github().holding(read);
+            assertThatThrownBy(
+                            () ->
+                                    github.writer()
+                                            .setText(
+                                                    texts(read),
+                                                    SHOWN,
+                                                    ONE,
+                                                    new TextEdit(
+                                                            TextEdit.Kind.ISSUE,
+                                                            null,
+                                                            Map.of(),
+                                                            Set.of(),
+                                                            null,
+                                                            List.of(),
+                                                            List.of(
+                                                                    new TextEdit.Paragraph(
+                                                                            target, null)))))
+                    .as("the original paragraph must be unique")
+                    .isInstanceOf(TextEdit.Refused.class);
+            assertThat(github.updates).as("no refused edit is written").isEmpty();
+        }
+        final ItemView unique =
+                text(one, "Title of " + ONE, body.replace("Filed.\n\nFiled.", "Filed."));
+        final GitHub stale =
+                github().holding(text(one, "Title of " + ONE, unique.body() + "Changed.\n"));
+        assertThatThrownBy(
+                        () ->
+                                stale.writer()
+                                        .setText(
+                                                texts(unique),
+                                                org.fuin.porelo.planner.store.Basis.none()
+                                                        .with(ONE, ItemVersions.of(unique)),
+                                                ONE,
+                                                new TextEdit(
+                                                        TextEdit.Kind.ISSUE,
+                                                        null,
+                                                        Map.of(),
+                                                        Set.of(),
+                                                        null,
+                                                        List.of(),
+                                                        List.of(
+                                                                new TextEdit.Paragraph(
+                                                                        "Filed.", null)))))
+                .as("a changed issue refuses the cleanup")
+                .isInstanceOf(StoreException.Changed.class);
+        assertThat(stale.updates).as("the newer body stays").isEmpty();
+    }
+
+    @Test
     void aStorysGainIsWrittenAndItsTestAndAlsoNeedsStayAsTheyWere() {
         // A story's gain written over its test or its list of issues loses what the story needs.
         final String body =

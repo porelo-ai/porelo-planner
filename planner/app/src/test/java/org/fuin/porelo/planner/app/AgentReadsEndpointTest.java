@@ -546,6 +546,82 @@ class AgentReadsEndpointTest {
     }
 
     @Test
+    void anIssuesOwnSectionsAndLooseParagraphsCanBeReadForATextEdit() throws Exception {
+        // Harm: an agent cannot name the exact text it must rewrite or remove.
+        final String note = "Filed for later.\r\nStill waiting.";
+        final String body =
+                "Covers.\r\n\r\n**Why this size.** Small.\r\n\r\n"
+                        + note
+                        + "\r\n\r\n**What must be true.** Kept.\r\n\r\n"
+                        + "## Decided by the operator\r\n\r\nChosen.\r\n\r\n## Plan\r\n\r\nKeep.\r\n";
+        current =
+                new Board(
+                        current.revision(),
+                        current.workflow(),
+                        current.stories(),
+                        current.issues().stream()
+                                .map(
+                                        item ->
+                                                item.id().equals("AB1")
+                                                        ? issue(
+                                                                "AB1", "Parent", "Backlog", "S",
+                                                                "High", null, body)
+                                                        : item)
+                                .toList(),
+                        current.work());
+        final JsonNode answer = json("/projects/alpha/issues/AB1/parts");
+        assertThat(answer.path("sections").propertyNames())
+                .as("only the person's headings, without the named parts")
+                .containsExactly("Decided by the operator");
+        assertThat(answer.path("sections").path("Decided by the operator").asString())
+                .as("the decision's whole text")
+                .isEqualTo("Chosen.");
+        assertThat(answer.path("paragraphs").get(0).asString())
+                .as("the loose paragraph exactly as held, with CRLF")
+                .isEqualTo(note);
+        assertThat(answer.path("paragraphs").size())
+                .as("the covers and leads are excluded")
+                .isEqualTo(1);
+    }
+
+    @Test
+    void anOwnHeadingTheWriterCannotNameIsLeftOutAndTheRestStaysReadable() throws Exception {
+        // Harm: an agent is given section targets that every legal write request refuses, or an
+        // issue readable before loses its parts because of a heading no edit can name.
+        for (final String heading : List.of("Why C#?", "x".repeat(121))) {
+            final String body =
+                    "Covers.\n\nWhat must be true: it holds.\n\n## Plan\n\nSteps.\n\n## "
+                            + heading
+                            + "\n\nKept.\n\n## Notes\n\nMine.\n";
+            current =
+                    new Board(
+                            current.revision(),
+                            current.workflow(),
+                            current.stories(),
+                            current.issues().stream()
+                                    .map(
+                                            item ->
+                                                    item.id().equals("AB1")
+                                                            ? issue(
+                                                                    "AB1", "Parent", "Backlog", "S",
+                                                                    "High", null, body)
+                                                            : item)
+                                    .toList(),
+                            current.work());
+            final JsonNode answer = json("/projects/alpha/issues/AB1/parts");
+            assertThat(answer.path("parts").path("plan").asString())
+                    .as("the named parts stay readable")
+                    .isEqualTo("Steps.");
+            assertThat(answer.path("sections").has(heading))
+                    .as("no heading an edit cannot name is advertised")
+                    .isFalse();
+            assertThat(answer.path("sections").path("Notes").asString())
+                    .as("a nameable own heading beside it is listed")
+                    .isEqualTo("Mine.");
+        }
+    }
+
+    @Test
     void aTextWhoseSectionsCannotBeToldApartAnswersNoPartsTheTextAndTheFault() throws Exception {
         final JsonNode issue = json("/projects/alpha/issues/AB3/parts");
         assertThat(issue.path("parts").isNull()).as("parts are null").isTrue();

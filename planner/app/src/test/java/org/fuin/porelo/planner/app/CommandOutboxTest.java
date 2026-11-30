@@ -29,6 +29,7 @@ import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
@@ -759,6 +760,62 @@ class CommandOutboxTest {
         again.open(() -> BEFORE);
 
         assertThat(withoutRule(again.command("c1"))).isEqualTo(withoutRule(text));
+    }
+
+    @Test
+    void aSectionRenameAndParagraphEditsSurviveAnOutboxRestart() {
+        // Harm: a queued cleanup loses its heading rename or paragraph changes on restart.
+        final TextEdit edit =
+                new TextEdit(
+                        TextEdit.Kind.ISSUE,
+                        null,
+                        Map.of(),
+                        java.util.Set.of(),
+                        null,
+                        List.of(new TextEdit.Section("Why", "Chosen.", "Decided")),
+                        List.of(
+                                new TextEdit.Paragraph("Filed.\r\nStill waiting.", null),
+                                new TextEdit.Paragraph("Another note.", "Ready."),
+                                new TextEdit.Paragraph("x".repeat(60_000), "Shorter.")));
+        final Command.SetText command =
+                new Command.SetText("c1", "AA1", edit, Basis.of(BEFORE), Recheck.none());
+        final CommandOutbox outbox = outbox();
+        outbox.open(() -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", List.of(command)));
+        outbox.close();
+        final CommandOutbox again = outbox();
+        again.open(() -> BEFORE);
+        assertThat(withoutRule(again.command("c1")))
+                .as("the entire command survives the file")
+                .isEqualTo(withoutRule(command));
+    }
+
+    @Test
+    void aKeptOutboxWithoutRenamesOrParagraphsReadsThemAsNone() throws IOException {
+        // Harm: a planner update cannot open a queued edit written before these edit kinds.
+        final TextEdit edit =
+                new TextEdit(
+                        TextEdit.Kind.STORY,
+                        null,
+                        Map.of(),
+                        java.util.Set.of(),
+                        null,
+                        List.of(new TextEdit.Section("Why", "Chosen.")));
+        final Command.SetText command =
+                new Command.SetText("c1", "ST1", edit, Basis.of(BEFORE), Recheck.none());
+        final CommandOutbox outbox = outbox();
+        outbox.open(() -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", List.of(command)));
+        outbox.close();
+        assertThat(Files.readString(file()))
+                .as("the kept form has only the original section data")
+                .contains("section:Why")
+                .doesNotContain("as:", "paragraph:");
+        final CommandOutbox again = outbox();
+        again.open(() -> BEFORE);
+        assertThat(withoutRule(again.command("c1")))
+                .as("the old form keeps its meaning")
+                .isEqualTo(withoutRule(command));
     }
 
     @Test

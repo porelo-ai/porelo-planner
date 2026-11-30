@@ -930,6 +930,83 @@ class MockStoreTest {
     }
 
     @Test
+    void theMockKeepsAnIssuesSectionAndParagraphEditsAndRefusesAStaleOrUnknownTarget() {
+        // Harm: the mock accepts a cleanup the real store loses or applies to a stale issue.
+        final Issue original = store.board().issue("PJ74").orElseThrow();
+        final String body =
+                "Covers.\n\n**Why this size.** Small.\n\nFiled.\n\n"
+                        + "**What must be true.** Kept.\n\n## Decided by the operator\n\nOld.\n\n## Plan\n\nKeep.\n";
+        final Board initial = store.board();
+        final Issue shaped =
+                new Issue(
+                        original.id(),
+                        original.repository(),
+                        original.title(),
+                        original.state(),
+                        original.size(),
+                        original.blockedBy(),
+                        original.parent(),
+                        original.link(),
+                        body);
+        final MockStore mock =
+                new MockStore(
+                        new Board(
+                                initial.revision(),
+                                initial.workflow(),
+                                initial.stories(),
+                                initial.issues().stream()
+                                        .map(
+                                                item ->
+                                                        item.id().equals(original.id())
+                                                                ? shaped
+                                                                : item)
+                                        .toList(),
+                                initial.work()));
+        final TextEdit edit =
+                new TextEdit(
+                        TextEdit.Kind.ISSUE,
+                        null,
+                        Map.of(),
+                        Set.of(),
+                        null,
+                        List.of(
+                                new TextEdit.Section(
+                                        "Decided by the operator", "Chosen.", "Decided")),
+                        List.of(new TextEdit.Paragraph("Filed.", "Ready.")));
+        final Board changed = mock.setText(initial.revision(), original.id(), edit);
+        assertThat(changed.issue(original.id()).orElseThrow().text())
+                .as("only the requested text changes")
+                .isEqualTo(
+                        body.replace("Filed.", "Ready.")
+                                .replace("Decided by the operator", "Decided")
+                                .replace("Old.", "Chosen."));
+        assertThatThrownBy(() -> mock.setText(initial.revision(), original.id(), edit))
+                .as("the old version cannot be reused")
+                .isInstanceOf(StoreException.StaleRevision.class);
+        assertThatThrownBy(() -> mock.setText(changed.revision(), original.id(), edit))
+                .as("the old paragraph is no longer present")
+                .isInstanceOf(TextEdit.Refused.class);
+        assertThat(mock.board()).as("the refused edits changed nothing").isEqualTo(changed);
+        final Board removed =
+                mock.setText(
+                        changed.revision(),
+                        original.id(),
+                        new TextEdit(
+                                TextEdit.Kind.ISSUE,
+                                null,
+                                Map.of(),
+                                Set.of(),
+                                null,
+                                List.of(new TextEdit.Section("Decided", null)),
+                                List.of(new TextEdit.Paragraph("Ready.", null))));
+        assertThat(removed.issue(original.id()).orElseThrow().text())
+                .as("both own pieces removed in place")
+                .isEqualTo(
+                        body.replace("Filed.\n\n", "")
+                                .replace("## Decided by the operator\n\nOld.\n\n", ""));
+    }
+
+    @Test
     void theMockBoardCarriesOneItemOfEachWarningTheStoreApiNames() {
         // The window's planning tests show what a warning looks like only for kinds the mock has.
         final Board board = store.board();

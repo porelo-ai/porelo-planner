@@ -502,8 +502,9 @@ class ApiMatchesDescriptionTest {
                     members.add("title");
                     members.add("seen");
                     members.add("labels");
-                    if (schema.equals("StoryTextRequest")) {
-                        members.add("sections");
+                    members.add("sections");
+                    if (schema.equals("IssueTextRequest")) {
+                        members.add("paragraphs");
                     }
                     final Set<String> described = new TreeSet<>();
                     schemas.get(schema)

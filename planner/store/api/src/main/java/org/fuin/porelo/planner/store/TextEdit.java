@@ -9,9 +9,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A change of a story's or an issue's title, named parts of its text, second-level sections under a
- * heading of the person's own and topic labels: each part or section named is written or removed,
- * every other byte of the text stays as it was, and a label outside the topic labels stays on the
- * item.
+ * heading of the person's own, loose paragraphs and topic labels: each part, section or paragraph
+ * named is written or removed, every other byte of the text stays as it was, and a label outside
+ * the topic labels stays on the item.
  *
  * @param kind whether a story or an issue is changed
  * @param title the new title, or null to leave it
@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
  * @param labels the topic labels the item carries after the change, in the order of {@link
  *     TopicLabels#NAMES}, or null to leave its labels
  * @param sections the sections of the person's own headings to write or remove, in the order named
+ * @param paragraphs the issue's loose paragraphs to rewrite or remove, named by their whole text
  */
 public record TextEdit(
         Kind kind,
@@ -27,7 +28,8 @@ public record TextEdit(
         Map<Part, String> written,
         Set<Part> removed,
         @Nullable List<String> labels,
-        List<Section> sections) {
+        List<Section> sections,
+        List<Paragraph> paragraphs) {
 
     /** The most characters a section's heading holds. */
     public static final int MOST_HEADING = 120;
@@ -39,8 +41,9 @@ public record TextEdit(
      * @param heading the heading's text after {@code ## }: one line of 1 to {@value #MOST_HEADING}
      *     characters, with no control character, no {@code #} and no space at either end
      * @param text the new text without the heading, or null to remove the section
+     * @param as the new heading for an existing section, or null to keep its heading
      */
-    public record Section(String heading, @Nullable String text) {
+    public record Section(String heading, @Nullable String text, @Nullable String as) {
 
         /**
          * Checks the heading.
@@ -51,6 +54,20 @@ public record TextEdit(
             if (!heading(heading)) {
                 throw new IllegalArgumentException("A section's heading is not a heading.");
             }
+            if (as != null && (!heading(as) || text == null)) {
+                throw new IllegalArgumentException(
+                        "A section's rename needs a heading and a text.");
+            }
+        }
+
+        /**
+         * Writes or removes a section while keeping its heading.
+         *
+         * @param heading the heading's text
+         * @param text the new text, or null to remove it
+         */
+        public Section(final String heading, final @Nullable String text) {
+            this(heading, text, null);
         }
 
         /**
@@ -74,6 +91,14 @@ public record TextEdit(
                                                     || point == 0x2029);
         }
     }
+
+    /**
+     * An issue's loose paragraph, rewritten or removed by its exact text as read.
+     *
+     * @param text the whole paragraph, without its final line ending
+     * @param now the replacement paragraph, or null to remove it
+     */
+    public record Paragraph(String text, @Nullable String now) {}
 
     /** What a text edit changes. */
     public enum Kind {
@@ -182,20 +207,30 @@ public record TextEdit(
      *
      * @throws IllegalArgumentException for a part of the other kind, written and removed at once,
      *     or not removable, a label outside the topic labels or named twice, a section named twice,
-     *     or a section of an issue's edit
+     *     a conflicting rename, a paragraph named twice, or paragraphs in a story's edit
      */
     public TextEdit {
         if (labels != null) {
             labels = TopicLabels.topic(labels);
         }
         sections = List.copyOf(sections);
-        if (kind != Kind.STORY && !sections.isEmpty()) {
-            throw new IllegalArgumentException("Only a story's text has sections of its own.");
-        }
         final Set<String> headings = new java.util.HashSet<>();
         for (final Section section : sections) {
-            if (!headings.add(section.heading())) {
-                throw new IllegalArgumentException("A section is named twice.");
+            final String as = section.as();
+            if (!headings.add(section.heading()) || as != null && !headings.add(as)) {
+                throw new IllegalArgumentException(
+                        "A section is named twice or a rename conflicts.");
+            }
+        }
+        paragraphs = List.copyOf(paragraphs);
+        if (kind != Kind.ISSUE && !paragraphs.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Only an issue's text has editable loose paragraphs.");
+        }
+        final Set<String> texts = new java.util.HashSet<>();
+        for (final Paragraph paragraph : paragraphs) {
+            if (!texts.add(paragraph.text())) {
+                throw new IllegalArgumentException("A loose paragraph is named twice.");
             }
         }
         written = written.isEmpty() ? Map.of() : Map.copyOf(new EnumMap<>(written));
@@ -210,6 +245,26 @@ public record TextEdit(
                 throw new IllegalArgumentException("The part " + part + " is not removed here.");
             }
         }
+    }
+
+    /**
+     * A change that names no loose paragraph.
+     *
+     * @param kind whether a story or an issue is changed
+     * @param title the new title, or null to leave it
+     * @param written the parts to write
+     * @param removed the parts to remove
+     * @param labels the topic labels after the change, or null to leave them
+     * @param sections the sections to write, remove or rename
+     */
+    public TextEdit(
+            final Kind kind,
+            final @Nullable String title,
+            final Map<Part, String> written,
+            final Set<Part> removed,
+            final @Nullable List<String> labels,
+            final List<Section> sections) {
+        this(kind, title, written, removed, labels, sections, List.of());
     }
 
     /**
@@ -249,23 +304,28 @@ public record TextEdit(
     /**
      * Answers whether nothing is changed.
      *
-     * @return whether no title, no part, no section and no labels are named
+     * @return whether no title, part, section, paragraph or labels are named
      */
     public boolean none() {
         return title == null
                 && written.isEmpty()
                 && removed.isEmpty()
                 && sections.isEmpty()
+                && paragraphs.isEmpty()
                 && labels == null;
     }
 
     /**
-     * Answers whether the text is changed: a title or a part is named.
+     * Answers whether the title or body is changed.
      *
-     * @return whether the title, a part or a section is named
+     * @return whether the title, a part, a section or a paragraph is named
      */
     public boolean text() {
-        return title != null || !written.isEmpty() || !removed.isEmpty() || !sections.isEmpty();
+        return title != null
+                || !written.isEmpty()
+                || !removed.isEmpty()
+                || !sections.isEmpty()
+                || !paragraphs.isEmpty();
     }
 
     /**

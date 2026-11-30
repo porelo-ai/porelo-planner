@@ -444,9 +444,10 @@ final class EditRequests {
     }
 
     /**
-     * Reads a story's or an issue's title and named parts: at most {@link
-     * AccessFilter#MOST_TEXT_BODY} bytes, one JSON object with the versions seen and any of a title
-     * and the kind's parts, each a text, null removing a part that may be removed.
+     * Reads a story's or an issue's title, named parts and own sections, and an issue's loose
+     * paragraphs: at most {@link AccessFilter#MOST_TEXT_BODY} bytes, one JSON object with the
+     * versions seen and any of a title and the kind's parts, each a text, null removing a part that
+     * may be removed.
      *
      * @param request the request
      * @param id the item's checked id, which a refusal names
@@ -465,8 +466,9 @@ final class EditRequests {
         known.add("title");
         known.add("seen");
         known.add("labels");
-        if (kind == TextEdit.Kind.STORY) {
-            known.add("sections");
+        known.add("sections");
+        if (kind == TextEdit.Kind.ISSUE) {
+            known.add("paragraphs");
         }
         members(body, id, known);
         final Basis seen = seen(body, id);
@@ -498,7 +500,14 @@ final class EditRequests {
             }
         }
         return new TextRequest(
-                new TextEdit(kind, title, written, removed, labels(body, id), sections(body, id)),
+                new TextEdit(
+                        kind,
+                        title,
+                        written,
+                        removed,
+                        labels(body, id),
+                        sections(body, id),
+                        paragraphs(body, id)),
                 seen);
     }
 
@@ -506,8 +515,8 @@ final class EditRequests {
     static final int MOST_SECTIONS = 50;
 
     /**
-     * The sections of the person's own headings a story's text edit writes or removes, or none: a
-     * list of at most {@link #MOST_SECTIONS} objects with exactly a heading and a text or null,
+     * The sections of the person's own headings a text edit writes or removes, or none: a list of
+     * at most {@link #MOST_SECTIONS} objects with a heading, a text or null and an optional rename,
      * each heading named once. A refusal never repeats what was sent.
      */
     private static List<TextEdit.Section> sections(final JsonNode body, final String id) {
@@ -524,9 +533,14 @@ final class EditRequests {
         final List<TextEdit.Section> sections = new ArrayList<>();
         final Set<String> named = new java.util.HashSet<>();
         for (final JsonNode each : value) {
-            if (!each.isObject() || each.size() != 2 || !each.has("heading") || !each.has("text")) {
+            if (!each.isObject()
+                    || !each.has("heading")
+                    || !each.has("text")
+                    || !Set.of("heading", "text", "as").containsAll(each.propertyNames())) {
                 throw Edits.refused(
-                        id, "sections", "Each section must hold exactly a heading and a text.");
+                        id,
+                        "sections",
+                        "Each section must hold a heading and a text, and at most as.");
             }
             final JsonNode heading = each.get("heading");
             if (!heading.isString() || !TextEdit.Section.heading(heading.asString())) {
@@ -544,11 +558,59 @@ final class EditRequests {
             if (!named.add(heading.asString())) {
                 throw Edits.refused(id, "sections", "A section is named twice.");
             }
+            @Nullable String as = null;
+            if (each.has("as")) {
+                final JsonNode given = each.get("as");
+                if (!given.isString()
+                        || !TextEdit.Section.heading(given.asString())
+                        || text.isNull()) {
+                    throw Edits.refused(
+                            id, "sections", "A rename needs a new heading and a non-null text.");
+                }
+                as = given.asString();
+                if (!named.add(as)) {
+                    throw Edits.refused(
+                            id, "sections", "A section's rename conflicts with another heading.");
+                }
+            }
             sections.add(
                     new TextEdit.Section(
-                            heading.asString(), text.isNull() ? null : text.asString()));
+                            heading.asString(), text.isNull() ? null : text.asString(), as));
         }
         return List.copyOf(sections);
+    }
+
+    /** Reads exact loose paragraph targets and their replacements without repeating sent text. */
+    private static List<TextEdit.Paragraph> paragraphs(final JsonNode body, final String id) {
+        if (!body.has("paragraphs")) {
+            return List.of();
+        }
+        final JsonNode value = body.get("paragraphs");
+        if (!value.isArray()) {
+            throw Edits.refused(id, "paragraphs", "The paragraphs must be a list.");
+        }
+        final List<TextEdit.Paragraph> paragraphs = new ArrayList<>();
+        final Set<String> named = new java.util.HashSet<>();
+        for (final JsonNode each : value) {
+            if (!each.isObject() || each.size() != 2 || !each.has("text") || !each.has("now")) {
+                throw Edits.refused(
+                        id, "paragraphs", "Each paragraph must hold exactly text and now.");
+            }
+            final JsonNode text = each.get("text");
+            final JsonNode now = each.get("now");
+            if (!text.isString() || !now.isString() && !now.isNull()) {
+                throw Edits.refused(
+                        id,
+                        "paragraphs",
+                        "A paragraph needs its original text and a new text or null.");
+            }
+            if (!named.add(text.asString())) {
+                throw Edits.refused(id, "paragraphs", "A loose paragraph is named twice.");
+            }
+            paragraphs.add(
+                    new TextEdit.Paragraph(text.asString(), now.isNull() ? null : now.asString()));
+        }
+        return List.copyOf(paragraphs);
     }
 
     /**

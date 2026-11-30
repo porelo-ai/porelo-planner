@@ -186,8 +186,8 @@ public final class BodySections {
     }
 
     /**
-     * Applies a person's edit to a body: the parts it removes, then the parts it writes; every byte
-     * outside them stays.
+     * Applies a person's edit to a body: original loose paragraphs, named parts and own sections;
+     * every byte outside them stays.
      *
      * @param id the item's id, named in a refusal
      * @param held the body as the store holds it
@@ -202,8 +202,17 @@ public final class BodySections {
             BodySections body = read(held);
             if (!edit.written().isEmpty()
                     || !edit.removed().isEmpty()
-                    || !edit.sections().isEmpty()) {
+                    || !edit.sections().isEmpty()
+                    || !edit.paragraphs().isEmpty()) {
                 body.unambiguous();
+            }
+            for (final TextEdit.Section section : edit.sections()) {
+                named = section.heading();
+                body.checkOwnSection(section.heading(), section.as());
+            }
+            if (!edit.paragraphs().isEmpty()) {
+                named = "paragraphs";
+                body = body.withLooseParagraphs(edit.paragraphs());
             }
             for (final TextEdit.Part part : TextEdit.Part.values()) {
                 if (edit.removed().contains(part)) {
@@ -220,7 +229,7 @@ public final class BodySections {
             }
             for (final TextEdit.Section section : edit.sections()) {
                 named = section.heading();
-                body = body.withOwnSection(section.heading(), section.text());
+                body = body.withOwnSection(section.heading(), section.text(), section.as());
             }
             return body.text();
         } catch (final ContentFault e) {
@@ -436,7 +445,7 @@ public final class BodySections {
         return checked(out);
     }
 
-    /** The headings of the story's parts, which a section of the person's own may not take. */
+    /** The headings of the named parts, which a section of the person's own may not take. */
     private static final java.util.Set<String> RESERVED =
             java.util.Set.of(
                     WHAT_MUST_BE_TRUE_SECTION,
@@ -457,14 +466,38 @@ public final class BodySections {
      *
      * @param heading the heading's text after {@code ## }
      * @param text its new text, or null to remove the section
+     * @param as its new heading, or null to keep the heading
      * @return the body with the section written or removed
      * @throws ContentFault when the heading is one of a part's, or the text would open a section of
      *     its own
      * @throws IllegalArgumentException when the heading stands twice, or the body would grow longer
      *     than GitHub takes
      */
-    private BodySections withOwnSection(final String heading, final @Nullable String text) {
-        if (RESERVED.contains(heading)) {
+    private BodySections withOwnSection(
+            final String heading, final @Nullable String text, final @Nullable String as) {
+        checkOwnSection(heading, as);
+        if (text == null) {
+            return withoutSection(heading);
+        }
+        final int at = heading(heading);
+        final BodySections written = withSection(heading, content(Part.PLAN, text), lines.size());
+        if (at < 0) {
+            return written;
+        }
+        final List<Line> out = new ArrayList<>(written.lines);
+        final Line old = lines.get(at);
+        // The heading's own ending stays even in a body with mixed line endings.
+        out.set(
+                at,
+                new Line(
+                        as == null ? old.text() : "## " + as,
+                        old.end().isEmpty() ? eol : old.end()));
+        return checked(out);
+    }
+
+    /** Refuses ambiguous sources and rename destinations before any part of the edit is applied. */
+    private void checkOwnSection(final String heading, final @Nullable String as) {
+        if (RESERVED.contains(heading) || as != null && RESERVED.contains(as)) {
             throw new ContentFault(
                     TextEdit.Fault.HEADING,
                     "",
@@ -485,10 +518,179 @@ public final class BodySections {
                             + " and "
                             + stands.getLast());
         }
-        if (text == null) {
-            return withoutSection(heading);
+        if (as != null) {
+            if (stands.isEmpty()) {
+                throw new IllegalArgumentException("The section to rename was not found");
+            }
+            for (int at = 0; at < lines.size(); at++) {
+                final Shape shape = code[at] ? null : shape(lines.get(at).text());
+                if (shape != null && as.equals(shape.name()) || as.equals(setextName(at))) {
+                    throw new IllegalArgumentException(
+                            "The new heading already stands in line " + (at + 1));
+                }
+            }
         }
-        return withSection(heading, content(Part.PLAN, text), lines.size());
+    }
+
+    /** The whole name of an underlined heading, whose source paragraph may span several lines. */
+    private @Nullable String setextName(final int at) {
+        if (!setextStart[at]) {
+            return null;
+        }
+        final List<String> name = new ArrayList<>();
+        name.add(lines.get(at).text().strip());
+        for (int next = at + 1; next < lines.size(); next++) {
+            if (setext(lines.get(next - 1).text(), lines.get(next).text())) {
+                return String.join(" ", name);
+            }
+            name.add(lines.get(next).text().strip());
+        }
+        throw new IllegalStateException("An underlined heading has no underline");
+    }
+
+    /**
+     * Answers the person's own second-level sections by heading, excluding the named parts and the
+     * headings a text edit cannot name, which no edit can address and so leave the rest readable.
+     *
+     * @return their text, without each heading, in body order
+     * @throws IllegalArgumentException when a heading an edit can name stands more than once
+     */
+    public java.util.Map<String, String> ownSections() {
+        final java.util.Map<String, String> own = new java.util.LinkedHashMap<>();
+        for (int at = 0; at < lines.size(); at++) {
+            final String name = code[at] ? null : headingName(lines.get(at).text());
+            if (name != null && !RESERVED.contains(name) && TextEdit.Section.heading(name)) {
+                if (own.putIfAbsent(name, joined(at + 1, sectionEnd(at)).strip()) != null) {
+                    throw new IllegalArgumentException(
+                            "A person's heading stands more than once, in line " + (at + 1));
+                }
+            }
+        }
+        return java.util.Collections.unmodifiableMap(own);
+    }
+
+    /**
+     * Answers the loose paragraphs above the first section, excluding covers and named leads.
+     *
+     * @return each whole paragraph in body order, without its final line ending
+     */
+    public List<String> looseParagraphs() {
+        return looseSpans().stream().map(this::paragraphText).toList();
+    }
+
+    /**
+     * The loose paragraphs' spans in the original body, so a replacement cannot become a target.
+     */
+    private List<int[]> looseSpans() {
+        final List<int[]> all = paragraphs();
+        return all.stream()
+                .skip(1)
+                .filter(span -> lead(lines.get(span[0]).text()) == null)
+                .toList();
+    }
+
+    /** A paragraph's exact text, keeping every ending except the last line's. */
+    private String paragraphText(final int[] span) {
+        final StringBuilder text = new StringBuilder();
+        for (int at = span[0]; at < span[1]; at++) {
+            final Line line = lines.get(at);
+            text.append(line.text());
+            if (at + 1 < span[1]) {
+                text.append(line.end());
+            }
+        }
+        return text.toString();
+    }
+
+    /**
+     * Rewrites or removes one loose paragraph identified by its exact text as read.
+     *
+     * @param text the whole original paragraph, without its final line ending
+     * @param now one replacement paragraph, or null to remove it with a separating blank line
+     * @return the changed body, with every other byte kept
+     * @throws IllegalArgumentException when the target is missing or repeated, or the new text
+     *     would open a heading, lead or another paragraph
+     */
+    public BodySections withLooseParagraph(final String text, final @Nullable String now) {
+        return withLooseParagraphs(List.of(new TextEdit.Paragraph(text, now)));
+    }
+
+    /** A resolved paragraph edit, whose replacement is checked before the body changes. */
+    private record ParagraphChange(int[] span, @Nullable List<String> content) {}
+
+    /**
+     * Resolves every paragraph against the body read and applies them from the last span upward.
+     */
+    private BodySections withLooseParagraphs(final List<TextEdit.Paragraph> paragraphs) {
+        unambiguous();
+        final java.util.Map<String, List<int[]>> loose = new java.util.HashMap<>();
+        for (final int[] span : looseSpans()) {
+            loose.computeIfAbsent(paragraphText(span), ignored -> new ArrayList<>()).add(span);
+        }
+        final List<ParagraphChange> changes = new ArrayList<>();
+        int entry = 0;
+        for (final TextEdit.Paragraph paragraph : paragraphs) {
+            entry++;
+            final List<int[]> found = loose.getOrDefault(paragraph.text(), List.of());
+            if (found.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "The loose paragraph named in entry " + entry + " was not found");
+            }
+            if (found.size() > 1) {
+                throw new IllegalArgumentException(
+                        "The loose paragraph named in entry "
+                                + entry
+                                + " stands more than once, in lines "
+                                + found.stream()
+                                        .map(span -> String.valueOf(span[0] + 1))
+                                        .collect(java.util.stream.Collectors.joining(", ")));
+            }
+            final String now = paragraph.now();
+            final List<String> replacement = now == null ? null : looseContent(now);
+            if (!paragraph.text().equals(now)) {
+                changes.add(new ParagraphChange(found.getFirst(), replacement));
+            }
+        }
+        changes.sort(
+                java.util.Comparator.comparingInt((ParagraphChange change) -> change.span()[0])
+                        .reversed());
+        final List<Line> out = new ArrayList<>(lines);
+        for (final ParagraphChange change : changes) {
+            int start = change.span()[0];
+            int end = change.span()[1];
+            final List<String> replacement = change.content();
+            if (replacement == null) {
+                if (end < out.size() && out.get(end).blank()) {
+                    end++;
+                } else if (end == out.size() && start > 0 && out.get(start - 1).blank()) {
+                    start--;
+                }
+                out.subList(start, end).clear();
+            } else {
+                final String lastEnd = out.get(end - 1).end();
+                final List<Line> written = new ArrayList<>(numbered(replacement, eol));
+                written.set(written.size() - 1, new Line(written.getLast().text(), lastEnd));
+                out.subList(start, end).clear();
+                out.addAll(start, written);
+            }
+        }
+        return checked(out);
+    }
+
+    /**
+     * Keeps a loose replacement a paragraph even when a lower-level heading would not split the
+     * body.
+     */
+    private static List<String> looseContent(final String text) {
+        final List<String> content = content(Part.COVERS, text);
+        final Fence fence = new Fence();
+        for (final String line : content) {
+            if (!fence.inside(line) && shape(line) != null) {
+                throw new ContentFault(
+                        TextEdit.Fault.HEADING, line, "A loose paragraph holds a heading");
+            }
+        }
+        return content;
     }
 
     /** Removes a second-level section with its heading, or answers the body when it has none. */

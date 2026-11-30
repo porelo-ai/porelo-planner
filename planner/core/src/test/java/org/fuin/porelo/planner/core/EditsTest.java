@@ -474,6 +474,55 @@ class EditsTest {
     }
 
     @Test
+    void textValidationKeepsTheParagraphsAndSectionRenameAsGiven() {
+        // Harm: validation silently drops a paragraph edit or a heading rename.
+        final TextEdit edit =
+                new TextEdit(
+                        TextEdit.Kind.ISSUE,
+                        " New title ",
+                        Map.of(),
+                        Set.of(),
+                        null,
+                        List.of(
+                                new TextEdit.Section(
+                                        "Decided by the operator", "Chosen.", "Decided")),
+                        List.of(new TextEdit.Paragraph("Filed.", null)));
+        final TextEdit checked = Edits.text(board, "AB1", edit);
+        assertThat(checked.title()).as("the title is trimmed").isEqualTo("New title");
+        assertThat(checked.sections()).as("the rename is kept").isEqualTo(edit.sections());
+        assertThat(checked.paragraphs())
+                .as("the paragraph removal is kept")
+                .isEqualTo(edit.paragraphs());
+    }
+
+    @Test
+    void aLooseParagraphReplacementIsBoundedBeforeTheStoreIsCalled() {
+        // Harm: an unbounded or blank paragraph bypasses the text edit's validation.
+        for (final String now : List.of(" ", "x".repeat(Edits.MOST_PART + 1))) {
+            final Moves.Refused refused =
+                    refusal(
+                            () ->
+                                    Edits.text(
+                                            board,
+                                            "AB1",
+                                            new TextEdit(
+                                                    TextEdit.Kind.ISSUE,
+                                                    null,
+                                                    Map.of(),
+                                                    Set.of(),
+                                                    null,
+                                                    List.of(),
+                                                    List.of(
+                                                            new TextEdit.Paragraph(
+                                                                    "Filed.", now)))));
+            assertThat(refused.parameters())
+                    .as("the paragraph repair location")
+                    .containsEntry("field", "paragraphs")
+                    .containsEntry("fault", now.isBlank() ? "BLANK_LINE" : "LENGTH");
+        }
+    }
+
+    @Test
     void anEditOfAnIdOnTwoIssuesOrOfAnIssueHeldBackIsRefusedWithItsWords() {
         // Saved by id, the edit would write whichever copy the store found first, or build on a
         // hand edit the planner cannot hold.
