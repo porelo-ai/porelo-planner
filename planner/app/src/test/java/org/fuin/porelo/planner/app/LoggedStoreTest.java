@@ -18,6 +18,42 @@ import org.junit.jupiter.api.Test;
 /** The store every project is served through hands each edit on to the store it wraps. */
 class LoggedStoreTest {
 
+    /** The wrapper must not reduce a tracker's archived release rows to its visible board. */
+    @Test
+    void theReleaseQueryReachesTheWrappedStoreWithItsDate() {
+        final java.time.LocalDate after = java.time.LocalDate.of(2026, 1, 2);
+        final var finished =
+                new org.fuin.porelo.planner.store.FinishedStory(
+                        "ST1", "Archived", null, java.time.Instant.parse("2026-01-03T00:00:00Z"));
+        final List<java.time.LocalDate> reached = new ArrayList<>();
+        final PlanningStore wrapped =
+                new PlanningStore() {
+                    /** Archived release rows are deliberately absent from the ordinary board. */
+                    @Override
+                    public Board board() {
+                        return BOARD;
+                    }
+
+                    /** Keeps the fixture independent of external services. */
+                    @Override
+                    public Board refresh() {
+                        return BOARD;
+                    }
+
+                    /** Makes the provider's release read observable through the wrapper. */
+                    @Override
+                    public List<org.fuin.porelo.planner.store.FinishedStory> finishedStories(
+                            final java.time.LocalDate day) {
+                        reached.add(day);
+                        return List.of(finished);
+                    }
+                };
+        assertThat(new LoggedStore("alpha", wrapped).finishedStories(after))
+                .as("the provider can include completions hidden from its board")
+                .containsExactly(finished);
+        assertThat(reached).as("the cut day is passed unchanged").containsExactly(after);
+    }
+
     private static final Board BOARD =
             new Board(
                     new Revision("r1"),

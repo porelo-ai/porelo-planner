@@ -55,7 +55,10 @@ final class WorkCommands {
      * @return whether the first argument names the commit check or a removed command
      */
     static boolean named(final String... args) {
-        return args.length > 0 && (args[0].equals("check-commits") || REMOVED.contains(args[0]));
+        return args.length > 0
+                && (args[0].equals("check-commits")
+                        || args[0].equals("release-notes")
+                        || REMOVED.contains(args[0]));
     }
 
     /**
@@ -85,6 +88,25 @@ final class WorkCommands {
             final PrintStream out,
             final PrintStream err,
             final LimitFactors limits) {
+        return run(args, out, err, limits, null);
+    }
+
+    /**
+     * Runs a work tool with the store opener the release notes read from, for tests.
+     *
+     * @param args the command line after the limits line
+     * @param out where an answer goes
+     * @param err where each fault and every failure goes
+     * @param limits the factors the commands' time limits follow
+     * @param opener opens a project's store, or null for the real Git opening
+     * @return the exit code
+     */
+    static int run(
+            final List<String> args,
+            final PrintStream out,
+            final PrintStream err,
+            final LimitFactors limits,
+            final Projects.@org.jspecify.annotations.Nullable Opener opener) {
         final WorkCommands commands = new WorkCommands(out, err, limits);
         try {
             if (REMOVED.contains(args.getFirst())) {
@@ -92,6 +114,13 @@ final class WorkCommands {
                 return UNANSWERED;
             }
             final List<String> rest = args.subList(1, args.size());
+            if (args.getFirst().equals("release-notes")) {
+                return ReleaseNotes.run(
+                        rest,
+                        out,
+                        err,
+                        opener != null ? opener : ReleaseNotes.opener(System.getenv()));
+            }
             return args.getFirst().equals("check-commits")
                     ? commands.checkCommits(rest)
                     : commands.usage(COMMITS);

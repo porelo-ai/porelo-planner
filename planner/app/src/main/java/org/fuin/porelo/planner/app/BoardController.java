@@ -668,6 +668,41 @@ public class BoardController {
     }
 
     /**
+     * Answers a release cut, refusing a missing or ambiguous date before reading the store.
+     *
+     * @param project the project's name
+     * @param request the query holding exactly one after day
+     * @return the currently completed stories after that UTC day
+     */
+    @GetMapping("/projects/{project}/stories/finished")
+    public List<org.fuin.porelo.planner.app.answers.FinishedStory> finishedStories(
+            @PathVariable("project") final String project, final HttpServletRequest request) {
+        final String name = name(project);
+        final String[] values = request.getParameterValues("after");
+        if (values == null
+                || values.length != 1
+                || !values[0].matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
+            throw invalidAfter(name);
+        }
+        final java.time.LocalDate after;
+        try {
+            after = java.time.LocalDate.parse(values[0]);
+        } catch (final java.time.format.DateTimeParseException invalid) {
+            throw invalidAfter(name);
+        }
+        return work.finishedStories(name, after);
+    }
+
+    /** Names the repair without echoing the caller's untrusted date. */
+    private static Refusal invalidAfter(final String project) {
+        return new Refusal(
+                "InvalidAfter",
+                HttpStatus.BAD_REQUEST,
+                "Exactly one valid after day as yyyy-mm-dd is required.",
+                Map.of("project", project));
+    }
+
+    /**
      * Answers one story with its description.
      *
      * @param project the project's name

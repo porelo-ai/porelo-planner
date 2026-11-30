@@ -22,6 +22,7 @@ class SerializationCheckTest {
             Map.ofEntries(
                     Map.entry(org.fuin.porelo.planner.app.answers.Outline.class, 4),
                     Map.entry(org.fuin.porelo.planner.app.answers.StoryList.class, 4),
+                    Map.entry(org.fuin.porelo.planner.app.answers.FinishedStory.class, 4),
                     Map.entry(org.fuin.porelo.planner.app.answers.IssueList.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.OutlineStory.class, 5),
                     Map.entry(org.fuin.porelo.planner.app.answers.OutlineIssue.class, 5),

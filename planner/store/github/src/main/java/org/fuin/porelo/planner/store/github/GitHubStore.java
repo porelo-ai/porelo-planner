@@ -487,6 +487,32 @@ public final class GitHubStore implements PlanningStore {
         return Tracker.GITHUB;
     }
 
+    /** Includes archived completions that the ordinary board deliberately hides. */
+    @Override
+    public List<org.fuin.porelo.planner.store.FinishedStory> finishedStories(
+            final java.time.LocalDate after) {
+        final Snapshot read = guarded(this::current);
+        final String own = read.config().repositories().getFirst().name();
+        final List<org.fuin.porelo.planner.store.FinishedStory> stories = new ArrayList<>();
+        for (final Map.Entry<String, ItemView> entry : read.items().entrySet()) {
+            final ItemView item = entry.getValue();
+            if (item.repository().equals(own)
+                    && IssueMapping.isStory(item)
+                    && !item.open()
+                    && !IssueMapping.rejecting(item.stateReason())) {
+                final Instant closedAt = item.closedAt();
+                if (closedAt == null) {
+                    throw new UnsupportedOperationException(
+                            "GitHub did not give every completed story's close time.");
+                }
+                stories.add(
+                        new org.fuin.porelo.planner.store.FinishedStory(
+                                entry.getKey(), item.title(), item.link(), closedAt));
+            }
+        }
+        return org.fuin.porelo.planner.store.FinishedStory.after(stories, after);
+    }
+
     @Override
     public Board board() {
         final Snapshot current = snapshot;

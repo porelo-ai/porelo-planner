@@ -88,6 +88,15 @@ class LocalDirectoryStoreTest {
                                 PosixFilePermissions.fromString("rwx------")));
     }
 
+    /** Empty local stores must not look as if they know a release has no completions. */
+    @Test
+    void releaseCutsAreUnsupportedEvenWhenTheLocalDirectoryIsEmpty() {
+        assertThatThrownBy(() -> store().finishedStories(java.time.LocalDate.of(2026, 1, 2)))
+                .as("the local format stores no story close times")
+                .isInstanceOf(UnsupportedOperationException.class)
+                .hasMessageContaining("close times");
+    }
+
     private LocalDirectoryStore store() {
         return store(StageMetrics.NONE);
     }

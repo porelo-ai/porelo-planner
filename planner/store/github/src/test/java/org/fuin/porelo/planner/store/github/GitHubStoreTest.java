@@ -26,11 +26,128 @@ import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 class GitHubStoreTest {
 
     private static final String TOKEN = "invented-token-0123456789";
+
+    /** Archived stories still belong in a release, while reopened and rejected ones do not. */
+    @Test
+    void theReleaseIncludesArchivedCompletionsAndUsesTheCurrentGitHubCloseReason() {
+        final Map<String, ItemView> items = new java.util.LinkedHashMap<>();
+        items.put(
+                "example-project#9",
+                releaseItem(9, false, "COMPLETED", false, "2026-01-04T00:00:00Z"));
+        items.put(
+                "example-project#2",
+                releaseItem(2, false, "COMPLETED", true, "2026-01-03T00:00:00Z"));
+        items.put(
+                "example-project#1",
+                releaseItem(1, false, "COMPLETED", true, "2026-01-02T23:59:59Z"));
+        items.put(
+                "example-project#3",
+                releaseItem(3, true, "COMPLETED", true, "2026-01-05T00:00:00Z"));
+        items.put(
+                "example-project#4",
+                releaseItem(4, false, "NOT_PLANNED", true, "2026-01-05T00:00:00Z"));
+        items.put(
+                "example-project#5",
+                releaseItem(5, false, "COMPLETED", true, "2026-01-05T00:00:00Z").typed(null));
+        items.put("example-project#6", releaseItem(6, false, null, false, "2026-01-05T00:00:00Z"));
+        items.put(
+                "example-lib#7",
+                new ItemView(
+                                "other-item",
+                                "other-issue",
+                                "example-lib",
+                                7,
+                                "Outside story",
+                                "",
+                                false,
+                                "COMPLETED",
+                                Map.of(),
+                                List.of(),
+                                null,
+                                List.of(),
+                                List.of(),
+                                URI.create("https://example.org/7"),
+                                java.time.Instant.EPOCH,
+                                false)
+                        .typed(IssueMapping.STORY_TYPE)
+                        .withClosedAt(java.time.Instant.parse("2026-01-05T00:00:00Z")));
+        final Snapshot read = new Snapshot(snapshot("release").board(), items, CONFIG);
+        final GitHubStore store = store(GitHubStore.Parts.reading(config -> read, states -> null));
+        assertThat(store.finishedStories(java.time.LocalDate.of(2026, 1, 2)))
+                .as("all current completed stories, including archived ones hidden from the board")
+                .containsExactly(
+                        new org.fuin.porelo.planner.store.FinishedStory(
+                                "example-project#2",
+                                "Story 2",
+                                URI.create("https://example.org/2"),
+                                java.time.Instant.parse("2026-01-03T00:00:00Z")),
+                        new org.fuin.porelo.planner.store.FinishedStory(
+                                "example-project#9",
+                                "Story 9",
+                                URI.create("https://example.org/9"),
+                                java.time.Instant.parse("2026-01-04T00:00:00Z")),
+                        // Closed with no reason, which the board reads as done, so a release does.
+                        new org.fuin.porelo.planner.store.FinishedStory(
+                                "example-project#6",
+                                "Story 6",
+                                URI.create("https://example.org/6"),
+                                java.time.Instant.parse("2026-01-05T00:00:00Z")));
+        assertThat(store.board().stories())
+                .as("the normal board keeps hiding archived stories")
+                .isEmpty();
+    }
+
+    /** A missing GitHub completion time cannot silently truncate the release. */
+    @Test
+    void anUnknownGitHubCloseTimeRefusesTheRelease() {
+        final Snapshot read =
+                new Snapshot(
+                        snapshot("release").board(),
+                        Map.of(
+                                "example-project#1",
+                                releaseItem(1, false, "COMPLETED", true, "2026-01-03T00:00:00Z")
+                                        .withClosedAt(null)),
+                        CONFIG);
+        final GitHubStore store = store(GitHubStore.Parts.reading(config -> read, states -> null));
+        assertThatThrownBy(() -> store.finishedStories(java.time.LocalDate.of(2026, 1, 2)))
+                .as("the source did not give a complete release")
+                .isInstanceOf(UnsupportedOperationException.class)
+                .hasMessageContaining("close time");
+    }
+
+    /** Retained tracker items deliberately need no visible board row. */
+    private static ItemView releaseItem(
+            final int number,
+            final boolean open,
+            final @Nullable String reason,
+            final boolean archived,
+            final String at) {
+        return new ItemView(
+                        "item-" + number,
+                        "issue-" + number,
+                        "example-project",
+                        number,
+                        "Story " + number,
+                        "",
+                        open,
+                        reason,
+                        Map.of(),
+                        List.of(),
+                        null,
+                        List.of(),
+                        List.of(),
+                        URI.create("https://example.org/" + number),
+                        java.time.Instant.EPOCH,
+                        archived)
+                .typed(IssueMapping.STORY_TYPE)
+                .withClosedAt(java.time.Instant.parse(at));
+    }
 
     private static final Workflow WORKFLOW =
             new Workflow(

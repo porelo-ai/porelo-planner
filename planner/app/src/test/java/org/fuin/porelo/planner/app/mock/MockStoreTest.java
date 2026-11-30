@@ -37,6 +37,74 @@ class MockStoreTest {
 
     private final MockStore store = MockStore.fromClassPath().copy();
 
+    /** Mock release consumers must see missing history as a refusal, just as real consumers do. */
+    @Test
+    void theExistingMockBoardDoesNotInventCompletionDatesForARelease() {
+        assertThatThrownBy(() -> store.finishedStories(java.time.LocalDate.of(2026, 1, 2)))
+                .as("the mock's completed stories have no recorded close time")
+                .isInstanceOf(UnsupportedOperationException.class)
+                .hasMessageContaining("close time");
+    }
+
+    /** The mock must exercise the same known-time selection as any other store. */
+    @Test
+    void aMockWithKnownCompletionTimesListsOnlyCurrentCompletions() {
+        final Board source = store.board();
+        final var time = java.time.Instant.parse("2026-01-03T00:00:00Z");
+        final MockStore release =
+                new MockStore(
+                        new Board(
+                                source.revision(),
+                                source.workflow(),
+                                List.of(
+                                        new Story(
+                                                "ST1",
+                                                "Completed",
+                                                "Finished",
+                                                true,
+                                                "High",
+                                                null,
+                                                List.of(),
+                                                "",
+                                                null,
+                                                true,
+                                                time,
+                                                List.of()),
+                                        new Story(
+                                                "ST2",
+                                                "Reopened",
+                                                "Backlog",
+                                                true,
+                                                "High",
+                                                null,
+                                                List.of(),
+                                                "",
+                                                null,
+                                                true,
+                                                time,
+                                                List.of()),
+                                        new Story(
+                                                "ST3",
+                                                "Not planned",
+                                                "Rejected",
+                                                true,
+                                                "High",
+                                                null,
+                                                List.of(),
+                                                "",
+                                                null,
+                                                true,
+                                                time,
+                                                List.of())),
+                                List.of(),
+                                source.work()));
+        assertThat(release.finishedStories(java.time.LocalDate.of(2026, 1, 2)))
+                .as("mock results never include reopened or rejected stories")
+                .containsExactly(
+                        new org.fuin.porelo.planner.store.FinishedStory(
+                                "ST1", "Completed", null, time));
+    }
+
     @Test
     void theMockRefusesAHeadingInAPartNamingThePartAndTheHeadingFound() {
         // Harm: the window's mock would hide the repair information the real store gives.

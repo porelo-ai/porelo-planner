@@ -54,6 +54,13 @@ final class LoggedStore implements PlanningStore {
         return store.story(id);
     }
 
+    /** Preserves the underlying store's release coverage and its unsupported-history refusal. */
+    @Override
+    public List<org.fuin.porelo.planner.store.FinishedStory> finishedStories(
+            final java.time.LocalDate after) {
+        return store.finishedStories(after);
+    }
+
     @Override
     public java.util.Map<String, java.util.List<org.fuin.porelo.planner.store.Wait>> waitsNow(
             final java.util.Collection<String> issues) {

@@ -21,6 +21,37 @@ public interface PlanningStore {
     Board board();
 
     /**
+     * Answers current completed stories after the whole UTC day, oldest completion first and then
+     * by id. The default reads completion as the workflow's first closed state. A store hiding
+     * stories from its ordinary board includes them by overriding this read. A store that cannot
+     * know completion times refuses even when its board is empty.
+     *
+     * @param after the excluded UTC day
+     * @return every matching story of the last refresh
+     * @throws UnsupportedOperationException when the store keeps no completion times, or any
+     *     completed story has no known completion time; an incomplete release is never answered
+     */
+    default java.util.List<FinishedStory> finishedStories(final java.time.LocalDate after) {
+        final Board read = board();
+        if (read.workflow().closed().isEmpty()) {
+            return java.util.List.of();
+        }
+        final String completed = read.workflow().closed().getFirst();
+        final java.util.List<FinishedStory> stories = new java.util.ArrayList<>();
+        for (final Story story : read.stories()) {
+            if (story.state().equals(completed)) {
+                final java.time.Instant closedAt = story.closedAt();
+                if (closedAt == null) {
+                    throw new UnsupportedOperationException(
+                            "This store does not know every completed story's close time.");
+                }
+                stories.add(new FinishedStory(story.id(), story.title(), story.link(), closedAt));
+            }
+        }
+        return FinishedStory.after(stories, after);
+    }
+
+    /**
      * Answers one story.
      *
      * @param id the story's id

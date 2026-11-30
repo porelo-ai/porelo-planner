@@ -68,6 +68,9 @@ class ApiMatchesDescriptionTest {
                             "ItemRefreshed",
                             org.fuin.porelo.planner.app.answers.ItemRefreshed.class),
                     Map.entry("Issue", org.fuin.porelo.planner.app.answers.Issue.class),
+                    Map.entry(
+                            "FinishedStory",
+                            org.fuin.porelo.planner.app.answers.FinishedStory.class),
                     Map.entry("Wait", org.fuin.porelo.planner.app.answers.Wait.class),
                     Map.entry("IssueDetail", org.fuin.porelo.planner.app.answers.IssueDetail.class),
                     Map.entry("ItemWarning", org.fuin.porelo.planner.app.answers.ItemWarning.class),
@@ -361,22 +364,22 @@ class ApiMatchesDescriptionTest {
                 if (get != null) {
                     served.put(
                             "GET " + path(get.value(), get.path()),
-                            schemaOf(method.getReturnType()));
+                            schemaOf(method.getGenericReturnType()));
                 }
                 if (put != null) {
                     served.put(
                             "PUT " + path(put.value(), put.path()),
-                            schemaOf(method.getReturnType()));
+                            schemaOf(method.getGenericReturnType()));
                 }
                 if (post != null) {
                     served.put(
                             "POST " + path(post.value(), post.path()),
-                            schemaOf(method.getReturnType()));
+                            schemaOf(method.getGenericReturnType()));
                 }
                 if (delete != null) {
                     served.put(
                             "DELETE " + path(delete.value(), delete.path()),
-                            schemaOf(method.getReturnType()));
+                            schemaOf(method.getGenericReturnType()));
                 }
             }
         }
@@ -1258,8 +1261,29 @@ class ApiMatchesDescriptionTest {
     }
 
     private static String answer(final JsonNode operation) {
-        final JsonNode ok = operation.at("/responses/200/content/application~1json/schema/$ref");
+        final JsonNode schema = operation.at("/responses/200/content/application~1json/schema");
+        if (schema.path("type").asText().equals("array")) {
+            return "List<"
+                    + schema.at("/items/$ref").asText().replace("#/components/schemas/", "")
+                    + ">";
+        }
+        final JsonNode ok = schema.path("$ref");
         return ok.isMissingNode() ? "" : ok.asText().replace("#/components/schemas/", "");
+    }
+
+    /** Checks array responses by their element type, so a wrong release row cannot pass. */
+    private static String schemaOf(final Type type) {
+        if (type instanceof ParameterizedType parameterized
+                && parameterized.getRawType() == List.class) {
+            return "List<" + schemaOf(parameterized.getActualTypeArguments()[0]) + ">";
+        }
+        if (type instanceof ParameterizedType parameterized) {
+            return schemaOf(parameterized.getRawType());
+        }
+        if (type instanceof Class<?> raw) {
+            return schemaOf(raw);
+        }
+        throw new IllegalArgumentException("No response schema for " + type);
     }
 
     @Test

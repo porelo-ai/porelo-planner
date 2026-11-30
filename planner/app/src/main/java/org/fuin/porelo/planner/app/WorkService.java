@@ -168,6 +168,33 @@ public class WorkService {
         return WorkViews.workflowOf(store.board(), store.keepsReasons(), store.tracker());
     }
 
+    /**
+     * Reads the store's release selection without involving live work or a store's format.
+     *
+     * @param project the checked project name
+     * @param after the excluded UTC day
+     * @return the completed stories in release order
+     */
+    public List<org.fuin.porelo.planner.app.answers.FinishedStory> finishedStories(
+            final String project, final java.time.LocalDate after) {
+        final List<org.fuin.porelo.planner.store.FinishedStory> stories;
+        try {
+            stories = projects.store(project).finishedStories(after);
+        } catch (final UnsupportedOperationException unsupported) {
+            throw WorkRefusal.notOffered(
+                    project, "This store cannot provide every completed story's close time.");
+        }
+        return stories.stream()
+                .map(
+                        story ->
+                                new org.fuin.porelo.planner.app.answers.FinishedStory(
+                                        story.id(),
+                                        story.title(),
+                                        story.link(),
+                                        story.closedAt().toString()))
+                .toList();
+    }
+
     /** Reads the selected stories from one board and run snapshot. */
     public Stories stories(final String project, final AgentReads.Filters filters) {
         return projects.work(project)

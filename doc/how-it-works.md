@@ -37,6 +37,13 @@ branch, whichever branch the project names. They define the roles of the project
 The same executable checks a range of commits when its first argument is `check-commits`. It starts no server, opens
 no port and reads no planner configuration; it answers and exits. Run it from the repository's root:
 
+`release-notes --after <yyyy-mm-dd> --project <name> --repository <clone-url> [--branch <branch>]` prints, as
+Markdown, one line per story closed as completed after that UTC day, oldest first: its title, then its id as a link when
+the store knows one. It reads the project the way the server does, in a cache folder of its own that it removes after,
+so a running planner's clones stay as they are. When `GH_TOKEN` is set, it is the only login used, for `github.com`
+alone; otherwise the login Porelo lends through `PORELO_EXECUTABLE` is used. It exits 2 with the reason on stderr when a
+store keeps no close times, the login is refused or an option is missing or given twice.
+
 `check-commits <range> [--outside]` checks each commit of a Git range against the shared rules on commit messages.
 It reads nothing from a commit's tree. A commit passes when:
 

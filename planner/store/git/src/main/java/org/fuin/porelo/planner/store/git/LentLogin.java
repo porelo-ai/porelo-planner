@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -58,15 +59,68 @@ final class LentLogin {
     /** The factors handed on to the helper, which the limit on its answer follows. */
     private final LimitFactors limits;
 
+    /**
+     * The name of the environment variable that holds a GitHub token the caller chose, or null.
+     * Only the name is ever put in a Git line; the value stays in the environment.
+     */
+    private final @Nullable String tokenVariable;
+
     private LentLogin(
             final @Nullable String executable,
             final @Nullable String refusal,
             final Map<String, String> environment,
             final LimitFactors limits) {
+        this(executable, refusal, environment, limits, null);
+    }
+
+    private LentLogin(
+            final @Nullable String executable,
+            final @Nullable String refusal,
+            final Map<String, String> environment,
+            final LimitFactors limits,
+            final @Nullable String tokenVariable) {
         this.executable = executable;
         this.refusal = refusal;
         this.environment = environment;
         this.limits = limits;
+        this.tokenVariable = tokenVariable;
+    }
+
+    /**
+     * The login of a token the caller holds in an environment variable, for GitHub alone; Porelo's
+     * helper is never asked, so a token GitHub refuses is never replaced by another login.
+     *
+     * @param environment the environment the Git calls run in, which holds the variable
+     * @param variable the variable's name
+     * @param limits the factors
+     * @return the login
+     * @throws IllegalArgumentException when the variable is not set or is empty
+     */
+    static LentLogin fromVariable(
+            final Map<String, String> environment,
+            final String variable,
+            final LimitFactors limits) {
+        if (!variable.matches("[A-Z][A-Z0-9_]*")) {
+            throw new IllegalArgumentException("not a variable name a shell reads plainly");
+        }
+        final String value = environment.get(variable);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(variable + " is not set or is blank");
+        }
+        // One form for the API and for Git's helper, which echoes the value as it is.
+        if (!value.equals(value.strip())) {
+            throw new IllegalArgumentException(variable + " has leading or trailing whitespace");
+        }
+        return new LentLogin(null, null, Map.copyOf(environment), limits, variable);
+    }
+
+    /** Whether the address is on GitHub, the one forge a chosen token is sent to. */
+    private static boolean github(final String address) {
+        try {
+            return "github.com".equalsIgnoreCase(new URI(address).getHost());
+        } catch (final URISyntaxException e) {
+            return false;
+        }
     }
 
     /**
@@ -154,6 +208,31 @@ final class LentLogin {
      */
     List<String> config(final CloneUrl url) {
         final String address = url.value();
+        if (tokenVariable != null) {
+            if (!address.startsWith("https://")) {
+                return List.of();
+            }
+            if (!github(address)) {
+                throw new GitFailure(
+                        GitFailure.Kind.FAILED,
+                        tokenVariable + " is only used for github.com, not for another central");
+            }
+            final String key = "credential." + address;
+            // The shell reads the token from its environment; it is in no argument and no file.
+            return List.of(
+                    "-c",
+                    key + ".helper=",
+                    "-c",
+                    key
+                            + ".helper=!f() { test \"$1\" = get && echo username=x-access-token"
+                            + " && echo \"password=${"
+                            + tokenVariable
+                            + "}\"; }; f",
+                    "-c",
+                    key + ".useHttpPath=true",
+                    "-c",
+                    "http.followRedirects=false");
+        }
         if ((executable == null && refusal == null) || !address.startsWith("https://")) {
             return List.of();
         }
@@ -189,6 +268,12 @@ final class LentLogin {
      */
     String token(final String address, final String name, final Duration limit) {
         final URI uri = https(address, name);
+        if (tokenVariable != null) {
+            if (!github(address)) {
+                throw refused(name, tokenVariable + " is only used for github.com");
+            }
+            return Objects.requireNonNull(environment.get(tokenVariable));
+        }
         if (executable == null) {
             throw refused(
                     name,

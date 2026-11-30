@@ -104,6 +104,27 @@ public class StoreConfiguration {
             final Map<String, String> environment,
             final Duration readSilence,
             final LimitFactors limits) {
+        return gitProjects(environment, readSilence, limits, null);
+    }
+
+    /**
+     * Opens projects reading GitHub with a token the environment's variable holds instead of
+     * Porelo's login, for one command that runs where Porelo is not.
+     *
+     * @param environment the environment, which holds the variable
+     * @param variable the variable's name
+     * @return the opener
+     */
+    static GitProjects gitProjectsWithToken(
+            final Map<String, String> environment, final String variable) {
+        return gitProjects(environment, Duration.ofSeconds(60), LimitFactors.DEFAULT, variable);
+    }
+
+    private static GitProjects gitProjects(
+            final Map<String, String> environment,
+            final Duration readSilence,
+            final LimitFactors limits,
+            final @Nullable String tokenVariable) {
         return new GitProjects(
                 environment,
                 new GitProjects.Settings(
@@ -112,8 +133,9 @@ public class StoreConfiguration {
                         16 << 20,
                         1 << 20,
                         64),
-                tracked(environment, limits.services(readSilence), limits),
-                limits);
+                tracked(environment, limits.services(readSilence), limits, tokenVariable),
+                limits,
+                tokenVariable);
     }
 
     /**
@@ -142,8 +164,12 @@ public class StoreConfiguration {
     private static TrackedStores tracked(
             final Map<String, String> environment,
             final Duration readSilence,
-            final LimitFactors limits) {
-        final ForgeTokens tokens = ForgeTokens.of(environment, limits);
+            final LimitFactors limits,
+            final @Nullable String tokenVariable) {
+        final ForgeTokens tokens =
+                tokenVariable == null
+                        ? ForgeTokens.of(environment, limits)
+                        : ForgeTokens.fromVariable(environment, tokenVariable, limits);
         // GitHub's answers are never followed elsewhere, so the token goes to GitHub's API alone.
         final HttpClient http =
                 new TimedHttpClient(

@@ -141,6 +141,7 @@ final class BoundTypes {
                     Breaches.class,
                     Breach.class,
                     QueryAnswer.class,
+                    org.fuin.porelo.planner.app.answers.FinishedStory.class,
                     QueryColumn.class,
                     SearchAnswer.class,
                     SearchMatch.class,

@@ -240,6 +240,14 @@ public final class LocalDirectoryStore implements PlanningStore {
         return current.board();
     }
 
+    /** Local item files keep states but no close times, so no complete release cut is known. */
+    @Override
+    public List<org.fuin.porelo.planner.store.FinishedStory> finishedStories(
+            final java.time.LocalDate after) {
+        throw new UnsupportedOperationException(
+                "The local directory store keeps no story close times.");
+    }
+
     @Override
     public Tracker tracker() {
         return Tracker.local(directory.toString(), standard.toString());

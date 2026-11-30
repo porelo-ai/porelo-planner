@@ -388,6 +388,58 @@ paths:
         '504':
           $ref: '#/components/responses/Unreachable'
 
+  /projects/{project}/stories/finished:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      operationId: listFinishedStories
+      x-mcp: true
+      summary: List stories completed after a day
+      description: >-
+        Answers the project's stories currently closed as completed, ordered by closedAt ascending and then id.
+        The after day is excluded in UTC: only close times on or after the next day's midnight are included.
+        A reopened story or one closed as not planned is excluded, even if it was completed before.
+        The selection uses one snapshot of the store's last refresh; refreshProject reads it anew. Archived GitHub
+        stories are included, although the ordinary board hides them.
+        Local directory and Git stores expose no close times and answer NotOffered, even for an empty board. Any store
+        whose completed stories have unknown close times also answers NotOffered instead of an incomplete list.
+        A link is null when the store knows none.
+      tags: [board]
+      parameters:
+        - name: after
+          in: query
+          required: true
+          description: The excluded UTC day, as yyyy-mm-dd; exactly one valid calendar date is required.
+          schema:
+            type: string
+            format: date
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+      responses:
+        '200':
+          description: All matching stories, each with its completion time.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FinishedStory'
+        '400':
+          description: InvalidName for an invalid project name, or InvalidAfter for a missing or invalid after day.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NoSuchProject'
+        '501':
+          $ref: '#/components/responses/NotOffered'
+        '502':
+          $ref: '#/components/responses/StoreRefused'
+        '504':
+          $ref: '#/components/responses/Unreachable'
+
   /projects/{project}/stories:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -3468,7 +3520,8 @@ components:
         This planner's store saves no moves, adds no issues, saves no workers, saves no priorities, adds no
         stories, sets no issue's fields, story's issues, issue's blockers or item's title and text, writes no comment,
         adds no issue made outside the project, saves no stage's result, reads no single item anew (every store
-        but the GitHub store, and the mock mode) or offers no correction of the warning named,
+        but the GitHub store, and the mock mode), cannot list completed stories with known close times, or offers
+        no correction of the warning named,
         a repository's Labels by a store that holds no repository's labels among them; the mock mode previews and saves moves, saves workers, adds
         stories and takes the edits by hand, labels among them, into its in-memory board, but adds no issues, adds no
         issue made outside the project and saves no priorities
@@ -5338,6 +5391,21 @@ components:
           $ref: '#/components/schemas/Revision'
         story:
           $ref: '#/components/schemas/StoryDetail'
+    FinishedStory:
+      description: A story currently closed as completed, with the time of that close.
+      type: object
+      required: [id, title, link, closedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/StoryId'
+        title:
+          type: string
+        link:
+          type: [string, 'null']
+          format: uri
+        closedAt:
+          type: string
+          format: date-time
     Story:
       description: >-
         One story as the board shows it. Two stories share an id only when each carries the warning IdTwice; neither

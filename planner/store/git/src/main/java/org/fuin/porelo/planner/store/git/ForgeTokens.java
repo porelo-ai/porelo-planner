@@ -30,6 +30,22 @@ public final class ForgeTokens {
     }
 
     /**
+     * The token a caller holds in an environment variable, for GitHub alone and never Porelo's.
+     *
+     * @param environment the environment that holds the variable
+     * @param variable the variable's name
+     * @param limits the factors
+     * @return the tokens
+     * @throws IllegalArgumentException when the variable is not set
+     */
+    public static ForgeTokens fromVariable(
+            final Map<String, String> environment,
+            final String variable,
+            final LimitFactors limits) {
+        return new ForgeTokens(LentLogin.fromVariable(environment, variable, limits));
+    }
+
+    /**
      * The tokens Porelo lends, its helper handed the factors and given as long to answer as the
      * factor {@code services} says.
      *
