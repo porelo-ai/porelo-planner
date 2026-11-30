@@ -673,6 +673,8 @@ public class BoardService {
      *     or the store refuses
      * @throws Refusal {@code TextDated} for a line added or changed that carries a date, {@code
      *     TextNeedsConfirm} for one that names who asked for it while not confirmed
+     * @throws org.fuin.porelo.planner.core.WorkRefusal {@code WorkRunning} while a save in flight,
+     *     a stage result's among them, writes the item
      */
     public Saved setText(
             final String project,
@@ -698,9 +700,14 @@ public class BoardService {
             final Basis seen,
             final TextEdit edit,
             final boolean confirm) {
+        final boolean story = edit.kind() == TextEdit.Kind.STORY;
         try {
+            // A save in flight of the item, a stage result's among them, refuses the edit: the
+            // result was judged against the text the edit would change.
             return given.work()
-                    .alone(
+                    .aloneBeside(
+                            story ? Set.of() : Set.of(id),
+                            story ? Set.of(id) : Set.of(),
                             () -> {
                                 final PlanningStore store = given.store();
                                 final Board board = store.board();

@@ -3135,7 +3135,9 @@ components:
         project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or its
         default directory, can no longer be used, as that response says. A call that writes a text also refuses a
         line it adds or changes that names who asked for it while the body does not carry `confirm: true`
-        (TextNeedsConfirm, item and warnings, as the TextConflict response says).
+        (TextNeedsConfirm, item and warnings, as the TextConflict response says). A call that writes a text also
+        answers WorkRunning, naming the story and its tasks, while a save of the item is in flight, a stage result's
+        save of the issue among them.
       content:
         application/problem+json:
           schema:

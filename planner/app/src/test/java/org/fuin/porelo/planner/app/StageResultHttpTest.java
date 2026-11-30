@@ -2,12 +2,16 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -15,6 +19,7 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
@@ -52,7 +57,10 @@ class StageResultHttpTest {
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
-                MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(projects, changes),
+                                new EditsController(
+                                        new BoardService(projects, changes, Problems.ITEMS)))
                         .setControllerAdvice(new Problems(projects))
                         .build();
     }
@@ -216,7 +224,10 @@ class StageResultHttpTest {
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
-                MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(projects, changes),
+                                new EditsController(
+                                        new BoardService(projects, changes, Problems.ITEMS)))
                         .setControllerAdvice(new Problems(projects))
                         .build();
     }
@@ -385,6 +396,76 @@ class StageResultHttpTest {
         assertThat(store.results).as("one saved result").hasSize(1);
     }
 
+    @Test
+    void aTextEditOfAnIssueWhoseResultIsBeingSavedIsRefusedAndSavedOnceTheResultLanded()
+            throws Exception {
+        // Harm: a text edit written while a stage result of its issue is at the store, so the
+        // result stands under a text it was never judged against, or one overwrites the other.
+        final String offer = started();
+        store.held = new CountDownLatch(1);
+        store.release = new CountDownLatch(1);
+        final CompletableFuture<JsonNode> result =
+                CompletableFuture.supplyAsync(
+                        () -> {
+                            try {
+                                return call("/tasks/analyze/result", handIn(offer, "M"), 200);
+                            } catch (final Exception e) {
+                                throw new IllegalStateException(e);
+                            }
+                        });
+        try {
+            assertThat(store.held.await(10, TimeUnit.SECONDS))
+                    .as("the result's save reached the store")
+                    .isTrue();
+
+            final JsonNode refused = edit(409);
+
+            assertThat(refused.path("type").asString())
+                    .as("the edit refused as the work's")
+                    .endsWith(":WorkRunning");
+            assertThat(refused.at("/parameters/story").asString())
+                    .as("the story named")
+                    .isEqualTo("ST1");
+            assertThat(store.texts).as("no text written").isEmpty();
+        } finally {
+            store.release.countDown();
+        }
+        assertThat(result.get(10, TimeUnit.SECONDS).path("outcome").asString())
+                .as("the result saved")
+                .isEqualTo("SAVED");
+
+        edit(200);
+
+        assertThat(store.texts).as("the edit saved once the result landed").hasSize(1);
+    }
+
+    @Test
+    void aTextEditBesideAStartedTaskWithNoSaveInFlightIsSaved() throws Exception {
+        // Harm: a text edit refused for as long as a task works on its issue, which the contract
+        // allows.
+        started();
+
+        edit(200);
+
+        assertThat(store.texts).as("the edit saved").hasSize(1);
+    }
+
+    /** Sends a title edit of AA1 against the board as it stands now. */
+    private JsonNode edit(final int status) throws Exception {
+        final String body = "{\"title\":\"Edited\",\"seen\":" + Seens.of(store.board()) + "}";
+        final var response =
+                mvc.perform(
+                                put("/projects/project/issues/AA1/text")
+                                        .contentType("application/json")
+                                        .content(body))
+                        .andReturn()
+                        .getResponse();
+        assertThat(response.getStatus())
+                .as("the response to the edit: %s", response.getContentAsString())
+                .isEqualTo(status);
+        return JSON.readTree(response.getContentAsString());
+    }
+
     private static String handIn(final String offer, final String size) {
         return "{\"offer\":\""
                 + offer
@@ -418,7 +499,14 @@ class StageResultHttpTest {
         private Board current;
         private final Map<String, String> states = new java.util.LinkedHashMap<>();
         private final List<StageResult> results = new ArrayList<>();
+        private final List<TextEdit> texts = new java.util.concurrent.CopyOnWriteArrayList<>();
         private int saves;
+
+        /** Counted down once a result's save reaches the store; null to save at once. */
+        private volatile @org.jspecify.annotations.Nullable CountDownLatch held;
+
+        /** Awaited by a result's save once it reached the store; null to save at once. */
+        private volatile @org.jspecify.annotations.Nullable CountDownLatch release;
 
         /** One issue AA1 in Backlog and an analysis from it. */
         Store() {
@@ -549,11 +637,31 @@ class StageResultHttpTest {
 
         @Override
         public Board saveResult(final StageResult result) {
+            final CountDownLatch reached = held;
+            final CountDownLatch go = release;
+            if (reached != null && go != null) {
+                reached.countDown();
+                try {
+                    if (!go.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("The test never let the save go.");
+                    }
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+            }
             results.add(result);
             final Map<String, String> to = new java.util.LinkedHashMap<>();
             result.issues().forEach(issue -> to.put(issue.id(), issue.to()));
             result.verdicts().forEach(verdict -> to.put(verdict.id(), verdict.to()));
             moved(to);
+            return current;
+        }
+
+        @Override
+        public Board setText(final Revision revision, final String id, final TextEdit edit) {
+            texts.add(edit);
+            moved(Map.of());
             return current;
         }
 

@@ -8301,6 +8301,75 @@ class WorkRunTest {
     }
 
     @Test
+    void aWriteOfAnIssueWhoseStageResultIsBeingSavedIsRefusedAndRunsNothing() {
+        // Harm: a text edit written between a result's mark and its save, so the result stands
+        // on the board under a text it was never judged against.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered offer = f.order().tasks().getFirst();
+        f.start(offer);
+        final String issue = offer.task().issues().getFirst();
+        final WorkRun.Snapshot record = f.record.value;
+        final Map<String, HandedResults.Handed> results =
+                new java.util.LinkedHashMap<>(record.results());
+        results.put(
+                offer.offer(),
+                new HandedResults.Handed(
+                        HandedResults.PENDING,
+                        "task",
+                        List.of(issue),
+                        List.of(),
+                        "",
+                        record.generation() + 1,
+                        "save"));
+        f.record.value =
+                new WorkRun.Snapshot(
+                        record.generation() + 1,
+                        record.runs(),
+                        record.ideas(),
+                        results,
+                        record.followed(),
+                        record.reports());
+        final WorkRun.Snapshot before = f.record.value;
+        final java.util.concurrent.atomic.AtomicBoolean ran =
+                new java.util.concurrent.atomic.AtomicBoolean();
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.aloneBeside(
+                                        Set.of(issue),
+                                        Set.of(),
+                                        () -> {
+                                            ran.set(true);
+                                            return issue;
+                                        }))
+                .as("the write of the result's issue")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        e -> {
+                            assertThat(e.name()).as("the conflict").isEqualTo("WorkRunning");
+                            assertThat(e.parameters().get("story"))
+                                    .as("the run named")
+                                    .isEqualTo("ST1");
+                        });
+        assertThat(ran).as("the write did not run").isFalse();
+        assertThat(f.record.value).as("the record unchanged").isEqualTo(before);
+    }
+
+    @Test
+    void aWriteOfAnIssueBesideAStartedTaskWithNoSaveInFlightRuns() {
+        // Harm: a text edit refused for as long as a task works on its issue, which the contract
+        // allows.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered offer = f.order().tasks().getFirst();
+        f.start(offer);
+        final String issue = offer.task().issues().getFirst();
+
+        assertThat(f.run.aloneBeside(Set.of(issue), Set.of("ST1"), () -> issue))
+                .as("the write ran")
+                .isEqualTo(issue);
+    }
+
+    @Test
     void aWriterOfAnotherStoryIsNotHeldByAPendingRun() {
         // Harm: one save in flight refusing every story's writers.
         final Fixture f = new Fixture();

@@ -4404,6 +4404,29 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * Serializes a store write of the issues or stories named, such as a text edit, with the runs'
+     * saves, and refuses it while a save in flight writes one of them or owns one. A stage result
+     * is judged against the text it read and written outside the lock, so an edit between its mark
+     * and its write would stand under a result no longer judged against it. A started task with no
+     * save in flight does not refuse the write.
+     *
+     * @param issues the issues the write writes
+     * @param stories the stories the write writes
+     * @param save the write
+     * @param <T> what the write answers
+     * @return what the write answered
+     * @throws WorkRefusal {@code WorkRunning} while a save in flight writes or owns one of them
+     */
+    public <T> T aloneBeside(
+            final Set<String> issues, final Set<String> stories, final Supplier<T> save) {
+        return record.locked(
+                session -> {
+                    refuseInFlight(read(session), issues, stories, null);
+                    return save.get();
+                });
+    }
+
+    /**
      * Serializes a store write that touches no run but must not stand beside one, such as a new
      * issue placed in a working state, with the runs' saves.
      *
