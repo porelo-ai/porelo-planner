@@ -52,6 +52,11 @@ final class HeldReasons {
                                     "Your login may not write to %s.",
                                     "Your login may not write there.")),
                     Map.entry(
+                            "VaultLocked",
+                            new Words(
+                                    "The Porelo-Vault is locked; open it to save to %s.",
+                                    "The Porelo-Vault is locked; open it to save.")),
+                    Map.entry(
                             "Unreachable",
                             new Words(
                                     "The server of %s could not be reached.",

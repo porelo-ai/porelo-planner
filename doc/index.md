@@ -28,8 +28,13 @@ The window shows the plan in two views:
 ## How it is installed
 
 - **From the same package repositories as Porelo**, as `porelo-planner`, a `.deb` and an `.rpm` for x86-64. The
-  executable is `/usr/libexec/porelo/planner`; the window starts it as it needs it, and no service of its own is
-  installed. It needs glibc 2.34 or newer and zlib.
+  executable is `/usr/libexec/porelo/planner`, run as the systemd user service `porelo-planner`, which the
+  packages install for no account. It needs glibc 2.34 or newer and zlib.
+- **A person opts in once**, through the window or with `systemctl --user enable --now porelo-planner` and
+  `loginctl enable-linger`: the planner then runs always, at boot without a sign-in and after a sign-out.
+  `systemctl --user status porelo-planner` and `journalctl --user -u porelo-planner` show it;
+  `systemctl --user stop porelo-planner` or `disable` ends it, and `loginctl disable-linger` ends it at the next
+  sign-out. On Windows the window starts a planner of its own.
 - **On Windows, from the same Artifactory** under `porelo-dist-windows/porelo-planner/`, as an MSIX or a ZIP for
   x86-64. The MSIX puts `porelo-planner.exe` on the PATH through an app execution alias; the ZIP is unpacked into a
   folder the person puts on the PATH. It needs Git for Windows and nothing else. Beside them lie `SHA256SUMS`, the

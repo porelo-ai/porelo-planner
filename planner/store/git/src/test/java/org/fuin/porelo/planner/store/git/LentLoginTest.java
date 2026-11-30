@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -297,6 +298,42 @@ class LentLoginTest {
         assertThat(requests())
                 .as("Porelo's helper was asked for nothing but the central")
                 .doesNotContain(to.substring("https://".length()));
+    }
+
+    @Test
+    void whileTheVaultIsShutAProjectIsReadAsItWasLastOpenedAndNothingIsFetched() throws Exception {
+        // Harm: after a boot with the vault locked, a project the person opened before shows no
+        // board; or a read that reaches the remote with no login and tells a login problem.
+        final GitHttpsServer server = server("person:" + token);
+        final CloneUrl url = new CloneUrl(server.url("store.git"));
+        assertThat(remote(person(true)).fetchToOpen("store", url, "main"))
+                .as("opened once while the vault was open")
+                .isEqualTo(commit);
+        assertThat(remote(person(true)).fetchDefault("store", url))
+                .as("its default branch, for the work rules")
+                .isEqualTo(commit);
+        final Map<String, String> shut = person(true);
+        shut.put("STAND_IN_SHUT", "1");
+        final StoreException.VaultLocked locked = new StoreException.VaultLocked(url.value());
+        final Remote held = remote(shut).asLastOpened(locked);
+        final int asked = server.authorizations().size();
+
+        assertThat(held.fetchToOpen("store", url, "main"))
+                .as("the commit last opened")
+                .isEqualTo(commit);
+        assertThat(held.fetchDefault("store", url))
+                .as("the default branch as last fetched")
+                .isEqualTo(commit);
+        assertThat(held.read("store", commit, "issues/README.md"))
+                .as("its files")
+                .contains("# Issues\n");
+        assertThatThrownBy(() -> held.fetch("store", url, "main"))
+                .as("a fetch while the vault is shut")
+                .isSameAs(locked);
+        assertThatThrownBy(() -> held.fetchToOpen("other", url, "main"))
+                .as("a repository never opened")
+                .isSameAs(locked);
+        assertThat(server.authorizations()).as("the remote reached").hasSize(asked);
     }
 
     @Test

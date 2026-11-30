@@ -230,6 +230,27 @@ public class EventsController {
     }
 
     /**
+     * Tells the stream once that the vault is locked, when the answer just sent says so and the
+     * stream was not told yet.
+     *
+     * @return whether the stream has been told the vault is locked, as of this answer
+     */
+    private static boolean toldLocked(
+            final SseEmitter emitter,
+            final org.fuin.porelo.planner.app.answers.Board answer,
+            final boolean told)
+            throws IOException {
+        final boolean locked = Boolean.TRUE.equals(answer.vaultLocked());
+        if (locked && !told) {
+            emitter.send(
+                    SseEmitter.event()
+                            .name("load")
+                            .data(Map.of("state", "vaultLocked"), MediaType.APPLICATION_JSON));
+        }
+        return locked;
+    }
+
+    /**
      * Fetches the project's repositories now.
      *
      * @param project the project's name
@@ -252,9 +273,13 @@ public class EventsController {
             final String name) {
         try {
             final BoardChanges sent = new BoardChanges();
+            boolean toldLocked = false;
             // A project given anew in the meantime has closed it; its old board is not sent.
             if (subscription.open()) {
-                sent.send(emitter, follow.board(subscription.firstFrame()));
+                final org.fuin.porelo.planner.app.answers.Board first =
+                        follow.board(subscription.firstFrame());
+                sent.send(emitter, first);
+                toldLocked = toldLocked(emitter, first, false);
             }
             final Duration step = keepAlive.compareTo(LOAD_EVERY) < 0 ? keepAlive : LOAD_EVERY;
             Instant lastSent = Instant.now();
@@ -277,8 +302,13 @@ public class EventsController {
                 }
                 final Optional<ChangesRegistry.ReadFailure> failed = follow.lastFailure();
                 final Instant since = readSince;
-                final boolean changed =
-                        next.isPresent() && sent.send(emitter, follow.board(next.get()));
+                final org.fuin.porelo.planner.app.answers.@Nullable Board answer =
+                        next.isPresent() ? follow.board(next.get()) : null;
+                boolean changed = false;
+                if (answer != null && sent.send(emitter, answer)) {
+                    changed = true;
+                    toldLocked = toldLocked(emitter, answer, toldLocked);
+                }
                 final boolean readFailed =
                         !readsNow
                                 && reading

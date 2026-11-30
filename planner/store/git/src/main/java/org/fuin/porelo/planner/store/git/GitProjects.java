@@ -153,7 +153,7 @@ public final class GitProjects {
         final ProjectFile.Opened opened;
         try (ProjectLock.Held held = lock.acquire()) {
             keepOnlyFor(directory, source(own, branch));
-            opened = ProjectFile.read(remote, own, branch, settings.mostRepositories());
+            opened = openedEvenLocked(remote, login, own, branch, name(own));
         }
         final TrackedProject trackedProject = opened.tracked();
         if (trackedProject != null) {
@@ -172,6 +172,55 @@ public final class GitProjects {
                 ProjectFile.checkedName(own),
                 "planner.yml must name a tracker; available trackers are github and local"
                         + " (tracker: {kind: local} for a local directory)");
+    }
+
+    private ProjectFile.Opened openedEvenLocked(
+            final GitRemote remote,
+            final LentLogin login,
+            final CloneUrl own,
+            final @Nullable String branch,
+            final String name) {
+        try {
+            return ProjectFile.read(remote, own, branch, settings.mostRepositories());
+        } catch (final StoreException.CredentialRefused refused) {
+            // Git runs Porelo's helper itself and tells a shut vault only as a refused login.
+            final StoreException.VaultLocked locked = shut(login, own, name);
+            if (locked == null) {
+                throw refused;
+            }
+            // The project as it was last opened, so its board's copy can be served until the vault
+            // is open; with no clone opened before, the window is told the vault is locked.
+            return ProjectFile.read(
+                    remote.asLastOpened(locked), own, branch, settings.mostRepositories());
+        }
+    }
+
+    /** The vault's refusal, when Porelo says it is shut; null for any other answer. */
+    private static StoreException.@Nullable VaultLocked shut(
+            final LentLogin login, final CloneUrl own, final String name) {
+        final java.net.URI origin;
+        try {
+            final java.net.URI url = java.net.URI.create(own.value());
+            if (!"https".equals(url.getScheme()) || url.getHost() == null) {
+                return null;
+            }
+            origin =
+                    new java.net.URI("https", null, url.getHost(), url.getPort(), null, null, null);
+        } catch (final IllegalArgumentException | java.net.URISyntaxException e) {
+            return null;
+        }
+        try {
+            login.token(origin.toString(), name, login.limit());
+            return null;
+        } catch (final StoreException.VaultLocked locked) {
+            return locked;
+        } catch (final RuntimeException other) {
+            return null;
+        }
+    }
+
+    private static String name(final CloneUrl own) {
+        return ProjectFile.checkedName(own);
     }
 
     /**

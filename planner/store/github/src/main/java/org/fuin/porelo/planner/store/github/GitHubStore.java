@@ -321,6 +321,9 @@ public final class GitHubStore implements PlanningStore {
 
     private final TokenSource tokens;
 
+    /** Whether the last poll found the Porelo-Vault locked; every board served says so then. */
+    private volatile boolean vaultLocked;
+
     private final Touched touched;
 
     private final Executor looks;
@@ -577,11 +580,17 @@ public final class GitHubStore implements PlanningStore {
         if (copied != null) {
             return served(copied.board());
         }
-        // A save waits for the read as long as it waits for the store, and is then refused busy.
-        if (saving()) {
-            return refresh();
+        try {
+            // A save waits for the read as long as it waits for the store, and is then refused
+            // busy.
+            if (saving()) {
+                return refresh();
+            }
+            return loaded(
+                    PlanningStore.BOARD_WAIT.isBound() ? PlanningStore.BOARD_WAIT.get() : null);
+        } catch (final StoreException.VaultLocked locked) {
+            return lockedBoard(locked);
         }
-        return loaded(PlanningStore.BOARD_WAIT.isBound() ? PlanningStore.BOARD_WAIT.get() : null);
     }
 
     /**
@@ -722,12 +731,13 @@ public final class GitHubStore implements PlanningStore {
             if (copyLooked) {
                 return snapshot;
             }
-            copyLooked = true;
             if (snapshot != null) {
+                copyLooked = true;
                 return snapshot;
             }
             final long began = System.nanoTime();
-            final ProjectConfig now = configNow();
+            final ProjectConfig now = configForCopy();
+            copyLooked = true;
             final long configured = System.nanoTime();
             final BoardCopy copy =
                     copies.read(BoardCopyMapping.project(now), now.commit()).orElse(null);
@@ -793,6 +803,15 @@ public final class GitHubStore implements PlanningStore {
      */
     @Override
     public Board refresh() {
+        try {
+            return refreshed();
+        } catch (final StoreException.VaultLocked locked) {
+            // A reload while the vault is locked shows the board last read, saying so.
+            return lockedBoard(locked);
+        }
+    }
+
+    private Board refreshed() {
         refuseRetired();
         final ProjectConfig now;
         try {
@@ -926,10 +945,81 @@ public final class GitHubStore implements PlanningStore {
      */
     @Override
     public Board poll() {
+        try {
+            return polled();
+        } catch (final StoreException.VaultLocked locked) {
+            return lockedBoard(locked);
+        } catch (final StoreException.CredentialRefused refused) {
+            // Git runs Porelo's helper itself and tells a shut vault only as a refused login.
+            final StoreException.VaultLocked locked = shut();
+            if (locked == null) {
+                throw refused;
+            }
+            return lockedBoard(locked);
+        }
+    }
+
+    /**
+     * The board held while the vault is locked, with its fault: the poll after the one that finds
+     * it open again drops the fault, so the window is told by the board's change alone.
+     */
+    private Board lockedBoard(final StoreException.VaultLocked locked) {
+        lockSeen(locked);
+        final Snapshot current = snapshot;
+        if (current != null) {
+            return served(current.board());
+        }
+        final Snapshot copied = fromCopy();
+        if (copied != null) {
+            return served(copied.board());
+        }
+        throw locked;
+    }
+
+    /** Notes the vault locked, saying so once per lock. */
+    private StoreException.VaultLocked lockSeen(final StoreException.VaultLocked locked) {
+        if (!vaultLocked) {
+            LOG.info(
+                    "The Porelo-Vault is locked; project {} serves the board last read",
+                    config.own());
+        }
+        vaultLocked = true;
+        return locked;
+    }
+
+    /** Whether a failure came of the vault being locked, however Git or GitHub told it. */
+    private boolean lockedBy(final @Nullable Throwable failure) {
+        for (Throwable each = failure; each != null; each = each.getCause()) {
+            if (each instanceof StoreException.VaultLocked
+                    || each instanceof StoreException.CredentialRefused && shut() != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The vault's refusal, when Porelo says it is shut; null for any other answer. */
+    private StoreException.@Nullable VaultLocked shut() {
+        try {
+            tokens.token(config.forge());
+            return null;
+        } catch (final StoreException.VaultLocked locked) {
+            return locked;
+        } catch (final RuntimeException other) {
+            return null;
+        }
+    }
+
+    private Board polled() {
         final Pace pace = parts.probe().pace();
         if (pace.hold() == null) {
             try {
-                return served(readAlone(this::pollBesideSaves).board());
+                final Board read = readAlone(this::pollBesideSaves).board();
+                if (vaultLocked) {
+                    LOG.info("The Porelo-Vault is open again; project {} is read", config.own());
+                }
+                vaultLocked = false;
+                return served(read);
             } catch (final StoreException.Unreachable e) {
                 // A rate limit this poll found spent serves the board kept, as the polls after it.
                 if (pace.hold() == null) {
@@ -973,9 +1063,15 @@ public final class GitHubStore implements PlanningStore {
                 : java.util.Optional.empty();
     }
 
+    /**
+     * The probe's pace; while the vault is locked a third of the probe's interval, unless GitHub
+     * asked for a longer wait, so an unlock is read within the interval, the read of the project's
+     * files and of GitHub included.
+     */
     @Override
     public Duration pollDelay(final Duration fetched, final Duration probed) {
-        return parts.probe().pace().delay(probed);
+        final Duration paced = parts.probe().pace().delay(probed);
+        return vaultLocked && paced.compareTo(probed) <= 0 ? probed.dividedBy(3) : paced;
     }
 
     @Override
@@ -1727,10 +1823,15 @@ public final class GitHubStore implements PlanningStore {
                     clearUnread(wrote);
                 }
             } catch (final RuntimeException e) {
+                final RuntimeException why = refused(e);
+                if (why instanceof StoreException.VaultLocked) {
+                    // The board and what it names unread are kept until the vault is open.
+                    throw why;
+                }
                 LOG.info(
                         "The items a save wrote could not be read again, the board is read whole:"
                                 + " {}",
-                        refused(e).getMessage());
+                        why.getMessage());
                 drop();
             }
         }
@@ -2741,6 +2842,9 @@ public final class GitHubStore implements PlanningStore {
         final List<String> faults = new ArrayList<>(labels.faults(board.names()));
         faults.addAll(parts.probe().pace().faults());
         faults.addAll(unreadFaults());
+        if (vaultLocked) {
+            faults.add(StoreException.VaultLocked.FAULT);
+        }
         return board.withRepositories(labels.warnings(board.names()), faults);
     }
 
@@ -3019,10 +3123,11 @@ public final class GitHubStore implements PlanningStore {
                         // and names what was written unread until the next look or save reads it.
                         final Touched.Ids written = touched.ids();
                         saves.forget(written);
-                        if (written.none()) {
-                            // Nothing says what was written, so only a whole read shows it.
+                        if (written.none() && !lockedBy(e.getCause())) {
+                            // Nothing says what was written, so only a whole read shows it; while
+                            // the vault is locked the board and its copy are kept instead.
                             drop();
-                        } else if (snapshot != null) {
+                        } else if (!written.none() && snapshot != null) {
                             synchronized (holding) {
                                 unread = joined(unread, written);
                                 unreadFailed = saves.begin();
@@ -3149,6 +3254,21 @@ public final class GitHubStore implements PlanningStore {
     }
 
     /**
+     * The project's files for reading the copy: as they stand now, or while the vault is locked as
+     * last read, since only the copy can be served then.
+     */
+    private ProjectConfig configForCopy() {
+        try {
+            return configNow();
+        } catch (final RuntimeException e) {
+            if (refused(e) instanceof StoreException.VaultLocked) {
+                return config;
+            }
+            throw e;
+        }
+    }
+
+    /**
      * Reads again by id, onto the board held, what a failed or stale save touched and the item a
      * stale refusal names, so the board shows what GitHub holds of them; a save that touched
      * nothing leaves the board as it is. A read that fails forgets the board, which is then read
@@ -3203,10 +3323,21 @@ public final class GitHubStore implements PlanningStore {
             }
             return fresh;
         } catch (final RuntimeException e) {
+            final RuntimeException why = refused(e);
+            if (why instanceof StoreException.VaultLocked) {
+                // Kept with what it asked for unread, read once the vault is open.
+                synchronized (holding) {
+                    if (snapshot != null) {
+                        unread = joined(unread, asked);
+                        unreadFailed = saves.begin();
+                    }
+                }
+                return snapshot;
+            }
             LOG.info(
                     "The items a failed save touched could not be read again, the board is read"
                             + " whole: {}",
-                    refused(e).getMessage());
+                    why.getMessage());
             drop();
             return null;
         }
@@ -3275,6 +3406,16 @@ public final class GitHubStore implements PlanningStore {
             // the caller's to correct, not GitHub's, and no token is in it.
             return e;
         }
+        if (e instanceof StoreException.VaultLocked locked) {
+            return lockSeen(locked);
+        }
+        if (e instanceof StoreException.CredentialRefused) {
+            // Git runs Porelo's helper itself and tells a shut vault only as a refused login.
+            final StoreException.VaultLocked locked = shut();
+            if (locked != null) {
+                return lockSeen(locked);
+            }
+        }
         final StoreException refusal =
                 e instanceof StoreException known
                         ? known
@@ -3323,6 +3464,11 @@ public final class GitHubStore implements PlanningStore {
                 whole ? wholeReadBegan : before == null ? null : before.at();
         snapshot = fresh;
         readAt = readTime == null ? null : new ReadTime(fresh.board().revision(), readTime);
+        if (vaultLocked) {
+            // Read from GitHub: the vault is open again.
+            LOG.info("The Porelo-Vault is open again; project {} is read", config.own());
+            vaultLocked = false;
+        }
         // Only the items held keep their times; one gone and back is compared anew.
         listedAt.keySet().retainAll(fresh.raw().keySet());
         if (whole) {

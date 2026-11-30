@@ -219,6 +219,7 @@ final class SerializationCheck {
                 "after",
                 filled.stories(),
                 filled.removedStories(),
+                Boolean.TRUE,
                 filled.noStory(),
                 filled.removedIssues(),
                 filled.storyOrder(),

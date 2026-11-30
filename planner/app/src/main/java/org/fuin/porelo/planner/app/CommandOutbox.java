@@ -92,6 +92,7 @@ final class CommandOutbox implements AutoCloseable {
                     "WorkflowMissing",
                     "CredentialRefused",
                     "NoForgeAccess",
+                    "VaultLocked",
                     "Unreachable",
                     "Unreadable",
                     "ItemsDirectoryRefused",

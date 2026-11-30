@@ -1543,6 +1543,35 @@ void main() {
     expect(planner.targets.where((target) => target == 'PUT /projects/demo'), hasLength(1));
   });
 
+  // Harm: a board told locked after the vault opened, or told open while it is still locked.
+  test('a change sets the vault locked or open, and one without the key keeps it', () async {
+    final (planner, source) = await _started();
+    final streams = _Streams(planner, first: false);
+    final snapshots = <PlanningSnapshot>[];
+    final watching = source.watchStories('demo').listen(snapshots.add);
+    addTearDown(watching.cancel);
+    await _until(() => streams.opened.isNotEmpty, 'the connection');
+
+    streams.opened.last
+      ..add(
+        _whole({
+          ..._boardOf('r1', [_story('ST1', 'Backlog')], []),
+          'vaultLocked': true,
+        }),
+      )
+      ..add(
+        _change(1, 'r1', 'r2', {
+          'stories': [
+            {..._story('ST1', 'Backlog'), 'title': 'Kept'},
+          ],
+        }),
+      )
+      ..add(_change(2, 'r2', 'r3', {'vaultLocked': false}));
+    await _until(() => snapshots.length >= 3, 'the three boards');
+
+    expect(snapshots.map((each) => each.vaultLocked), [true, true, false]);
+  });
+
   // Harm: the board stays at its first state while the planner sends only the changes, or merges them wrongly.
   test('changes merged into the board give the board a whole event at the final state gives', () async {
     final (planner, source) = await _started();

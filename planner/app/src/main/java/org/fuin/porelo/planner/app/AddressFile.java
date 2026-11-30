@@ -366,10 +366,20 @@ public final class AddressFile implements AutoCloseable {
         return (Integer) Files.getAttribute(Path.of("/proc/self"), "unix:uid");
     }
 
-    private static IllegalStateException alreadyRuns(final Path directory) {
-        return new IllegalStateException(
+    private static AlreadyRuns alreadyRuns(final Path directory) {
+        return new AlreadyRuns(
                 "a planner already runs for this account; its address is in "
                         + directory.resolve(FILE));
+    }
+
+    /** The refusal of a start while another planner holds the account's lock. */
+    public static final class AlreadyRuns extends IllegalStateException {
+
+        private static final long serialVersionUID = 1L;
+
+        AlreadyRuns(final String message) {
+            super(message);
+        }
     }
 
     private static FileChannel openLock(final Path file, final PrivateFiles files)

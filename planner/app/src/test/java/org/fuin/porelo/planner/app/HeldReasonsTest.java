@@ -48,6 +48,7 @@ class HeldReasonsTest {
                     java.util.Map.entry("WorkflowMissing", "porelo-store"),
                     java.util.Map.entry("CredentialRefused", "porelo-store"),
                     java.util.Map.entry("NoForgeAccess", "https://github.com"),
+                    java.util.Map.entry("VaultLocked", "https://github.com"),
                     java.util.Map.entry("Unreachable", "porelo-store"),
                     java.util.Map.entry("Unreadable", "porelo-store"),
                     java.util.Map.entry("ItemsDirectoryRefused", "/home/person/planning-items"),

@@ -84,9 +84,18 @@ What it answers:
 - **Only its owner reaches it.** It listens on the loopback address alone, on a port the system chooses, and refuses
   to start on any other address. One planner runs per account and serves every project; a second start refuses
   while the first runs.
-- **`--end-with-input` ends it with the window.** The window starts the planner with this option and its standard input
-  a pipe the window holds; when that pipe closes, a hard kill of the window included, the planner stops as on any stop
-  and deletes its address file. Without the option the planner reads nothing on its input and runs until stopped.
+- **On Linux it is the system's service, not the window's.** The packages install the systemd user unit
+  `/usr/lib/systemd/user/porelo-planner.service`, enabled for no account; once the person opts in, it runs always, the
+  window uses it and starts none of its own, and closing the window leaves it running. The unit starts the planner
+  with `PORELO_EXECUTABLE=/usr/bin/porelo`, restarts it after a failure, and never after exit code 64 (no limits line)
+  or 75 (another planner already runs for the account, which a start beside it says on its standard error). On a stop
+  the planner deletes its address file before it ends. On Windows the window starts a planner of its own, which
+  stays running after the window and serves the next one through its address file.
+- **While the Porelo-Vault is locked** the planner starts and stays up: it serves each board it last read from its
+  copy on disk, with `vaultLocked` and a fault saying so, and refuses a call that needs the tracker, a save among them,
+  with VaultLocked (503, `Retry-After` and `parameters.retryAfter`). It asks the vault again at each poll, about every
+  30 s, and reads the board again by itself once it is open, whether it was opened in the window or with
+  `porelo vault unlock`. It has no unlock of its own. A project is served after a boot once a window has given it.
 - **The address file** is `porelo-planner/planner.json` in the account's runtime directory (`XDG_RUNTIME_DIR`),
   written once the planner listens and deleted when it stops:
 
@@ -134,11 +143,15 @@ person's window never finds a mock.
 ## Time limits
 
 Every time limit of the planner is its default times one of the four factors of Porelo's limits line, so a slow
-network or machine is met by one setting rather than a new build. The window reads the line from Porelo and starts
-the planner with it first on the command line, before the mode or work command:
-`porelo-planner --limits services=2.0,machines=1.0,polling=1.0,retries=1.0 --end-with-input`.
+network or machine is met by one setting rather than a new build. Started without a line, as the system's service
+starts it, the planner asks `porelo limits --line` of the executable `PORELO_EXECUTABLE` names, which prints the
+account's line; a line on the command line comes first, before the mode or work command, and wins:
+`porelo-planner --limits services=2.0,machines=1.0,polling=1.0,retries=1.0`.
 
-- **Without the option every factor is 1.0**, so a planner started by hand runs as before. A bad line, the option
+- **When Porelo cannot give the line** (refused, failing, silent for 10 s or printing no single line) the planner ends
+  with exit code 64 and `--limits: <what is wrong>` before anything starts. **Without the option and without
+  `PORELO_EXECUTABLE`**, and in the mock mode, every factor is 1.0, so a planner started by hand runs as before.
+  `--end-with-input` is no option any more and ends a start with exit code 64. A bad line, the option
   anywhere but first, given twice or written as `--limits=<line>` ends the planner with exit code 64 and
   `--limits: <what is wrong>` before anything starts.
 - **`services`**: an answer from GitHub, a Git host or Porelo's own executable; **`machines`**: a git or PowerShell

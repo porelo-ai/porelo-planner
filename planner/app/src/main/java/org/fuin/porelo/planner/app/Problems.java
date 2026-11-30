@@ -402,13 +402,24 @@ public class Problems {
                         described.name(),
                         described.status(),
                         described.detail(),
-                        refusal instanceof StoreException.Loading loading
-                                ? loading(loading, project(request))
-                                : described.parameters());
+                        switch (refusal) {
+                            case StoreException.Loading loading ->
+                                    loading(loading, project(request));
+                            case StoreException.VaultLocked any -> vaultLocked(project(request));
+                            default -> described.parameters();
+                        });
         if (refusal instanceof StoreException.Loading) {
             // The read goes on behind the answer, so the caller is told when to ask again.
             return ResponseEntity.status(answer.getStatusCode())
                     .header(org.springframework.http.HttpHeaders.RETRY_AFTER, RETRY_AFTER)
+                    .body(answer.getBody());
+        }
+        if (refusal instanceof StoreException.VaultLocked) {
+            // The same seconds as the body's, which a task's answer proof covers.
+            return ResponseEntity.status(answer.getStatusCode())
+                    .header(
+                            org.springframework.http.HttpHeaders.RETRY_AFTER,
+                            String.valueOf(VAULT_RETRY_AFTER))
                     .body(answer.getBody());
         }
         return answer;
@@ -416,6 +427,28 @@ public class Problems {
 
     /** The seconds a caller answered BoardLoading waits before it asks again. */
     static final String RETRY_AFTER = "2";
+
+    /**
+     * The seconds a caller answered VaultLocked waits before it asks again: about as long as the
+     * planner takes to notice an unlock by itself.
+     */
+    static final int VAULT_RETRY_AFTER = 30;
+
+    /**
+     * The parameters of a VaultLocked answer: the project, when the call named one, and the seconds
+     * to wait.
+     *
+     * @param project the project the call named, or null where it cannot be named
+     * @return the parameters
+     */
+    static Map<String, Object> vaultLocked(final @Nullable String project) {
+        final Map<String, Object> parameters = new java.util.LinkedHashMap<>();
+        if (project != null) {
+            parameters.put("project", project);
+        }
+        parameters.put("retryAfter", VAULT_RETRY_AFTER);
+        return parameters;
+    }
 
     /**
      * The parameters of a BoardLoading answer: the project, how far the read has come and what it
@@ -503,6 +536,8 @@ public class Problems {
                             HttpStatus.BAD_GATEWAY,
                             detail,
                             Map.of("repository", subject));
+            case StoreException.VaultLocked any ->
+                    new Described("VaultLocked", HttpStatus.SERVICE_UNAVAILABLE, detail, Map.of());
             case StoreException.NoForgeAccess refusedAccess ->
                     new Described(
                             "NoForgeAccess",

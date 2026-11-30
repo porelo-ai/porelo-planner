@@ -3,9 +3,11 @@ package org.fuin.porelo.planner.app;
 import java.io.PrintStream;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalInt;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.wire.LimitFactors;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.ApplicationContextInitializer;
@@ -20,19 +22,32 @@ public class PlannerApplication {
     /** The argument that serves the window's mock board instead of the person's stores. */
     public static final String MOCK = "--mock";
 
-    /** The argument that ends the planner once its standard input closes, as the window's does. */
-    public static final String END_WITH_INPUT = "--end-with-input";
-
-    /** The exit code of a command line the planner refuses before it does anything. */
+    /**
+     * The exit code of a command line the planner refuses before it does anything, and of a start
+     * without a limits line that Porelo could not give it either.
+     */
     static final int REFUSED_LINE = 64;
+
+    /**
+     * The exit code of a start while another planner runs for the account: the unit's {@code
+     * RestartPreventExitStatus} names it, so a service started beside a running planner is not
+     * started again and again.
+     */
+    static final int ALREADY_RUNS = 75;
+
+    /**
+     * An option the planner no longer has: it runs as the system's service, not as the window's.
+     */
+    static final String REMOVED_END_WITH_INPUT = "--end-with-input";
 
     /**
      * The command line after its limits line, and the factors that line names.
      *
      * @param limits the factors every time limit follows, all four at 1.0 without the option
+     * @param given whether the command line gave the option
      * @param rest the arguments after the option: a work command or the server's
      */
-    record Launch(LimitFactors limits, List<String> rest) {
+    record Launch(LimitFactors limits, boolean given, List<String> rest) {
 
         /** Copies the arguments. */
         Launch {
@@ -56,7 +71,7 @@ public class PlannerApplication {
                             LimitFactors.OPTION + ": " + misplaced(leading, arg));
                 }
             }
-            return new Launch(leading.factors(), rest);
+            return new Launch(leading.factors(), leading.next() > 0, rest);
         }
 
         /** What is wrong with the option found after the first two arguments. */
@@ -88,6 +103,11 @@ public class PlannerApplication {
             return OptionalInt.of(REFUSED_LINE);
         }
         final String[] rest = launch.rest().toArray(String[]::new);
+        if (launch.rest().stream().anyMatch(each -> each.startsWith(REMOVED_END_WITH_INPUT))) {
+            // Spring would take it as a property and start: a window still handing it is told.
+            err.println(REMOVED_END_WITH_INPUT + ": unknown option");
+            return OptionalInt.of(REFUSED_LINE);
+        }
         if (WorkCommands.named(rest)) {
             return OptionalInt.of(WorkCommands.run(launch.rest(), out, err, launch.limits()));
         }
@@ -104,8 +124,7 @@ public class PlannerApplication {
      *
      * @param args optionally {@code --limits <line>} first, then {@code check-commits} and its
      *     arguments, {@code check-serialization}, or Spring Boot's command line arguments, such as
-     *     {@code --server.port=0}, {@code --mock} for the mock mode and {@code --end-with-input} to
-     *     end once the standard input closes
+     *     {@code --server.port=0}, and {@code --mock} for the mock mode
      */
     public static void main(final String[] args) {
         // Before Spring: a refused line or a repository's check starts no server and reads no
@@ -115,11 +134,68 @@ public class PlannerApplication {
             System.exit(worked.getAsInt());
         }
         final Launch launch = Launch.of(args);
-        final ConfigurableApplicationContext planner =
-                run(launch.limits(), launch.rest().toArray(String[]::new));
-        if (launch.rest().contains(END_WITH_INPUT)) {
-            InputEnd.watch(System.in, () -> SpringApplication.exit(planner), System::exit);
+        final LimitFactors limits;
+        try {
+            limits = limits(launch, System.getenv());
+        } catch (final IllegalArgumentException refused) {
+            System.err.println(refused.getMessage());
+            System.exit(REFUSED_LINE);
+            return;
         }
+        // Said before Spring's own lines, so a service's journal shows where its limits came from.
+        System.out.println(
+                "porelo-planner: limits " + limits.line() + " from " + limitsFrom(launch, limits));
+        try {
+            run(limits, launch.rest().toArray(String[]::new));
+        } catch (final RuntimeException failed) {
+            final AddressFile.AlreadyRuns running = alreadyRuns(failed);
+            if (running == null) {
+                throw failed;
+            }
+            System.err.println("porelo-planner: " + running.getMessage());
+            System.exit(ALREADY_RUNS);
+        }
+    }
+
+    /**
+     * The factors a server start runs with: the command line's when it gave the option; otherwise,
+     * outside the mock mode, the line Porelo prints for the account, as the window would have
+     * handed it; otherwise every limit at its default.
+     *
+     * @param launch the command line
+     * @param environment the planner's environment
+     * @return the factors
+     * @throws IllegalArgumentException saying {@code --limits: <what is wrong>} when Porelo is
+     *     named but gives no line
+     */
+    static LimitFactors limits(final Launch launch, final Map<String, String> environment) {
+        if (launch.given() || launch.rest().contains(MOCK)) {
+            return launch.limits();
+        }
+        final LimitFactors asked = PoreloLimits.asked(environment);
+        return asked == null ? launch.limits() : asked;
+    }
+
+    /** Where the factors {@link #limits} gave came from, in words for the start's first line. */
+    static String limitsFrom(final Launch launch, final LimitFactors limits) {
+        if (launch.given()) {
+            return "the command line";
+        }
+        // Porelo's line is parsed anew, so only the defaults themselves are the same object.
+        return limits == launch.limits() ? "the defaults" : "'porelo limits --line'";
+    }
+
+    /** The refusal of a second planner for the account, wherever Spring's start wrapped it. */
+    static AddressFile.@Nullable AlreadyRuns alreadyRuns(final Throwable failed) {
+        for (Throwable cause = failed; cause != null; cause = cause.getCause()) {
+            if (cause instanceof AddressFile.AlreadyRuns running) {
+                return running;
+            }
+            if (cause.getCause() == cause) {
+                break;
+            }
+        }
+        return null;
     }
 
     /**
@@ -154,8 +230,6 @@ public class PlannerApplication {
                             }
                         });
         return application.run(
-                Arrays.stream(args)
-                        .filter(arg -> !MOCK.equals(arg) && !END_WITH_INPUT.equals(arg))
-                        .toArray(String[]::new));
+                Arrays.stream(args).filter(arg -> !MOCK.equals(arg)).toArray(String[]::new));
     }
 }

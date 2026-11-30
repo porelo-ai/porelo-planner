@@ -558,9 +558,16 @@ public final class ChangesRegistry implements AutoCloseable {
             }
         }
 
-        /** The store's wait, never shorter than the shorter interval, so no poll runs hot. */
+        /**
+         * The store's wait, never shorter than a third of the shorter interval, so no poll runs
+         * hot.
+         */
         private Duration delay() {
-            final Duration least = interval.compareTo(probed) < 0 ? interval : probed;
+            // A store may ask for a third of its interval, as one whose vault is locked does so
+            // that
+            // an unlock is read within the interval, its read included; never less.
+            final Duration least =
+                    (interval.compareTo(probed) < 0 ? interval : probed).dividedBy(3);
             try {
                 final Duration wait = changes.pollDelay(interval, probed);
                 return clamped(wait.compareTo(least) < 0 ? least : wait, longestWait);

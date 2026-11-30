@@ -259,6 +259,137 @@ class GitHubStoreCopyTest {
         return store(github, BoardWriter.NONE, AccessRefusals.DEFAULT);
     }
 
+    /** A store whose token source answers as Porelo does for a shut vault while [locked] holds. */
+    private GitHubStore lockable(
+            final GitHub github, final java.util.concurrent.atomic.AtomicBoolean locked) {
+        return lockable(github, locked, () -> CONFIG);
+    }
+
+    /** As above, with the project's files read again as [again] reads them. */
+    private GitHubStore lockable(
+            final GitHub github,
+            final java.util.concurrent.atomic.AtomicBoolean locked,
+            final java.util.function.Supplier<ProjectConfig> again) {
+        final StoryStates states = issueStates -> issueStates.isEmpty() ? null : "Idea";
+        final org.fuin.porelo.planner.store.TokenSource tokens =
+                origin -> {
+                    if (locked.get()) {
+                        throw new StoreException.VaultLocked("https://github.com");
+                    }
+                    return TOKEN;
+                };
+        final ItemsBoardReader reader =
+                new ItemsBoardReader(
+                        github,
+                        tokens,
+                        AccessRefusals.DEFAULT,
+                        states,
+                        now::get,
+                        ItemsBoardReader.DEADLINE,
+                        length -> {});
+        return new GitHubStore(
+                CONFIG,
+                again,
+                GitHubStore.Parts.reading(reader, states)
+                        .writer(BoardWriter.NONE)
+                        .refusals(AccessRefusals.DEFAULT)
+                        .copies(copies())
+                        .changes(TrackerChanges.NONE)
+                        .copyWrites(Runnable::run),
+                tokens,
+                Duration.ofSeconds(2),
+                new Touched(),
+                Runnable::run);
+    }
+
+    @Test
+    void aLockedVaultServesTheCopyWithItsFaultAndTheFirstPollAfterTheUnlockDropsIt() {
+        // Harm: a service started at boot with the vault locked that serves no board, or one
+        // that keeps saying the vault is locked after it was opened.
+        final Board before = heldBefore();
+        final GitHub github = new GitHub();
+        final java.util.concurrent.atomic.AtomicBoolean locked =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        final GitHubStore store = lockable(github, locked);
+
+        assertThat(store.board()).as("the board from the copy at start").isEqualTo(before);
+        final Board whileLocked = store.poll();
+        assertThat(whileLocked.faults())
+                .as("the poll's board while the vault is locked")
+                .contains(StoreException.VaultLocked.FAULT);
+        assertThat(whileLocked.stories()).as("the copy's stories").isEqualTo(before.stories());
+        assertThat(store.board().faults())
+                .as("a read between polls says it too")
+                .contains(StoreException.VaultLocked.FAULT);
+        assertThat(copies().read(PROJECT, CONFIG.commit()))
+                .as("the copy is kept while the vault is locked")
+                .isPresent();
+        assertThat(store.pollDelay(Duration.ofMinutes(3), Duration.ofSeconds(30)))
+                .as("the wait to the next poll while locked, so an unlock is read within 30 s")
+                .isEqualTo(Duration.ofSeconds(10));
+
+        locked.set(false);
+        final Board open = store.poll();
+        assertThat(store.pollDelay(Duration.ofMinutes(3), Duration.ofSeconds(30)))
+                .as("the wait once open again")
+                .isGreaterThanOrEqualTo(Duration.ofSeconds(30));
+
+        assertThat(open.faults())
+                .as("the first poll after the unlock")
+                .doesNotContain(StoreException.VaultLocked.FAULT);
+        assertThat(github.calls).as("GitHub read once the vault is open").isNotEmpty();
+    }
+
+    @Test
+    void aLockedVaultThatGitTellsAsARefusedLoginServesTheCopyAtTheFirstReadAndAReload() {
+        // Harm: a window that, after a boot with the vault locked, is told a login problem and
+        // shown no board, though its copy is on disk; or a reload that loses the board.
+        final Board before = heldBefore();
+        final java.util.concurrent.atomic.AtomicBoolean locked =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        final GitHubStore store =
+                lockable(
+                        new GitHub(),
+                        locked,
+                        () -> {
+                            if (locked.get()) {
+                                // Git runs Porelo's helper itself and is refused the login.
+                                throw new StoreException.CredentialRefused("store");
+                            }
+                            return CONFIG;
+                        });
+
+        final Board first = store.board();
+        assertThat(first.stories())
+                .as("the copy's stories at the first read")
+                .isEqualTo(before.stories());
+        assertThat(first.faults())
+                .as("the first read's board")
+                .contains(StoreException.VaultLocked.FAULT);
+        assertThat(store.refresh().faults())
+                .as("a reload while locked")
+                .contains(StoreException.VaultLocked.FAULT);
+        assertThat(store.poll().faults())
+                .as("a poll while locked")
+                .contains(StoreException.VaultLocked.FAULT);
+        assertThat(copies().read(PROJECT, CONFIG.commit())).as("the copy kept").isPresent();
+
+        locked.set(false);
+        assertThat(store.poll().faults())
+                .as("the first poll after the unlock")
+                .doesNotContain(StoreException.VaultLocked.FAULT);
+    }
+
+    @Test
+    void aLockedVaultWithNoBoardHeldOrCopiedIsRefusedAsLocked() {
+        final GitHubStore store =
+                lockable(new GitHub(), new java.util.concurrent.atomic.AtomicBoolean(true));
+
+        assertThatThrownBy(store::poll)
+                .as("a poll with nothing to serve")
+                .isInstanceOf(StoreException.VaultLocked.class);
+    }
+
     /** A copy written by a store that read the board from GitHub before. */
     private Board heldBefore() {
         final Board board = store(new GitHub()).refresh();

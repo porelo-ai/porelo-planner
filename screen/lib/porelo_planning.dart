@@ -3,9 +3,9 @@
 /// The window gives it a `PlanningClient` to read and write through, and takes part through a few hooks: how a
 /// start reaches it (`PlanningStartTask`), what the screen shows of a run (`PlanningTaskChanges`), the agents a start
 /// may choose (`PlanningAgents`), where the screen stands (`PlanningHost`) and, where the window offers it, how a
-/// forge token reaches the vault (`PlanningForgeAccess`) and the folder dialog that chooses a local project's planning
-/// directory (`PlanningChooseDirectory`). The package imports nothing of the window and opens no dialog of the
-/// desktop's own; its colors come from the window's theme.
+/// forge token reaches the vault (`PlanningForgeAccess`), how a locked vault is opened (`PlanningVaultUnlock`) and the
+/// folder dialog that chooses a local project's planning directory (`PlanningChooseDirectory`). The package imports
+/// nothing of the window and opens no dialog of the desktop's own; its colors come from the window's theme.
 library;
 
 export 'src/client.dart';
@@ -37,3 +37,4 @@ export 'src/ui/planning_view.dart';
 export 'src/ui/story_work_attention.dart';
 export 'src/ui/story_work_wizard.dart' show PlanningModelField, StoryWorkWizard;
 export 'src/ui/style.dart';
+export 'src/vault_unlock_offer.dart';

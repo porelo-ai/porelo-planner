@@ -551,8 +551,9 @@
                         <executions>
                             <execution>
                                 <id>deb</id>
-                                <!-- Not 'package': native-image binds there too. -->
-                                <phase>verify</phase>
+                                <!-- Not 'package': native-image binds there too. Before the integration tests, so
+                                     LinuxPackagesIT reads the package. -->
+                                <phase>pre-integration-test</phase>
                                 <goals>
                                     <goal>jdeb</goal>
                                 </goals>
@@ -584,6 +585,18 @@
                                                 <group>root</group>
                                             </mapper>
                                         </data>
+                                        <!-- The user unit, enabled for no account: a person opts in. -->
+                                        <data>
+                                            <src>${project.basedir}/src/systemd/porelo-planner.service</src>
+                                            <type>file</type>
+                                            <mapper>
+                                                <type>perm</type>
+                                                <prefix>/usr/lib/systemd/user</prefix>
+                                                <filemode>644</filemode>
+                                                <user>root</user>
+                                                <group>root</group>
+                                            </mapper>
+                                        </data>
                                         <!-- Debian Policy 12.5: every binary package ships one. -->
                                         <data>
                                             <src>${project.basedir}/src/deb/copyright/copyright</src>
@@ -608,7 +621,7 @@
                         <executions>
                             <execution>
                                 <id>rpm</id>
-                                <phase>verify</phase>
+                                <phase>pre-integration-test</phase>
                                 <goals>
                                     <goal>rpm</goal>
                                 </goals>
@@ -620,7 +633,7 @@
                             <snapshotVersion>${planner.package.version}</snapshotVersion>
                             <release>1</release>
                             <summary>Porelo's planner: a project's stories and issues for the Porelo window</summary>
-                            <description>Serves a project's stories and issues to the Porelo window over a REST API on the loopback address. Installs into /usr/libexec/porelo as 'planner', where the window finds it and starts it as it needs it.</description>
+                            <description>Serves a project's stories and issues to the Porelo window over a REST API on the loopback address. Installs into /usr/libexec/porelo as 'planner', with a systemd user unit an account opts in to.</description>
                             <!-- Without this a snapshot gets a timestamp release, and the rpm and the deb disagree. -->
                             <forceRelease>true</forceRelease>
                             <architecture>x86_64</architecture>
@@ -640,6 +653,14 @@
                                     <name>${package.install.dir}/planner</name>
                                     <file>${project.build.directory}/${planner.image}</file>
                                     <mode>0755</mode>
+                                    <user>root</user>
+                                    <group>root</group>
+                                </entry>
+                                <!-- The user unit, enabled for no account: a person opts in. -->
+                                <entry>
+                                    <name>/usr/lib/systemd/user/porelo-planner.service</name>
+                                    <file>${project.basedir}/src/systemd/porelo-planner.service</file>
+                                    <mode>0644</mode>
                                     <user>root</user>
                                     <group>root</group>
                                 </entry>
@@ -681,6 +702,30 @@
                         </configuration>
                     </plugin>
 
+                    <!-- The packages as an installation puts them down, read with dpkg-deb and rpm. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>packages</id>
+                                <goals>
+                                    <goal>integration-test</goal>
+                                    <goal>verify</goal>
+                                </goals>
+                                <configuration>
+                                    <includes>
+                                        <include>**/LinuxPackagesIT.java</include>
+                                    </includes>
+                                    <systemPropertyVariables>
+                                        <planner.deb>${project.build.directory}/${package.name}_${planner.package.version}_amd64.deb</planner.deb>
+                                        <planner.rpm>${project.build.directory}/${package.name}-${planner.package.version}-1.x86_64.rpm</planner.rpm>
+                                        <planner.unit>${project.basedir}/src/systemd/porelo-planner.service</planner.unit>
+                                    </systemPropertyVariables>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
                     <!-- Declared after both packages, since all bind to verify and run in this order: the executable
                          against what the packages declare, then what the packages say their version is. -->
                     <plugin>

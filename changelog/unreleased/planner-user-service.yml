@@ -1,0 +1,2 @@
+title: The .deb and the .rpm install a systemd user unit, porelo-planner.service, which an account opts in to and no account has enabled.
+type: added

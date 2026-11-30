@@ -36,6 +36,12 @@ final class LentLogin {
     /** The variable the window sets to Porelo's executable. */
     static final String VARIABLE = "PORELO_EXECUTABLE";
 
+    /**
+     * The exit code of {@code porelo vault credential ... get} for a vault that is shut, which no
+     * other answer of it gives; nothing is printed then.
+     */
+    static final int VAULT_SHUT = 1;
+
     /** Lends nothing: the variable is not set. */
     static final LentLogin NONE = new LentLogin(null, null, Map.of(), LimitFactors.DEFAULT);
 
@@ -262,6 +268,7 @@ final class LentLogin {
      * @param name the repository's name a refusal reports
      * @param limit how long the helper may take
      * @return the token
+     * @throws StoreException.VaultLocked when Porelo says the vault is shut
      * @throws StoreException.CredentialRefused when nothing is lent, the executable was refused,
      *     the address is not https, or the helper fails, takes too long, writes too much or answers
      *     no password
@@ -330,6 +337,10 @@ final class LentLogin {
             }
             if (!process.waitFor(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) {
                 throw refused(name, "Porelo's helper did not end in time");
+            }
+            if (process.exitValue() == VAULT_SHUT) {
+                // Porelo's own answer for a vault that nothing this account keeps opens.
+                throw new StoreException.VaultLocked(address);
             }
             if (process.exitValue() != 0) {
                 throw refused(name, "Porelo's helper exited " + process.exitValue());

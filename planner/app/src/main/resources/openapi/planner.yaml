@@ -327,7 +327,11 @@ paths:
         board this ends the stream, after it the stream stays and the board held stands. A local project's kept
         directory the planner can no longer use fails its read with problem ItemsDirectoryRefused, `failure` its
         phrase and `parameters` naming the directory as that refusal does, only when it is an ItemsDirectory; no
-        board is read meanwhile, from the default directory neither.
+        board is read meanwhile, from the default directory neither. While the Porelo-Vault the planner takes the
+        forge token from is locked, event `load` `{"state": "vaultLocked"}` tells it once when it is found locked
+        and again on each new connection after its board; the stream stays, the board held stands, and its
+        `vaultLocked` is true. The planner asks the vault again by itself, at most every 30 s, scaled by its limits;
+        once open, it reads the board again and sends it as a `change` with `vaultLocked` false.
       tags: [board]
       parameters:
         - name: Last-Event-ID
@@ -2749,6 +2753,15 @@ components:
         words and, where a directory or file was refused, that path named relative to the home directory (~/...)
         or to the state directory ($XDG_STATE_HOME/... or %LOCALAPPDATA%\...), never as an absolute path, and
         never the record's content. A task's call may answer VerifierBusy instead, as that response says.
+        While the Porelo-Vault the planner takes the forge token from is locked, a call that needs the tracker answers
+        VaultLocked(project,retryAfter) instead, with the same seconds in its Retry-After header and in
+        `parameters.retryAfter`; a read the board copy can answer is answered from it.
+      headers:
+        Retry-After:
+          description: The seconds to wait before asking again, sent with VaultLocked.
+          schema:
+            type: integer
+            minimum: 1
       content:
         application/problem+json:
           schema:
@@ -3727,6 +3740,15 @@ components:
       description: >-
         Another save or a fetch held the project longer than the planner waits (Busy). A task's call may answer
         VerifierBusy instead, as that response says.
+        While the Porelo-Vault the planner takes the forge token from is locked, a call that needs the tracker answers
+        VaultLocked(project,retryAfter) instead, with the same seconds in its Retry-After header and in
+        `parameters.retryAfter`; a read the board copy can answer is answered from it.
+      headers:
+        Retry-After:
+          description: The seconds to wait before asking again, sent with VaultLocked.
+          schema:
+            type: integer
+            minimum: 1
       content:
         application/problem+json:
           schema:
@@ -3747,9 +3769,12 @@ components:
         is when the read began, from the place read, such as GitHub. The planner answers it within a short bound,
         never after the whole read.
         A task's call may answer VerifierBusy instead, as that response says.
+        While the Porelo-Vault the planner takes the forge token from is locked, a call that needs the tracker answers
+        VaultLocked(project,retryAfter) instead, with the same seconds in its Retry-After header and in
+        `parameters.retryAfter`; a read the board copy can answer is answered from it.
       headers:
         Retry-After:
-          description: The seconds to wait before asking again.
+          description: The seconds to wait before asking again, sent with BoardLoading and VaultLocked.
           schema:
             type: integer
             minimum: 1
@@ -3775,9 +3800,12 @@ components:
         response RecordUnavailable says: Busy(repository), WorkRecordUnavailable(project,reason) or
         ViewUnavailable(view,reason).
         A task's call may answer VerifierBusy instead, as that response says.
+        While the Porelo-Vault the planner takes the forge token from is locked, a call that needs the tracker answers
+        VaultLocked(project,retryAfter) instead, with the same seconds in its Retry-After header and in
+        `parameters.retryAfter`; a read the board copy can answer is answered from it.
       headers:
         Retry-After:
-          description: The seconds to wait before asking again, sent with BoardLoading.
+          description: The seconds to wait before asking again, sent with BoardLoading and VaultLocked.
           schema:
             type: integer
             minimum: 1
@@ -4209,6 +4237,13 @@ components:
           $ref: '#/components/schemas/Revision'
         tracker:
           $ref: '#/components/schemas/Tracker'
+        vaultLocked:
+          type: boolean
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: >-
+            True while the Porelo-Vault the planner takes the forge token from is locked: the board is the one last
+            read, served from its copy, and a call that needs the tracker answers VaultLocked. Absent otherwise, which
+            means false. The planner notices an unlock by itself and reads the board again.
         repositories:
           type: array
           description: >-
@@ -4336,6 +4371,12 @@ components:
           type: array
           items:
             type: string
+        vaultLocked:
+          type: boolean
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: >-
+            Present when the vault's state changed since the last answer sent: true once it was found locked, false
+            once the planner read the board again after an unlock; as `Board.vaultLocked` says.
         noStory:
           type: array
           description: New or changed issues in no story; empty when none changed.
@@ -4651,8 +4692,8 @@ components:
         reason:
           type: string
           enum:
-            [NONE, NoSuchStory, NoSuchIssue, WorkflowMissing, CredentialRefused, NoForgeAccess, Unreachable,
-             Unreadable, ItemsDirectoryRefused, StaleRevision, Changed, BasisIncomplete, NotSavable, InStory, Busy,
+            [NONE, NoSuchStory, NoSuchIssue, WorkflowMissing, CredentialRefused, NoForgeAccess, VaultLocked,
+             Unreachable, Unreadable, ItemsDirectoryRefused, StaleRevision, Changed, BasisIncomplete, NotSavable, InStory, Busy,
              PartlySaved, LabelsNotKept, NotOffered]
           description: >-
             Why the command is refused or held, as the store's refusal of that name; NotOffered for a failure that
@@ -7400,6 +7441,12 @@ components:
               type: string
               format: date-time
               description: When a BoardLoading read began.
+            retryAfter:
+              type: integer
+              minimum: 1
+              description: >-
+                The seconds a VaultLocked refusal asks the caller to wait before asking again, the same as its
+                Retry-After header, since a task's answer proof covers the status and the body, not the headers.
             reason:
               type: string
             issues:

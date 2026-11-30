@@ -1,0 +1,2 @@
+title: While the Porelo-Vault is locked, the planner serves the boards it last read and says so, and refuses a call that needs the tracker with VaultLocked.
+type: added

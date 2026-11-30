@@ -13,4 +13,4 @@ Description: Porelo's planner: a project's stories and issues for the Porelo win
  Serves a project's stories and issues to the Porelo window over a REST API on
  the loopback address, and writes their state changes to the planning store in
  Git with the person's own login. Installs into /usr/libexec/porelo as
- 'planner', where the window finds it and starts it as it needs it.
+ 'planner', with a systemd user unit an account opts in to.

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../client.dart';
 import '../forge_access_offer.dart';
+import '../vault_unlock_offer.dart';
 import '../hooks.dart';
 import '../items_directory.dart';
 import '../models.dart';
@@ -1309,6 +1310,7 @@ class _BoardViewState extends State<_BoardView> {
                         _failure(problem, theme, key: const Key('planning-move-error')),
                       if (board.moveNotice case final notice?) Text(notice, key: const Key('planning-move-notice')),
                       ForgeAccessOffer(board: board, host: widget.host, provider: widget.machines[board] ?? ''),
+                      VaultUnlockOffer(board: board, host: widget.host, provider: widget.machines[board] ?? ''),
                       // Without the figures' line, a Reload's read stands on a line of its own.
                       if (!_offered && (board.snapshot != null || board.problem != null)) _reloadProgress(),
                       PlanningMoveWarningPanel(key: _panel, board: board, buttons: false),

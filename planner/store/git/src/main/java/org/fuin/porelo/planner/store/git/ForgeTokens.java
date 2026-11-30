@@ -67,6 +67,8 @@ public final class ForgeTokens {
      *     naming its origin and never the token, so the window can offer to hand one on
      * @throws StoreException.CredentialRefused when the address is not a plain https one, naming
      *     the repository
+     * @throws StoreException.VaultLocked when Porelo says the vault is shut, which no token handed
+     *     on mends
      */
     public String token(final URI origin, final String name) {
         try {

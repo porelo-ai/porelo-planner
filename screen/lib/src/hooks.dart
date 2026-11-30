@@ -304,3 +304,14 @@ abstract interface class PlanningForgeAccess {
   /// Answers whether a token now stands there; the screen reads the board again only after `true`.
   Future<bool> handOnForgeToken({required String provider, required String address});
 }
+
+/// What a window may also do for the screen: open the Porelo-Vault of the machine whose planner said it is locked.
+///
+/// Optional: the screen finds it by `host is PlanningVaultUnlock` and offers no unlock to a host without it. The
+/// screen asks the planner nothing after an unlock: the planner notices it by itself and reads the board again.
+abstract interface class PlanningVaultUnlock {
+  /// Opens the window's unlock of the Porelo-Vault on [provider], the machine whose planner said its vault is locked.
+  ///
+  /// Answers whether the vault is open now; the screen then shows that the planner reads the board again.
+  Future<bool> unlockVault({required String provider});
+}

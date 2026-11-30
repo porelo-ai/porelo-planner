@@ -61,6 +61,16 @@ final class BoardChanges {
         return true;
     }
 
+    /**
+     * The vault's state when it changed between two answers, absent when it did not; an absent
+     * state on a board means unlocked.
+     */
+    private static @Nullable Boolean vaultChange(final Board before, final Board board) {
+        final boolean was = Boolean.TRUE.equals(before.vaultLocked());
+        final boolean is = Boolean.TRUE.equals(board.vaultLocked());
+        return was == is ? null : is;
+    }
+
     private static BoardDelta difference(final Board before, final Board board, final long after) {
         final Rows<Story> stories = rows(before.stories(), board.stories(), Story::id);
         final Rows<Issue> issues = rows(before.noStory(), board.noStory(), Issue::id);
@@ -71,6 +81,7 @@ final class BoardChanges {
                 board.revision(),
                 stories.changed(),
                 stories.removed(),
+                vaultChange(before, board),
                 issues.changed(),
                 issues.removed(),
                 stories.order(),

@@ -15,6 +15,7 @@ public abstract sealed class StoreException extends RuntimeException
                 StoreException.WorkflowMissing,
                 StoreException.CredentialRefused,
                 StoreException.NoForgeAccess,
+                StoreException.VaultLocked,
                 StoreException.Unreachable,
                 StoreException.Unreadable,
                 StoreException.ItemsDirectoryRefused,
@@ -78,6 +79,7 @@ public abstract sealed class StoreException extends RuntimeException
                     "StaleRevision",
                     "NotSavable",
                     "NoForgeAccess",
+                    "VaultLocked",
                     "Busy");
 
     /**
@@ -521,6 +523,31 @@ public abstract sealed class StoreException extends RuntimeException
                     + counts.format(progress.read())
                     + (total == null ? "" : " of " + counts.format(total))
                     + " entries";
+        }
+    }
+
+    /**
+     * The Porelo-Vault the person's forge token is kept in is locked, so nothing that needs the
+     * tracker can be done until it is opened; the board last read is still served from its copy.
+     */
+    public static final class VaultLocked extends StoreException {
+        private static final long serialVersionUID = 1L;
+
+        /**
+         * The fault a store's board carries while the vault is locked, so the window is told with
+         * the board and the board's answer says {@code vaultLocked}.
+         */
+        public static final String FAULT =
+                "The Porelo-Vault is locked: this is the board last read, and nothing is saved until"
+                        + " it is open.";
+
+        /**
+         * Names the forge's address the token was asked for, never a token.
+         *
+         * @param address the forge's address the token was asked for
+         */
+        public VaultLocked(final String address) {
+            super(address, "The Porelo-Vault is locked; open it to reach " + address);
         }
     }
 

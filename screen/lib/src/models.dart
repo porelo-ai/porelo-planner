@@ -1306,6 +1306,7 @@ class PlanningSnapshot {
       tracker = source.tracker,
       work = source.work,
       faults = source.faults,
+      vaultLocked = source.vaultLocked,
       unlisted = source.unlisted,
       repositories = source.repositories,
       repositoriesReported = source.repositoriesReported,
@@ -1328,6 +1329,7 @@ class PlanningSnapshot {
     : work = _planList(map['work'], PlanWorkRule.from),
       tracker = PlanningTracker.from(map['tracker']),
       faults = _planStrings(map['faults']),
+      vaultLocked = map['vaultLocked'] == true,
       unlisted = _planList(map['unlisted'], PlanUnlistedIssue.from),
       heldSaves = [
         for (final save in _planList(map['heldSaves'], PlanHeldSave.from))
@@ -1358,6 +1360,8 @@ class PlanningSnapshot {
       // A whole board names it; a story list leaves the workflow's standing.
       tracker = board.tracker ?? workflow.tracker,
       faults = workflow.faults,
+      // A whole board says it; a story list leaves the workflow's standing.
+      vaultLocked = board.statesReported ? board.vaultLocked : workflow.vaultLocked,
       // A whole board names them; a story list leaves the last whole board's standing.
       unlisted = board.statesReported ? board.unlisted : workflow.unlisted,
       // A whole board names them; a story list leaves the last whole board's standing.
@@ -1386,6 +1390,7 @@ class PlanningSnapshot {
     : work = source.work,
       tracker = source.tracker,
       faults = source.faults,
+      vaultLocked = source.vaultLocked,
       unlisted = source.unlisted,
       heldSaves = source.heldSaves,
       repositories = source.repositories,
@@ -1412,6 +1417,10 @@ class PlanningSnapshot {
 
   /// The faults reported by the daemon.
   final List<String> faults;
+
+  /// Whether the planner said the Porelo-Vault it takes the forge token from is locked: the board is the one last read,
+  /// and nothing is saved until the vault is open.
+  final bool vaultLocked;
 
   /// The open issues of the project's repositories that are no items of the project; empty when none were reported.
   final List<PlanUnlistedIssue> unlisted;

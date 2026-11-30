@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import org.fuin.porelo.planner.store.Ids;
+import org.fuin.porelo.planner.store.StoreException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -146,6 +147,70 @@ public final class GitRemote implements Remote {
                                         "--end-of-options",
                                         local + "^{commit}")))
                         .strip());
+    }
+
+    /**
+     * This remote as its clones last opened stand, reaching no remote: while the vault is locked, a
+     * project is read as it was last opened, and every fetch is refused as the vault's.
+     *
+     * @param locked the vault's refusal every reach of a remote ends in
+     * @return the remote
+     */
+    Remote asLastOpened(final StoreException.VaultLocked locked) {
+        final GitRemote clones = this;
+        return new Remote() {
+            @Override
+            public String head(
+                    final String repository, final CloneUrl url, final @Nullable String branch) {
+                throw locked;
+            }
+
+            @Override
+            public String fetch(
+                    final String repository, final CloneUrl url, final @Nullable String branch) {
+                throw locked;
+            }
+
+            @Override
+            public String fetchToOpen(
+                    final String repository, final CloneUrl url, final @Nullable String branch) {
+                return clones.lastAt(repository, OPENED).orElseThrow(() -> locked);
+            }
+
+            @Override
+            public String fetchDefault(final String repository, final CloneUrl url) {
+                return clones.lastAt(repository, DEFAULT).orElseThrow(() -> locked);
+            }
+
+            @Override
+            public Optional<String> read(
+                    final String repository, final String commit, final String path) {
+                return clones.read(repository, commit, path);
+            }
+        };
+    }
+
+    /** The commit a repository's clone last fetched into one of its own refs, when it has one. */
+    private Optional<String> lastAt(final String repository, final String local) {
+        final Path clone = clone(repository);
+        if (!Files.isDirectory(clone)) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(
+                    commit(
+                            text(run(
+                                            clone,
+                                            List.of(
+                                                    "rev-parse",
+                                                    "--verify",
+                                                    "--quiet",
+                                                    "--end-of-options",
+                                                    local + "^{commit}")))
+                                    .strip()));
+        } catch (final GitFailure e) {
+            return Optional.empty();
+        }
     }
 
     @Override

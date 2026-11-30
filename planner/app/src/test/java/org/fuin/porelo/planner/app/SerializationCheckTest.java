@@ -44,9 +44,9 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.QueryAnswer.class, 7),
                     Map.entry(org.fuin.porelo.planner.app.answers.QueryColumn.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.Problem.class, 5),
-                    Map.entry(org.fuin.porelo.planner.app.answers.ProblemParameters.class, 45),
-                    Map.entry(org.fuin.porelo.planner.app.answers.Board.class, 15),
-                    Map.entry(org.fuin.porelo.planner.app.answers.BoardDelta.class, 22));
+                    Map.entry(org.fuin.porelo.planner.app.answers.ProblemParameters.class, 46),
+                    Map.entry(org.fuin.porelo.planner.app.answers.Board.class, 16),
+                    Map.entry(org.fuin.porelo.planner.app.answers.BoardDelta.class, 23));
 
     @Test
     void aQueryAnswerKeepsEveryKindOfCellThroughTheMapper() {

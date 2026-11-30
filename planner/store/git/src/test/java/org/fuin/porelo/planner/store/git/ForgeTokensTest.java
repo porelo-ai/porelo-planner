@@ -46,6 +46,9 @@ class ForgeTokensTest {
                 echo "the vault is shut, token $STAND_IN_TOKEN" >&2
                 printf 'password=%s\\n' "$STAND_IN_TOKEN"
                 exit 3 ;;
+              shut)
+                echo "porelo: this account's vault is shut" >&2
+                exit 1 ;;
               flood)
                 head -c 70000 /dev/zero | tr '\\000' 'a'
                 printf '\\npassword=%s\\n' "$STAND_IN_TOKEN" ;;
@@ -190,6 +193,16 @@ class ForgeTokensTest {
     void aHelperThatFailsLendsNoTokenThoughItWroteOne() {
         // Harm: a refusal of the vault's read as a login, and its error words shown with the token.
         assertRefusedWithoutTheToken(person("fail"), "a token from a helper that exited non-zero");
+    }
+
+    @Test
+    void aShutVaultIsToldApartFromMissingAccess() {
+        // Harm: a shut vault told as missing access, so the window offers to hand on a token the
+        // vault already keeps, and the planner gives up on the board instead of serving its copy.
+        assertThatThrownBy(() -> ForgeTokens.of(person("shut")).token(ORIGIN, "team"))
+                .as("a token asked while Porelo says the vault is shut")
+                .isInstanceOf(org.fuin.porelo.planner.store.StoreException.VaultLocked.class)
+                .hasMessageContaining("https://forge.example.org/team");
     }
 
     @Test
