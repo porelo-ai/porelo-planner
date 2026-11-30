@@ -734,7 +734,7 @@
             </build>
         </profile>
         <!-- The ZIP for Windows, with -Pnative on Windows: porelo-planner.exe, the licenses, the notices and the bill,
-             in target/windows, where the Build's Windows job packs the MSIX from it. WindowsZipIT holds it to exactly
+             in target/windows, where the Windows workflow packs the MSIX from it. WindowsZipIT holds it to exactly
              that list and to the executable NativeStartIT started. -->
         <profile>
             <id>windows</id>

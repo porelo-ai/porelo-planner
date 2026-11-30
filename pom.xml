@@ -350,7 +350,7 @@
                 </plugins>
             </build>
         </profile>
-        <!-- The Build's Windows job, with -Pnative: of the unit tests only those tagged windows, since the rest were
+        <!-- The Windows workflow, with -Pnative: of the unit tests only those tagged windows, since the rest were
              never sorted into what Linux alone can run and the Linux job runs them; of the native tests all but those
              tagged linux, which need what only Linux has. -->
         <profile>

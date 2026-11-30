@@ -35,7 +35,7 @@ The window shows the plan in two views:
   folder the person puts on the PATH. It needs Git for Windows and nothing else. Beside them lie `SHA256SUMS`, the
   public certificate the MSIX is signed with, and a Sigstore bundle, against which
   `gh attestation verify <file> --bundle <name>.sigstore.json --repo porelo-ai/porelo-planner` shows that this
-  repository's Build made the file.
+  repository's Windows workflow made the file.
 - **The licenses of what it compiles in** stand in full in `THIRD-PARTY-NOTICES`, under
   `/usr/share/doc/porelo-planner/` from the `.deb`, as a `%license` file from the `.rpm` and beside the executable on
   Windows: every library's own

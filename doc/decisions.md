@@ -139,11 +139,13 @@ whose run has started is refused as `WorkRunning` unless the person confirms sto
 
 ## Windows ships beside Linux, never holding it back
 
-The Windows executable is built and tested in a job of its own from the same commit as the Linux packages, and
-published by a job that needs both, so a red Windows job never holds back the Linux packages; a rerun of the failed
-jobs publishes the Windows files of the same run. Only the tests tagged `windows` run there, since they name what only
-Windows shows; the rest of the suite runs on Linux. The MSIX is packed, signed and install-checked by the window's own
-scripts, checked out at a pinned commit, never by a copy kept here.
+The Windows executable is built and tested by a workflow of its own, apart from the Build, so a red or lost Windows
+runner never holds back or reddens the Linux packages: once a night when main changed since its last green run there, by
+hand, and for every tag. Its own publishing job needs its Windows jobs alone; a tag publishes the Windows release, a
+night or a dispatch on main a snapshot under the run number of the Build of the same commit, and none when that commit
+has no green Build. A rerun of the failed jobs publishes the Windows files of the same run. Only the tests tagged
+`windows` run there, since they name what only Windows shows; the rest of the suite runs on Linux. The MSIX is packed,
+signed and install-checked by the window's own scripts, checked out at a pinned commit, never by a copy kept here.
 
 Accepted risk: two runs of one release version at once, such as a tag made again while its first build still runs,
 can both find a file absent and both upload it, since the check comes before the upload, which carries no condition.

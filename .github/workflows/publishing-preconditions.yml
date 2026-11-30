@@ -1,6 +1,6 @@
-# Shows whether what the Build's publish and signing steps need is there: each secret and variable, what the publishing
-# token may do in Artifactory's porelo-files and what anyone may read there, and whether the Windows signing
-# key opens. A publish that fails on a right or a key is so told from one that fails on the code. Started by hand only.
+# Shows whether what the Build's and the Windows workflow's publish and signing steps need is there: each secret and
+# variable, what the publishing token may do in Artifactory's porelo-files and what anyone may read there, and whether
+# the Windows signing key opens. A publish that fails on a right or a key is so told from one that fails on the code. Started by hand only.
 name: Publishing preconditions
 
 on:
