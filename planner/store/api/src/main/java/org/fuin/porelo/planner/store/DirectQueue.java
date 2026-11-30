@@ -36,6 +36,8 @@ public final class DirectQueue implements CommandQueue {
         // writes the same item is judged on.
         final Map<String, Version> left = new HashMap<>();
         @Nullable Board board = null;
+        // The states the items stand in before each write, which a task's record names.
+        final StatesBefore states = new StatesBefore();
         for (int index = 0; index < commands.size(); ) {
             final List<Command> ahead = new ArrayList<>();
             for (final Command next : commands.subList(index, commands.size())) {
@@ -43,9 +45,12 @@ public final class DirectQueue implements CommandQueue {
             }
             final Command command = ahead.getFirst();
             final int run = run(ahead, 0);
+            final List<Command> sent = ahead.subList(0, run);
+            final Map<String, String> from =
+                    group.caller().isEmpty() ? Map.of() : states.of(held(), sent);
             final Board after;
             try {
-                after = run > 1 ? saved(ahead.subList(0, run)) : written(command, created);
+                after = run > 1 ? saved(sent) : written(command, created);
             } catch (final RuntimeException | Error refused) {
                 // An Error is kept as the cause: thrown on, it would lose which commands stand.
                 return new CommandOutcome.Refused(
@@ -67,9 +72,35 @@ public final class DirectQueue implements CommandQueue {
                 }
             }
             done.addAll(commands.subList(index, index + run));
+            // Named as soon as it stands, so a group cut short later still names what it wrote.
+            recorded(group, from, sent, created);
+            states.wrote(sent);
             index += run;
         }
         return new CommandOutcome.Done(board != null ? board : held(), created);
+    }
+
+    /**
+     * Has the store name a task's group on what one of its writes wrote; the window's groups are
+     * named nowhere. The store logs a record it cannot write and never throws, so the save is
+     * answered as it went.
+     */
+    private void recorded(
+            final CommandGroup group,
+            final Map<String, String> from,
+            final List<Command> written,
+            final Map<String, CommandOutcome.Created> created) {
+        if (group.caller().isEmpty()) {
+            return;
+        }
+        final Map<String, CommandOutcome.Created> made = new LinkedHashMap<>();
+        for (final Command command : written) {
+            final CommandOutcome.Created one = created.get(command.id());
+            if (one != null) {
+                made.put(command.id(), one);
+            }
+        }
+        store.recordCaller(group.caller(), from, List.copyOf(written), made);
     }
 
     /**

@@ -300,6 +300,17 @@ final class LoggedStore implements PlanningStore {
         return BoardLog.read(project, store.readAfter(written));
     }
 
+    /** The store's own record of a task's save, kept beside its items. */
+    @Override
+    public void recordCaller(
+            final String caller,
+            final java.util.Map<String, String> from,
+            final List<org.fuin.porelo.planner.store.Command> written,
+            final java.util.Map<String, org.fuin.porelo.planner.store.CommandOutcome.Created>
+                    created) {
+        store.recordCaller(caller, from, written, created);
+    }
+
     @Override
     public Board saveResult(final StageResult result) {
         return store.saveResult(result);

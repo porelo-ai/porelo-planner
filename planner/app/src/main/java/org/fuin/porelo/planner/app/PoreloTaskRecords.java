@@ -668,6 +668,22 @@ public final class PoreloTaskRecords implements TaskRecords {
 
         @Override
         public Result run(final List<String> command, final Map<String, String> environment) {
+            return run(command, environment, new byte[0]);
+        }
+
+        /**
+         * Runs the command with the bytes given on its standard input, closed after them.
+         *
+         * @param command the executable and each argument, one element each
+         * @param environment the whole environment the child gets
+         * @param input what the child reads on its standard input; empty for a child that reads
+         *     nothing
+         * @return what it answered
+         */
+        Result run(
+                final List<String> command,
+                final Map<String, String> environment,
+                final byte[] input) {
             final ProcessBuilder builder = new ProcessBuilder(command);
             builder.environment().clear();
             builder.environment().putAll(environment);
@@ -678,16 +694,27 @@ public final class PoreloTaskRecords implements TaskRecords {
                 // The executable's path is local and stays out of every message.
                 throw new Unanswered(named("Porelo's executable cannot be started"), ex);
             }
-            try {
-                // Porelo reads nothing: its input is closed at once, on every platform.
-                process.getOutputStream().close();
-            } catch (final IOException ex) {
-                kill(process);
-                throw new Unanswered(named("Porelo's input could not be closed"), ex);
-            }
             final long deadline = System.nanoTime() + limit.toNanos();
+            // Drained before the input is written, so a child that answers before it has read
+            // everything never blocks on a full pipe while the planner writes.
             final CompletableFuture<Capture> out = drain(process.getInputStream(), ANSWER_LIMIT);
             final CompletableFuture<Capture> err = drain(process.getErrorStream(), ERROR_LIMIT);
+            if (input.length == 0) {
+                try {
+                    // Porelo reads nothing: its input is closed at once, on every platform.
+                    process.getOutputStream().close();
+                } catch (final IOException ex) {
+                    kill(process);
+                    out.cancel(true);
+                    err.cancel(true);
+                    throw new Unanswered(named("Porelo's input could not be closed"), ex);
+                }
+            } else {
+                // Written on a thread of its own, so a child that never reads cannot block the
+                // planner on a full pipe before the limit below is counted; killing the child at
+                // the limit breaks the pipe and ends the write.
+                Thread.ofVirtual().start(() -> feed(process, input));
+            }
             try {
                 if (!process.waitFor(limit.toNanos(), TimeUnit.NANOSECONDS)) {
                     kill(process);
@@ -717,6 +744,16 @@ public final class PoreloTaskRecords implements TaskRecords {
             } finally {
                 out.cancel(true);
                 err.cancel(true);
+            }
+        }
+
+        /** Writes a child's input and closes it, after the input or once the pipe broke. */
+        private static void feed(final Process process, final byte[] input) {
+            try (var in = process.getOutputStream()) {
+                in.write(input);
+            } catch (final IOException ex) {
+                // A child that ended or was killed before it read its input answers by its exit
+                // code, which the wait reads; the pipe it left is no fault of its own.
             }
         }
 

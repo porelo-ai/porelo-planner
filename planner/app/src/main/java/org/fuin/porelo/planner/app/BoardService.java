@@ -830,7 +830,8 @@ public class BoardService {
 
     /**
      * Writes a comment on an issue with the person's own access; the board shows no comment, so no
-     * version is checked and the windows are told nothing.
+     * version is checked and the windows are told nothing. A task's comment opens with the task's
+     * name and an empty line, and one holding an HTML comment is refused.
      *
      * @param project the project's checked name
      * @param issue the issue's checked id
@@ -838,15 +839,30 @@ public class BoardService {
      */
     public void comment(final String project, final String issue, final String text) {
         final Projects.Given given = projects.given(project);
+        final Caller caller = Caller.current();
         given.work()
                 .alone(
                         () -> {
                             final PlanningStore store = given.store();
-                            Edits.comment(store.board(), issue, text);
+                            final Board board = store.board();
+                            Edits.comment(board, issue, text);
+                            if (caller.task() && text.contains("<!--")) {
+                                // A record line or words hidden from the person, in a task's
+                                // own words: refused, never rewritten behind its back.
+                                throw Edits.refused(
+                                        issue,
+                                        "text",
+                                        "A task's comment does not hold an HTML comment.");
+                            }
+                            // A task's comment opens with its name, so a reader of the tracker
+                            // tells it from the person's; checked again with it, for its length.
+                            final String body =
+                                    caller.task() ? caller.name() + "\n\n" + text : text;
+                            Edits.comment(board, issue, body);
                             written(
                                     project,
                                     given.store(),
-                                    id -> new Command.Comment(id, issue, text));
+                                    id -> new Command.Comment(id, issue, body));
                             // Its words are the person's, so only that it was written is logged.
                             LOG.info(
                                     "Wrote a comment on issue {} of project {}",
@@ -1107,28 +1123,103 @@ public class BoardService {
      * Moves many issues to their states in one call, as {@link #moveMany(String, List)} does, and
      * tells the project's windows of it.
      *
+     * <p>A task's move into a closed state is refused as PersonOnly before it is judged, and the
+     * batch's other moves go on.
+     *
      * @param name the project's checked name
      * @param asks the moves
+     * @param caller who asks: a task, or the window
      * @return the revision after the call and what became of each move
      */
-    public BatchSaved moveIssues(final String name, final List<MoveIssues.Ask> asks) {
+    public BatchSaved moveIssues(
+            final String name, final List<MoveIssues.Ask> asks, final Caller caller) {
         try {
-            return moveMany(name, asks).answer();
+            if (caller.principal() == null) {
+                return moveMany(name, asks).answer();
+            }
+            final Projects.Given given = projects.given(name);
+            final Board read = given.store().board();
+            final Map<Integer, Refusal> personOnly = new LinkedHashMap<>();
+            final List<MoveIssues.Ask> allowed = new ArrayList<>();
+            for (int at = 0; at < asks.size(); at++) {
+                final MoveIssues.Ask ask = asks.get(at);
+                final Refusal refused =
+                        PersonOnly.of(
+                                caller, read.workflow(), ask.issue(), ask.to(), ask.through());
+                if (refused == null) {
+                    allowed.add(ask);
+                } else {
+                    personOnly.put(at, refused);
+                }
+            }
+            if (personOnly.isEmpty()) {
+                return moveMany(name, given, asks).answer();
+            }
+            final BatchSaved saved =
+                    allowed.isEmpty()
+                            ? new BatchSaved(read.revision().value(), List.of(), Map.of())
+                            : moveMany(name, given, allowed).answer();
+            return withPersonOnly(asks, personOnly, saved);
         } finally {
             changes.saved(name);
         }
     }
 
     /**
+     * The answer of the moves that went on, each PersonOnly refusal put back in the place its move
+     * was sent at, so the answer names every move once, in the order sent.
+     */
+    private static BatchSaved withPersonOnly(
+            final List<MoveIssues.Ask> asks,
+            final Map<Integer, Refusal> personOnly,
+            final BatchSaved saved) {
+        final List<ItemResult> results = new ArrayList<>();
+        final java.util.Iterator<ItemResult> rest = saved.results().iterator();
+        for (int at = 0; at < asks.size(); at++) {
+            final Refusal refused = personOnly.get(at);
+            if (refused != null) {
+                results.add(
+                        new ItemResult(
+                                asks.get(at).issue(),
+                                null,
+                                ItemResult.OutcomeEnum.REFUSED,
+                                null,
+                                null,
+                                null,
+                                Problems.answer(refused)));
+            } else if (rest.hasNext()) {
+                results.add(rest.next());
+            }
+        }
+        rest.forEachRemaining(results::add);
+        return new BatchSaved(saved.revision(), results, saved.versions());
+    }
+
+    /**
      * Adds an issue with its requested placement, as {@link #addIssue(String,
-     * WorkRequests.IssueRequest)} does, and tells the project's windows of it.
+     * WorkRequests.IssueRequest)} does, and tells the project's windows of it. A task's new issue
+     * in a closed state is refused as PersonOnly before anything else is judged.
      *
      * @param name the project's checked name
      * @param body the new issue
+     * @param caller who asks: a task, or the window
      * @return the new issue's id and the board after the save
      */
-    public AddedIssue createIssue(final String name, final WorkRequests.IssueRequest body) {
+    public AddedIssue createIssue(
+            final String name, final WorkRequests.IssueRequest body, final Caller caller) {
         try {
+            if (caller.principal() != null) {
+                final Refusal refused =
+                        PersonOnly.of(
+                                caller,
+                                projects.given(name).store().board().workflow(),
+                                "",
+                                body.state(),
+                                List.of());
+                if (refused != null) {
+                    throw refused;
+                }
+            }
             return addIssue(name, body);
         } finally {
             changes.saved(name);

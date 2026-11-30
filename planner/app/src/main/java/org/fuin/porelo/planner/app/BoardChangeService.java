@@ -74,25 +74,38 @@ public class BoardChangeService {
      * Applies a board change: the new issues first, in the order sent, then their blockers, then
      * the changes of existing issues.
      *
+     * <p>A task's item into a closed state is refused as PersonOnly before it is judged, and the
+     * others go on.
+     *
      * @param name the project's checked name
      * @param change reads the change, given the project's board for the ids it names
+     * @param caller who asks: a task, or the window
      * @return the revision after the call and what became of each item, new issues first
      */
     public BatchSaved applyBoardChange(
-            final String name, final Function<Supplier<Board>, BoardChangeRequests.Change> change) {
+            final String name,
+            final Function<Supplier<Board>, BoardChangeRequests.Change> change,
+            final Caller caller) {
         final Projects.Given given = projects.given(name);
         final BoardChangeRequests.Change asked = change.apply(() -> given.store().board());
         try {
-            return applied(name, given, asked);
+            return applied(name, given, asked, caller);
         } finally {
             changes.saved(name);
         }
     }
 
+    /** The states an update's move passes on its way, none when it names none. */
+    private static List<String> throughOf(final BoardChangeRequests.Update update) {
+        final List<String> through = update.through();
+        return through == null ? List.of() : through;
+    }
+
     private BatchSaved applied(
             final String name,
             final Projects.Given given,
-            final BoardChangeRequests.Change change) {
+            final BoardChangeRequests.Change change,
+            final Caller caller) {
         final PlanningStore store = given.store();
         final Board read = store.board();
         final Set<String> keys = new java.util.HashSet<>();
@@ -140,7 +153,29 @@ public class BoardChangeService {
         // Every item is judged on what needs no write before any is written.
         final List<Outcome> outcomes = new ArrayList<>(creates);
         outcomes.addAll(updates);
-        BoardChanges.judge(read, asked).forEach((at, refusal) -> outcomes.get(at).fail(refusal));
+        // A task's item into a closed state is refused before it is judged, and stays so refused.
+        for (int at = 0; at < outcomes.size(); at++) {
+            final BoardChanges.Item item = asked.get(at);
+            final Refusal personOnly =
+                    PersonOnly.of(
+                            caller,
+                            read.workflow(),
+                            at < creates.size() ? "" : item.issue(),
+                            item.state(),
+                            at < creates.size()
+                                    ? List.of()
+                                    : throughOf(change.updates().get(at - creates.size())));
+            if (personOnly != null) {
+                outcomes.get(at).fail(personOnly);
+            }
+        }
+        BoardChanges.judge(read, asked)
+                .forEach(
+                        (at, refusal) -> {
+                            if (!outcomes.get(at).refused()) {
+                                outcomes.get(at).fail(refusal);
+                            }
+                        });
         // Each item's texts are judged against the board as read, so a dated line or an
         // unconfirmed line naming who asked refuses its item before anything is written; the
         // judge under the lock at each write settles a text another call changed since the read.

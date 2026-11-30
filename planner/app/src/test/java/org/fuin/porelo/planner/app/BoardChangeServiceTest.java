@@ -172,7 +172,8 @@ class BoardChangeServiceTest {
     private BatchSaved apply(final BoardChangeRequests.Update... updates) {
         return service.applyBoardChange(
                 "alpha",
-                board -> new BoardChangeRequests.Change(List.of(), List.of(updates), null));
+                board -> new BoardChangeRequests.Change(List.of(), List.of(updates), null),
+                Caller.WINDOW);
     }
 
     @Test
@@ -229,5 +230,43 @@ class BoardChangeServiceTest {
                             assertThat(item.gone()).isFalse();
                         });
         assertThat(written).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void aTasksItemIntoAClosedStateIsPersonOnlyWhileItsOtherItemIsSaved() {
+        // Harm: a task could finish an issue through a board change, or one such item would stop
+        // the change's other items.
+        final BatchSaved saved =
+                service.applyBoardChange(
+                        "alpha",
+                        board ->
+                                new BoardChangeRequests.Change(
+                                        List.of(),
+                                        List.of(
+                                                new BoardChangeRequests.Update(
+                                                        "AB1",
+                                                        null,
+                                                        null,
+                                                        null,
+                                                        null,
+                                                        null,
+                                                        "Finished",
+                                                        "Low",
+                                                        null,
+                                                        null,
+                                                        null),
+                                                update("AB2", "Low", null)),
+                                        null),
+                        new Caller("task:alpha:coord"));
+
+        final Problem refusal = saved.results().get(0).refusal();
+        assertThat(refusal.title()).as("the closing item's refusal").isEqualTo("PersonOnly");
+        assertThat(refusal.status()).isEqualTo(403);
+        assertThat(refusal.parameters().item()).isEqualTo("AB1");
+        assertThat(refusal.parameters().to()).isEqualTo("Finished");
+        assertThat(saved.results().get(1).outcome())
+                .as("the other item")
+                .isEqualTo(ItemResult.OutcomeEnum.SAVED);
+        assertThat(written).as("only the other item written").containsExactly("fields AB2 Low");
     }
 }

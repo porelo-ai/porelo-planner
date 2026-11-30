@@ -330,7 +330,11 @@ class ProjectsQueueTest {
         assertThat(projects.queue("alpha", projects.store("alpha"))).isSameAs(queue);
         final java.lang.reflect.Field field = WorkRun.class.getDeclaredField("queue");
         field.setAccessible(true);
-        assertThat(field.get(projects.work("alpha"))).as("the run's queue").isSameAs(queue);
+        final Object named = field.get(projects.work("alpha"));
+        assertThat(named).as("the run's queue names a task's call").isInstanceOf(CallerQueue.class);
+        final java.lang.reflect.Field wrapped = CallerQueue.class.getDeclaredField("queue");
+        wrapped.setAccessible(true);
+        assertThat(wrapped.get(named)).as("the run's queue").isSameAs(queue);
         assertThat(events).containsExactly("open " + A, "resume " + A);
         assertThat(queue.resumedGiven).as("resumed once the project is given").isTrue();
     }

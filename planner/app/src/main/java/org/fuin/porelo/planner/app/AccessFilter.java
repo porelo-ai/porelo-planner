@@ -20,10 +20,14 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
 import java.util.regex.Pattern;
+import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,9 +37,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Lets a request through only when it is signed under the planner's token, on every path, before
- * anything else runs, and proves each answer to it; the one exemption is the proof, {@code POST} on
- * the raw path {@code /proof}, which a caller asks before it sends anything else.
+ * Lets a request through only when it is signed under the planner's token, or by a Porelo task
+ * whose signature Porelo certifies for an operation open to tasks, on every path, before anything
+ * else runs, and proves each answer to it under the token; the one exemption is the proof, {@code
+ * POST} on the raw path {@code /proof}, which a caller asks before it sends anything else.
  *
  * <p>Only the request dispatch is checked: it marks the request with an attribute no caller can
  * set, and an async or error dispatch passes only with that mark.
@@ -44,6 +49,13 @@ public final class AccessFilter implements Filter {
 
     /** The seconds a signature's time may be off the planner's clock. */
     static final long WINDOW = 60;
+
+    /**
+     * The most of Porelo's verifications of task calls running at once: each is a process, and a
+     * certificate of its own minting lets any local process ask for one, so a call beyond them is
+     * answered busy at once rather than starting another.
+     */
+    static final int MOST_VERIFICATIONS = 4;
 
     /** The most characters of an issue's title GitHub takes. */
     static final int MOST_TITLE = 256;
@@ -102,6 +114,9 @@ public final class AccessFilter implements Filter {
 
     private static final String CHALLENGE = AccessFilter.class.getName() + ".challenge";
 
+    /** The raw path of a project's operations: its name is the segment after it. */
+    private static final String PROJECTS = "/projects/";
+
     private static final Set<String> JSON_TYPES =
             Set.of("application/json", "application/json;charset=utf-8");
 
@@ -114,6 +129,13 @@ public final class AccessFilter implements Filter {
 
     private final SeenNonces nonces = new SeenNonces(WINDOW);
 
+    private final TaskVerifier verifier;
+
+    private final AgentOperations operations;
+
+    /** The verifications that may run at once; the window's form never takes one. */
+    private final Semaphore verifications = new Semaphore(MOST_VERIFICATIONS);
+
     /** The mark of a verified request; a caller can set no attribute, let alone this type. */
     private record Verified(byte[] nonce) {}
 
@@ -125,7 +147,7 @@ public final class AccessFilter implements Filter {
     record Challenge(byte[] bytes) {}
 
     /**
-     * Makes the filter on the system's clock.
+     * Makes the filter on the system's clock, refusing every task's call.
      *
      * @param token The token every request is signed under.
      */
@@ -134,14 +156,58 @@ public final class AccessFilter implements Filter {
     }
 
     /**
-     * Makes the filter.
+     * Makes the filter on the system's clock.
+     *
+     * @param token The token every window's request is signed under.
+     * @param verifier The judge of a task's signature.
+     */
+    AccessFilter(final AccessToken token, final TaskVerifier verifier) {
+        this(token, Clock.systemUTC(), verifier, AgentOperations.described());
+    }
+
+    /**
+     * Makes the filter, refusing every task's call.
      *
      * @param token The token every request is signed under.
      * @param clock The clock a signature's time is held to.
      */
     AccessFilter(final AccessToken token, final Clock clock) {
+        this(
+                token,
+                clock,
+                TaskVerifier.none("the planner was given no verifier"),
+                AgentOperations.described());
+    }
+
+    /**
+     * Makes the filter.
+     *
+     * @param token The token every window's request is signed under, and every answer proven by.
+     * @param clock The clock a signature's time is held to.
+     * @param verifier The judge of a task's signature.
+     * @param operations The operations a task may call.
+     */
+    AccessFilter(
+            final AccessToken token,
+            final Clock clock,
+            final TaskVerifier verifier,
+            final AgentOperations operations) {
         this.token = token;
         this.clock = clock;
+        this.verifier = verifier;
+        this.operations = operations;
+    }
+
+    /**
+     * Who made a request, as the filter verified it.
+     *
+     * @param request The request.
+     * @return The task Porelo certified, or {@link Caller#WINDOW} for the window's own request.
+     */
+    static Caller caller(final HttpServletRequest request) {
+        return request.getAttribute(Caller.ATTRIBUTE) instanceof final Caller caller
+                ? caller
+                : Caller.WINDOW;
     }
 
     /**
@@ -172,6 +238,11 @@ public final class AccessFilter implements Filter {
             proof(request, response, chain);
             return;
         }
+        final List<String> tasks = all(request, TaskSignature.HEADER);
+        if (!tasks.isEmpty()) {
+            task(request, response, chain, tasks);
+            return;
+        }
         // Read before it is checked, as it was sent, but never more than its operation takes.
         final int most = most(request);
         if (request.getContentLengthLong() > most) {
@@ -188,6 +259,18 @@ public final class AccessFilter implements Filter {
             refuse(response);
             return;
         }
+        request.setAttribute(Caller.ATTRIBUTE, Caller.WINDOW);
+        pass(request, response, chain, body, nonce);
+    }
+
+    /** Hands a verified request on, its answer proven under the token. */
+    private void pass(
+            final HttpServletRequest request,
+            final HttpServletResponse response,
+            final FilterChain chain,
+            final byte[] body,
+            final byte[] nonce)
+            throws IOException, ServletException {
         request.setAttribute(VERIFIED, new Verified(nonce));
         final ProvenAnswer answer = new ProvenAnswer(response, token, nonce);
         request.setAttribute(ANSWER, answer);
@@ -195,6 +278,170 @@ public final class AccessFilter implements Filter {
         if (!request.isAsyncStarted()) {
             answer.finish();
         }
+    }
+
+    /**
+     * Lets a task's request through only when its one header is well formed and in time, its
+     * operation is open to tasks, its certificate names one task of the project in the path, Porelo
+     * certifies the signature over the request as read for that project, and its nonce is new.
+     */
+    private void task(
+            final HttpServletRequest request,
+            final HttpServletResponse response,
+            final FilterChain chain,
+            final List<String> tasks)
+            throws IOException, ServletException {
+        final List<String> hosts = all(request, "Host");
+        final List<String> types = all(request, "Content-Type");
+        if (tasks.size() != 1
+                || !all(request, CallSignature.HEADER).isEmpty()
+                || hosts.size() != 1
+                || types.size() > 1
+                || request.getHeader("Authorization") != null) {
+            refuse(response);
+            return;
+        }
+        final TaskSignature.Signed signed = TaskSignature.read(tasks.getFirst());
+        if (signed == null) {
+            refuse(response);
+            return;
+        }
+        final long now = clock.millis() / 1000;
+        if (Math.abs(now - signed.time()) > WINDOW) {
+            refuse(response);
+            return;
+        }
+        // Before the body is read: an operation closed to tasks costs neither a read nor Porelo.
+        if (!operations.open(request.getMethod(), request.getRequestURI())) {
+            LOG.info("A task's call of an operation not offered to agents was refused");
+            problem(
+                    response,
+                    HttpServletResponse.SC_FORBIDDEN,
+                    "NotForAgents",
+                    "Only the person's window calls this operation, never a task.",
+                    Map.of());
+            return;
+        }
+        final String project = project(request.getRequestURI());
+        final TaskPrincipal named = TaskCertificate.caller(signed.signature());
+        if (named == null) {
+            notCertified(
+                    response,
+                    project,
+                    "The signature's key is no certificate naming exactly one task");
+            return;
+        }
+        if (project != null && !project.equals(named.project())) {
+            notCertified(response, project, "The certificate names a task of another project");
+            return;
+        }
+        final int most = most(request);
+        if (request.getContentLengthLong() > most) {
+            refuse(response);
+            return;
+        }
+        final byte[] body = request.getInputStream().readNBytes(most + 1);
+        if (body.length > most) {
+            refuse(response);
+            return;
+        }
+        final String query = request.getQueryString();
+        final byte[] form =
+                TaskSignature.form(
+                        request.getMethod(),
+                        request.getRequestURI() + (query == null ? "" : "?" + query),
+                        hosts.getFirst(),
+                        types.isEmpty() ? "" : types.getFirst(),
+                        body,
+                        signed.time(),
+                        signed.nonce());
+        // Never waited for: a request's thread that waited would be as lost to the window.
+        if (!verifications.tryAcquire()) {
+            LOG.info("A task's call was refused: Porelo is verifying as many calls as it may");
+            response.setHeader("Retry-After", "1");
+            problem(
+                    response,
+                    HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+                    "VerifierBusy",
+                    "Porelo is verifying as many task calls as it may at once; try again.",
+                    Map.of());
+            return;
+        }
+        final TaskVerifier.Verdict verdict;
+        try {
+            verdict = verifier.verify(named.project(), form, signed.signature());
+        } finally {
+            verifications.release();
+        }
+        if (verdict instanceof final TaskVerifier.Refused refused) {
+            notCertified(response, named.project(), refused.reason());
+            return;
+        }
+        final TaskPrincipal caller = ((TaskVerifier.Certified) verdict).caller();
+        if (!caller.equals(named)) {
+            notCertified(
+                    response,
+                    named.project(),
+                    "Porelo certified another task than the certificate names");
+            return;
+        }
+        // Taken only once Porelo certified the signature, so no stranger can fill the set.
+        if (!nonces.first(CallSignature.base64(signed.nonce()), signed.time(), now)) {
+            refuse(response);
+            return;
+        }
+        request.setAttribute(Caller.ATTRIBUTE, new Caller(caller.name()));
+        pass(request, response, chain, body, signed.nonce());
+    }
+
+    /** The project a raw path names, or {@code null} for a path outside every project. */
+    private static @Nullable String project(final String path) {
+        if (!path.startsWith(PROJECTS)) {
+            return null;
+        }
+        final int end = path.indexOf('/', PROJECTS.length());
+        return path.substring(PROJECTS.length(), end < 0 ? path.length() : end);
+    }
+
+    private static void notCertified(
+            final HttpServletResponse response, final @Nullable String project, final String reason)
+            throws IOException {
+        // Porelo's reason is free of secrets and local paths, and says what the person can mend.
+        LOG.info("A task's call was refused as not certified: {}", LogText.of(reason));
+        response.setHeader("WWW-Authenticate", TaskSignature.REQUEST);
+        final Map<String, String> parameters = new LinkedHashMap<>();
+        if (project != null) {
+            parameters.put("project", project);
+        }
+        parameters.put("reason", reason);
+        problem(
+                response,
+                HttpServletResponse.SC_UNAUTHORIZED,
+                "NotCertified",
+                "Porelo does not certify the task's signature: " + reason,
+                parameters);
+    }
+
+    /** Answers a refusal of a task's call as a problem, with no proof: nothing was verified. */
+    private static void problem(
+            final HttpServletResponse response,
+            final int status,
+            final String name,
+            final String detail,
+            final Map<String, String> parameters)
+            throws IOException {
+        final Map<String, Object> problem = new LinkedHashMap<>();
+        problem.put("type", Problems.TYPE + name);
+        problem.put("title", name);
+        problem.put("status", status);
+        problem.put("detail", detail);
+        problem.put("parameters", parameters);
+        final byte[] bytes = JSON.writeValueAsBytes(problem);
+        // Set, never sendError: that would hand the call on to Spring's error page.
+        response.setStatus(status);
+        response.setContentType("application/problem+json");
+        response.setContentLength(bytes.length);
+        response.getOutputStream().write(bytes);
     }
 
     /**

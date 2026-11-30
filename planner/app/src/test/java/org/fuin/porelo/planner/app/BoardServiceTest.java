@@ -455,7 +455,8 @@ class BoardServiceTest {
                         "alpha",
                         List.of(
                                 new org.fuin.porelo.planner.core.MoveIssues.Ask(
-                                        "AB4", "Ready", null)));
+                                        "AB4", "Ready", null)),
+                        Caller.WINDOW);
 
         assertThat(saved.results())
                 .as("the move's outcome")
@@ -475,7 +476,8 @@ class BoardServiceTest {
                         "alpha",
                         List.of(
                                 new org.fuin.porelo.planner.core.MoveIssues.Ask(
-                                        "AB4", "Nowhere", null)));
+                                        "AB4", "Nowhere", null)),
+                        Caller.WINDOW);
 
         assertThat(saved.results())
                 .singleElement()
@@ -540,12 +542,104 @@ class BoardServiceTest {
                                 null,
                                 null,
                                 false,
-                                List.of()));
+                                List.of()),
+                        Caller.WINDOW);
 
         assertThat(added.id()).as("the new issue").isEqualTo("AB5");
         assertThat(written).as("the one write").containsExactly("issue A new one");
         assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
                 .as("the window is told the saved board")
                 .contains("r2");
+    }
+
+    private static final Caller TASK = new Caller("task:alpha:coord");
+
+    @Test
+    void aTasksMoveIntoAClosedStateIsPersonOnlyWhileTheBatchsOtherMoveIsSaved() {
+        // Harm: a task could finish or reject an issue, which is the person's to decide, or one
+        // such move would stop the task's other, allowed moves.
+        final org.fuin.porelo.planner.app.answers.BatchSaved saved =
+                edits.moveIssues(
+                        "alpha",
+                        List.of(
+                                new org.fuin.porelo.planner.core.MoveIssues.Ask(
+                                        "AB1", "Finished", null),
+                                new org.fuin.porelo.planner.core.MoveIssues.Ask(
+                                        "AB4", "Ready", null),
+                                new org.fuin.porelo.planner.core.MoveIssues.Ask(
+                                        "AB2", "Ready", null, List.of("Finished"))),
+                        TASK);
+
+        assertThat(saved.results()).as("every move, in the order sent").hasSize(3);
+        assertThat(saved.results().get(0).item()).isEqualTo("AB1");
+        assertThat(saved.results().get(0).outcome())
+                .isEqualTo(org.fuin.porelo.planner.app.answers.ItemResult.OutcomeEnum.REFUSED);
+        assertThat(saved.results().get(0).refusal())
+                .satisfies(
+                        problem -> {
+                            assertThat(problem.title()).isEqualTo("PersonOnly");
+                            assertThat(problem.status()).isEqualTo(403);
+                            assertThat(problem.parameters().item()).isEqualTo("AB1");
+                            assertThat(problem.parameters().to()).isEqualTo("Finished");
+                        });
+        assertThat(saved.results().get(1).item()).isEqualTo("AB4");
+        assertThat(saved.results().get(1).refusal()).as("the allowed move").isNull();
+        assertThat(saved.results().get(2).item()).isEqualTo("AB2");
+        assertThat(saved.results().get(2).refusal().title())
+                .as("a move through a closed state")
+                .isEqualTo("PersonOnly");
+        assertThat(written).as("only the allowed move written").containsExactly("save [AB4]");
+    }
+
+    @Test
+    void aTasksBatchOfClosingMovesAloneWritesNothing() {
+        // Harm: a batch with nothing left to save must still answer each move, never fail whole.
+        final org.fuin.porelo.planner.app.answers.BatchSaved saved =
+                edits.moveIssues(
+                        "alpha",
+                        List.of(
+                                new org.fuin.porelo.planner.core.MoveIssues.Ask(
+                                        "AB1", "Finished", null)),
+                        TASK);
+
+        assertThat(saved.revision()).as("the board as it stands").isEqualTo("r1");
+        assertThat(saved.results())
+                .singleElement()
+                .satisfies(result -> assertThat(result.refusal().title()).isEqualTo("PersonOnly"));
+        assertThat(written).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void aTasksNewIssueInAClosedStateIsPersonOnlyAndNothingIsWritten() {
+        // Harm: a task could file an issue as already finished, which only the person decides.
+        assertThat(
+                        catchThrowable(
+                                () ->
+                                        edits.createIssue(
+                                                "alpha",
+                                                new WorkRequests.IssueRequest(
+                                                        "porelo-store",
+                                                        "A new one",
+                                                        "It is there.",
+                                                        null,
+                                                        null,
+                                                        seen(),
+                                                        null,
+                                                        null,
+                                                        null,
+                                                        "Finished",
+                                                        false,
+                                                        List.of()),
+                                                TASK)))
+                .isInstanceOfSatisfying(
+                        Refusal.class,
+                        refusal -> {
+                            assertThat(refusal.name()).isEqualTo("PersonOnly");
+                            assertThat(refusal.status().value()).isEqualTo(403);
+                            assertThat(refusal.parameters())
+                                    .containsEntry("item", "")
+                                    .containsEntry("to", "Finished");
+                        });
+        assertThat(written).as("nothing written").isEmpty();
     }
 }

@@ -429,7 +429,7 @@ public class BoardController {
                                                         ? List.of()
                                                         : move.through()))
                         .toList();
-        return boardService.moveIssues(name, asks);
+        return boardService.moveIssues(name, asks, AccessFilter.caller(request));
     }
 
     /**
@@ -444,7 +444,8 @@ public class BoardController {
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
         final WorkRequests.IssueRequest body = WorkRequests.issue(request);
-        final BoardService.AddedIssue added = boardService.createIssue(name, body);
+        final BoardService.AddedIssue added =
+                boardService.createIssue(name, body, AccessFilter.caller(request));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(
                         new IssueAdded(

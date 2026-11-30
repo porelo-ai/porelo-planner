@@ -146,6 +146,18 @@ class CommandRunnerTest {
                     : PlanningStore.super.writeTogether(commands);
         }
 
+        /** The commands each record of a task named, as "caller:id". */
+        final List<String> named = Collections.synchronizedList(new ArrayList<>());
+
+        @Override
+        public void recordCaller(
+                final String caller,
+                final Map<String, String> from,
+                final List<Command> written,
+                final Map<String, org.fuin.porelo.planner.store.CommandOutcome.Created> created) {
+            written.forEach(command -> named.add(caller + ":" + command.id()));
+        }
+
         @Override
         public Board readAfter(final Set<String> written) {
             calls.add("readAfter");
@@ -1252,6 +1264,100 @@ class CommandRunnerTest {
                 .contains("write c2", "write c3")
                 .doesNotContain("write c1");
         assertThat(again.pending()).as("all done").isEmpty();
+    }
+
+    @Test
+    void aTasksGroupCutOffByACrashNamesTheTaskOnEveryCommandThatStandsOnceResumed() {
+        // Harm: a task's write that stands when the planner dies is never named in the tracker.
+        final Fake store = new Fake();
+        store.onWrite =
+                command -> {
+                    if (command.id().equals("c2")) {
+                        // The planner dies here: c1 stands at the store, its answer lost.
+                        store.board =
+                                board(
+                                        issue("AA1", "Building"),
+                                        issue("AB2", "Ready"),
+                                        issue("AC3", "Ready"));
+                        throw new StackOverflowError();
+                    }
+                    return new Written.Done(null, null);
+                };
+        final CommandOutbox first = outbox();
+        new CommandRunner(first, store)
+                .submit(
+                        new CommandGroup(
+                                        "g1",
+                                        List.of(
+                                                move("c1", "AA1", "Building"),
+                                                move("c2", "AB2", "Building"),
+                                                move("c3", "AC3", "Building")))
+                                .by("task:walk357:coord"));
+        first.close();
+        assertThat(store.named).as("nothing stands as written before the crash").isEmpty();
+
+        final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
+        final CommandOutbox again =
+                new CommandOutbox(
+                        environment,
+                        directory,
+                        "planning",
+                        "porelo-lib",
+                        "main",
+                        PrivateFiles.of(environment),
+                        LimitFactors.DEFAULT);
+        again.open(() -> store.board);
+        store.onWrite = command -> new Written.Done(null, null);
+
+        final ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger)
+                        org.slf4j.LoggerFactory.getLogger(CommandRunner.class);
+        final ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>
+                lines = new ch.qos.logback.core.read.ListAppender<>();
+        final ch.qos.logback.classic.Level level = logger.getLevel();
+        logger.setLevel(ch.qos.logback.classic.Level.INFO);
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            assertThat(new CommandRunner(again, store).resume(again.waiting())).isTrue();
+        } finally {
+            logger.detachAppender(lines);
+            logger.setLevel(level);
+        }
+
+        assertThat(lines.list)
+                .extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                .as("the resumed save's line names the task")
+                .anyMatch(line -> line.contains("g1") && line.contains("task:walk357:coord"));
+        assertThat(store.named)
+                .as("each command named once: the one found standing and those resumed")
+                .containsExactlyInAnyOrder(
+                        "task:walk357:coord:c1", "task:walk357:coord:c2", "task:walk357:coord:c3");
+    }
+
+    @Test
+    void aTasksCommandIsNamedAsSoonAsItStandsBeforeALaterOneFails() {
+        // Harm: a write that stands left unnamed because a later command of its group failed.
+        final Fake store = new Fake();
+        store.onWrite =
+                command -> {
+                    if (command.id().equals("c2")) {
+                        throw new StoreException.Unreachable("porelo-lib", "timed out");
+                    }
+                    return new Written.Done(null, null);
+                };
+        final CommandOutbox outbox = outbox();
+
+        new CommandRunner(outbox, store)
+                .submit(
+                        new CommandGroup(
+                                        "g1",
+                                        List.of(
+                                                move("c1", "AA1", "Building"),
+                                                move("c2", "AA1", "Review")))
+                                .by("task:walk357:coord"));
+
+        assertThat(store.named).containsExactly("task:walk357:coord:c1");
     }
 
     @Test

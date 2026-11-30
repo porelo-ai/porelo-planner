@@ -430,6 +430,20 @@ public interface BoardWriter {
     }
 
     /**
+     * Writes a comment on an issue or a story with the comment call {@link #comment} makes, for a
+     * record the store keeps beside the item, such as the task that changed it.
+     *
+     * @param current the snapshot the store holds
+     * @param item the issue's or the story's id
+     * @param text the comment's text
+     * @throws org.fuin.porelo.planner.store.StoreException.NoSuchIssue when the snapshot holds no
+     *     item of that id
+     */
+    default void record(final Snapshot current, final String item, final String text) {
+        throw new UnsupportedOperationException(PlanningStore.NOT_OFFERED);
+    }
+
+    /**
      * Saves what a stage handed back: the sections it names, the new state, and one stage comment.
      *
      * @param current the snapshot the store holds

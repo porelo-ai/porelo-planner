@@ -566,6 +566,7 @@ final class SerializationCheck {
                 why,
                 number % 2 == 0,
                 number % 2 == 0 ? "ST1" : "",
+                number % 2 == 0 ? "" : "task:walk357:coord",
                 state == CommandOutbox.State.HELD || state == CommandOutbox.State.REFUSED
                         ? List.of(
                                 new CommandOutbox.Try(

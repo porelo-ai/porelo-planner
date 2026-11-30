@@ -206,7 +206,8 @@ public final class Projects {
                                             "No next step in project {}: {}",
                                             LogText.of(project),
                                             LogText.of(why)),
-                            queue);
+                            // Its corrections are a call's saves, which name a task's call.
+                            new CallerQueue(project, queue));
             // Readers no longer repair, so a save that died midway is settled here, once.
             work.repair();
             entry = new Entry(source, store, work, queue, kept);

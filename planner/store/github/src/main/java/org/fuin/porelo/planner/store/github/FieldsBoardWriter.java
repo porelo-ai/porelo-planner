@@ -1056,7 +1056,21 @@ public final class FieldsBoardWriter implements BoardWriter {
 
     @Override
     public void comment(final Snapshot current, final String issue, final String text) {
-        final ItemView item = issueItem(current, issue);
+        commented(current, issue, issueItem(current, issue), text);
+    }
+
+    @Override
+    public void record(final Snapshot current, final String item, final String text) {
+        final ItemView view = current.items().get(item);
+        if (view == null) {
+            throw new StoreException.NoSuchIssue(item);
+        }
+        commented(current, item, view, text);
+    }
+
+    /** Writes a comment on the item's issue on GitHub, refused as every call of a save is. */
+    private void commented(
+            final Snapshot current, final String issue, final ItemView item, final String text) {
         final String token = tokens.token(current.config().forge());
         try {
             github.createIssueComment(

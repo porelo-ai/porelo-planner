@@ -5,10 +5,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.git.LogText;
+import org.fuin.porelo.planner.store.git.PoreloProgram;
 import org.fuin.porelo.wire.LimitFactors;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -254,20 +257,57 @@ public class AccessConfiguration {
     }
 
     /**
-     * The token check, ahead of everything else, on every dispatch.
+     * The signature check, ahead of everything else, on every dispatch: the window's under the
+     * token, a task's judged by Porelo.
      *
      * @param token The token.
+     * @param mode present only in the mock mode, which reaches no Porelo and lets no task in
+     * @param limits the factors from the command line
      * @return Its registration.
      */
     @Bean
-    public FilterRegistrationBean<AccessFilter> accessFilter(final AccessToken token) {
+    public FilterRegistrationBean<AccessFilter> accessFilter(
+            final AccessToken token,
+            final ObjectProvider<MockMode> mode,
+            final ObjectProvider<LimitFactors> limits) {
+        final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
+        final TaskVerifier verifier =
+                mode.getIfAvailable() != null
+                        ? TaskVerifier.none("the mock mode reaches no Porelo")
+                        : verifier(() -> PoreloProgram.of(System.getenv(), factors), factors);
         final FilterRegistrationBean<AccessFilter> registration =
-                new FilterRegistrationBean<>(new AccessFilter(token));
+                new FilterRegistrationBean<>(new AccessFilter(token, verifier));
         registration.addUrlPatterns("/*");
         registration.setDispatcherTypes(
                 DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR);
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
         return registration;
+    }
+
+    /**
+     * The judge of a task's signature: Porelo's executable once its check passes it; without one, a
+     * verifier that refuses every task, said once at start, while the window's calls go on.
+     *
+     * @param program the checked executable, or {@code null} without the variable
+     * @param factors the factors handed on to Porelo
+     * @return The verifier.
+     */
+    static TaskVerifier verifier(
+            final Supplier<@Nullable Path> program, final LimitFactors factors) {
+        final Path executable;
+        try {
+            executable = program.get();
+        } catch (final IllegalStateException refused) {
+            final String why = PoreloProgram.scrubbed(refused.getMessage());
+            LOG.warn("No task's call is let through: {}", LogText.of(why));
+            return TaskVerifier.none(why);
+        }
+        if (executable == null) {
+            final String why = "PORELO_EXECUTABLE names no Porelo executable";
+            LOG.warn("No task's call is let through: {}", why);
+            return TaskVerifier.none(why);
+        }
+        return new PoreloTaskVerifier(executable, factors);
     }
 
     /**

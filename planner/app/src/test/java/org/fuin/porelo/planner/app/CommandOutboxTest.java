@@ -418,11 +418,11 @@ class CommandOutboxTest {
                 .isInstanceOf(IllegalStateException.class);
         other.close();
 
-        edit("\"format\":3", "\"format\":4");
+        edit("\"format\":4", "\"format\":5");
         assertThatThrownBy(() -> outbox("feature").open(() -> BEFORE))
                 .as("a newer form")
                 .isInstanceOf(WorkRefusal.class);
-        edit("\"format\":4", "\"format\":3");
+        edit("\"format\":5", "\"format\":4");
         edit("\"project\":\"planning\"", "\"project\":\"another\"");
         assertThatThrownBy(() -> outbox("feature").open(() -> BEFORE))
                 .as("another project's")
@@ -493,10 +493,10 @@ class CommandOutboxTest {
         final List<String> forged =
                 List.of(
                         good.substring(0, good.length() / 2),
-                        good.replace("\"format\":3", "\"format\":3,\"extra\":1"),
-                        good.replace("\"format\":3", "\"format\":3,\"format\":3"),
+                        good.replace("\"format\":4", "\"format\":4,\"extra\":1"),
+                        good.replace("\"format\":4", "\"format\":4,\"format\":4"),
                         good.replace("\"tries\":[]", "\"tries\":null"),
-                        good.replace("\"format\":3", "\"format\":1"),
+                        good.replace("\"format\":4", "\"format\":1"),
                         good.replace("\"text\":\"\"", "\"text\":null"),
                         good.replace("\"AA1\":\"Building\"", "\"AA1\":null"),
                         good.replace("\"kind\":\"write\"", "\"kind\":\"comment\""),
@@ -1198,6 +1198,29 @@ class CommandOutboxTest {
     }
 
     @Test
+    void aTasksGroupKeepsItsCallerAcrossARestartAndAForgedCallerIsRefused() throws IOException {
+        // Harm: a task's save resumed after a restart written as the window's, or a name the
+        // task never had written to the tracker from the file.
+        final CommandOutbox outbox = outbox();
+        outbox.open(() -> BEFORE);
+        outbox.enqueue(
+                new CommandGroup("g1", List.of(move("c1", "AA1", "Building")))
+                        .by("task:walk357:coord"));
+        outbox.enqueue(new CommandGroup("g2", List.of(move("c2", "AB2", "Building"))));
+        outbox.close();
+
+        final CommandOutbox again = outbox();
+        again.open(() -> BEFORE);
+        assertThat(again.caller("g1")).isEqualTo("task:walk357:coord");
+        assertThat(again.caller("g2")).as("the window's").isEmpty();
+        again.close();
+
+        final String good = Files.readString(file());
+        Files.writeString(file(), good.replace("task:walk357:coord", "task:walk357:coord x"));
+        assertThatThrownBy(() -> outbox().open(() -> BEFORE)).isInstanceOf(WorkRefusal.class);
+    }
+
+    @Test
     void anOutboxOfTheFormerFormReadsWithNoTriesAndIsWrittenInTheNewForm() throws IOException {
         // Harm: saves held by the planner before an update refused or lost by the updated one.
         final CommandOutbox outbox = outbox();
@@ -1213,7 +1236,11 @@ class CommandOutboxTest {
         former.put("format", 1);
         former.get("entries")
                 .values()
-                .forEach(each -> ((tools.jackson.databind.node.ObjectNode) each).remove("tries"));
+                .forEach(
+                        each -> {
+                            ((tools.jackson.databind.node.ObjectNode) each).remove("tries");
+                            ((tools.jackson.databind.node.ObjectNode) each).remove("caller");
+                        });
         Files.writeString(file(), WorkRecord.JSON.writeValueAsString(former));
         assertThat(Files.readString(file())).as("the former form").doesNotContain("\"tries\"");
 
@@ -1226,7 +1253,7 @@ class CommandOutboxTest {
                 .containsExactly(State.REFUSED);
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":3", "\"tries\":[]");
+                .contains("\"format\":4", "\"tries\":[]", "\"caller\":\"\"");
     }
 
     @Test
@@ -1366,6 +1393,9 @@ class CommandOutboxTest {
         second.put("format", 2);
         second.get("entries")
                 .values()
+                .forEach(each -> ((tools.jackson.databind.node.ObjectNode) each).remove("caller"));
+        second.get("entries")
+                .values()
                 .forEach(
                         each ->
                                 each.get("tries")
@@ -1385,10 +1415,10 @@ class CommandOutboxTest {
         again.close();
 
         final String text = Files.readString(file());
-        assertThat(text).as("written in the new form").contains("\"format\":3");
+        assertThat(text).as("written in the new form").contains("\"format\":4");
         for (final String forged :
                 List.of(
-                        text.replace("\"format\":3", "\"format\":2"),
+                        text.replace("\"format\":4", "\"format\":2"),
                         text.replace(
                                 "\"answer\":{\"status\":0,\"text\":\"\"",
                                 "\"answer\":{\"status\":0,\"text\":\"\\u0007\""),

@@ -917,6 +917,30 @@ class PoreloTaskRecordsTest {
                 .doesNotContain("task records");
     }
 
+    // Prevents a Porelo that never reads its input from holding a request's thread past the
+    // limit: a full pipe would block the planner's write before the limit is counted.
+    @Test
+    void aProcessThatNeverReadsItsInputIsRefusedWithinTheLimit() throws Exception {
+        final Path stalled = script("/bin/sleep 15\n");
+        final long start = System.nanoTime();
+
+        final Unanswered late =
+                catchThrowableOfType(
+                        Unanswered.class,
+                        () ->
+                                new ProcessRunner(Duration.ofSeconds(1), "verify signature")
+                                        .run(
+                                                List.of(stalled.toString()),
+                                                Map.of(),
+                                                new byte[1024 * 1024]));
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start))
+                .as("the limit, not the child's sleep")
+                .isLessThan(Duration.ofSeconds(10));
+        assertThat(late).as("refused").isNotNull();
+        assertThat(late.getMessage()).contains("no answer within 1 s").contains("verify signature");
+    }
+
     // Prevents an answer past the limit from filling the planner's memory or being read in part.
     @Test
     void aRealAnswerPastTheLimitIsCutOff() throws Exception {

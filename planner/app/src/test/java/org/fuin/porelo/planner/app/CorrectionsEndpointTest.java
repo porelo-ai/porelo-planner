@@ -39,6 +39,9 @@ class CorrectionsEndpointTest {
 
     private final List<Writes> saved = new ArrayList<>();
 
+    /** The callers the store's records named, one per record. */
+    private final List<String> named = new ArrayList<>();
+
     /** What the store's next save refuses with, or null. */
     private org.fuin.porelo.planner.store.@org.jspecify.annotations.Nullable StoreException refusal;
 
@@ -122,6 +125,16 @@ class CorrectionsEndpointTest {
                     @Override
                     public String storyState(final List<String> states) {
                         return states.isEmpty() ? "Backlog" : states.getFirst();
+                    }
+
+                    @Override
+                    public void recordCaller(
+                            final String caller,
+                            final Map<String, String> from,
+                            final List<org.fuin.porelo.planner.store.Command> written,
+                            final Map<String, org.fuin.porelo.planner.store.CommandOutcome.Created>
+                                    created) {
+                        named.add(caller);
                     }
 
                     @Override
@@ -337,6 +350,41 @@ class CorrectionsEndpointTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:NoSuchStory"));
         assertThat(saved).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void aTasksCorrectionWrittenThroughTheWorkRunNamesTheTask() throws Exception {
+        // Harm: a task's correction, which the work run writes through its own queue, unnamed.
+        current =
+                board(
+                        "r1",
+                        "Backlog",
+                        Warning.noPriority()
+                                .offering(new Correction("Priority", Story.PRIORITIES)));
+        final String ask = "{\"story\": \"ST1\", \"warning\": \"NoPriority\", \"choice\": ";
+        final String preview =
+                post("corrections/preview", ask + "\"Low\"}")
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+
+        mvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                                        "/projects/alpha/corrections")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .requestAttr(Caller.ATTRIBUTE, new Caller("task:walk357:coord"))
+                                .content(
+                                        ask
+                                                + "\"Low\", \"seen\": "
+                                                + Seens.ofAnswer(preview)
+                                                + ", \"digest\": \""
+                                                + JsonPath.read(preview, "$.digest")
+                                                + "\"}"))
+                .andExpect(status().isOk());
+
+        assertThat(saved).as("the correction written").hasSize(1);
+        assertThat(named).containsExactly("task:walk357:coord");
     }
 
     @Test

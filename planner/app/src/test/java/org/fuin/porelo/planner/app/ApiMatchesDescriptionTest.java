@@ -873,7 +873,7 @@ class ApiMatchesDescriptionTest {
                             suffix.equals("proposal")
                                     ? Set.of("200", "400", "401", "404", "409", "502", "503", "504")
                                     : Set.of(
-                                            "200", "400", "401", "404", "409", "502", "503",
+                                            "200", "400", "401", "403", "404", "409", "502", "503",
                                             "504"));
         }
         assertThat(
@@ -949,7 +949,10 @@ class ApiMatchesDescriptionTest {
         operation.path("responses").fieldNames().forEachRemaining(statuses::add);
         assertThat(statuses)
                 .as("every answer of the hand-in")
-                .isEqualTo(Set.of("200", "400", "401", "404", "409", "422", "501", "502", "503"));
+                .isEqualTo(
+                        Set.of(
+                                "200", "400", "401", "403", "404", "409", "422", "501", "502",
+                                "503"));
         assertThat(operation.at("/responses/422/$ref").asText())
                 .as("a refused result's answer")
                 .isEqualTo("#/components/responses/ResultRefused");
@@ -1117,7 +1120,8 @@ class ApiMatchesDescriptionTest {
             assertThat(statuses)
                     .as("every lifecycle refusal at %s is documented", path)
                     .containsExactlyInAnyOrder(
-                            "200", "400", "401", "404", "409", "422", "501", "502", "503", "504");
+                            "200", "400", "401", "403", "404", "409", "422", "501", "502", "503",
+                            "504");
         }
         final JsonNode stop =
                 description

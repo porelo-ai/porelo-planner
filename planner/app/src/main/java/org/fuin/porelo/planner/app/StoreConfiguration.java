@@ -554,15 +554,15 @@ public class StoreConfiguration {
     }
 
     /**
-     * The queues the window's saves are handed to: each project's own, the one its work service
-     * writes through.
+     * The queues the calls' saves are handed to: each project's own, the one its work service
+     * writes through, naming on each group the task whose call made it.
      *
      * @param projects the projects the window has given
      * @return the queues
      */
     @Bean
     public CommandQueues commandQueues(final Projects projects) {
-        return projects::queue;
+        return (project, store) -> new CallerQueue(project, projects.queue(project, store));
     }
 
     /**

@@ -9,7 +9,7 @@ import org.fuin.porelo.planner.store.PlanningStore;
 public interface CommandQueues {
 
     /** The queue that writes a group by calling the project's store directly. */
-    CommandQueues DIRECT = (project, store) -> new DirectQueue(store);
+    CommandQueues DIRECT = (project, store) -> new CallerQueue(project, new DirectQueue(store));
 
     /**
      * Answers the queue of a project.

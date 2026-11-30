@@ -71,9 +71,9 @@ final class CommandOutbox implements AutoCloseable {
 
     /**
      * The form of the file this planner writes; a file of form 1 reads with no tries, one of form 2
-     * with no forge's answer on its tries.
+     * with no forge's answer on its tries, one of form 3 or earlier with no caller on its commands.
      */
-    static final int FORMAT = 3;
+    static final int FORMAT = 4;
 
     /** The most bytes the file holds. */
     static final int MOST = WorkRecord.MOST_RECORD;
@@ -348,6 +348,8 @@ final class CommandOutbox implements AutoCloseable {
      *     holds it instead of telling it unwritten
      * @param story the story whose run saves its group, empty for a window's save; a run's group is
      *     repaired by its run, never sent again by the owner account
+     * @param caller the task whose call made its group, empty for the window's; a group resumed
+     *     after a restart still names it on what it changes
      * @param tries the tries of its group that ended at it, oldest first
      */
     record Entry(
@@ -361,6 +363,7 @@ final class CommandOutbox implements AutoCloseable {
             Why why,
             boolean resumed,
             String story,
+            String caller,
             List<Try> tries) {
 
         /** Copies the tries. */
@@ -370,17 +373,20 @@ final class CommandOutbox implements AutoCloseable {
 
         Entry to(final State next, final Why because) {
             return new Entry(
-                    group, id, kind, target, judged, changes, next, because, resumed, story, tries);
+                    group, id, kind, target, judged, changes, next, because, resumed, story, caller,
+                    tries);
         }
 
         Entry resumed(final boolean again) {
             return new Entry(
-                    group, id, kind, target, judged, changes, state, why, again, story, tries);
+                    group, id, kind, target, judged, changes, state, why, again, story, caller,
+                    tries);
         }
 
         Entry tried(final List<Try> all) {
             return new Entry(
-                    group, id, kind, target, judged, changes, state, why, resumed, story, all);
+                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    all);
         }
 
         /** The entry with its state taken as a try's end, the try kept without a forge's answer. */
@@ -500,6 +506,17 @@ final class CommandOutbox implements AutoCloseable {
     private boolean opened;
     private boolean closed;
 
+    /** The commands of tasks' groups found standing at the open, not named yet. */
+    private List<Unnamed> unnamed = List.of();
+
+    /**
+     * A command of a task's group found standing at the open, which no run named.
+     *
+     * @param caller the task's name
+     * @param command the command
+     */
+    record Unnamed(String caller, Command command) {}
+
     /**
      * The repository and branch this outbox's own groups are written to.
      *
@@ -609,6 +626,12 @@ final class CommandOutbox implements AutoCloseable {
         }
         final Map<String, State> settled = new LinkedHashMap<>();
         now = settledAtOpen(now, board, settled, clock);
+        final List<Unnamed> found = new ArrayList<>();
+        for (final Entry entry : now) {
+            if (!entry.caller().isEmpty() && settled.get(entry.id()) == State.DONE) {
+                found.add(new Unnamed(entry.caller(), command(entry)));
+            }
+        }
         final Document next = new Document(FORMAT, project, source, pruned(now), prunedKept(kept));
         if (read == null
                 ? !next.entries().isEmpty() || !next.earlier().isEmpty()
@@ -617,6 +640,7 @@ final class CommandOutbox implements AutoCloseable {
         }
         entries = next.entries();
         earlier = next.earlier();
+        unnamed = List.copyOf(found);
         opened = true;
         return settled;
     }
@@ -645,7 +669,7 @@ final class CommandOutbox implements AutoCloseable {
                 throw new IllegalArgumentException(
                         "The outbox holds the command " + command.id() + ".");
             }
-            next.add(entry(group.id(), command, group.story()));
+            next.add(entry(group.id(), command, group.story(), group.caller()));
         }
         final Document document = new Document(FORMAT, project, source, next, earlier);
         if (worst(document) > MOST - RESERVE) {
@@ -815,6 +839,37 @@ final class CommandOutbox implements AutoCloseable {
      */
     synchronized String story(final String group) {
         return group(group).getFirst().story();
+    }
+
+    /**
+     * The task whose call made a group of this source.
+     *
+     * @param group the group's id
+     * @return the task's name, empty for the window's save
+     */
+    synchronized String caller(final String group) {
+        return group(group).getFirst().caller();
+    }
+
+    /**
+     * The project the outbox is of.
+     *
+     * @return its name
+     */
+    String project() {
+        return project;
+    }
+
+    /**
+     * Takes the commands of tasks' groups that were in flight at a stop and found standing at the
+     * open: their writes stand, but no run named them, so the runner names them when it resumes.
+     *
+     * @return each such command with its caller, in the file's order; then none until the next open
+     */
+    synchronized List<Unnamed> unnamed() {
+        final List<Unnamed> taken = unnamed;
+        unnamed = List.of();
+        return taken;
     }
 
     /**
@@ -1171,7 +1226,8 @@ final class CommandOutbox implements AutoCloseable {
 
     /**
      * Reads a file of an earlier form as this form: a command of form 1, which kept no tries, gets
-     * an empty list of them; a try of form 2, which kept no forge's answer, gets none.
+     * an empty list of them; a try of form 2, which kept no forge's answer, gets none; a command of
+     * form 3 or earlier, which kept no caller, is the window's or a run's.
      *
      * @return false when the file holds what its form did not keep, or is not of its form
      */
@@ -1195,9 +1251,14 @@ final class CommandOutbox implements AutoCloseable {
                         return false;
                     }
                     command.putArray("tries");
-                } else if (!answerless(command.get("tries"))) {
+                } else if (format == 2 && !answerless(command.get("tries"))) {
                     return false;
                 }
+                if (command.has("caller")) {
+                    return false;
+                }
+                // A form before the caller wrote only the window's and the runs' saves.
+                command.put("caller", "");
             }
         }
         return true;
@@ -1281,7 +1342,10 @@ final class CommandOutbox implements AutoCloseable {
             if (!entry.story().isEmpty()) {
                 Ids.story(entry.story());
             }
-            if (!entry(entry.group(), command, repository, entry.story())
+            if (!entry.caller().isEmpty()) {
+                CommandGroup.task(entry.caller());
+            }
+            if (!entry(entry.group(), command, repository, entry.story(), entry.caller())
                     .to(entry.state(), entry.why())
                     .resumed(entry.resumed())
                     .tried(entry.tries())
@@ -1495,15 +1559,17 @@ final class CommandOutbox implements AutoCloseable {
     // --- commands as data and back
 
     /** The entry a queued command is kept as. */
-    private Entry entry(final String group, final Command command, final String story) {
-        return entry(group, command, source.repository(), story);
+    private Entry entry(
+            final String group, final Command command, final String story, final String caller) {
+        return entry(group, command, source.repository(), story, caller);
     }
 
     private static Entry entry(
             final String group,
             final Command command,
             final String repository,
-            final String story) {
+            final String story,
+            final String caller) {
         final Map<String, String> judged = new LinkedHashMap<>();
         command.basis().items().forEach((id, version) -> judged.put(id, version.value()));
         final Changes none = Changes.NONE;
@@ -1696,6 +1762,7 @@ final class CommandOutbox implements AutoCloseable {
                 Why.NONE,
                 false,
                 story,
+                caller,
                 List.of());
     }
 

@@ -51,6 +51,8 @@ public class BoardChangeController {
     public BatchSaved applyBoardChange(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         return service.applyBoardChange(
-                BoardController.name(project), board -> BoardChangeRequests.change(request, board));
+                BoardController.name(project),
+                board -> BoardChangeRequests.change(request, board),
+                AccessFilter.caller(request));
     }
 }

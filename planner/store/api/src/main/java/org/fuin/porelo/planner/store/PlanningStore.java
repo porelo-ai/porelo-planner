@@ -517,6 +517,29 @@ public interface PlanningStore {
     }
 
     /**
+     * Names a task on what one of its writes changed, once the write stands: a store that keeps a
+     * record beside its items, such as a tracker's comments, writes one for each item the commands
+     * changed, naming the caller and what changed. A store that keeps none records nothing. A queue
+     * calls it after each write of a task's group, so a group cut short still names what of it
+     * stands.
+     *
+     * <p>The write stands whatever this does: a record that cannot be written is logged by the
+     * store and never thrown, so a caller is never told a written save failed.
+     *
+     * @param caller the task's name, {@code task:<project>:<task>}
+     * @param from the state each item the commands move stood in right before them, by its id; an
+     *     item missing is named without the state it came from, and one moved into the state it
+     *     stood in is not named for that move
+     * @param written the commands written, in order
+     * @param created what each create of them made, by the command's id
+     */
+    default void recordCaller(
+            final String caller,
+            final java.util.Map<String, String> from,
+            final java.util.List<Command> written,
+            final java.util.Map<String, CommandOutcome.Created> created) {}
+
+    /**
      * Saves a batch of writes against the versions the caller saw.
      *
      * @param basis the targets' versions the caller saw

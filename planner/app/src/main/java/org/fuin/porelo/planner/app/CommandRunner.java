@@ -18,6 +18,7 @@ import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Rebasing;
+import org.fuin.porelo.planner.store.StatesBefore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Written;
@@ -89,7 +90,8 @@ final class CommandRunner implements CommandQueue {
     /**
      * Runs the groups left waiting at open, one after another, until the runner drains. A group
      * queued since, by a submit or a resend whose thread handed it back, is its submitter's alone
-     * and is never run here.
+     * and is never run here. First it names the task on each command of a task's group found
+     * standing at the open, which a stop cut off before its run named it.
      *
      * @param atOpen the groups waiting when the outbox opened, taken before the project was given
      * @return false when the runner began to drain before every group was run
@@ -97,6 +99,10 @@ final class CommandRunner implements CommandQueue {
     boolean resume(final java.util.Collection<String> atOpen) {
         enter();
         try {
+            // Writes found standing at the open were cut off before their run named them.
+            for (final CommandOutbox.Unnamed found : outbox.unnamed()) {
+                recorded(found.caller(), Map.of(), List.of(found.command()), Map.of());
+            }
             for (final String group : outbox.waiting()) {
                 if (closing()) {
                     return false;
@@ -299,8 +305,99 @@ final class CommandRunner implements CommandQueue {
      *     account
      */
     private CommandOutcome run(final String group, final boolean answered) {
-        final List<CommandOutbox.Told> told = outbox.told(group);
+        final String caller = outbox.caller(group);
+        if (caller.isEmpty()) {
+            return run(group, answered, null);
+        }
+        final CommandOutcome outcome = run(group, answered, new Naming(caller));
+        // Every run of a task's group names it, whether submitted, resumed or sent again.
+        LOG.info(
+                "Saved group {} of project {} for {}: {}",
+                LogText.of(group),
+                LogText.of(outbox.project()),
+                caller,
+                CallerQueue.told(outcome));
+        return outcome;
+    }
+
+    /**
+     * Names a task's group on its items as each of its writes stands, never at the run's end, so a
+     * run cut short by a crash or an Error still names what it wrote; what was in flight at a crash
+     * and found standing at the next open is named when the runner resumes.
+     */
+    private final class Naming {
+
+        private final String caller;
+
+        private final StatesBefore states = new StatesBefore();
+
+        /**
+         * The states the items of the batch about to be written stand in, read under its claims.
+         */
+        private Map<String, String> from = Map.of();
+
+        Naming(final String caller) {
+            this.caller = caller;
+        }
+
+        /** Reads the states the batch's items stand in, while the batch holds their claims. */
+        void before(final List<Command> batch) {
+            @Nullable Board board;
+            try {
+                board = store.board();
+            } catch (final RuntimeException unread) {
+                LOG.warn("The board before a task's write could not be read: {}", cause(unread));
+                board = null;
+            }
+            from = states.of(board, batch);
+        }
+
+        /** Names the commands that stand now. */
+        void wrote(final List<Command> written, final Map<String, CommandOutcome.Created> created) {
+            if (written.isEmpty()) {
+                return;
+            }
+            recorded(caller, from, written, created);
+            states.wrote(written);
+        }
+    }
+
+    /**
+     * Has the store name the task on what a write of its group wrote; the group stands whatever
+     * this does, so a store that breaks its word and throws is logged, never answered as a failed
+     * save.
+     */
+    private void recorded(
+            final String caller,
+            final Map<String, String> from,
+            final List<Command> written,
+            final Map<String, CommandOutcome.Created> created) {
+        final Map<String, CommandOutcome.Created> made = new LinkedHashMap<>();
+        for (final Command command : written) {
+            final CommandOutcome.Created one = created.get(command.id());
+            if (one != null) {
+                made.put(command.id(), one);
+            }
+        }
+        try {
+            store.recordCaller(caller, Map.copyOf(from), List.copyOf(written), made);
+        } catch (final RuntimeException unrecorded) {
+            LOG.warn("The task's save was not named on its items: {}", cause(unrecorded));
+        }
+    }
+
+    /**
+     * Runs a group as {@link #run(String, boolean)} does.
+     *
+     * @param group the group's id
+     * @param answered whether its caller waits for this very answer
+     * @param naming what names a task's group on its items, null for the window's and a run's
+     */
+    private CommandOutcome run(
+            final String group, final boolean answered, final @Nullable Naming naming) {
         final List<Command> done = new ArrayList<>();
+        final Map<String, CommandOutcome.Created> created = new LinkedHashMap<>();
+        final List<CommandOutbox.Told> told = outbox.told(group);
         final List<Command> left = new ArrayList<>();
         final Map<String, String> targets = new LinkedHashMap<>();
         for (final CommandOutbox.Told each : told) {
@@ -342,7 +439,6 @@ final class CommandRunner implements CommandQueue {
             }
             return new CommandOutcome.Refused(first, refused, false, done, rest);
         }
-        final Map<String, CommandOutcome.Created> created = new LinkedHashMap<>();
         final Set<String> written = new LinkedHashSet<>();
         // The versions the writes of this run answered, by item: a command of the group is judged
         // on one only when an earlier write of the same run answered it. A group resumed after a
@@ -364,6 +460,9 @@ final class CommandRunner implements CommandQueue {
             // Claimed in one order by every group, so two groups never wait on each other.
             claimed.forEach(this::claim);
             try {
+                if (naming != null) {
+                    naming.before(batch);
+                }
                 try {
                     outbox.begin(ids(batch));
                 } catch (final RuntimeException unbegun) {
@@ -393,7 +492,8 @@ final class CommandRunner implements CommandQueue {
                                 done,
                                 written,
                                 versionsLeft,
-                                created);
+                                created,
+                                naming);
                 if (ran.outcome() != null) {
                     return ran.outcome();
                 }
@@ -428,7 +528,8 @@ final class CommandRunner implements CommandQueue {
             final List<Command> done,
             final Set<String> written,
             final Map<String, Version> versionsLeft,
-            final Map<String, CommandOutcome.Created> created) {
+            final Map<String, CommandOutcome.Created> created,
+            final @Nullable Naming naming) {
         int from = 0;
         int busy = 0;
         while (true) {
@@ -448,6 +549,7 @@ final class CommandRunner implements CommandQueue {
                                 left.subList(index + from + 1, left.size())));
             }
             final List<String> ended = new ArrayList<>();
+            final List<Command> stand = new ArrayList<>();
             Written.@Nullable Conflict conflict = null;
             for (final Written each : result.written()) {
                 if (each instanceof Written.Conflict found) {
@@ -471,6 +573,7 @@ final class CommandRunner implements CommandQueue {
                     created.put(command.id(), ok.created());
                 }
                 ended.add(command.id());
+                stand.add(command);
                 from++;
             }
             if (!ended.isEmpty()) {
@@ -479,6 +582,9 @@ final class CommandRunner implements CommandQueue {
                     outbox.done(ended);
                 } catch (final RuntimeException unkept) {
                     // They stand: the next open finds them begun and settles them as done.
+                    if (naming != null) {
+                        naming.wrote(stand, created);
+                    }
                     if (index + from == left.size()) {
                         LOG.warn(
                                 "Commands {} of group {} stand, but could not be marked done: {}",
@@ -495,6 +601,9 @@ final class CommandRunner implements CommandQueue {
                                     done,
                                     left.subList(index + from, left.size()),
                                     written));
+                }
+                if (naming != null) {
+                    naming.wrote(stand, created);
                 }
             }
             if (conflict != null) {
@@ -554,7 +663,17 @@ final class CommandRunner implements CommandQueue {
                                         + " account."));
             }
             return failedTogether(
-                    group, left, index, batch, from, result.sent(), failed, targets, done, written);
+                    group,
+                    left,
+                    index,
+                    batch,
+                    from,
+                    result.sent(),
+                    failed,
+                    targets,
+                    done,
+                    written,
+                    naming);
         }
     }
 
@@ -574,7 +693,8 @@ final class CommandRunner implements CommandQueue {
             final RuntimeException failed,
             final Map<String, String> targets,
             final List<Command> done,
-            final Set<String> written) {
+            final Set<String> written,
+            final @Nullable Naming naming) {
         final boolean may = !StoreException.refusedBeforeWriting(failed);
         // Refused before writing, only the first was refused; the call never sent the rest.
         final int reached = Math.min(batch.size(), may ? from + sent : from + 1);
@@ -622,6 +742,10 @@ final class CommandRunner implements CommandQueue {
             }
             done.add(command);
             written.add(java.util.Objects.requireNonNull(targets.get(command.id())));
+            if (naming != null) {
+                // Found standing on the board after its call failed: named as one written.
+                naming.wrote(List.of(command), Map.of());
+            }
         }
         return new Ran(index + reached, null);
     }

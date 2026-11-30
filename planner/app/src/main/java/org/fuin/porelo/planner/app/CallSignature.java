@@ -136,7 +136,35 @@ final class CallSignature {
             final byte[] body,
             final long time,
             final byte[] nonce) {
-        final ByteArrayOutputStream form = labeled(REQUEST);
+        return token.mac(form(REQUEST, method, target, host, contentType, body, time, nonce));
+    }
+
+    /**
+     * The bytes a request is signed over under a label: the window's form under the token, and a
+     * task's form with its key, so the two forms differ only by their label and one can never stand
+     * for the other.
+     *
+     * @param label The form's label.
+     * @param method The method.
+     * @param target The raw request target as sent: the path, and {@code ?} and the raw query when
+     *     there is one.
+     * @param host The {@code Host} header.
+     * @param contentType The {@code Content-Type} header, empty when absent.
+     * @param body The body's bytes as read, empty when absent.
+     * @param time The UTC time in seconds.
+     * @param nonce The nonce.
+     * @return The bytes signed.
+     */
+    static byte[] form(
+            final String label,
+            final String method,
+            final String target,
+            final String host,
+            final String contentType,
+            final byte[] body,
+            final long time,
+            final byte[] nonce) {
+        final ByteArrayOutputStream form = labeled(label);
         field(form, method.getBytes(StandardCharsets.UTF_8));
         field(form, target.getBytes(StandardCharsets.UTF_8));
         field(form, host.getBytes(StandardCharsets.UTF_8));
@@ -144,7 +172,7 @@ final class CallSignature {
         field(form, sha256(body));
         field(form, Long.toString(time).getBytes(StandardCharsets.US_ASCII));
         field(form, nonce);
-        return token.mac(form.toByteArray());
+        return form.toByteArray();
     }
 
     /**

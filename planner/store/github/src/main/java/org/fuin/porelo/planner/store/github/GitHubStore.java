@@ -24,6 +24,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
@@ -1563,6 +1564,46 @@ public final class GitHubStore implements PlanningStore {
                     parts.writer().comment(now, issue, text);
                     return now;
                 });
+    }
+
+    /**
+     * Writes one comment on each item a task's save changed, naming the task and what changed, with
+     * the comment call and beside the saves as {@link #comment} writes; the board shows no comment,
+     * so the board kept stays. A comment that fails is logged and the next item's is written: the
+     * save stands either way.
+     */
+    @Override
+    public void recordCaller(
+            final String caller,
+            final Map<String, String> from,
+            final List<Command> written,
+            final Map<String, CommandOutcome.Created> created) {
+        final Map<String, String> texts;
+        try {
+            texts = CallerRecord.texts(caller, from, written, created);
+        } catch (final RuntimeException failed) {
+            LOG.warn(
+                    "The comments naming the task were not made: {}",
+                    failed.getClass().getSimpleName());
+            return;
+        }
+        for (final Map.Entry<String, String> text : texts.entrySet()) {
+            try {
+                writing(
+                        () -> {
+                            final Snapshot now = current();
+                            parts.writer().record(now, text.getKey(), text.getValue());
+                            return now;
+                        });
+            } catch (final RuntimeException failed) {
+                // The kind alone, as every failure here: a forge's words may carry what no log
+                // may hold. The item's id is checked and safe to name.
+                LOG.warn(
+                        "The comment naming the task on {} was not written: {}",
+                        text.getKey(),
+                        failed.getClass().getSimpleName());
+            }
+        }
     }
 
     /** Runs an edit; the board is read again only when the edit wrote anything. */
