@@ -1322,6 +1322,60 @@ class FieldsBoardWriterTest {
     }
 
     @Test
+    void aMoveIntoAClosedStateTheStatusFieldLacksIsTheCloseByItsReasonAlone() {
+        // Harm: a project whose Status holds the open states only, as the planner's setup asks,
+        // where no issue could be finished or rejected any more.
+        final ItemView backlog = item("PL1", "example-project", 1, true, "", state("Backlog"));
+        final ItemView review = item("PL2", "example-project", 2, true, "", state("Backlog"));
+        final GitHub github = new GitHub().holding(backlog, review);
+
+        github.writer()
+                .save(
+                        withoutClosedStatusOptions(snapshot(backlog, review)),
+                        SHOWN,
+                        new Writes(ordered("PL1", "Rejected", "PL2", "Finished"), Map.of()));
+
+        assertThat(github.mutations).as("no Status the field has no option for").isEmpty();
+        assertThat(github.updates)
+                .as("each closed with the reason its state gives")
+                .containsExactly(
+                        "example-project#1 Opening[open=false, notPlanned=true]",
+                        "example-project#2 Opening[open=false, notPlanned=false]");
+    }
+
+    /** The snapshot of a project whose Status field holds the workflow's open states alone. */
+    private static Snapshot withoutClosedStatusOptions(final Snapshot base) {
+        final Map<String, Map<String, String>> ids = new LinkedHashMap<>(OPTION_IDS);
+        ids.put(
+                FieldNames.STATUS,
+                options(
+                        WORKFLOW.states().stream()
+                                .filter(each -> !WORKFLOW.closed().contains(each))
+                                .toList()));
+        final ProjectConfig config = base.config();
+        return new Snapshot(
+                base.board(),
+                base.items(),
+                new ProjectConfig(
+                        config.forge(),
+                        config.project(),
+                        config.commit(),
+                        config.workflow(),
+                        config.work(),
+                        config.repositories(),
+                        config.fieldIds(),
+                        ids,
+                        config.projectId(),
+                        config.priorities()),
+                base.raw(),
+                base.fieldFaults(),
+                base.fieldNames(),
+                base.restFieldIds(),
+                base.waits(),
+                base.unlisted());
+    }
+
+    @Test
     void aStatusRefusedAfterTheCloseIsPartlySavedAndLeavesTheIssueClosed() {
         // Harm: a write cut off after the Status leaving an open issue under Rejected, which
         // counts as done and frees what it blocks, while the window is told nothing was saved.

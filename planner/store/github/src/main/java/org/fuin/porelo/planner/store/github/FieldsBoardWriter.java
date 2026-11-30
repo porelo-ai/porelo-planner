@@ -1243,10 +1243,10 @@ public final class FieldsBoardWriter implements BoardWriter {
 
         /**
          * Plans an item's move into a state: an issue's state is its {@code Status}, written unless
-         * it holds that value already, with a close and its reason for a closed state and a reopen
-         * of a closed item for an open one; a story, whose issues give its state, is only closed or
-         * reopened, unless no issue is left to give it: its open state is then its own {@code
-         * Status}.
+         * it holds that value already or the field has no option for a closed state, with a close
+         * and its reason for a closed state and a reopen of a closed item for an open one; a story,
+         * whose issues give its state, is only closed or reopened, unless no issue is left to give
+         * it: its open state is then its own {@code Status}.
          */
         void state(final String id, final ItemView item, final String state, final boolean story) {
             final Workflow workflow = current.config().workflow();
@@ -1258,7 +1258,15 @@ public final class FieldsBoardWriter implements BoardWriter {
             final boolean notPlanned = closed && workflow.closed().indexOf(state) > 0;
             // A story's set Status would override its issues', so it gets one only when none is
             // left.
-            if (!story || (!closed && current.board().noIssueLeft(id))) {
+            // The planner's setup asks Status for the open states only: a closed state the field
+            // lacks is GitHub's close alone, as the board reads it.
+            final boolean held =
+                    !closed
+                            || current.config()
+                                    .optionIds()
+                                    .getOrDefault(FieldNames.STATUS, Map.of())
+                                    .containsKey(state);
+            if (held && (!story || (!closed && current.board().noIssueLeft(id)))) {
                 if (state.equals(item.fields().get(FieldNames.STATUS))) {
                     // Held already: nothing to write, and an earlier move of the same write is
                     // dropped, so the same move sent again writes nothing.

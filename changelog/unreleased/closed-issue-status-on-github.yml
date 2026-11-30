@@ -1,2 +1,2 @@
-title: An issue moved into Finished or Rejected is closed first and then gets that Status on GitHub too, so GitHub's board shows the state the planner answers.
+title: An issue moved into Finished or Rejected is closed first and then gets that Status on GitHub too where the project's Status field has that option, so GitHub's board shows the state the planner answers.
 type: fixed
