@@ -66,10 +66,10 @@ class EventsStreamTest {
 
     @TempDir Path dir;
 
-    /** The HTTP stream carries a whole baseline and a delta for a remote push. */
+    /** The HTTP stream carries a whole baseline and a delta for a change made elsewhere. */
     @Test
-    void aWindowGetsTheBoardAndThenAChangeForAPushMadeElsewhere() throws Exception {
-        // A window that never hears of a push shows a board that is no longer true.
+    void aWindowGetsTheBoardAndThenAChangeMadeElsewhere() throws Exception {
+        // A window that never hears of a change shows a board that is no longer true.
         try (FixtureProject project = FixtureProject.serve(dir);
                 ChangesRegistry changes = registry(project)) {
             final MockMvc mvc = mvc(project, changes);
@@ -80,20 +80,22 @@ class EventsStreamTest {
             assertThat(events.getContentAsString())
                     .as("the first board's data")
                     .containsPattern(
-                            "\"stories\":\\[\\{\"version\":\"[0-9a-f]{64}\",\"id\":\"ST7\"")
+                            "\"stories\":\\[\\{\"version\":\"[0-9a-f]{64}\",\"id\":\"porelo-store#7\"")
                     .contains("\"kind\":\"WORKING\"");
             assertThat(events.getContentAsString())
                     .as("the project's repositories, which the window offers a new issue in")
                     .contains("\"repositories\":[\"porelo-store\"]");
 
-            project.pushElsewhere();
+            project.changeElsewhere();
+            // A local directory's refresh reads the directory before it answers, so its answer
+            // names the change's revision, which the stream tells too.
             final String refreshed =
                     mvc.perform(post("/projects/alpha/refresh"))
                             .andExpect(status().isOk())
                             .andReturn()
                             .getResponse()
                             .getContentAsString();
-            within(() -> boards(events) >= 2, "a change after the push", events);
+            within(() -> boards(events) >= 2, "a change after the edit", events);
             assertThat(events.getContentAsString())
                     .as("only the first answer is a whole board")
                     .containsOnlyOnce("event:board")
@@ -109,7 +111,7 @@ class EventsStreamTest {
                     events);
 
             mvc.perform(post("/projects/alpha/refresh")).andExpect(status().isOk());
-            assertThat(boards(events)).as("no event for a fetch with nothing new").isEqualTo(2);
+            assertThat(boards(events)).as("no event for a read with nothing new").isEqualTo(2);
 
             final MvcResult reconnected =
                     mvc.perform(
@@ -606,7 +608,7 @@ class EventsStreamTest {
         }
         cleared.put("reasons", false);
         ((ObjectNode) cleared.get("open")).put("unsized", 123);
-        ((ObjectNode) cleared.get("tracker")).put("kind", "git");
+        ((ObjectNode) cleared.get("tracker")).put("kind", "local");
         final Board before = JSON.treeToValue(full, Board.class);
         final Board after = JSON.treeToValue(cleared, Board.class);
         final CapturingEmitter events = changes(before, after);
@@ -675,7 +677,7 @@ class EventsStreamTest {
                 board,
                 new WorkRun.Snapshot(0, Map.of()),
                 false,
-                Tracker.GIT,
+                Tracker.GITHUB,
                 List.of());
     }
 

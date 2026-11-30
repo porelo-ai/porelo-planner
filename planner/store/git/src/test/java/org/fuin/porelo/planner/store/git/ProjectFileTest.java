@@ -58,11 +58,6 @@ class ProjectFileTest {
             return commit;
         }
 
-        @Override
-        public Optional<String> fetched(final String repository) {
-            return Optional.empty();
-        }
-
         /** The one commit served is also the default branch's. */
         @Override
         public String fetchDefault(final String repository, final CloneUrl url) {
@@ -73,26 +68,6 @@ class ProjectFileTest {
         public Optional<String> read(
                 final String repository, final String commit, final String path) {
             return Optional.ofNullable(files.get(repository + "@" + commit + ":" + path));
-        }
-
-        @Override
-        public List<String> list(
-                final String repository, final String commit, final String directory) {
-            return List.of();
-        }
-
-        @Override
-        public List<String> directories(
-                final String repository, final String commit, final String directory) {
-            return List.of();
-        }
-
-        @Override
-        public List<Found> grep(
-                final String repository,
-                final String commit,
-                final java.util.Collection<String> words) {
-            throw new UnsupportedOperationException();
         }
     }
 
@@ -307,7 +282,7 @@ class ProjectFileTest {
                         new ProjectRepository("porelo-project", "porelo"),
                         new ProjectRepository("porelo-frontend", "frontend"));
         assertThat(ProjectFile.read(with(PROJECT), OWN, null, 10).tracked())
-                .as("a project without a tracker stays the Git store's")
+                .as("the project file alone does not configure a tracker")
                 .isNull();
     }
 
@@ -527,7 +502,7 @@ class ProjectFileTest {
     @Test
     void aTrackerOnlyPoreloProjectFileNamesIsNotRead() throws Exception {
         // Harm: the planner opens a tracker from Porelo's own file, which carries no setting of the
-        // planner, instead of the Git store a project without planner.yml has.
+        // planner, instead of refusing the unconfigured project.
         final Files remote = new Files();
         remote.files.put("porelo-project@c1:project.yml", TRACKED);
 
@@ -555,63 +530,24 @@ class ProjectFileTest {
     }
 
     @Test
-    void theSeedIsReadWithTheProjectsFilesAtTheSameCommit() throws Exception {
-        // Harm: an unmeasured size shows no expected time although the planning repository seeds
-        // it.
-        final Files remote = tracked(TRACKED);
-        remote.files.put("porelo-project@c1:stats/seed.csv", "size,minutes\nS,30\nM,60\n");
-
-        final org.fuin.porelo.planner.store.TrackedProject project =
-                java.util.Objects.requireNonNull(
-                        ProjectFile.read(remote, HTTPS_OWN, null, 10).tracked());
-        assertThat(project.work().seed())
-                .as("the seed's minutes by size")
-                .isEqualTo(Map.of("S", 30.0, "M", 60.0));
-        assertThat(
-                        java.util.Objects.requireNonNull(
-                                        ProjectFile.read(tracked(TRACKED), HTTPS_OWN, null, 10)
-                                                .tracked())
-                                .work()
-                                .seed())
-                .as("no seed file, no seed")
-                .isEmpty();
-    }
-
-    @Test
-    void theProjectIsOpenedAtItsHeadAndAPlannerFileOrSeedOfALaterCommitIsNotRead()
-            throws Exception {
-        // Harm: a tracker or seed of another commit than the project's files mixed into the
+    void theProjectIsOpenedAtItsHeadAndAPlannerFileOfALaterCommitIsNotRead() throws Exception {
+        // Harm: a tracker of another commit than the project's files mixed into the
         // project read at the head.
         final Files remote = tracked(TRACKED);
-        remote.files.put("porelo-project@c1:stats/seed.csv", "size,minutes\nS,30\n");
         remote.files.put(
                 "porelo-project@c2:project.yml", TRACKED.substring(0, TRACKED.indexOf("tracker:")));
         remote.files.put("porelo-project@c2:planner.yml", "tracker: {kind: local}\nvelocity: 3\n");
-        remote.files.put("porelo-project@c2:stats/seed.csv", "size,minutes\nS,x\n");
 
         final org.fuin.porelo.planner.store.TrackedProject atHead =
                 java.util.Objects.requireNonNull(
                         ProjectFile.read(remote, HTTPS_OWN, null, 10).tracked());
         assertThat(atHead.filesCommit()).as("read at the head").isEqualTo("c1");
         assertThat(atHead.project()).as("the head's tracker").isEqualTo("7");
-        assertThat(atHead.work().seed()).as("the head's seed").isEqualTo(Map.of("S", 30.0));
 
         remote.commit = "c2";
         assertThatThrownBy(() -> ProjectFile.read(remote, HTTPS_OWN, null, 10))
                 .as("the later commit's files are read once the head stands there")
                 .isInstanceOf(StoreException.Unreadable.class)
                 .hasMessageContaining("planner.yml: unknown key 'velocity'");
-    }
-
-    @Test
-    void aSeedThatCannotBeReadRefusesTheProjectNamingItsLine() {
-        // Harm: a broken seed read as no seed, so the expected time silently falls back.
-        final Files untracked = with(PROJECT);
-        untracked.files.put("porelo-project@c1:stats/seed.csv", "size,minutes\nS,30\nM,soon\n");
-
-        assertThatThrownBy(() -> ProjectFile.read(untracked, OWN, null, 10))
-                .as("refused for the Git store too, naming the line")
-                .isInstanceOf(StoreException.Unreadable.class)
-                .hasMessageContaining("stats/seed.csv line 3");
     }
 }

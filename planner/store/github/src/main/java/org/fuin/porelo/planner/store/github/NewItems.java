@@ -184,8 +184,7 @@ final class NewItems {
 
     /**
      * Plans a new issue in its requested state, or the workflow's first: its body says what must be
-     * true and which task proposed it, as the Git store's file does, and it takes the rank after
-     * the last issue of its priority.
+     * true and which task proposed it, and it takes the rank after the last issue of its priority.
      *
      * @param issue what the person wrote
      * @param priority its priority, which its rank follows

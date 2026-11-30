@@ -16,7 +16,7 @@ final _pullRequestAddress = RegExp(
   r'(?::(?<port>[0-9]*))?'
   r"(?:/(?:[A-Za-z0-9\-_.!~*'();:@&=+$,/]|%[0-9A-Fa-f]{2})*)?$",
 );
-// An issue id in the Git store's form or a tracker's reference within the project, as the description gives them.
+// An issue id in the mock mode's form or a tracker's reference within the project, as the description gives them.
 final _trackedIssue = RegExp(r'^(?![^#]*\.\.)[A-Za-z0-9][A-Za-z0-9._-]*/[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8}$');
 final _issueName = RegExp(
   r'^([A-Z]{1,4}[0-9]{1,5}(\.[0-9]{1,3})?|(?![^#]*\.\.)[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8})$',

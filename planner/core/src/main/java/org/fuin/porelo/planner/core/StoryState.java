@@ -11,8 +11,8 @@ import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The state an open story's issues give it, the one rule every store and the stories index derive
- * it by, read from the workflow's order and its measured states alone:
+ * The state an open story's issues give it, the one rule every store derives it by, read from the
+ * workflow's order and its measured states alone:
  *
  * <ul>
  *   <li>F, the first measured open state, where building starts (Implementing);

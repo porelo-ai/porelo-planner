@@ -45,6 +45,12 @@ class NativeStartIT {
 
     private static final Duration STOP = Duration.ofSeconds(5);
 
+    /** The fixture's story as a path segment, its {@code #} escaped. */
+    private static final String STORY = FixtureProject.STORY.replace("#", "%23");
+
+    /** The fixture's issue as a path segment, its {@code #} escaped. */
+    private static final String ISSUE = FixtureProject.ISSUE.replace("#", "%23");
+
     private static final Duration END = Duration.ofSeconds(10);
 
     @Test
@@ -61,9 +67,10 @@ class NativeStartIT {
 
     @Test
     @Tag("linux")
-    void theNativeExecutableServesAProjectReadFromGit(@TempDir final Path dir) throws Exception {
-        // Reading Git, YAML and answering JSON reach code only a native run shows to lack
-        // metadata; the window would get a planner that starts and answers nothing.
+    void theNativeExecutableServesAProjectReadFromItsRepositoryAndItsItems(@TempDir final Path dir)
+            throws Exception {
+        // Reading Git, YAML, the local items and answering JSON reach code only a native run
+        // shows to lack metadata; the window would get a planner that starts and answers nothing.
         final Path executable = Path.of(System.getProperty("planner.executable", "missing"));
         final Path runtime = RuntimeDirectories.create();
         final Path output = Files.createTempFile("porelo-planner-reads", ".log");
@@ -93,17 +100,25 @@ class NativeStartIT {
                 assertThat(call(address, "GET", "/projects/alpha/stories", null))
                         .as("the stories" + log)
                         .startsWith("200 ")
-                        .contains("\"id\":\"ST7\"", "\"closedAt\":null", "\"work\":null");
-                assertThat(call(address, "GET", "/projects/alpha/stories/ST7", null))
+                        .contains(
+                                "\"id\":\"" + FixtureProject.STORY + "\"",
+                                "\"closedAt\":null",
+                                "\"work\":null");
+                assertThat(call(address, "GET", "/projects/alpha/stories/" + STORY, null))
                         .as("one story" + log)
                         .contains("A story served to the window.");
-                assertThat(call(address, "GET", "/projects/alpha/stories/ST7/issues", null))
-                        .as("a story's issues" + log)
-                        .contains("\"id\":\"XY07\"", "\"parent\":null");
-                assertThat(call(address, "GET", "/projects/alpha/issues/XY07", null))
+                assertThat(
+                                call(
+                                        address,
+                                        "GET",
+                                        "/projects/alpha/stories/" + STORY + "/issues",
+                                        null))
+                        .as("a story's issues, the story no parent of them" + log)
+                        .contains("\"id\":\"" + FixtureProject.ISSUE + "\"", "\"parent\":null");
+                assertThat(call(address, "GET", "/projects/alpha/issues/" + ISSUE, null))
                         .as("one issue" + log)
                         .contains("\"whatMustBeTrue\":\"It is served.\"");
-                assertThat(call(address, "GET", "/projects/alpha/issues/XY99", null))
+                assertThat(call(address, "GET", "/projects/alpha/issues/porelo-store%2399", null))
                         .as("an unknown issue" + log)
                         .startsWith("404 ")
                         .contains("urn:porelo-planner:NoSuchIssue");
@@ -126,12 +141,6 @@ class NativeStartIT {
         final Path executable = Path.of(System.getProperty("planner.executable", "missing"));
         final Path runtime = RuntimeDirectories.create();
         final Path output = Files.createTempFile("porelo-planner-local", ".log");
-        final Path data =
-                Files.createDirectory(
-                        dir.resolve("data"),
-                        java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-                                java.nio.file.attribute.PosixFilePermissions.fromString(
-                                        "rwx------")));
         try (FixtureProject project =
                 FixtureProject.serve(
                         dir,
@@ -140,10 +149,6 @@ class NativeStartIT {
                             engine:
                                 central: "https://github.com/porelo-ai/engine"
                                 issues: ["E"]
-                        """,
-                        """
-                        tracker:
-                            kind: local
                         """)) {
             final ProcessBuilder builder =
                     new ProcessBuilder(executable.toString())
@@ -152,7 +157,6 @@ class NativeStartIT {
             builder.environment().clear();
             builder.environment().putAll(project.environment());
             builder.environment().put("XDG_RUNTIME_DIR", runtime.toString());
-            builder.environment().put("XDG_DATA_HOME", data.toString());
             final Process planner = builder.start();
             try {
                 final RuntimeDirectories.Address address =
@@ -164,14 +168,8 @@ class NativeStartIT {
                         .as("the local tracker; the planner wrote:%n" + Files.readString(output))
                         .startsWith("200 ")
                         .contains("\"kind\":\"local\"");
-                final Path items =
-                        Files.createDirectories(
-                                data.resolve("porelo-planner/items/alpha"),
-                                java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-                                        java.nio.file.attribute.PosixFilePermissions.fromString(
-                                                "rwx------")));
                 Files.writeString(
-                        items.resolve("engine-1.md"),
+                        project.items().resolve("engine-1.md"),
                         "```json\n{\n  \"format\": \"local-item-1\",\n  \"kind\": \"issue\",\n"
                                 + "  \"title\": \"Read through the C library\",\n"
                                 + "  \"repository\": \"engine\",\n  \"number\": 1,\n"
@@ -219,10 +217,6 @@ class NativeStartIT {
             builder.environment().clear();
             builder.environment().putAll(project.environment());
             builder.environment().put("XDG_RUNTIME_DIR", runtime.toString());
-            builder.environment().put("GIT_AUTHOR_NAME", "A Person");
-            builder.environment().put("GIT_AUTHOR_EMAIL", "person@example.org");
-            builder.environment().put("GIT_COMMITTER_NAME", "A Person");
-            builder.environment().put("GIT_COMMITTER_EMAIL", "person@example.org");
             final Process planner = builder.start();
             try {
                 final RuntimeDirectories.Address address =
@@ -251,7 +245,10 @@ class NativeStartIT {
                                         "moves",
                                         List.of(
                                                 java.util.Map.of(
-                                                        "issue", "XY07", "to", "Backlog"))));
+                                                        "issue",
+                                                        FixtureProject.ISSUE,
+                                                        "to",
+                                                        "Backlog"))));
                 final String preview =
                         call(address, "POST", "/projects/alpha/moves/preview", batch);
                 assertThat(preview).as("the move's preview").startsWith("200 ");
@@ -270,13 +267,13 @@ class NativeStartIT {
                         call(
                                 address,
                                 "POST",
-                                "/projects/alpha/stories/ST7/work",
+                                "/projects/alpha/stories/" + STORY + "/work",
                                 json.writeValueAsString(
                                         java.util.Map.of(
                                                 "project",
                                                 "alpha",
                                                 "story",
-                                                "ST7",
+                                                FixtureProject.STORY,
                                                 "to",
                                                 "Implementing",
                                                 "mode",
@@ -336,7 +333,7 @@ class NativeStartIT {
                         .as("an accepted native end saves and serializes its disposition")
                         .startsWith("200 ")
                         .contains("\"finished\":true", "\"tasks\":[]");
-                assertThat(call(address, "GET", "/projects/alpha/stories/ST7/work", null))
+                assertThat(call(address, "GET", "/projects/alpha/stories/" + STORY + "/work", null))
                         .as("a later call reads the final record from disk")
                         .startsWith("200 ")
                         .contains("Built", "\"atWork\":false");
@@ -472,7 +469,7 @@ class NativeStartIT {
     /** The image binds both the complete baseline and a sparse change through Spring MVC. */
     @Test
     @Tag("linux")
-    void theNativeExecutableStreamsAPushMadeElsewhere(@TempDir final Path dir) throws Exception {
+    void theNativeExecutableStreamsAChangeMadeElsewhere(@TempDir final Path dir) throws Exception {
         // Harm: the image can bind a filled Board but cannot send a sparse delta through MVC.
         final Path executable = Path.of(System.getProperty("planner.executable", "missing"));
         final Path runtime = RuntimeDirectories.create();
@@ -502,7 +499,7 @@ class NativeStartIT {
                 final tools.jackson.databind.JsonNode first =
                         json.readTree(nextBoardEvent(lines, "board"));
                 assertThat(first.has("noStory")).as("the complete board includes noStory").isTrue();
-                project.pushElsewhere();
+                project.changeElsewhere();
                 assertThat(call(address, "POST", "/projects/alpha/refresh", null))
                         .as("the refresh" + log)
                         .startsWith("200 ");
@@ -514,12 +511,12 @@ class NativeStartIT {
                         .as("the preceding board revision")
                         .isEqualTo(first.path("revision").asString());
                 assertThat(second.path("revision").asString())
-                        .as("the pushed revision")
+                        .as("the changed revision")
                         .isNotEqualTo(first.path("revision").asString());
                 assertThat(second.path("stories").size()).as("only the changed story").isEqualTo(1);
                 assertThat(second.at("/stories/0/id").asString())
                         .as("the changed story")
-                        .isEqualTo("ST7");
+                        .isEqualTo(FixtureProject.STORY);
                 final java.util.Set<String> members = new java.util.TreeSet<>();
                 second.properties().forEach(field -> members.add(field.getKey()));
                 assertThat(members)
@@ -678,7 +675,7 @@ class NativeStartIT {
         assertThat(expected.out()).as("no command or server output").isEmpty();
         assertThat(expected.err())
                 .as("the removed command is named in the refusal")
-                .contains("stories", "no longer part of the planner");
+                .contains("stories", "unknown command");
 
         assertThat(command(dir, "native", args, Map.of()))
                 .as("the native rejection matches the JVM")

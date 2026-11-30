@@ -105,7 +105,7 @@ public final class WorkReader {
                                 faults.add(FILE + ": " + entry.getKey() + ": " + e.getMessage());
                             }
                         });
-        return new Work(rules, faults, Map.of(), roles);
+        return new Work(rules, faults, roles);
     }
 
     /**

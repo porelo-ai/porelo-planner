@@ -111,12 +111,7 @@ public class StoreConfiguration {
                         limits.services(Duration.ofSeconds(60)),
                         16 << 20,
                         1 << 20,
-                        10_000,
-                        64,
-                        limits.polling(Duration.ofSeconds(30)),
-                        4),
-                Clock.systemUTC(),
-                Executors.newVirtualThreadPerTaskExecutor(),
+                        64),
                 tracked(environment, limits.services(readSilence), limits),
                 limits);
     }

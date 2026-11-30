@@ -72,7 +72,6 @@ class WorkRuleTest {
                         new Work(
                                         Map.of("Building", build),
                                         List.of(),
-                                        Map.of(),
                                         Map.of("author", AUTHOR, "analyst", ANALYST))
                                 .roles())
                 .as("a role no rule offers is kept")
@@ -91,12 +90,11 @@ class WorkRuleTest {
                                 new Work(
                                         Map.of("Building", build),
                                         List.of(),
-                                        Map.of(),
                                         Map.of("author", other)))
                 .as("the rule's role differs from the one defined under its name")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Building");
-        assertThatThrownBy(() -> new Work(Map.of(), List.of(), Map.of(), Map.of("writer", AUTHOR)))
+        assertThatThrownBy(() -> new Work(Map.of(), List.of(), Map.of("writer", AUTHOR)))
                 .as("a role kept under another name than its own")
                 .isInstanceOf(IllegalArgumentException.class);
     }

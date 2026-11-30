@@ -872,8 +872,8 @@ public final class IssueMapping {
             final boolean inDoubt = known.size() < held.size();
             if (inDoubt && known.stream().allMatch(workflow.closed()::contains)) {
                 // Its issues give no state the workflow knows, or only closed ones while another
-                // stands outside the workflow, which counts as open: the first state, told, as the
-                // Git store says it; a story in no state offers no move.
+                // stands outside the workflow, which counts as open: the first state, told, as
+                // every store says it; a story in no state offers no move.
                 state = workflow.ownState(statusOf(item), false, warnings);
             } else {
                 final String followed = states.storyState(known);

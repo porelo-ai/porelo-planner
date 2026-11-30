@@ -477,7 +477,7 @@ class MockPlanningSource implements PlanningSource {
     if (readStory case final read?) return read(project, story);
     final record = mockPlanningStory(board(project), story);
     if (record == null) throw mockRefusal('NoSuchStory', {'story': story});
-    // The format the planner names for the Git store it stands in for.
+    // The format the planner names for the stores it stands in for.
     return PlanStoryDetail.from({
       'story': {...record, 'descriptionFormat': 'MARKDOWN'},
       'revision': board(project)['revision'],

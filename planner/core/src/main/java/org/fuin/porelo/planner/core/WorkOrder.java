@@ -815,13 +815,11 @@ public record WorkOrder(
     }
 
     /**
-     * The planner moves an issue, writes stats/ and rewrites the issues' index itself, so a task
-     * that commits a move too lands moves the planner did not make.
+     * The planner moves an issue in its store itself, so a task that moves one too makes moves the
+     * planner did not make.
      */
     static final String PLANNER_MOVES =
-            "\n\nThe planner alone moves these issues from state to state and writes stats/:"
-                    + " change no issue's state and nothing under stats/. The planner rewrites"
-                    + " issues/README.md itself after each move.";
+            "\n\nThe planner alone moves these issues from state to state: change no issue's state.";
 
     static String prompt(
             final WorkRule rule,

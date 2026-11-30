@@ -475,8 +475,7 @@ public class BoardController {
     }
 
     /**
-     * Sets a story's priority, saved as a move is saved: its head and the stories index in one
-     * commit that starts no build.
+     * Sets a story's priority, saved as a move is saved.
      *
      * @param project the project's name
      * @param story the story's id

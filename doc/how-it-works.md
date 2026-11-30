@@ -5,34 +5,28 @@ for, and how to install it, are on the [overview](index.md).
 
 ## What it does
 
-- **It reads the planning store:** the stories of the project repository and the issues, with their sub-issues, of
-  each repository, in the states of the project's workflow.
-- **It writes state changes straight to the store**, committed and pushed with the person's own Git login, and writes
-  the stories index itself after each change. A move of an issue from a state the workflow lacks, which
-  repairs it, adds no move to its stage record in `stats/`, since a record names only states of the workflow.
+- **It reads the planning store** the project's `planner.yml` names: the stories and the issues, with their
+  sub-issues, of each repository, in the states of the project's workflow, from GitHub's tracker or from a directory
+  on the person's computer.
+- **It writes state changes straight to the store**, with the person's own login on GitHub or into the local
+  directory.
 - **It answers the open issues that are no items of a GitHub-tracked project**, as one made by hand on GitHub is, in
-  the board's `unlisted`, which the window shows apart from the board; the Git store and the mock mode answer it
-  empty.
-- **It tells the window of changes** over Server-Sent Events, whether the planner made them or someone else pushed
-  them.
+  the board's `unlisted`, which the window shows apart from the board; the local directory store and the mock mode
+  answer it empty.
+- **It tells the window of changes** over Server-Sent Events, whether the planner made them or someone else did.
 
 ## The planning repository's settings
 
-The planner reads its own settings from the planning repository of the Git store's own project, at the commit it
-reads `project.yml` at, and never from Porelo's `project.yml`; a `tracker` key left there is ignored, and Porelo
+The planner clones the project's own repository with the person's own Git login and reads its own settings there,
+at the commit it reads `project.yml` at, and never from Porelo's `project.yml`; a `tracker` key left there is ignored, and Porelo
 refuses it once it no longer reads it:
 
 - **`planner.yml`**, beside `project.yml`, names the tracker that keeps the stories and issues under its one key
   `tracker`: `{kind: github, project: <owner>/<number>}` for a GitHub project, or `{kind: local}` for a directory on
-  the person's computer. Without the file, with an empty file or one of comments alone, or without the key, no
-  tracker keeps them and the Git store reads the repositories' own issue files.
-- **`stats/seed.csv`** is the velocity seed: the header `size,minutes`, then one row per size (XS to XL) with the
-  minutes, in decimal digits with an optional fraction, that an issue of that size is expected to take until
-  finished issues of that size are measured; the measured median then takes its place. Empty lines at the file's
-  end are skipped. Without the file, only the measured medians give an expected time.
+  the person's computer. A project without the file, with an empty file or one of comments alone, or without the
+  key is refused, saying that `planner.yml` must name a tracker, `github` or `local`.
 
-A `planner.yml` with a key it does not know or a setting of the wrong shape, and a seed with a line it cannot read,
-refuse the project, naming the key or the line.
+A `planner.yml` with a key it does not know or a setting of the wrong shape refuses the project, naming the key.
 
 The work rules, `stories/work.yml`, are the one file read elsewhere: always from the planning repository's default
 branch, whichever branch the project names. They define the roles of the project's tasks, as
@@ -67,8 +61,8 @@ What it answers:
   in which case the usage is said.
 - **`check-commits` reads the Git repository it is run in** and refuses a range that starts with `-`. A log that does
   not split into its commits, because a name, address or message holds Git's separators, is no answer.
-- **`issues`, `stories`, `stage` and `check-pushes` are no longer part of the planner.** Each exits with code 2 and
-  a message on standard error, before the server starts, with or without a leading `--limits` line.
+- **`issues`, `stories`, `stage` and `check-pushes` are unknown commands.** Each exits with code 2 and says so on
+  standard error, before the server starts, with or without a leading `--limits` line.
 - **A character from a repository that could steer a terminal** - a control, format or line separator character - is
   written as its `\uXXXX` escape in every line the tools say.
 - From the packages it is `/usr/libexec/porelo/planner check-commits HEAD~1..HEAD`.

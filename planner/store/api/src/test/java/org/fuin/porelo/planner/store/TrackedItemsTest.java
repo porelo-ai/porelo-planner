@@ -44,10 +44,10 @@ class TrackedItemsTest {
                 .as("a sub-issue whose parent stands in another repository")
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> issue("porelo-x#3", "porelo-x", "XY02"))
-                .as("a sub-issue reference under a Git store parent")
+                .as("a sub-issue reference under a parent of an old id")
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> issue("XY02.1", "porelo-x", "porelo-x#2"))
-                .as("a Git store sub-issue under a reference")
+                .as("a sub-issue of an old id under a reference")
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

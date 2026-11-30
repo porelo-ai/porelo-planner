@@ -1240,22 +1240,16 @@ enum PlanningTrackerKind {
   /// GitHub's tracker.
   github,
 
-  /// The Git store, as Markdown files in the project's repository.
-  git,
-
   /// A directory of this computer, which the person may choose.
   local,
 }
 
-/// Where the planner keeps a project's stories and issues: GitHub's tracker, the Git store, or a directory of this
-/// computer the person may choose.
+/// Where the planner keeps a project's stories and issues: GitHub's tracker or a directory of this computer the person
+/// may choose.
 @immutable
 class PlanningTracker {
   /// Kept by GitHub's tracker.
   const PlanningTracker.github() : kind = PlanningTrackerKind.github, items = null, defaultItems = null;
-
-  /// Kept by the Git store.
-  const PlanningTracker.git() : kind = PlanningTrackerKind.git, items = null, defaultItems = null;
 
   /// Kept in [items], a directory of this computer, beside the project's [defaultItems].
   const PlanningTracker.local(String this.items, String this.defaultItems) : kind = PlanningTrackerKind.local;
@@ -1266,7 +1260,6 @@ class PlanningTracker {
     if (json is! Map<String, dynamic>) return null;
     return switch ((json['kind'], json['items'], json['default'])) {
       ('github', null, null) => const PlanningTracker.github(),
-      ('git', null, null) => const PlanningTracker.git(),
       ('local', final String items, final String standard)
           when planningDirectory(items) && planningDirectory(standard) =>
         PlanningTracker.local(items, standard),

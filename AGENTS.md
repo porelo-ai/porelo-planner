@@ -4,19 +4,18 @@
 
 Porelo Planner is a Spring Boot application, built as a GraalVM native executable, that serves a project's stories
 and issues to the Porelo window over a REST API described in OpenAPI, with Server-Sent Events for changes. It runs on
-the computer the window runs on, and the window talks to it directly over HTTP. It reads and writes the planning store
-in Git with the person's own Git login: a state change is committed and pushed straight to the store, with no gate and
-no review. Porelo itself knows no stories or issues; the window starts tasks with Porelo's own `Start`.
+the computer the window runs on, and the window talks to it directly over HTTP. It reads the project's
+settings from its Git repository with the person's own login and keeps the stories and issues in a tracker: GitHub's
+Issues and Projects, or a local directory; a state change is saved straight to the tracker, with no gate and no
+review. Porelo itself knows no stories or issues; the window starts tasks with Porelo's own `Start`.
 
 - **Spring Boot comes in as a BOM** (`spring-boot-dependencies`, import scope) under `porelo-parent`, never as a parent.
-- **The store sits behind an interface** (`store/api`); the Git store (`store/git`) is one implementation of it, and
-  nothing outside `store/git` knows Git.
+- **The store sits behind an interface** (`store/api`); the GitHub store (`store/github`) and the local directory store
+  (`store/local`) implement it, and nothing outside `store/git` knows Git, which reads the project's settings.
 - **The flow - story states, moves, work rules, the work proposal, reading rounds - is plain Java in `core`**, without
   Spring, proven by unit tests over fakes; the app only wires it to HTTP.
 - **The OpenAPI description is the contract with the window**, written first; the app serves exactly what it describes.
-- **After a change, the Git store writes the stories index itself** through its internal index writer.
-- **The Markdown work format has one copy, in `store/git`**, held to its own tests; the executable exposes no Markdown
-  work commands. **`check-commits` gives the build tools' lines and exit codes**, and a test runs both on one fixture.
+- **`check-commits` gives the build tools' lines and exit codes**, and a test runs both on one fixture.
 - **The window's planning screen is a Flutter package in `screen/`**, because the window is Flutter and embeds it by a
   Git ref and the path `screen`. Maven drives Flutter there as the window's build does; the module is listed only
   under the root's profile `all`, so a Java build needs no Flutter, and the Build workflow runs it in a job of its own.
@@ -25,11 +24,6 @@ no review. Porelo itself knows no stories or issues; the window starts tasks wit
 - **Issues are in the repository's GitHub Issues**, each named by its reference there
   (`porelo-ai/porelo-planner#<number>`); one carried over from the Markdown files keeps its old id (`PL`) as a fixed
   alias.
-- **`tool/planner-probe.sh` is bash, not Java**: it reads a real run's effects on a VM beside the native
-  executable, where there is no Java.
-- **The story tests in `tool/story-tests/` are bash, not Java**: they play a story on the test VM beside the native
-  executable, where there is no Java; `story-test.sh` is their shared ground and `run-on-vm.sh` starts one from the
-  host.
 - **The MSIX is packed, signed and install-checked by the window's own PowerShell scripts**, which the Build checks
   out from the window's repository at a pinned commit and never keeps a copy of. **`tool/windows-planner-ready.ps1` is
   PowerShell, not Java**: the window's install check runs it as the planner's part, its `planner.json` and `/health`.

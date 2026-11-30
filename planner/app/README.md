@@ -2,7 +2,7 @@
 
 The Spring Boot application that serves the planner over HTTP on the loopback address, built into the one native
 executable `porelo-planner` with `-Pnative`. It wires the [core](../core/README.md) and the
-[Git store](../store/git/README.md) to HTTP and holds no planning rule of its own. With `check-commits` as its first
+[stores](../store/README.md) to HTTP and holds no planning rule of its own. With `check-commits` as its first
 argument, the executable runs the [commit check](../../doc/how-it-works.md#the-work-tools) and starts no server;
 `exec:exec@planner -Dplanner.args=...` runs it on the JVM after an install. Its answer records are generated from
 `openapi/planner.yaml` into `target/generated-sources` when it is built; the controllers and the bodies they read stay

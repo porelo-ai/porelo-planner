@@ -3,8 +3,9 @@ info:
   title: Porelo Planner
   version: 1.0.0
   description: >-
-    Serves a project's planning board - its workflow, stories and issues kept in Git - to the Porelo window on the
-    same computer. No call carries the planner's token. Every call but the proof is signed in its Porelo-Signature
+    Serves a project's planning board - its workflow, stories and issues kept in GitHub's tracker or in a local
+    directory - to the Porelo window on the same computer. No call carries the planner's token. Every call but the
+    proof is signed in its Porelo-Signature
     header with an HMAC-SHA256 under the token's UTF-8 bytes; a request without one valid signature, with two, or with
     an Authorization header answers 401 with an empty body, and so does one whose body is larger than 267264 bytes,
     the longest title and body GitHub takes with their JSON, 1048576 bytes for POST
@@ -194,7 +195,8 @@ paths:
       description: >-
         Makes the project known with its own repository and branch; the same body again changes nothing. Another body
         retires the project first and drops its clones as the new one opens, so a failed call leaves the project
-        unknown.
+        unknown. The own repository's planner.yml must name a tracker, github or local; a project without one is
+        refused as Unreadable, naming planner.yml and the trackers.
       tags: [projects]
       requestBody:
         required: true
@@ -318,17 +320,16 @@ paths:
       x-mcp: true
       summary: Read the repositories now
       description: >-
-        Reads the project at once instead of waiting for the next poll. For a project kept in Git, the repositories
-        are fetched and a new revision reaches every stream of the project before this call answers; a repository
-        whose save is still pending is not fetched: it stands as the planner's own clone holds it until the save is
-        pushed. For a tracked project, it answers at once, before its first board too, and the read's board
-        follows on the stream, with `load` events while the read runs and a failed `load` when it fails.
+        Reads the project at once instead of waiting for the next poll. For a project kept in a local directory,
+        the directory is read and a new revision reaches every stream of the project before this call answers. For a
+        project GitHub's tracker keeps, it answers at once, before its first board too, and the read's board follows
+        on the stream, with `load` events while the read runs and a failed `load` when it fails.
       tags: [board]
       responses:
         '200':
           description: >-
-            The revision after the fetch for a project kept in Git; the revision held when the read began for a
-            tracked project, null while it holds no board yet.
+            The revision after the read for a project kept in a local directory; the revision held when the read
+            began for a project GitHub's tracker keeps, null while it holds no board yet.
           content:
             application/json:
               schema:
@@ -362,7 +363,7 @@ paths:
         or getStory answers it, with the board's revision; every stream of the project is told the board, also when an
         item found gone answers NoSuchIssue. It waits for the tracker: a few seconds for one item, and a whole read
         when no board is held yet or the project's files changed, within the time an agent's POST waits. An item the
-        board does not hold, or the tracker no longer holds, answers NoSuchIssue; a project kept in Git or in a local
+        board does not hold, or the tracker no longer holds, answers NoSuchIssue; a project kept in a local
         directory, and the mock mode, answer NotOffered, since refreshProject reads them whole.
       tags: [board]
       responses:
@@ -461,8 +462,8 @@ paths:
         it: the story carrying that request's mark, made by the same
         person within a day and holding no issue but those named, is taken, never made twice, an issue it already
         holds is not linked again, and it keeps the priority it holds. A story a person made, or one another request
-        made, is never taken. A store that makes no story from issues that stand, such as the Git store, answers
-        NotOffered before the body is checked. A run whose story is gone is dropped once the new story stands, so a
+        made, is never taken. A store that makes no story from issues that stand answers NotOffered before the body
+        is checked. A run whose story is gone is dropped once the new story stands, so a
         refused call leaves the work record as it was; a gone story's run with a task still at work refuses the call,
         as does a started task that works one of the issues named or a sub-issue of one (WorkRunning, naming that
         issue). A StoryRequest JSON body is at most 1048576 bytes; a StoryFromIssuesRequest body is at most
@@ -642,9 +643,9 @@ paths:
         story's issues, set through its issues), the other headings of a part and the fields are not written by this
         call; a member naming them, or a section whose heading is one of a part's, is refused (EditNotAllowed), and a
         body naming nothing is refused. A heading that stands twice in the story is refused when a section names it,
-        with its lines, and nothing is written. The Git store writes no text (NotOffered). The member labels sets the item's topic
+        with its lines, and nothing is written. The member labels sets the item's topic
         labels (TopicLabels): a label outside them that the item carries stays, and a name outside them is refused
-        (LabelNotAllowed) before anything is written. The Git store sets no labels (NotOffered). On GitHub the item is
+        (LabelNotAllowed) before anything is written. On GitHub the item is
         read back after the write, since GitHub drops labels without an error for an account that may not set them;
         labels it carries other than every label sent - the topic labels asked and those of the person's own it
         carried - are refused (LabelsNotKept, naming the repository and the item), never answered as saved, while
@@ -928,9 +929,7 @@ paths:
       summary: Set who works an issue
       description: >-
         Writes the issue's worker into its head, checked against the version `seen` holds for the issue, saved as a
-        move is saved: one
-        commit in the planner's own clone, pushed after the answer under the person's own Git login, or nothing at
-        all. A worker equal to the issue's is saved as
+        move is saved, under the person's own account. A worker equal to the issue's is saved as
         nothing. A sub-issue takes its parent's worker and is refused one of its own; an issue a task of a running work
         owns, itself or through one of its sub-issues, is refused, as a move of it is. An issue a person works is
         refused an agent while it or one of its sub-issues stands in a working state, which no task entered.
@@ -1087,7 +1086,7 @@ paths:
         against the body read before any replacement. An unknown member or a body naming nothing is refused
         (EditNotAllowed). The member labels sets the item's topic
         labels (TopicLabels): a label outside them that the item carries stays, and a name outside them is refused
-        (LabelNotAllowed) before anything is written. The Git store sets no labels (NotOffered). On GitHub the item is
+        (LabelNotAllowed) before anything is written. On GitHub the item is
         read back after the write, since GitHub drops labels without an error for an account that may not set them;
         labels it carries other than every label sent - the topic labels asked and those of the person's own it
         carried - are refused (LabelsNotKept, naming the repository and the item), never answered as saved, while
@@ -1190,9 +1189,8 @@ paths:
       summary: Set a story's priority
       description: >-
         Writes the story's priority into its head, checked against the version `seen` holds for the story, saved as a
-        move is saved:
-        the head and the stories index in one commit that starts no build, in the planner's own clone, pushed after the
-        answer under the person's own Git login, or nothing at all. A priority equal to the story's is saved as nothing and answers the current revision. The
+        move is saved, under the person's own account. A priority equal to the story's is saved as nothing and answers
+        the current revision. The
         priority touches no issue, so it may change while the story's work runs. A story never stands below its open
         issues (those not closed and not in review or later, with the issues under them): a priority below the highest
         of their priorities is refused (MoveNotAllowed, naming the issue), and one above it is saved.
@@ -1238,10 +1236,7 @@ paths:
       summary: Save moves, all or none
       description: >-
         Checks a batch of moves against the versions `seen` holds for its targets, the preview's `targets`, and the
-        rules against the board as it stands, and saves it all or not at all: each
-        repository it changes gets one commit in the planner's own clone of it. The answer means every commit stands
-        in those clones; the pushes, under the person's own Git login, follow in the background, the other
-        repositories before the project's own, and a push that fails becomes a fault on the board. A story moves its least
+        rules against the board as it stands, and saves it under the person's own account. A story moves its least
         advanced issues, but a story moved to the completed state (closed, not Rejected) takes no issue along and is
         refused (MoveNotAllowed) unless each of its issues stands in Review, the state the last work leads to, or
         closed after the batch; a working state is entered only by work, except by an issue a person works (worker
@@ -1410,8 +1405,7 @@ paths:
       summary: Save the correction of one warning whose preview was confirmed
       description: >-
         Saves the correction its preview showed, once the person in the window or an agent through its tool confirmed
-        it, as a move is saved: one commit in the planner's own clone, pushed
-        after the answer under the person's own Git login, or nothing at all. Under the writer lock, before anything
+        it, as a move is saved, under the person's own account. Under the writer lock, before anything
         is written, the correction is checked again on the board as it stands: each of the preview's targets must
         stand at the version `seen` holds for it (ItemChanged; BasisIncomplete for one `seen` lacks), the warning must
         still stand on the item, no other warning may hold the item
@@ -1521,10 +1515,7 @@ paths:
       description: >-
         Writes a new issue into the named repository of the project, saved as a move is saved; the story it is hung
         into, when one is named, is its one target, checked against the version `seen` holds for it, and `seen` is
-        otherwise not checked. The Git store writes
-        its file in the first state with the next free number of the repository's first issue prefix, rewrites the
-        repository's issue index and commits in the planner's own clone, pushed after the answer under the person's
-        own Git login. A number an index row still holds is never given again. On every store, a state the workflow
+        otherwise not checked. On every store, a state the workflow
         lacks is refused with StateNotAllowed (422) before anything is created, and is never repeated. For a GitHub
         store, the requested state and fields are written in the create's single save, with one revision, and the
         state is checked as a move is before anything is created: a closed state is refused with StateNotAllowed
@@ -1533,8 +1524,8 @@ paths:
         move's refusal, never PartlySaved; the item parameter is empty because no issue exists yet. A store without
         creation in a state keeps the create followed by a move, whose failure is PartlySaved. The JSON body is at
         most 1048576 bytes. A composed GitHub issue body over 65536 characters is refused by the store, never cut.
-        The new issue's topic labels, when named, are set as an edit sets them: the Git store sets none (NotOffered,
-        before anything is created), and on GitHub a label the issue read back does not carry is refused
+        The new issue's topic labels, when named, are set as an edit sets them: on GitHub a label the issue read back
+        does not carry is refused
         (LabelsNotKept, naming the repository and the new issue, which stands without it). A new open issue made
         above its story's priority, before review, raises the story in the same save to the highest priority of its
         open issues, and the answer names it in `raised`; a story that cannot be set refuses the create instead
@@ -3030,10 +3021,8 @@ components:
     SaveRefused:
       description: >-
         The store could not save: the store could not be read or written (WorkflowMissing, CredentialRefused,
-        NoForgeAccess, Unreadable; an account whose Git has no name and email to commit with is refused as
-        Unreadable, with words that say so). The Git store answers once its commits stand in its own clones and pushes afterwards, so a push
-        a repository refuses becomes a fault on the board, never this answer; the mock mode answers PartlySaved, naming
-        the repositories pushed and the one that failed, for a move of its fixed story over two repositories.
+        NoForgeAccess, Unreadable). The mock mode answers PartlySaved, naming the repositories saved and the one
+        that failed, for a move of its fixed story over two repositories.
         A move is written one issue after another, so it is not all or none when another changes one of its issues
         meanwhile at a place the move writes: it then answers PartlySaved, `issues` naming each issue that stands with
         its state (`id=state`, comma-joined) and `pushed` the repositories that hold them.
@@ -3480,8 +3469,7 @@ components:
         stories, sets no issue's fields, story's issues, issue's blockers or item's title and text, writes no comment,
         adds no issue made outside the project, saves no stage's result, reads no single item anew (every store
         but the GitHub store, and the mock mode) or offers no correction of the warning named,
-        a repository's Labels by a store that holds no repository's labels among them; the Git store sets no item's
-        labels, on an edit or a new issue; the mock mode previews and saves moves, saves workers, adds
+        a repository's Labels by a store that holds no repository's labels among them; the mock mode previews and saves moves, saves workers, adds
         stories and takes the edits by hand, labels among them, into its in-memory board, but adds no issues, adds no
         issue made outside the project and saves no priorities
         (NotOffered).
@@ -3602,20 +3590,20 @@ components:
       pattern: '^[a-z0-9][a-z0-9._-]{0,99}$'
     StoryId:
       description: >-
-        A story's identifier in one of two forms: the Git store's, ST and a number, or a tracker reference within the
+        A story's identifier in one of two forms: the mock mode's, ST and a number, or a tracker reference within the
         project, `<repository>#<number>`, the repository's name as Name takes it, without `..`, and the tracker's
         number of one to nine digits without a leading zero. A store answers only its own form.
       type: string
       pattern: '^(ST[0-9]{1,5}|(?![^#]*\.\.)[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8})$'
     TextFormat:
       description: >-
-        The format a store writes its texts in, an open name: MARKDOWN for the Git store, PLAIN, or a store's own. A
+        The format a store writes its texts in, an open name: MARKDOWN for the GitHub and local directory stores, PLAIN, or a store's own. A
         reader shows a format it does not know as plain text.
       type: string
       pattern: '^[A-Z][A-Z0-9_]{0,31}$'
     IssueId:
       description: >-
-        An issue's identifier in one of two forms: the Git store's, a prefix and a number, with a sub-issue's number
+        An issue's identifier in one of two forms: the mock mode's, a prefix and a number, with a sub-issue's number
         after a dot, or a tracker reference within the project, `<repository>#<number>`, the repository's name as
         Name takes it, without `..`, and the tracker's number of one to nine digits without a leading zero. A store
         answers only its own form.
@@ -3637,8 +3625,7 @@ components:
       description: >-
         The store's revision the answer was read at; opaque to the window, which compares it only for equality. At
         most 200 printable characters without spaces, however many repositories the project has, since the window
-        sends it back as the `Last-Event-ID` header; the Git store gives a SHA-256 as 64 lower-case hexadecimal
-        characters.
+        sends it back as the `Last-Event-ID` header.
       type: string
       pattern: '^[!-~]{1,200}$'
 
@@ -3647,8 +3634,8 @@ components:
         An item's own stored edit basis, opaque to the window, which compares it only for equality: two equal versions
         of one item mean its own stored state is unchanged. A value it takes from another item, such as a sub-issue's
         inherited worker or a story's state its issues give, is not part of it; neither is a comment or another
-        item's change. 40 or 64 lower-case hexadecimal characters: the Git store gives the id of an item's file in
-        Git where it has one, and otherwise, as every other store, a SHA-256 of the item's own stored state.
+        item's change. 40 or 64 lower-case hexadecimal characters: a store gives a SHA-256 of the item's own stored
+        state.
       type: string
       pattern: '^([0-9a-f]{40}|[0-9a-f]{64})$'
 
@@ -3699,8 +3686,7 @@ components:
       description: >-
         An item's labels on its tracker, in the store's order, each at most once: the topic labels and any label of
         the person's own, which the planner shows and keeps but never sets. A label the tracker holds whose name is
-        no LabelName is left out here and stays on the tracker, never written. Empty where the store holds none, as
-        the Git store.
+        no LabelName is left out here and stays on the tracker, never written. Empty where the store holds none.
       type: array
       maxItems: 100
       items:
@@ -4655,11 +4641,10 @@ components:
       properties:
         kind:
           type: string
-          enum: [github, git, local]
+          enum: [github, local]
           description: >-
             `local` when the planner keeps them in a directory of this computer, which the person may choose;
-            `github` when GitHub's tracker keeps them, as the mock mode answers too; `git` when the Git store keeps
-            them as Markdown files in the project's repository.
+            `github` when GitHub's tracker keeps them, as the mock mode answers too.
         items:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           allOf:
@@ -5006,7 +4991,7 @@ components:
     ListIssueRequest:
       description: >-
         An issue the board offers among its unlisted issues, by its tracker reference, with the versions seen; its
-        target is the unlisted issue, by its own version. No other member is taken. A fixed alias or an id of the Git store's form names no such issue and is
+        target is the unlisted issue, by its own version. No other member is taken. A fixed alias or an id of the mock mode's form names no such issue and is
         refused (EditNotAllowed, field issue) before the board is read.
       type: object
       additionalProperties: false
@@ -5503,9 +5488,8 @@ components:
             For an issue left to build, the minutes expected of it less those its work took so far, never below zero;
             what it took is its Minutes field as the store holds it. Expected is
             its estimate; without one, the median minutes of the finished issues of its size in its
-            repository; without those, that median over every repository; without those, the minutes the planning
-            repository's velocity seed, stats/seed.csv, gives its size. Null when it is not left to build or nothing
-            gives an expectation.
+            repository; without those, that median over every repository. Null when it is not left to build or
+            nothing gives an expectation.
         blockedBy:
           type: array
           description: The issues of the board blocking it.
@@ -5697,10 +5681,7 @@ components:
           description: >-
             Words saying what is wrong, for a tooltip, shown as plain text. They are fixed but for the places a
             store names: where a store sets nothing right itself, they name where the item is kept, so the person
-            sets it right by hand there. The Git store names each copy's file and repository for IdTwice, and the
-            story's for IssueOutsideProject; a file's path is relative to its repository and may hold a person's
-            words, so it is named without control, format, bidi or zero-width characters and capped at 200
-            characters with an ellipsis.
+            sets it right by hand there.
         holds:
           type: boolean
           description: >-
@@ -5711,8 +5692,7 @@ components:
           description: >-
             The one change the store offers to set the warning right, or null when it offers none: the store decides
             it when it reads the board, and offers none while another warning holds the item back or the work rules
-            have faults. The Git store offers a Move for an issue's StateOutsideWorkflow alone; the GitHub store
-            offers the same Move, and a Priority for a story's NoPriority and UnknownPriority with the priorities the
+            have faults. The GitHub store offers a Move for an issue's StateOutsideWorkflow, and a Priority for a story's NoPriority and UnknownPriority with the priorities the
             organization's issue field Priority holds; none when the owner has no such field or it could not be read.
           oneOf:
             - $ref: '#/components/schemas/Correction'

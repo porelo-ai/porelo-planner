@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Signs a call to the planner, checks its answer's proof and asks its proof of the token, as the window does, in the
-# forms the planner's REST description gives; sourced by planner-probe.sh and the story tests. The token reaches no
-# command line: it passes only through printf, a builtin, into a pipe.
+# forms the planner's REST description gives; sourced by the scripts that call a running planner from a shell. The
+# token reaches no command line: it passes only through printf, a builtin, into a pipe.
 #
 # ps_sign METHOD TARGET HOST TYPE BODY-FILE TOKEN   sets PS_HEADER, the Porelo-Signature value, and PS_NONCE (hex)
 # ps_answer_holds TOKEN NONCE STATUS BODY-FILE|- HEADER-VALUE

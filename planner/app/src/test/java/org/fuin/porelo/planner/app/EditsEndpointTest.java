@@ -1400,8 +1400,8 @@ class EditsEndpointTest {
     @Test
     void aStoryFromIssuesOnAMovedBoardIsAConflictAndOneTheStoreDoesNotMakeIsNotOffered()
             throws Exception {
-        // Harm: a story made over a board the caller never saw, or a store that makes none, such
-        // as the Git store, answered as a refused write the window would show as the person's.
+        // Harm: a story made over a board the caller never saw, or a store that makes none,
+        // answered as a refused write the window would show as the person's.
         send(
                         "POST",
                         "/stories",

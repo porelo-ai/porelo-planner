@@ -126,7 +126,7 @@ void main() {
     expect(find.byType(SelectableText), findsNothing, reason: 'rendered, not shown plain');
   });
 
-  // Harm: the Git store's Markdown shows its signs instead of what its author wrote.
+  // Harm: a store's Markdown shows its signs instead of what its author wrote.
   testWidgets('Markdown is rendered: headings, emphasis, lists and HTML as text', (tester) async {
     await _show(tester, '## Why\n\nIt **holds**.\n\n- one\n- two\n\n<b>raw</b>');
     final shown = _shown(tester);

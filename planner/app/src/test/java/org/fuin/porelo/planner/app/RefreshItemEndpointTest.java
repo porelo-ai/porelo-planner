@@ -34,7 +34,8 @@ class RefreshItemEndpointTest {
     private final List<String> read = new ArrayList<>();
 
     /**
-     * Whether the store reads single items, as the GitHub store does and the Git store does not.
+     * Whether the store reads single items, as the GitHub store does and a store that reads only
+     * whole boards does not.
      */
     private boolean offered = true;
 
@@ -189,7 +190,7 @@ class RefreshItemEndpointTest {
 
     @Test
     void aStoreThatReadsNoSingleItemAnswersNotOffered() throws Exception {
-        // Harm: a project kept in Git answered a read it never made as done.
+        // Harm: a store that reads only whole boards answered a read it never made as done.
         offered = false;
 
         refresh("porelo-lib#2")

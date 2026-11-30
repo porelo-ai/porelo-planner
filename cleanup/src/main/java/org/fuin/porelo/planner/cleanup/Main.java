@@ -10,7 +10,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import org.fuin.porelo.planner.store.git.stories.Project;
+import org.fuin.porelo.planner.store.git.Project;
 
 /**
  * The clean-up's two commands, each writing its answer to a file of its own only once the whole

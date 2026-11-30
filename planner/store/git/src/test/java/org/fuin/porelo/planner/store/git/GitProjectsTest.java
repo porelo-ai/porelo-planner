@@ -7,6 +7,9 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.util.Map;
+import org.fuin.porelo.planner.store.StoreException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -14,6 +17,55 @@ import org.junit.jupiter.api.io.TempDir;
 class GitProjectsTest {
 
     @TempDir Path dir;
+
+    /** Guards against silently opening an unconfigured project on a tracker it never named. */
+    @Test
+    void aProjectWithoutATrackerIsRefusedWithTheReason() throws Exception {
+        final ServedRepositories repositories = new ServedRepositories(dir);
+        repositories.repository(
+                "porelo-project",
+                Map.of(
+                        "project.yml",
+                        """
+                        project:
+                          name: alpha
+                          central: https://github.com/example/porelo-project.git
+                        repositories: {}
+                        """));
+        try (GitHttpsServer server = GitHttpsServer.start(repositories.served(), dir, null)) {
+            final Path config = dir.resolve("gitconfig");
+            Files.writeString(config, "[http]\n\tsslCAInfo = " + server.ca() + "\n");
+            final GitProjects projects =
+                    new GitProjects(
+                            Map.of(
+                                    "PATH", "/usr/bin:/bin",
+                                    "HOME", dir.toString(),
+                                    "XDG_CACHE_HOME", dir.resolve("cache").toString(),
+                                    "GIT_CONFIG_GLOBAL", config.toString(),
+                                    "GIT_CONFIG_NOSYSTEM", "1"),
+                            new GitProjects.Settings(
+                                    Duration.ofSeconds(5),
+                                    Duration.ofSeconds(20),
+                                    1 << 20,
+                                    1 << 16,
+                                    10),
+                            (project, source) -> {
+                                throw new AssertionError("an unconfigured tracker must not open");
+                            });
+
+            assertThatThrownBy(
+                            () ->
+                                    projects.open(
+                                            "alpha",
+                                            new CloneUrl(server.url("porelo-project.git")),
+                                            null))
+                    .as("a project must choose where its planning data lives")
+                    .isInstanceOf(StoreException.Unreadable.class)
+                    .hasMessageContaining("tracker")
+                    .hasMessageContaining("planner.yml")
+                    .hasMessageContaining("local");
+        }
+    }
 
     private Path project() throws Exception {
         final Path project = Files.createDirectories(dir.resolve("project"));

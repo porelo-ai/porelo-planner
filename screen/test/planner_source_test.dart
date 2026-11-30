@@ -3911,7 +3911,7 @@ void main() {
         {'kind': 'local', 'items': chosen},
         {'kind': 'local', 'items': chosen, 'default': '$standard/'},
         {'kind': 'forge'},
-        {'kind': 'git', 'items': '/home/person/planning'},
+        {'kind': 'git'},
       ]) {
         planner.routes['GET /projects/demo/workflow'] = () =>
             _Reply(200, {..._workflow(planner.workflowRevision), 'tracker': tracker});
@@ -3924,9 +3924,9 @@ void main() {
       expect((await source.planningWorkflow('demo')).tracker, const PlanningTracker.local(chosen, standard));
       planner.routes['GET /projects/demo/workflow'] = () => _Reply(200, {
         ..._workflow(planner.workflowRevision),
-        'tracker': {'kind': 'git'},
+        'tracker': {'kind': 'github'},
       });
-      expect((await source.planningWorkflow('demo')).tracker, const PlanningTracker.git());
+      expect((await source.planningWorkflow('demo')).tracker, const PlanningTracker.github());
 
       final streams = _Streams(planner, first: false);
       final watched = source.watchStories('demo').first;

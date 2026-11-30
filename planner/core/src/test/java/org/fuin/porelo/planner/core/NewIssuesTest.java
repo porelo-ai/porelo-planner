@@ -65,7 +65,7 @@ class NewIssuesTest {
 
     @Test
     void eachFieldOutOfBoundsIsRefusedNamingThatField() {
-        // A title with a line break would break the issue's heading and the head the index reads.
+        // A title with a line break would break the issue's heading in its store.
         assertThat(field("porelo-elsewhere", "T", "W", null)).isEqualTo("repository");
         assertThat(field(null, "T", "W", null)).isEqualTo("repository");
         assertThat(field("porelo-store", "A\nB", "W", null)).isEqualTo("title");

@@ -1,2 +1,2 @@
-title: Every store now reads a story whose head names a state outside the workflow, or whose only issues stand outside it, in the first state with a warning, as the GitHub board does.
+title: Every store now reads a story whose given state is outside the workflow, or whose only issues stand outside it, in the first state with a warning, as the GitHub board does.
 type: fixed

@@ -720,7 +720,7 @@ public interface PlanningStore {
     }
 
     /**
-     * Derives a story's state from its issues' states, as the store's stories index does.
+     * Derives a story's state from its issues' states, by the rule every store shares.
      *
      * @param issueStates the states of the story's issues
      * @return the story's state, or null when none follows

@@ -1,6 +1,6 @@
-# Git store
+# Project repository
 
-The planning store in Git: the planner's own clones of the project's repositories, read and written with the `git`
-command line and the person's own Git login. It implements the [store API](../api/README.md) and is the only part of
-the planner that knows Git. The work format in `stories` reaches no network; its index writers are internal to the
-store, while its commit rule serves the executable's `check-commits` command.
+This module clones the project's own repository with the person's Git login and reads `project.yml`,
+`planner.yml`, its workflow and work rules. It opens the selected [GitHub](../github/README.md) or
+[local directory](../local/README.md) store through the [store API](../api/README.md); a project without
+an explicit tracker is refused. The executable's `check-commits` uses its commit message rules.

@@ -114,7 +114,6 @@ class TrackerItemsEndpointTest {
                         (project, repository, branch) -> {
                             opened.add(project);
                             return switch (project) {
-                                case "git" -> fake(Tracker.GIT, null);
                                 case "github" -> fake(Tracker.GITHUB, null);
                                 case "slow" ->
                                         fake(
@@ -263,14 +262,12 @@ class TrackerItemsEndpointTest {
 
     @Test
     void aProjectNotKeptLocallyIsNotOfferedAndAnswersItsKind() throws Exception {
-        // Harm: a Git or GitHub project shows a directory, or one is kept that nothing reads.
-        for (final String project : List.of("git", "github")) {
-            given(mvc, project);
-            choose(project, body(own("own-" + project)))
-                    .andExpect(status().isNotImplemented())
-                    .andExpect(jsonPath("$.type").value("urn:porelo-planner:NotOffered"))
-                    .andExpect(jsonPath("$.parameters.project").value(project));
-        }
+        // Harm: a GitHub project shows a directory, or one is kept that nothing reads.
+        given(mvc, "github");
+        choose("github", body(own("own-github")))
+                .andExpect(status().isNotImplemented())
+                .andExpect(jsonPath("$.type").value("urn:porelo-planner:NotOffered"))
+                .andExpect(jsonPath("$.parameters.project").value("github"));
         choose("missing", body(temp))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:NoSuchProject"));
@@ -367,8 +364,8 @@ class TrackerItemsEndpointTest {
     @Test
     void theCallIsCheckedByNameThenProjectThenKindBeforeItsBody() throws Exception {
         // Harm: a window is told its path is wrong for a project that keeps no directory at all.
-        given(mvc, "git");
-        choose("git", "not json")
+        given(mvc, "github");
+        choose("github", "not json")
                 .andExpect(status().isNotImplemented())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:NotOffered"));
         choose("unknown", "not json")

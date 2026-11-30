@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.planner.store.git.stories.CommitRules;
+import org.fuin.porelo.planner.store.git.CommitRules;
 import org.fuin.porelo.wire.LimitFactors;
 
 /**
@@ -88,7 +88,7 @@ final class WorkCommands {
         final WorkCommands commands = new WorkCommands(out, err, limits);
         try {
             if (REMOVED.contains(args.getFirst())) {
-                err.println(args.getFirst() + " is no longer part of the planner");
+                err.println("unknown command: " + args.getFirst());
                 return UNANSWERED;
             }
             final List<String> rest = args.subList(1, args.size());

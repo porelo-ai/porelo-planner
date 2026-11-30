@@ -192,7 +192,7 @@ class BoardReadsTest {
     }
 
     /**
-     * The stories index's rule over this board's workflow: the earliest open state, else Finished.
+     * The stores' story rule over this board's workflow: the earliest open state, else Finished.
      */
     private static @Nullable String storyState(final List<String> issueStates) {
         final List<String> order = board().workflow().states();

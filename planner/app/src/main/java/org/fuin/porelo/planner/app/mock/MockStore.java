@@ -268,8 +268,8 @@ public final class MockStore implements PlanningStore {
         file.roles().forEach((name, role) -> roles.put(name, role(name, role)));
         final Map<String, WorkRule> rules = new LinkedHashMap<>();
         file.work().forEach((state, rule) -> rules.put(state, rule(state, rule, roles)));
-        // Corrections are offered as the Git store offers them: for an issue's state alone.
-        final Work work = new Work(rules, file.faults(), Map.of(), roles);
+        // Corrections are offered for an issue's state alone, which every store offers.
+        final Work work = new Work(rules, file.faults(), roles);
         final org.fuin.porelo.planner.store.Correction move =
                 org.fuin.porelo.planner.store.Correction.ofState(file.workflow(), work);
         return new Board(
@@ -900,7 +900,7 @@ public final class MockStore implements PlanningStore {
                 board.faults());
     }
 
-    /** Answers Markdown: as the Git store it stands in for. */
+    /** Answers Markdown, as the stores it stands in for do. */
     @Override
     public TextFormat textFormat() {
         return TextFormat.MARKDOWN;
@@ -1112,7 +1112,7 @@ public final class MockStore implements PlanningStore {
         reasons.clear();
     }
 
-    /** The repositories a save writes, in the order the Git store pushes them: the own one last. */
+    /** The repositories a save writes, in a fixed order: the own one last. */
     private static List<String> pushOrder(final Board board, final Writes writes) {
         final Set<String> written = new LinkedHashSet<>();
         writes.issues().keySet().forEach(id -> written.add(repository(board, id)));

@@ -16,7 +16,10 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-/** A project given by its own repository's URL and read from Git, as the planner wires it. */
+/**
+ * A project given by its own repository's URL, its tracker read from Git and its items from the
+ * local directory store, as the planner wires it.
+ */
 class RealProjectReadTest {
 
     @TempDir Path dir;
@@ -31,7 +34,7 @@ class RealProjectReadTest {
     }
 
     @Test
-    void aProjectGivenByItsOwnRepositoryIsReadFromGitAndServed() throws Exception {
+    void aProjectGivenByItsOwnRepositoryIsReadAndServed() throws Exception {
         // The window's only way in: a PUT that reads nothing would leave every read a 404.
         try (FixtureProject project = FixtureProject.serve(dir)) {
             final Projects projects =
@@ -58,10 +61,10 @@ class RealProjectReadTest {
                     .andExpect(jsonPath("$.faults.length()").value(0));
             mvc.perform(get("/projects/alpha/stories"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.stories[0].id").value("ST7"))
+                    .andExpect(jsonPath("$.stories[0].id").value(FixtureProject.STORY))
                     .andExpect(jsonPath("$.stories[0].state").value("Implementing"))
                     .andExpect(jsonPath("$.stories[0].closedAt").isEmpty());
-            mvc.perform(get("/projects/alpha/issues/XY07"))
+            mvc.perform(get("/projects/alpha/issues/{issue}", FixtureProject.ISSUE))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.issue.whatMustBeTrue").value("It is served."));
         }

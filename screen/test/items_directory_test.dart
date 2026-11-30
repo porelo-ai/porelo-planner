@@ -105,16 +105,14 @@ Future<void> _show(WidgetTester tester, PlanningBoard board, {PlanningChooseDire
 
 void main() {
   // Harm: the person cannot see where the planner keeps a local project's planning, or is offered a choice that
-  // means nothing for a project GitHub or the Git store keeps.
-  testWidgets('a local project shows its directory and a choice; one GitHub or the Git store keeps shows neither', (
-    tester,
-  ) async {
+  // means nothing for a project GitHub keeps.
+  testWidgets('a local project shows its directory and a choice; one GitHub keeps shows neither', (tester) async {
     final (_, local) = _shown(_local(_kept));
     await _show(tester, local);
     expect(find.text('Planning kept in $_kept'), findsOne);
     expect(find.byKey(_choose), findsOne);
 
-    for (final kind in ['github', 'git']) {
+    for (final kind in ['github']) {
       final (_, other) = _shown({'kind': kind});
       await _show(tester, other);
       expect(find.byKey(const Key('items-directory')), findsNothing, reason: 'no directory for $kind');

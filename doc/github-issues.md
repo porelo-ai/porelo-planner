@@ -2,8 +2,8 @@
 
 For what a person does with it, see [Keeping a project in GitHub Issues](github-project.md).
 
-A project whose `planner.yml` names GitHub Issues as its tracker keeps its stories and issues in a GitHub project
-instead of Markdown files. This page says where each part of a story and an issue stands there. The workflow and the
+A project whose `planner.yml` names GitHub Issues as its tracker keeps its stories and issues in a GitHub project.
+This page says where each part of a story and an issue stands there. The workflow and the
 [work rules](task-roles.md) stay files in the project's own repository; for a file it does not keep, the planner takes
 the workflow or the work rules it carries.
 
@@ -32,7 +32,7 @@ The planner uses 9 fields of its own on the project, which a person adds to it. 
 
 ### Contents
 
-- **Sections:** The body holds what is true now, in the sections the Markdown issues have: the line of what the issue
+- **Sections:** The body holds what is true now, in these sections: the line of what the issue
   covers first, then *Why this size*, *What must be true*, *Plan*, *Acceptance*, *Open questions*, *To be checked* and
   *Findings*.
 - **What must be true:** *What must be true* of one paragraph stands as the paragraph its lead `**What must be true.**`
@@ -94,8 +94,6 @@ shows each `Status` change with its time, its actor and the states before and af
   nothing in it mentions a person, references an issue or shows a link, an image or HTML.
 - **Repeated moves:** The marker is read before the write, so the same move sent again after a comment that failed
   writes only what is missing and never one twice, while a new sentence after a reopen is written again.
-- **Git store:** The Git store keeps no reason, and a preview or save that carries one there is refused before anything
-  is written.
 
 ### Totals and recovery
 
@@ -120,8 +118,7 @@ shows each `Status` change with its time, its actor and the states before and af
   is kept and the stage's figure for that field is not added; such a field, one the board reads as none too, does not
   refuse the save.
 - **Comment figures:** A stage comment that carries its own figures is read with those figures ignored.
-- **Measured kinds:** Only an agent's stages of the measured kinds are added, as the Markdown store's stage records
-  count them; a pause and a person's move are shown, not summed.
+- **Measured kinds:** Only an agent's stages of the measured kinds are added; a pause and a person's move are shown, not summed.
 
 ## States and ids
 
@@ -138,7 +135,7 @@ shows each `Status` change with its time, its actor and the states before and af
     issues it blocks may start.
 - **Story state:** A story whose `Status` is empty follows its issues in states of the workflow; a set `Status` is
   given. When its issues all stand outside the workflow, or those inside it are all closed while another stands outside
-  it, it takes no state, warned `NoState`, as the Git store reads it.
+  it, it takes no state, warned `NoState`.
 - **Priority:** An issue's priority is read from the organization's issue field `Priority`: Urgent is Highest, and High,
   Medium and Low keep their words. An empty one is none, and any other option is none too, warned `UnknownPriority`, and
   sorted as Medium. A story without a `Priority` is shown as Medium and warned `NoPriority`, one with another option as
@@ -167,7 +164,7 @@ shows each `Status` change with its time, its actor and the states before and af
   first state in no story, a story ranked below its open issues, a story with no issue and no given state, and a given
   state its issues do not fit. A breach leaves nothing out and holds no move back.
 - **Tracker reference:** An item is known by its tracker reference alone, its repository and GitHub's number, and no
-  field holds another id. An old id, of an item carried over from Markdown, is matched to nothing: old commits, velocity
+  field holds another id. An old id, of an item carried over from the former Markdown files, is matched to nothing: old commits, velocity
   rows and task records stay under it.
 - **Issue types:** An item of the issue type `Story` is a story; every other item of the project is an issue, and the
   label `story` is neither read nor written. Issue types exist only on an organization's repositories, so a project of a
@@ -350,7 +347,6 @@ Every other item a person edited into something the board cannot hold is shown, 
   add then writes over; that moment is the one left.
 - **No longer offered:** An issue GitHub no longer gives is refused as no longer offered, and the board is read whole,
   so the offer drops it at once.
-- **Git store:** The Git store adds none and answers the add as not offered.
 
 ### Issue type changes
 
@@ -422,7 +418,6 @@ type is set, changed or cleared, so the next look sees a story made or unmade by
   and the whole `text` and the `fault` are given instead.
 - **Untouched parts:** *Also needs*, the headings of the person's own that no edit names, the fields and the stage
   comments are never written by it.
-- **Git store:** The Git store writes no text, so it answers NotOffered.
 - **What must be true:** *What must be true* is written as its lead when its text is one paragraph and as its section
   above every other section otherwise, the other form taken out.
 - **Body validation:** The new body is built from the body the board read, part by part, and written only when the body

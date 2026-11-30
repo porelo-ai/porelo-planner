@@ -4,13 +4,13 @@ What holds and why: one row per decision, and its full text below.
 
 | Covers | What holds |
 |---|---|
-| Store | [Git is a plain store](#git-is-a-plain-store) |
+| Store | [A store takes a change at once](#a-store-takes-a-change-at-once) |
 | Build | [One native executable of four parts](#one-native-executable-of-four-parts) |
 | License | [Everything the executable links is under the LGPL or more permissive](#everything-the-executable-links-is-under-the-lgpl-or-more-permissive) |
 | Work | [A story's work is recorded on the computer it runs on](#a-storys-work-is-recorded-on-the-computer-it-runs-on) |
 | Work | [The window tells the planner of its tasks](#the-window-tells-the-planner-of-its-tasks) |
 | Access | [One planner per person](#one-planner-per-person) |
-| Store | [The planner keeps its own clones](#the-planner-keeps-its-own-clones) |
+| Store | [The planner keeps its own clone](#the-planner-keeps-its-own-clone) |
 | Store | [The store owns the checks and records of its stories and issues](#the-store-owns-the-checks-and-records-of-its-stories-and-issues) |
 | Access | [The window never sends the planner's token](#the-window-never-sends-the-planners-token) |
 | Access | [A lent login is Porelo's alone](#a-lent-login-is-porelos-alone) |
@@ -19,14 +19,14 @@ What holds and why: one row per decision, and its full text below.
 | Work | [A story is the sum of its issues](#a-story-is-the-sum-of-its-issues) |
 | Build | [Windows ships beside Linux, never holding it back](#windows-ships-beside-linux-never-holding-it-back) |
 | Work | [A move is saved at once, warned where it can do harm](#a-move-is-saved-at-once-warned-where-it-can-do-harm) |
-| Store | [A save answers once its commits stand locally](#a-save-answers-once-its-commits-stand-locally) |
 | Screen | [A store's text is shown in its own format, never reaching out](#a-stores-text-is-shown-in-its-own-format-never-reaching-out) |
 
-## Git is a plain store
+## A store takes a change at once
 
-A state change is committed and pushed straight to the planning repository with the person's own Git login, with no
-gate and no review, as a database would take it. The store sits behind an interface, so the rest of the planner knows
-no Git.
+A state change is written straight to the store the project's `planner.yml` names - GitHub's tracker with the
+person's own login, or a directory on the person's computer - with no gate and no review, as a database would take
+it. The store sits behind an interface, so the rest of the planner knows no tracker, and a project whose
+`planner.yml` names no tracker is refused, since no repository keeps its stories and issues.
 
 The planner never asks for a login. Git runs without a terminal prompt or a password dialog; a missing or expired
 login is refused at once and shown in the window, since a background process that waits on a prompt nobody sees
@@ -35,9 +35,10 @@ hangs the board.
 ## One native executable of four parts
 
 The planner is one GraalVM native executable. `core` holds the planning rules without Spring, `store/api` the store's
-interface, `store/git` its Git implementation and `app` the Spring Boot application; the first three are libraries
-compiled into the last. So the rules are proven by fast unit tests, and everything the executable holds must work
-without reflection the native image does not know of.
+interface, `store/git` the reading of the project's own repository, with the stores of GitHub and of a local directory
+beside it, and `app` the Spring Boot application; the first three are libraries compiled into the last. So the rules
+are proven by fast unit tests, and everything the executable holds must work without reflection the native image
+does not know of.
 
 ## Everything the executable links is under the LGPL or more permissive
 
@@ -48,9 +49,9 @@ more permissive license.
 ## A story's work is recorded on the computer it runs on
 
 Which tasks belong to a story, the reading rounds used and allowed, the findings and every reader's answer are kept
-in a file of the planner's own on the computer the tasks run on, not in the Git store. Only the states go into the
+in a file of the planner's own on the computer the tasks run on, not in the store. Only the states go into the
 store. A lost record leaves every issue in its right state, without its counts and findings; findings never become
-public text in a repository, and the store's history holds no commit per task end.
+public text in a repository or a tracker.
 
 A run ends with its story: a run whose story is gone from the store is dropped, and a story saved anew under an old
 ID starts without it. Accepted risk: a story written outside the planner under a reused ID, while the planner never
@@ -70,18 +71,18 @@ clones and token; several people on one host each start their own. A planner sha
 have to keep each user's Git login or write under an account of its own, which no longer shows who moved a story, so
 it stays an idea until that is decided.
 
-## The planner keeps its own clones
+## The planner keeps its own clone
 
-The planner reads and writes a project through clones of its own, not through the read-only checkout a task gets.
-That checkout is assembled only when a task starts, on the machine the task runs on; the planner must commit and push
-a move or a new idea with the person's own Git login, a board read through the window would need a running window and
-a reachable machine, and on Windows or a Mac there is no such machine at all. Only a discussion task reads the
+The planner reads a project's own repository - `project.yml`, `planner.yml`, the workflow and the work rules - through
+a clone of its own, not through the read-only checkout a task gets. That checkout is assembled only when a task
+starts, on the machine the task runs on; a project read through the window would need a running window and a
+reachable machine, and on Windows or a Mac there is no such machine at all. Only a discussion task reads the
 project's repositories as one tree, since an agent needs one.
 
 ## The store owns the checks and records of its stories and issues
 
-The checks of issue and story heads, of the issue indexes and of the links between issue pages belong to the store
-that keeps them; a store kept in an outside tool checks as that tool does. Recording an issue's stages belongs to the
+The checks of stories and issues belong to the store that keeps them; a store kept in an outside tool checks as that
+tool does. Recording an issue's stages belongs to the
 store too. The velocity does not: `core` computes it from Porelo's own record of each task over the issues the store
 answers, so every store has it alike. Every repository's issues are checked against the project's one workflow, and
 which issue prefixes a repository owns stays in `project.yml`, since the prefixes mark the project and not only its
@@ -125,10 +126,7 @@ until it is stopped.
 ## A reported idea is saved once per task and report number, not per read
 
 The planner takes a discussion's idea from the reports its task makes, and saves one story per task name and report
-number, so a read made again or after a restart makes nothing twice. Accepted risk: an issue already pushed in another repository when the own
-repository's save is dropped stays there as an ordinary issue in the workflow's first state, with no story naming it. It costs a person one
-issue to reject, and stays because taking a pushed commit back is a force push; a store that saves all repositories
-at once would change the answer.
+number, so a read made again or after a restart makes nothing twice.
 
 ## A story is the sum of its issues
 
@@ -158,18 +156,10 @@ save reaches the store with no gate and no review, each kind of move first warns
 tasks to stop, issues of other repositories moving along, states skipped, a story's issues not fitting its target -
 and goes on only once the person confirms. A move into Finished or Rejected is not asked about as such, since it can
 be moved back. A story moved to Finished takes its issues that stand where the work rules' last work leads, and only
-those, judged on the states the whole batch leaves, to Finished with it, each settled as its own move would be; since
-their files are deleted, the warning lists every issue it takes. After a story move that takes issues, the board shows
+those, judged on the states the whole batch leaves, to Finished with it, each settled as its own move would be; the
+warning lists every issue it takes. After a story move that takes issues, the board shows
 them at once and the story where the planner wrote it once the board is read again right after the save. A move back
 keeps the story's run as its history, so a new start counts on from it.
-
-## A save answers once its commits stand locally
-
-A save answers once its commits stand in the planner's own clones, held by a ref of the planner's own so a restart
-loses none; the pushes follow in the background, the other repositories before the project's own. A push rejected
-because the remote moved is replayed on the fetched head; one that conflicts drops the save and the board names what
-was dropped. A save of several repositories is not dropped all or none: what another repository took is on its
-remote and stays, since unmaking a pushed commit would be a second write over the remote.
 
 ## A store's text is shown in its own format, never reaching out
 

@@ -49,7 +49,7 @@ class PlannerCommandLineTest {
         assertThat(answer.out()).as("no command or server output").isEmpty();
         assertThat(answer.err())
                 .as("the removed command is named in the refusal")
-                .contains(command, "no longer part of the planner");
+                .contains(command, "unknown command");
     }
 
     @Test

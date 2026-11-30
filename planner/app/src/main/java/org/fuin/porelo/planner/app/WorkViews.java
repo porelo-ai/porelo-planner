@@ -46,7 +46,6 @@ final class WorkViews {
         return new Tracker(
                 switch (tracker.kind()) {
                     case GITHUB -> Tracker.KindEnum.GITHUB;
-                    case GIT -> Tracker.KindEnum.GIT;
                     case LOCAL -> Tracker.KindEnum.LOCAL;
                 },
                 tracker.items(),

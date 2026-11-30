@@ -104,7 +104,7 @@ public final class PoreloTaskRecords implements TaskRecords {
     /** The most issue and phase pairs Porelo records for one task's work. */
     static final int MOST_PAIRS = 16;
 
-    /** An issue of the Git store, or a tracker's issue with its owner, as Start is handed it. */
+    /** An issue by its old id, or a tracker's issue with its owner, as Start is handed it. */
     private static final Pattern ISSUE =
             Pattern.compile(
                     "[A-Z]{1,4}[0-9]{1,6}|(?![^#]*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,99}"

@@ -23,7 +23,7 @@
             <groupId>org.jspecify</groupId>
             <artifactId>jspecify</artifactId>
         </dependency>
-        <!-- project.yml is read as the stories index reads it, by one copy of that rule. -->
+        <!-- project.yml is read as the planner reads it, by one copy of that rule. -->
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-planner-store-git</artifactId>

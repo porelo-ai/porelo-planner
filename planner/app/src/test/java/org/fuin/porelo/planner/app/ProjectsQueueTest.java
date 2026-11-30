@@ -336,17 +336,17 @@ class ProjectsQueueTest {
     }
 
     @Test
-    void aGitOrMemoryProjectKeepsTheDirectQueueAndNoOutbox() {
-        // Harm: a Git store's move split into a commit per item, or the mock mode writing a file.
-        tracker = Tracker.GIT;
-        final Projects git = projects(durable());
-        git.put("alpha", A, null);
+    void aLocalOrMemoryProjectKeepsTheDirectQueueAndNoOutbox() {
+        // Harm: a local store's move split across queued writes, or the mock mode writing a file.
+        tracker = Tracker.LOCAL_REFUSED;
+        final Projects local = projects(durable());
+        local.put("alpha", A, null);
         tracker = Tracker.GITHUB;
         final Projects memory = projects(new WorkRecord(Map.of(), true));
         memory.put("alpha", A, null);
 
         assertThat(made).isEmpty();
-        assertThat(git.queue("alpha", git.store("alpha"))).isInstanceOf(DirectQueue.class);
+        assertThat(local.queue("alpha", local.store("alpha"))).isInstanceOf(DirectQueue.class);
         assertThat(memory.queue("alpha", memory.store("alpha"))).isInstanceOf(DirectQueue.class);
     }
 

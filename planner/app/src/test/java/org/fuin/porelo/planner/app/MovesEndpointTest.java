@@ -262,8 +262,7 @@ class MovesEndpointTest {
         // The window must learn why a move stayed unsaved, and which issue holds it.
         failure =
                 new StoreException.NotSavable(
-                        "AB01",
-                        "stats/AB01.jsonl cannot take the move: invalid JSON in a stage record");
+                        "AB01", "AB01 cannot take the move: its stage record is not valid JSON");
         moves("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Review\"}]}")
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:MoveNotAllowed"))
@@ -273,8 +272,8 @@ class MovesEndpointTest {
                 .andExpect(
                         jsonPath("$.parameters.reason")
                                 .value(
-                                        "stats/AB01.jsonl cannot take the move: invalid JSON in"
-                                                + " a stage record"));
+                                        "AB01 cannot take the move: its stage record is not"
+                                                + " valid JSON"));
     }
 
     @Test

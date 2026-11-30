@@ -17,17 +17,12 @@ public record Tracker(Kind kind, @Nullable String items, @Nullable String defaul
     public enum Kind {
         /** GitHub's tracker. */
         GITHUB,
-        /** The Git store, as Markdown files in the project's repository. */
-        GIT,
         /** A directory of this computer, which the person may choose. */
         LOCAL
     }
 
     /** GitHub's tracker. */
     public static final Tracker GITHUB = new Tracker(Kind.GITHUB, null, null);
-
-    /** The Git store. */
-    public static final Tracker GIT = new Tracker(Kind.GIT, null, null);
 
     /** A local store whose directories are refused: no directory is told. */
     public static final Tracker LOCAL_REFUSED = new Tracker(Kind.LOCAL, null, null);

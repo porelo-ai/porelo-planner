@@ -45,7 +45,9 @@ class BoardFaultsTest {
 
         assertThat(
                         BoardController.workflowOf(
-                                        board, false, org.fuin.porelo.planner.store.Tracker.GIT)
+                                        board,
+                                        false,
+                                        org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED)
                                 .faults())
                 .as("the board's faults and the work rules' faults")
                 .containsExactly(
@@ -298,7 +300,7 @@ class BoardFaultsTest {
                 board,
                 new WorkRun.Snapshot(0, Map.of()),
                 false,
-                org.fuin.porelo.planner.store.Tracker.GIT,
+                org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
                 List.of());
     }
 

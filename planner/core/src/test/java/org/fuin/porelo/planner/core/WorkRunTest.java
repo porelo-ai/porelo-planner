@@ -7231,7 +7231,7 @@ class WorkRunTest {
                 .extracting(Roles::duty)
                 .containsExactly("MAIN", "READER", "BUILDER");
         assertThat(orders)
-                .as("each order leaves the issues' moves and stats/ to the planner")
+                .as("each order leaves the issues' moves to the planner")
                 .allSatisfy(
                         o ->
                                 assertThat(o.prompt())

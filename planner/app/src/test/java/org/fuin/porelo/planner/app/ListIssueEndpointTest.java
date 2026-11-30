@@ -165,7 +165,8 @@ class ListIssueEndpointTest {
 
     @Test
     void aStoreThatAddsNoneIsNotOfferedForAnIssueTheBoardDoesNotHold() throws Exception {
-        // Harm: the Git store answered every add as no longer offered, so the window read the
+        // Harm: a store that adds none answered every add as no longer offered, so the window read
+        // the
         // board again and again instead of hiding an add the store cannot serve.
         lists = false;
         current = board("r1", false);
@@ -178,7 +179,7 @@ class ListIssueEndpointTest {
 
     @Test
     void aBodyThatIsNoAddIsRefusedBeforeTheBoardIsRead() throws Exception {
-        // Harm: a fixed alias, an id of the Git store's form or a member nobody named was taken as
+        // Harm: a fixed alias, an old id's form or a member nobody named was taken as
         // an issue to add, and a refusal repeated what was sent.
         for (final String body :
                 List.of(

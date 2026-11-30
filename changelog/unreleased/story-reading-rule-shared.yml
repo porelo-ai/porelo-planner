@@ -1,2 +1,2 @@
-title: A story whose issue list is in doubt is now told with a warning on the GitHub board even when its own state is the first state, as on the Git board.
+title: A story whose issue list is in doubt is now told with a warning on the GitHub board even when its own state is the first state.
 type: fixed

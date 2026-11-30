@@ -1334,8 +1334,8 @@ class IssueMappingTest {
 
     @Test
     void aStoryWhoseListIsInDoubtIsToldEvenWhenItsStatusIsTheFirstState() {
-        // Harm: a story with an issue outside the project reads without a warning here and with
-        // one on the Git store, when its stated state is the first.
+        // Harm: a story with an issue outside the project reads without a warning here, when its
+        // stated state is the first.
         final Item story =
                 new Item("example-project", 1)
                         .story()

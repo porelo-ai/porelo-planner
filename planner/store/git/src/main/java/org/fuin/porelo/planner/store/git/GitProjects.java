@@ -9,11 +9,8 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.time.Clock;
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Executor;
 import java.util.stream.Stream;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
@@ -39,28 +36,18 @@ public final class GitProjects {
      * @param callLimit how long one Git call may run
      * @param outputBytes how much one Git call may print
      * @param fileBytes the largest file read
-     * @param filesPerRepository the most files read of one repository
      * @param mostRepositories the most repositories a project may have
-     * @param interval how old the board may be before a request starts a check
-     * @param parallel how many remotes are asked at once
      */
     public record Settings(
             Duration connectTimeout,
             Duration callLimit,
             int outputBytes,
             int fileBytes,
-            int filesPerRepository,
-            int mostRepositories,
-            Duration interval,
-            int parallel) {}
+            int mostRepositories) {}
 
     private final Map<String, String> environment;
 
     private final Settings settings;
-
-    private final Clock clock;
-
-    private final Executor background;
 
     private final TrackedStores tracked;
 
@@ -71,17 +58,13 @@ public final class GitProjects {
      *
      * @param environment the planner's own environment, which holds the person's Git login
      * @param settings the bounds of each store
-     * @param clock tells when a board was checked
-     * @param background runs the checks requests start
      * @param tracked opens a project whose {@code planner.yml} names a tracker
      */
     public GitProjects(
             final Map<String, String> environment,
             final Settings settings,
-            final Clock clock,
-            final Executor background,
             final TrackedStores tracked) {
-        this(environment, settings, clock, background, tracked, LimitFactors.DEFAULT);
+        this(environment, settings, tracked, LimitFactors.DEFAULT);
     }
 
     /**
@@ -90,8 +73,6 @@ public final class GitProjects {
      *
      * @param environment the planner's own environment, which holds the person's Git login
      * @param settings the bounds of each store
-     * @param clock tells when a board was checked
-     * @param background runs the checks requests start
      * @param tracked opens a project whose {@code planner.yml} names a tracker
      * @param limits the factors the stores' waits and tries, Porelo's helper and the platform's
      *     calls follow
@@ -99,14 +80,10 @@ public final class GitProjects {
     public GitProjects(
             final Map<String, String> environment,
             final Settings settings,
-            final Clock clock,
-            final Executor background,
             final TrackedStores tracked,
             final LimitFactors limits) {
         this.environment = Map.copyOf(environment);
         this.settings = settings;
-        this.clock = clock;
-        this.background = background;
         this.tracked = tracked;
         this.limits = limits;
     }
@@ -164,24 +141,10 @@ public final class GitProjects {
                             settings.mostRepositories(),
                             trackedProject));
         }
-        final List<Repository> repositories = opened.repositories();
-        return new GitStore(
-                repositories,
-                remote,
-                new StoreReader(remote, settings.filesPerRepository()),
-                lock,
-                clock,
-                settings.interval(),
-                settings.parallel(),
-                background,
-                new LocalSaves(
-                        repositories,
-                        remote,
-                        new GitLocalRefs(
-                                directory, environment, settings.connectTimeout(), runner, login),
-                        background,
-                        limits),
-                limits);
+        throw new StoreException.Unreadable(
+                ProjectFile.checkedName(own),
+                "planner.yml must name a tracker; available trackers are github and local"
+                        + " (tracker: {kind: local} for a local directory)");
     }
 
     /**

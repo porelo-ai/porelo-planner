@@ -1,4 +1,4 @@
-/** The planning store in Git. */
+/** Project repository configuration and commit message rules. */
 @NullMarked
 package org.fuin.porelo.planner.store.git;
 

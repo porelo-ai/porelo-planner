@@ -1,6 +1,6 @@
 # Keeping a project in GitHub Issues
 
-The planner can keep a project's stories and issues in a GitHub project instead of Markdown files.
+The planner can keep a project's stories and issues in a GitHub project.
 
 ## You want the planner to use your GitHub project
 

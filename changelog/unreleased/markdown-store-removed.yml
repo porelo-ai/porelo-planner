@@ -1,0 +1,2 @@
+title: The planner no longer reads or writes stories and issues as Markdown files in the project's repositories, and refuses a project whose planner.yml names no tracker or one of another kind, such as git, naming github and local as the trackers it takes.
+type: removed

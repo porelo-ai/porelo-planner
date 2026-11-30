@@ -11,9 +11,6 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.TrackedStores;
 import org.fuin.porelo.planner.store.files.ProjectLock;
-import org.fuin.porelo.planner.store.git.stories.PlannerFile;
-import org.fuin.porelo.planner.store.git.stories.Project;
-import org.fuin.porelo.planner.store.git.stories.StageRecords;
 import org.jspecify.annotations.Nullable;
 
 /** Reads which repositories a project has from {@code project.yml} in its own repository. */
@@ -60,12 +57,10 @@ public final class ProjectFile {
 
     /**
      * Fetches the project's own repository and reads its {@code project.yml}, and at the same
-     * commit the planner's own {@code planner.yml} and the velocity seed {@code stats/seed.csv}:
-     * without {@code planner.yml} no tracker keeps the project, without a seed the measured medians
-     * stand alone. For a project a tracker keeps, also its workflow and work rules, after checking
-     * that every repository and the tracker's project stand on the own repository's host under its
-     * owner. A {@code planner.yml} or a seed that cannot be read refuses the project, naming what
-     * is wrong.
+     * commit the planner's own {@code planner.yml}. Without a tracker the opener refuses the
+     * project. For a project a tracker keeps, also its workflow and work rules, after checking that
+     * every repository and the tracker's project stand on the own repository's host under its
+     * owner. A {@code planner.yml} that cannot be read refuses the project, naming what is wrong.
      *
      * @param remote reaches the repositories
      * @param own the own repository's clone URL, as the window names it
@@ -91,7 +86,7 @@ public final class ProjectFile {
                                             new StoreException.Unreadable(
                                                     name, FILE + " is missing"));
         } catch (final GitFailure | IllegalArgumentException e) {
-            throw GitStore.refusal(name, e);
+            throw refusal(name, e);
         }
         final Project project;
         final Map<String, String> folders;
@@ -130,13 +125,11 @@ public final class ProjectFile {
         // The planner's own settings stand in its own file, read at the same commit; a tracker
         // project.yml may still name is Porelo's to refuse, not the planner's to read.
         final PlannerFile.Tracker tracker;
-        final Map<String, Double> seed;
         try {
             final java.util.Optional<String> planner = remote.read(name, commit, PlannerFile.FILE);
             tracker = planner.isEmpty() ? null : PlannerFile.tracker(planner.get()).orElse(null);
-            seed = seed(remote, name, commit);
         } catch (final GitFailure e) {
-            throw GitStore.refusal(name, e);
+            throw refusal(name, e);
         } catch (final IllegalArgumentException e) {
             throw new StoreException.Unreadable(name, GitRunner.scrubbed(e.getMessage()));
         }
@@ -156,24 +149,7 @@ public final class ProjectFile {
                                 name,
                                 java.util.Objects.requireNonNull(project.centrals().get(name)),
                                 folder(folders, name)),
-                        tracker,
-                        seed));
-    }
-
-    /**
-     * Reads the velocity seed of the own repository at the commit, {@code stats/seed.csv}.
-     *
-     * @param remote reaches the repositories
-     * @param name the own repository's name
-     * @param commit the commit the project's files are read at
-     * @return the seed's minutes by size, empty when the repository keeps no seed
-     * @throws IllegalArgumentException naming the line of a seed that cannot be read
-     * @throws GitFailure when the file cannot be read from the commit
-     */
-    static Map<String, Double> seed(final Remote remote, final String name, final String commit) {
-        return remote.read(name, commit, StageRecords.SEED)
-                .map(StageRecords::seed)
-                .orElse(Map.of());
+                        tracker));
     }
 
     /**
@@ -192,8 +168,7 @@ public final class ProjectFile {
             final String commit,
             final List<Repository> repositories,
             final Repository central,
-            final PlannerFile.Tracker tracker,
-            final Map<String, Double> seed) {
+            final PlannerFile.Tracker tracker) {
         URI home = null;
         if (!PlannerFile.Tracker.LOCAL.equals(tracker.kind())) {
             // A local tracker asks no forge, so its repositories may stand anywhere.
@@ -223,11 +198,11 @@ public final class ProjectFile {
                         name, FILE + ": the tracker's project belongs to another owner");
             }
         }
-        final org.fuin.porelo.planner.store.git.stories.Workflow workflow;
+        final Workflow workflow;
         final String work;
         try {
             workflow =
-                    org.fuin.porelo.planner.store.git.stories.Workflow.read(
+                    Workflow.read(
                             remote.read(name, commit, "stories/workflow.yml")
                                     .orElse(TRACKED_WORKFLOW));
             work =
@@ -237,7 +212,7 @@ public final class ProjectFile {
                                     WorkReader.FILE)
                             .orElse(TRACKED_WORK);
         } catch (final GitFailure | IllegalArgumentException e) {
-            throw GitStore.refusal(name, e);
+            throw refusal(name, e);
         }
         return new TrackedProject(
                 home == null ? null : URI.create("https://" + home.getHost()),
@@ -251,7 +226,7 @@ public final class ProjectFile {
                                                 repository.name(), repository.folder()))
                         .toList(),
                 workflow.board(),
-                WorkReader.read(work).withSeed(seed),
+                WorkReader.read(work),
                 commit,
                 new TrackedProject.StoryStates() {
                     @Override
@@ -513,7 +488,7 @@ public final class ProjectFile {
                     // The work rules count from the default branch, which may move alone.
                     rules = branch == null ? null : remote.head(name, own, null);
                 } catch (final GitFailure | IllegalArgumentException e) {
-                    throw GitStore.refusal(name, e);
+                    throw refusal(name, e);
                 }
                 if (head.equals(kept.filesCommit()) && (rules == null || rules.equals(keptRules))) {
                     return kept;
@@ -579,5 +554,27 @@ public final class ProjectFile {
         final String name =
                 last.endsWith(".git") ? last.substring(0, last.length() - ".git".length()) : last;
         return name.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Keeps Git failures actionable without exposing local paths or credentials. */
+    static RuntimeException refusal(final String repository, final @Nullable Throwable cause) {
+        if (cause instanceof StoreException store) {
+            return store;
+        }
+        if (cause instanceof GitFailure git) {
+            return switch (git.kind()) {
+                case LOGIN -> new StoreException.CredentialRefused(repository);
+                case UNREACHABLE ->
+                        new StoreException.Unreachable(
+                                repository, String.valueOf(git.getMessage()));
+                case FAILED, REJECTED ->
+                        new StoreException.Unreadable(repository, String.valueOf(git.getMessage()));
+            };
+        }
+        if (cause instanceof IllegalArgumentException || cause instanceof UncheckedIOException) {
+            return new StoreException.Unreadable(
+                    repository, GitRunner.scrubbed(cause.getMessage()));
+        }
+        return new IllegalStateException("reading " + repository + " failed", cause);
     }
 }

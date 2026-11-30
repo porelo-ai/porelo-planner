@@ -441,7 +441,7 @@ class MockStoreTest {
     }
 
     // Prevents the window's tests from reading a mock issue holding two plans or sizes after an
-    // estimate follows an analysis, which the Git store would have replaced.
+    // estimate follows an analysis, which a store replaces.
     @Test
     void anEstimateAfterAnAnalysisReplacesTheSizeAndPlanAndDropsWhatIsNoLongerToBeChecked() {
         store.saveResult(result("Backlog"));
@@ -1050,7 +1050,7 @@ class MockStoreTest {
                                 .map(warning -> warning.offering(null))
                                 .distinct()
                                 .toList())
-                .as("each as the store API words it, naming places as the Git store does")
+                .as("each as the store API words it, naming places as a store does")
                 .containsExactlyInAnyOrderElementsOf(
                         java.util.stream.Stream.concat(
                                         factories.stream().map(MockStoreTest::placed),
@@ -1093,7 +1093,7 @@ class MockStoreTest {
 
     @Test
     void whileItsWorkRulesHaveFaultsTheMockOffersNoCorrection() throws Exception {
-        // Harm: the window's planning tests offer a correction the Git store would withhold, into
+        // Harm: the window's planning tests offer a correction a store would withhold, into
         // a working state whose rule could not be read.
         final String json;
         try (java.io.InputStream in =
@@ -1126,9 +1126,9 @@ class MockStoreTest {
     }
 
     @Test
-    void theMockBoardOffersACorrectionForAStateAloneAsTheGitStoreDoes() {
-        // Harm: the window's planning tests offer a correction the Git store never offers, or
-        // miss the one it does.
+    void theMockBoardOffersACorrectionForAStateAloneAsEveryStoreDoes() {
+        // Harm: the window's planning tests offer a correction no store offers, or miss
+        // the one every store does.
         final Board board = store.board();
         final List<String> open =
                 board.workflow().states().stream()

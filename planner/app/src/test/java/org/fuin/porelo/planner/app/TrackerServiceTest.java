@@ -79,17 +79,17 @@ class TrackerServiceTest {
                 new Projects(
                         (project, repository, branch) -> {
                             opened.add(project);
-                            return project.equals("git")
-                                    ? git()
+                            return project.equals("github")
+                                    ? github()
                                     : local.open(project, PROJECT, () -> PROJECT);
                         });
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
-        projects.put("git", "git@example.org:a/porelo-store.git", null);
+        projects.put("github", "git@example.org:a/porelo-store.git", null);
         opened.clear();
         service = new TrackerService(projects, directories);
     }
 
-    private static PlanningStore git() {
+    private static PlanningStore github() {
         return new PlanningStore() {
             @Override
             public Board board() {
@@ -103,7 +103,7 @@ class TrackerServiceTest {
 
             @Override
             public Tracker tracker() {
-                return Tracker.GIT;
+                return Tracker.GITHUB;
             }
         };
     }
@@ -142,8 +142,8 @@ class TrackerServiceTest {
 
     @Test
     void aProjectNotKeptLocallyIsRefusedAsNotOffered() {
-        // Harm: a Git project keeps a directory that nothing reads.
-        final Throwable refused = catchThrowable(() -> service.keepsItemsDirectory("git"));
+        // Harm: a GitHub project keeps a directory that nothing reads.
+        final Throwable refused = catchThrowable(() -> service.keepsItemsDirectory("github"));
 
         assertThat(refused).as("the refusal").isInstanceOf(WorkRefusal.class);
         assertThat(((WorkRefusal) refused).name()).as("its name").isEqualTo("NotOffered");

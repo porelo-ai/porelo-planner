@@ -45,8 +45,8 @@ The window shows the plan in two views:
 ## How it works, in short
 
 The planner is one program on the person's own computer, which the window starts and stops. It reads the plan from
-the project's tracker or from the project's Git repositories, writes each change straight back, and tells the window
-of every change, its own and other people's. Only the person's own account can reach it. Porelo itself knows no
+the project's tracker or from a directory on the person's computer, writes each change straight back, and tells the
+window of every change, its own and other people's. Only the person's own account can reach it. Porelo itself knows no
 stories or issues; it only runs the tasks the window starts.
 
 - [How the planner works](how-it-works.md): what it reads and writes, its settings, how the window reaches it, time

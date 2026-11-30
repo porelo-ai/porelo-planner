@@ -24,7 +24,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class Moves {
 
-    /** The closed state that is not completed work, as the stories index reads it. */
+    /** The closed state that is not completed work. */
 
     /** The most code points a move's reason holds. */
     public static final int MOST_REASON = Writes.Reason.MOST;

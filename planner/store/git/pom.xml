@@ -9,8 +9,8 @@
         <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>porelo-planner-store-git</artifactId>
-    <name>Porelo Planner Git Store</name>
-    <description>The planning store in Git, read and written with the person's own Git login</description>
+    <name>Porelo Planner Project Repository</name>
+    <description>The project's own repository, read with the person's own Git login</description>
     <packaging>jar</packaging>
     <properties>
         <!-- HotSpot's C2, not the Graal JIT: under Graal one TLS handshake in a few thousand derives a wrong key. -->
@@ -47,11 +47,6 @@
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.networknt</groupId>
-            <artifactId>json-schema-validator</artifactId>
-            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>

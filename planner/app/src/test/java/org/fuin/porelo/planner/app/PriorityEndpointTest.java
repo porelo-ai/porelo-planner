@@ -178,7 +178,7 @@ class PriorityEndpointTest {
 
     @Test
     void aBodyThatIsNoPriorityChangeIsRefusedAsABadRequestWithoutRepeatingIt() throws Exception {
-        // A sixth value would write a head the stories index refuses, a server error would hide
+        // A sixth value would write a priority no store knows, a server error would hide
         // why, and a refusal repeating the body would show whatever a caller put there.
         for (final String body :
                 List.of(

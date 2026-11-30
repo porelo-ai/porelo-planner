@@ -8,60 +8,63 @@ import org.fuin.porelo.planner.store.git.GitHttpsServer;
 import org.fuin.porelo.planner.store.git.ServedRepositories;
 
 /**
- * A project of one repository served over HTTPS, and the environment a planner reads it with: its
- * own home, cache and Git configuration, trusting only this run's certificate.
+ * A project of one repository served over HTTPS whose {@code planner.yml} names the local directory
+ * store, its stories and issues written by the test into the default items directory, and the
+ * environment a planner reads it with: its own home, cache, data, state and Git configuration,
+ * trusting only this run's certificate.
  */
 final class FixtureProject implements AutoCloseable {
 
     /** The project's name, as the window gives it. */
     static final String NAME = "alpha";
 
-    private final ServedRepositories repositories;
+    /** The story the project holds, as the local store names it. */
+    static final String STORY = "porelo-store#7";
+
+    /** The story's one issue, as the local store names it. */
+    static final String ISSUE = "porelo-store#8";
+
+    private static final java.nio.file.attribute.FileAttribute<?> OWN =
+            java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
 
     private final GitHttpsServer server;
 
     private final Map<String, String> environment;
 
+    private final Path items;
+
     private FixtureProject(
-            final ServedRepositories repositories,
-            final GitHttpsServer server,
-            final Map<String, String> environment) {
-        this.repositories = repositories;
+            final GitHttpsServer server, final Map<String, String> environment, final Path items) {
         this.server = server;
         this.environment = environment;
+        this.items = items;
     }
 
     /**
-     * Writes and serves the project.
+     * Writes and serves the project, with the story and its issue in its items directory.
      *
      * @param dir the test's own directory
      * @return the served project
      * @throws Exception when it cannot be served
      */
     static FixtureProject serve(final Path dir) throws Exception {
-        return serve(dir, "repositories: {}\n");
+        final FixtureProject project = serve(dir, "repositories: {}\n");
+        Files.writeString(
+                project.items.resolve("porelo-store-7.md"),
+                "```json\n{\n  \"format\": \"local-item-1\",\n  \"kind\": \"story\",\n"
+                        + "  \"title\": \"Served\",\n  \"repository\": \"porelo-store\",\n"
+                        + "  \"number\": 7,\n  \"parent\": null,\n"
+                        + "  \"issues\": [\""
+                        + ISSUE
+                        + "\"],\n  \"blockedBy\": [],\n  \"Priority\": \"High\"\n}\n```\n\n"
+                        + "A story served to the window.\n");
+        project.issueIn("Implementing");
+        return project;
     }
 
     /**
-     * Writes and serves the project with its repositories as given, and the planner's own file.
-     *
-     * @param dir the test's own directory
-     * @param rest the project file's lines after its name: its repositories
-     * @param planner the text of {@code planner.yml}, which names the tracker
-     * @return the served project
-     * @throws Exception when it cannot be served
-     */
-    static FixtureProject serve(final Path dir, final String rest, final String planner)
-            throws Exception {
-        final ServedRepositories repositories = new ServedRepositories(dir);
-        final Map<String, String> files = new HashMap<>(files(rest));
-        files.put("planner.yml", planner);
-        repositories.repository("porelo-store", files);
-        return served(dir, repositories);
-    }
-
-    /**
-     * Writes and serves the project with its repositories as given.
+     * Writes and serves the project with its repositories as given and an empty items directory.
      *
      * @param dir the test's own directory
      * @param rest the project file's lines after its name: its repositories
@@ -71,7 +74,31 @@ final class FixtureProject implements AutoCloseable {
     static FixtureProject serve(final Path dir, final String rest) throws Exception {
         final ServedRepositories repositories = new ServedRepositories(dir);
         repositories.repository("porelo-store", files(rest));
-        return served(dir, repositories);
+        // An owner-only home, whatever the machine's umask: the work record refuses a replaceable
+        // one, and the local store refuses an items directory another account may write.
+        final Path home = Files.createDirectory(dir.resolve("home"), OWN);
+        final Path data = Files.createDirectory(dir.resolve("data"), OWN);
+        final Path state = Files.createDirectory(dir.resolve("state"), OWN);
+        final Path items =
+                Files.createDirectory(
+                        Files.createDirectory(
+                                        Files.createDirectory(data.resolve("porelo-planner"), OWN)
+                                                .resolve("items"),
+                                        OWN)
+                                .resolve(NAME),
+                        OWN);
+        final GitHttpsServer server = GitHttpsServer.start(repositories.served(), dir, null);
+        final Path config = dir.resolve("gitconfig");
+        Files.writeString(config, "[http]\n\tsslCAInfo = " + server.ca() + "\n");
+        final Map<String, String> environment = new HashMap<>();
+        environment.put("PATH", "/usr/bin:/bin");
+        environment.put("HOME", home.toString());
+        environment.put("GIT_CONFIG_NOSYSTEM", "1");
+        environment.put("GIT_CONFIG_GLOBAL", config.toString());
+        environment.put("XDG_CACHE_HOME", Files.createDirectories(dir.resolve("cache")).toString());
+        environment.put("XDG_DATA_HOME", data.toString());
+        environment.put("XDG_STATE_HOME", state.toString());
+        return new FixtureProject(server, environment, items);
     }
 
     /** The own repository's files, its project file ending with the lines given. */
@@ -84,6 +111,11 @@ final class FixtureProject implements AutoCloseable {
                             central: "git@github.com:porelo-ai/porelo-store.git"
                         """
                         + rest,
+                "planner.yml",
+                """
+                        tracker:
+                            kind: local
+                        """,
                 "stories/workflow.yml",
                 """
                         states:
@@ -110,63 +142,16 @@ final class FixtureProject implements AutoCloseable {
                             order: "Build {issues}."
                             models: {claude: claude-opus-5-5}
                             role: author
-                        """,
-                "stories/README.md",
-                "# Stories\n",
-                "stories/ST7-Served.md",
-                "# ST7 — Served\n\nA story served to the window.\n\n## Data\n\n```json\n{\n"
-                        + "  \"$schema\": \"story-2.json\",\n  \"id\": \"ST7\",\n"
-                        + "  \"title\": \"Served\",\n  \"gain\": \"Something.\",\n"
-                        + "  \"test\": \"A test.\",\n  \"priority\": \"High\",\n"
-                        + "  \"issues\": [\"porelo-store#XY07\"],\n  \"tested\": null\n}\n```\n",
-                "issues/workflow.yml",
-                """
-                        states:
-                          - {name: Backlog, closed: false}
-                          - {name: Implementing, closed: false, measured: true}
-                          - {name: Review, closed: false, measured: true}
-                          - {name: Rework, closed: false}
-                          - {name: Finished, closed: true, measured: true}
-                        phases:
-                          - {name: Open, states: [Backlog]}
-                          - {name: Build, states: [Implementing, Review, Rework]}
-                          - {name: Done, states: [Finished]}
-                        """,
-                "issues/README.md",
-                "# Issues\n",
-                "issues/XY07-Served.md",
-                "# XY07 — Served\n\n```json\n{\n  \"$schema\": \"issue-1.json\",\n"
-                        + "  \"id\": \"XY07\",\n  \"title\": \"Served\",\n"
-                        + "  \"state\": \"Implementing\",\n  \"size\": \"S\",\n"
-                        + "  \"priority\": \"Medium\",\n  \"rank\": 1,\n"
-                        + "  \"blockedBy\": [],\n  \"covers\": \"Something.\"\n}\n```\n\n"
-                        + "**What must be true.** It is served.\n");
+                        """);
     }
 
-    private static FixtureProject served(final Path dir, final ServedRepositories repositories)
-            throws Exception {
-        // An owner-only home, whatever the machine's umask: the work record refuses a replaceable
-        // one.
-        final Path home =
-                Files.createDirectory(
-                        dir.resolve("home"),
-                        java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-                                java.nio.file.attribute.PosixFilePermissions.fromString(
-                                        "rwx------")));
-        final GitHttpsServer server = GitHttpsServer.start(repositories.served(), dir, null);
-        final Path config = dir.resolve("gitconfig");
-        Files.writeString(
-                config,
-                "[http]\n\tsslCAInfo = "
-                        + server.ca()
-                        + "\n[user]\n\tname = A Person\n\temail = person@example.org\n");
-        final Map<String, String> environment = new HashMap<>();
-        environment.put("PATH", "/usr/bin:/bin");
-        environment.put("HOME", home.toString());
-        environment.put("GIT_CONFIG_NOSYSTEM", "1");
-        environment.put("GIT_CONFIG_GLOBAL", config.toString());
-        environment.put("XDG_CACHE_HOME", Files.createDirectories(dir.resolve("cache")).toString());
-        return new FixtureProject(repositories, server, environment);
+    /**
+     * Answers the project's items directory, where the local store keeps its stories and issues.
+     *
+     * @return the directory
+     */
+    Path items() {
+        return items;
     }
 
     /**
@@ -179,21 +164,29 @@ final class FixtureProject implements AutoCloseable {
     }
 
     /**
-     * Pushes a change from elsewhere: the issue XY07 moves to Review in the served remote.
+     * Changes the project from elsewhere, as a person editing its items directory would: the
+     * story's issue moves to Review.
      *
-     * @throws Exception when it cannot be committed
+     * @throws Exception when it cannot be written
      */
-    void pushElsewhere() throws Exception {
-        repositories.repository(
-                "porelo-store",
-                Map.of(
-                        "issues/XY07-Served.md",
-                        "# XY07 — Served\n\n```json\n{\n  \"$schema\": \"issue-1.json\",\n"
-                                + "  \"id\": \"XY07\",\n  \"title\": \"Served\",\n"
-                                + "  \"state\": \"Review\",\n  \"size\": \"S\",\n"
-                                + "  \"priority\": \"Medium\",\n  \"rank\": 1,\n"
-                                + "  \"blockedBy\": [],\n  \"covers\": \"Something.\"\n}\n```\n\n"
-                                + "**What must be true.** It is served.\n"));
+    void changeElsewhere() throws Exception {
+        issueIn("Review");
+    }
+
+    /** Writes the story's issue in the state given. */
+    private void issueIn(final String state) throws Exception {
+        Files.writeString(
+                items.resolve("porelo-store-8.md"),
+                "```json\n{\n  \"format\": \"local-item-1\",\n  \"kind\": \"issue\",\n"
+                        + "  \"title\": \"Served\",\n  \"repository\": \"porelo-store\",\n"
+                        + "  \"number\": 8,\n  \"parent\": \""
+                        + STORY
+                        + "\",\n  \"issues\": [],\n  \"blockedBy\": [],\n"
+                        + "  \"Status\": \""
+                        + state
+                        + "\",\n  \"Size\": \"S\",\n  \"Priority\": \"Medium\",\n"
+                        + "  \"Rank\": 1\n}\n```\n\n"
+                        + "**What must be true.** It is served.\n");
     }
 
     /**

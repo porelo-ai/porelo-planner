@@ -14,7 +14,7 @@ public record TextFormat(String name) {
     /** The shape the window's contract gives a format's name. */
     public static final Pattern NAME = Pattern.compile("[A-Z][A-Z0-9_]{0,31}");
 
-    /** Markdown, as the Git store writes it. */
+    /** Markdown, as GitHub and the local directory store keep it. */
     public static final TextFormat MARKDOWN = new TextFormat("MARKDOWN");
 
     /** Plain text, shown as it is. */
