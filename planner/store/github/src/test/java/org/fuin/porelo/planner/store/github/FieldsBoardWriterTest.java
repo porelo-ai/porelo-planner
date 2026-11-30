@@ -1262,18 +1262,98 @@ class FieldsBoardWriterTest {
     }
 
     @Test
-    void aMoveToAClosedStateIsTheCloseWithItsReasonAloneInOneCall() {
-        // Harm: a close written as a Status and a close, two writes a cut-off leaves half done,
-        // so the board and GitHub's own lists disagree.
+    void aMoveToAClosedStateClosesTheIssueBeforeItsStatusAndAReopenFollowsItsStatus() {
+        // Harm: an issue Rejected on the board standing under its old Status on GitHub, whose
+        // board then disagrees with the planner; or a write cut off between the two calls
+        // leaving an issue open under a closed Status, which counts as done.
         final ItemView open = item("PL1", "example-project", 1, true, "", state("Backlog"));
-        final GitHub github = new GitHub().holding(open);
+        final ItemView closed =
+                closedAs(
+                        item("PL2", "example-project", 2, false, "", state("Rejected")),
+                        "not_planned");
+        final GitHub github = new GitHub().holding(open, closed);
 
         github.writer()
-                .save(snapshot(open), SHOWN, new Writes(ordered("PL1", "Rejected"), Map.of()));
+                .save(
+                        snapshot(open, closed),
+                        SHOWN,
+                        new Writes(ordered("PL1", "Rejected", "PL2", "Backlog"), Map.of()));
 
-        assertThat(github.mutations).as("no field written").isEmpty();
+        assertThat(github.mutations)
+                .as("both Status values written")
+                .containsExactly(
+                        List.of(
+                                FieldValue.option("PVTI_PL1", "F_Status", "O_Rejected"),
+                                FieldValue.option("PVTI_PL2", "F_Status", "O_Backlog")));
         assertThat(github.updates)
-                .as("the one close, as not planned")
+                .as("the close, as not planned, and the reopen")
+                .containsExactly(
+                        "example-project#1 Opening[open=false, notPlanned=true]",
+                        "example-project#2 Opening[open=true, notPlanned=false]");
+        assertThat(github.calls)
+                .as("the close before the field values, the reopen after them")
+                .containsSubsequence("updateIssue", "setFieldValues", "updateIssue");
+    }
+
+    @Test
+    void aMoveIntoTheClosedStateAnIssueStandsInWritesOnlyTheStatusItLacks() {
+        // Harm: the same move sent again writing what GitHub holds already, or an issue closed
+        // with the right reason left under an open Status on GitHub's board.
+        final ItemView done =
+                closedAs(
+                        item("PL1", "example-project", 1, false, "", state("Rejected")),
+                        "not_planned");
+        final ItemView stale =
+                closedAs(
+                        item("PL2", "example-project", 2, false, "", state("Backlog")),
+                        "not_planned");
+        final GitHub github = new GitHub().holding(done, stale);
+
+        github.writer()
+                .save(
+                        snapshot(done, stale),
+                        SHOWN,
+                        new Writes(ordered("PL1", "Rejected", "PL2", "Rejected"), Map.of()));
+
+        assertThat(github.mutations)
+                .as("only the Status the second lacks")
+                .containsExactly(List.of(FieldValue.option("PVTI_PL2", "F_Status", "O_Rejected")));
+        assertThat(github.updates).as("neither closed again").isEmpty();
+    }
+
+    @Test
+    void aStatusRefusedAfterTheCloseIsPartlySavedAndLeavesTheIssueClosed() {
+        // Harm: a write cut off after the Status leaving an open issue under Rejected, which
+        // counts as done and frees what it blocks, while the window is told nothing was saved.
+        final ItemView open = item("PL1", "example-project", 1, true, "", state("Backlog"));
+        final GitHub github =
+                new GitHub()
+                        .holding(open)
+                        .answering(
+                                values ->
+                                        new Batch<>(
+                                                List.of(
+                                                        Batch.Outcome.<String>refused(
+                                                                "refused for " + TOKEN)),
+                                                null,
+                                                GitHubExceptions.WITHOUT_A_WORD));
+
+        assertThatThrownBy(
+                        () ->
+                                github.writer()
+                                        .save(
+                                                snapshot(open),
+                                                SHOWN,
+                                                new Writes(ordered("PL1", "Rejected"), Map.of())))
+                .as("a Status GitHub refused after the close")
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        partly ->
+                                assertThat(partly.getMessage())
+                                        .as("its words")
+                                        .doesNotContain(TOKEN));
+        assertThat(github.updates)
+                .as("closed before the Status was asked")
                 .containsExactly("example-project#1 Opening[open=false, notPlanned=true]");
     }
 
@@ -1537,27 +1617,21 @@ class FieldsBoardWriterTest {
         // Harm: saves made side by side each starting a burst of five writes of its own, which
         // draws GitHub's limit on writes in a burst.
         final List<ItemView> items = new ArrayList<>();
-        for (int n = 1; n <= 6; n++) {
+        for (int n = 1; n <= 4; n++) {
             items.add(item("PL" + n, "example-project", n, true, "", state("Backlog")));
         }
         final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
         final FieldsBoardWriter writer = github.writer();
         final Snapshot board = snapshot(items.toArray(ItemView[]::new));
 
+        // Each save writes three times: its two closes and one call of their Status values.
         writer.save(
-                board,
-                SHOWN,
-                new Writes(
-                        ordered("PL1", "Finished", "PL2", "Finished", "PL3", "Finished"),
-                        Map.of()));
+                board, SHOWN, new Writes(ordered("PL1", "Finished", "PL2", "Finished"), Map.of()));
         writer.save(
-                board,
-                SHOWN,
-                new Writes(
-                        ordered("PL4", "Finished", "PL5", "Finished", "PL6", "Finished"),
-                        Map.of()));
+                board, SHOWN, new Writes(ordered("PL3", "Finished", "PL4", "Finished"), Map.of()));
 
-        assertThat(github.updates).as("the issues closed by both saves").hasSize(6);
+        assertThat(github.updates).as("the issues closed by both saves").hasSize(4);
+        assertThat(github.mutations).as("the Status values of each save").hasSize(2);
         assertThat(github.waits)
                 .as("the waits: the sixth write of both saves together waits its spacing")
                 .containsExactly(WritePace.SPACING);
@@ -1637,10 +1711,12 @@ class FieldsBoardWriterTest {
                 .save(snapshot(items.toArray(ItemView[]::new)), SHOWN, new Writes(moves, Map.of()));
 
         assertThat(github.updates).as("the issues closed").hasSize(8);
-        // Eight closes and no values: the first five go at once, the other three wait.
+        assertThat(github.mutations).as("the eight Status values in one call").hasSize(1);
+        // Eight closes and one call of values: the first five go at once, the other four wait.
         assertThat(github.waits)
                 .as("the waits between writes")
-                .containsExactly(WritePace.SPACING, WritePace.SPACING, WritePace.SPACING);
+                .containsExactly(
+                        WritePace.SPACING, WritePace.SPACING, WritePace.SPACING, WritePace.SPACING);
     }
 
     @Test

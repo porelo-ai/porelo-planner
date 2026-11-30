@@ -1242,10 +1242,11 @@ public final class FieldsBoardWriter implements BoardWriter {
         }
 
         /**
-         * Plans an item's move into a state: a closed state is the close with its reason alone, one
-         * call that writes no {@code Status}; an open state is the issue's {@code Status} and a
-         * reopen of a closed item, while a story, whose issues give its state, is only reopened,
-         * unless no issue is left to give it: its open state is then its own {@code Status}.
+         * Plans an item's move into a state: an issue's state is its {@code Status}, written unless
+         * it holds that value already, with a close and its reason for a closed state and a reopen
+         * of a closed item for an open one; a story, whose issues give its state, is only closed or
+         * reopened, unless no issue is left to give it: its open state is then its own {@code
+         * Status}.
          */
         void state(final String id, final ItemView item, final String state, final boolean story) {
             final Workflow workflow = current.config().workflow();
@@ -1255,8 +1256,16 @@ public final class FieldsBoardWriter implements BoardWriter {
             final boolean closed = workflow.closed().contains(state);
             // The first closed state is done; any later one, such as Rejected, is not planned.
             final boolean notPlanned = closed && workflow.closed().indexOf(state) > 0;
-            if (!closed && (!story || current.board().noIssueLeft(id))) {
-                option(id, item, FieldNames.STATUS, state);
+            // A story's set Status would override its issues', so it gets one only when none is
+            // left.
+            if (!story || (!closed && current.board().noIssueLeft(id))) {
+                if (state.equals(item.fields().get(FieldNames.STATUS))) {
+                    // Held already: nothing to write, and an earlier move of the same write is
+                    // dropped, so the same move sent again writes nothing.
+                    values.remove(item.itemId() + "\n" + FieldNames.STATUS);
+                } else {
+                    option(id, item, FieldNames.STATUS, state);
+                }
             }
             final boolean changes =
                     closed
@@ -1597,11 +1606,12 @@ public final class FieldsBoardWriter implements BoardWriter {
 
         /**
          * Checks that no item changed since the board was read, then makes every call: bodies
-         * first, the stage's comment next, field values and open states after it, then the links
-         * and the comments keeping reasons. A body or a stage comment GitHub refuses leaves the
-         * state and the sums unwritten, so the result can be handed in again; a stage comment that
-         * stands names the fields its figures were added to, so a result handed in again adds only
-         * to a field that still stands there; and a reason is kept only with an item closed.
+         * first, the stage's comment next, then the closes, the field values and the reopens, then
+         * the links and the comments keeping reasons. A body or a stage comment GitHub refuses
+         * leaves the state and the sums unwritten, so the result can be handed in again; a stage
+         * comment that stands names the fields its figures were added to, so a result handed in
+         * again adds only to a field that still stands there; and a reason is kept only with an
+         * item closed.
          */
         void write(final String token) {
             pace = paceOf(token);
@@ -1678,6 +1688,10 @@ public final class FieldsBoardWriter implements BoardWriter {
                 }
                 written.add(item.repository());
             }
+            // Before the field values: a write cut off between them leaves the issue closed under
+            // its old Status, which the board reads closed, never open under a closed Status,
+            // which counts as done; the same move again writes the Status.
+            open(token, false, written);
             final List<Value> all = new ArrayList<>(values.values());
             if (planned != null && found != null) {
                 // The stage stands already: a field its figures were added to is left as it is.
@@ -1732,20 +1746,7 @@ public final class FieldsBoardWriter implements BoardWriter {
             }
             // After the field values: a reopen cut off between them leaves the issue closed, as
             // the board still shows it, and the same move again reopens it.
-            for (final Map.Entry<String, ItemView> entry : items.entrySet()) {
-                final ProjectWrites.Opening opening = openings.get(entry.getKey());
-                if (opening != null) {
-                    update(
-                            token,
-                            entry.getKey(),
-                            entry.getValue(),
-                            null,
-                            null,
-                            opening,
-                            null,
-                            written);
-                }
-            }
+            open(token, true, written);
             final String owner = current.config().project().owner();
             for (final Link link : links) {
                 final ItemView from = link.from();
@@ -1792,6 +1793,24 @@ public final class FieldsBoardWriter implements BoardWriter {
             if (!notKept.isEmpty()) {
                 // Everything else stands; the labels alone were left out.
                 throw notKept.get(0);
+            }
+        }
+
+        /** Writes the planned closes, or the planned reopens, each in its own call. */
+        private void open(final String token, final boolean open, final Set<String> written) {
+            for (final Map.Entry<String, ItemView> entry : items.entrySet()) {
+                final ProjectWrites.Opening opening = openings.get(entry.getKey());
+                if (opening != null && opening.open() == open) {
+                    update(
+                            token,
+                            entry.getKey(),
+                            entry.getValue(),
+                            null,
+                            null,
+                            opening,
+                            null,
+                            written);
+                }
             }
         }
 
