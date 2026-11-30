@@ -96,6 +96,10 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
     _search.clear();
   });
 
+  /// The outer margin of a card on this page, which the header keeps so its row starts and ends where the cards do.
+  static EdgeInsets _cardEdges(BuildContext context) =>
+      Theme.of(context).cardTheme.margin?.resolve(Directionality.of(context)) ?? const EdgeInsets.all(4);
+
   @override
   Widget build(BuildContext context) {
     final boardStory = detail.boardStory;
@@ -119,59 +123,75 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (story == null && !detail.loading && detail.storyProblem == null) const Text('Story not reported.'),
-        if (story != null) ...[
-          Wrap(
-            spacing: Space.small,
-            children: [
-              Text(planningShown(story.id)),
-              _priority(story.id, story.priority),
-              Chip(label: Text(planningValue(story.state))),
-              ?planningWarningMark(story.warnings, key: Key('planning-warned ${story.id}')),
-              ?planningCorrectionOffer(
-                board: detail.board,
-                id: story.id,
-                story: true,
-                state: story.state,
-                warnings: story.warnings,
-                link: story.link,
-                openLink: openLink,
-              ),
-              ?planningLabels(story.id, story.labels),
-              PlanningLabelsEdit(
-                item: story.id,
-                labels: story.labels,
-                unavailable: detail.labelsSaving
-                    ? 'waiting for the planner'
-                    : detail.board.labelsUnavailable(story.id, story: true),
-                onSave: (labels) => unawaited(detail.setLabels(story.id, labels, story: true)),
-              ),
-            ],
-          ),
-          if (detail.labelsProblem case final problem?)
-            Text(
-              problem,
-              key: const Key('planning-labels-problem'),
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+        if (story != null)
+          // On the cards' line: their outer margin at the sides, and room above it so it does not touch the bar.
+          Padding(
+            padding: _cardEdges(context).copyWith(top: Space.small, bottom: 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  key: Key('planning-story-head ${story.id}'),
+                  spacing: Space.small,
+                  runSpacing: Space.small,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(planningShown(story.id)),
+                    _priority(story.id, story.priority),
+                    Chip(label: Text(planningValue(story.state))),
+                    ?planningWarningMark(story.warnings, key: Key('planning-warned ${story.id}')),
+                    ?planningCorrectionOffer(
+                      board: detail.board,
+                      id: story.id,
+                      story: true,
+                      state: story.state,
+                      warnings: story.warnings,
+                      link: story.link,
+                      openLink: openLink,
+                    ),
+                    ?planningLabels(story.id, story.labels),
+                    PlanningLabelsEdit(
+                      item: story.id,
+                      labels: story.labels,
+                      unavailable: detail.labelsSaving
+                          ? 'waiting for the planner'
+                          : detail.board.labelsUnavailable(story.id, story: true),
+                      onSave: (labels) => unawaited(detail.setLabels(story.id, labels, story: true)),
+                    ),
+                  ],
+                ),
+                if (detail.labelsProblem case final problem?)
+                  Text(
+                    problem,
+                    key: const Key('planning-labels-problem'),
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                Text(
+                  planningValue(story.title),
+                  key: Key('planning-story-title ${story.id}'),
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                Wrap(
+                  spacing: Space.small,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    PlanningWebLink(link: story.link, label: 'Open story', openLink: openLink),
+                    TextButton.icon(
+                      key: Key('planning-story-read-anew ${story.id}'),
+                      onPressed: detail.board.readAnewUnavailable(story.id) == null
+                          ? () => unawaited(detail.board.readAnew(story.id))
+                          : null,
+                      icon: const Icon(Icons.refresh, size: PlanningStyle.rowIcon),
+                      label: Text(detail.board.readingAnew(story.id) ? 'Reading anew…' : 'Read anew'),
+                    ),
+                  ],
+                ),
+                _head(context, story),
+              ],
             ),
-          Text(planningValue(story.title), style: Theme.of(context).textTheme.headlineSmall),
-          Wrap(
-            spacing: Space.small,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              PlanningWebLink(link: story.link, label: 'Open story', openLink: openLink),
-              TextButton.icon(
-                key: Key('planning-story-read-anew ${story.id}'),
-                onPressed: detail.board.readAnewUnavailable(story.id) == null
-                    ? () => unawaited(detail.board.readAnew(story.id))
-                    : null,
-                icon: const Icon(Icons.refresh, size: PlanningStyle.rowIcon),
-                label: Text(detail.board.readingAnew(story.id) ? 'Reading anew…' : 'Read anew'),
-              ),
-            ],
           ),
-          _head(context, story),
-          if (detail.story != null) _description(context, story),
-        ],
+        // A card of its own, on the cards' line.
+        if (story != null && detail.story != null) _description(context, story),
         planningSection(context, 'Issues', heading: _issuesHeading(context, issues), [
           if (detail.moveUnavailable case final reason? when !detail.loading && !detail.saving) Text(reason),
           if (detail.moveProblem case final problem?) Text(problem, key: const Key('planning-move-error')),
