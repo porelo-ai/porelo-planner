@@ -79,7 +79,108 @@ class _ReadingFirst extends MockPlanningSource {
   }
 }
 
+/// A planning whose Reload is answered when the test completes [answer], and whose watch tells reads through [load].
+class _LateReload extends MockPlanningSource {
+  final answer = Completer<String?>();
+  final load = ValueNotifier<PlanningLoad?>(null);
+  @override
+  Future<String?> refreshProject(String project) => answer.future;
+
+  @override
+  Stream<PlanningSnapshot> watchStories(String project) =>
+      PlanningWatch(super.watchStories(project), ValueNotifier(false), loading: load, tellsReads: true);
+}
+
+/// A window that can offer forge access without opening a credential prompt.
+class _ForgeWindow extends TestHost implements PlanningForgeAccess {
+  @override
+  Future<bool> handOnForgeToken({required String provider, required String address}) async => false;
+}
+
 void main() {
+  // Harm: an old read hides a refusal, or renewed access still looks refused during the next long read.
+  testWidgets('only a new read replaces a kept read refusal and its forge access offer', (tester) async {
+    final backend = _ReadingFirst();
+    final client = MockPlanningClient.of(backend);
+    final boards = PlanningBoards(client);
+    final host = _ForgeWindow();
+    addTearDown(() async {
+      boards.dispose();
+      client.dispose();
+      host.dispose();
+      for (final watch in backend.watches) {
+        await watch.close();
+      }
+      backend.load.dispose();
+      await backend.end();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: planningView(boards: boards, host: host),
+        ),
+      ),
+    );
+    await settle(tester);
+    final board = boards.sources.single;
+    final since = DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true);
+    final oldRead = PlanningLoad(since: since, place: 'GitHub', read: 1, total: 4);
+    const missing = PlanningRefusal('NoForgeAccess', {'address': 'https://github.com'}, 'Forge access refused.');
+    const offer = Key('forge-access-offer');
+    backend.load.value = oldRead;
+    backend.load.value = null;
+    backend.watches.single.addError(missing);
+    await tester.pump();
+    expect(board.refusal, same(missing), reason: 'the refused read is kept');
+    expect(board.problem, isNotNull, reason: 'the refusal is shown');
+    expect(find.byKey(offer), findsOneWidget, reason: 'forge access can be handed on');
+
+    await board.readAgain();
+    expect(backend.watches, hasLength(2), reason: 'a read after refusal opens the stream again');
+    expect(board.refusal, same(missing), reason: 'reopening alone does not begin a new read');
+    backend.load.value = oldRead;
+    await tester.pump();
+    expect(board.refusal, same(missing), reason: 'replayed progress of the refused read cannot clear it');
+    expect(find.byKey(offer), findsOneWidget, reason: 'old progress cannot withdraw the offer');
+
+    backend.load.value = PlanningLoad(since: since.add(const Duration(seconds: 1)), place: 'GitHub', read: 2, total: 4);
+    await tester.pump();
+    expect(board.refusal, isNull, reason: 'a new read replaces the old read refusal');
+    expect(board.problem, isNull, reason: 'no old failure beside the read');
+    expect(find.byKey(offer), findsNothing, reason: 'the offer goes with the refusal');
+    expect(find.byKey(const Key('planning-load-bar')), findsOneWidget, reason: 'the new read shows progress');
+    expect(tester.widget<LinearProgressIndicator>(find.byKey(const Key('planning-load-bar'))).value, 0.5);
+
+    backend.load.value = null;
+    backend.watches.last.addError(missing);
+    await tester.pump();
+    expect(board.refusal, same(missing), reason: 'the new read was refused too');
+    expect(board.problem, isNotNull, reason: 'the new refusal is shown');
+    expect(find.byKey(offer), findsOneWidget, reason: 'access is offered again');
+  });
+
+  // Harm: progress hides an action that was refused, so the person believes their change was saved.
+  test('a new read preserves an action refusal', () async {
+    final backend = _ReadingFirst();
+    final board = PlanningBoard(backend, 'demo');
+    addTearDown(() async {
+      board.dispose();
+      for (final watch in backend.watches) {
+        await watch.close();
+      }
+      backend.load.dispose();
+      await backend.end();
+    });
+    const missing = PlanningRefusal('NoForgeAccess', {'address': 'https://github.com'}, 'The change was refused.');
+    board.reportActionProblem(missing);
+    final words = board.actionProblem;
+
+    backend.load.value = PlanningLoad(since: DateTime.fromMillisecondsSinceEpoch(2000, isUtc: true));
+
+    expect(board.refusal, same(missing), reason: 'a board read cannot undo a refused action');
+    expect(board.actionProblem, words, reason: 'the action failure stays visible');
+  });
+
   // Harm: a busy planner leaves an empty story page even though its board already contains the story and issues.
   testWidgets('a story shows its board row until its latest details arrive during a save', (tester) async {
     tester.view
@@ -481,5 +582,100 @@ void main() {
     expect(backend.refreshes.length, refreshed + 1, reason: 'the planner asked to read the board anew');
     expect(backend.storyReads, read, reason: 'no read of the board held before the read');
     expect(board.moveProblem, isNull, reason: 'no failure shown for a read that goes on');
+  });
+
+  // Harm: a Reload whose fetch only timed out keeps saying "the planner did not answer" beside the read it began,
+  // which goes on and brings the board.
+  testWidgets('a Reload that timed out is taken back by its own read\'s progress, an action refusal held or not', (
+    tester,
+  ) async {
+    final backend = _LateReload();
+    final client = MockPlanningClient.of(backend, projects: ['checkout']);
+    final boards = PlanningBoards(client);
+    addTearDown(() async {
+      boards.dispose();
+      client.dispose();
+      backend.load.dispose();
+      await backend.end();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: planningView(boards: boards)),
+      ),
+    );
+    await settle(tester);
+    final board = boards.sources.single;
+    final since = DateTime.utc(2026, 11, 23, 5);
+    unawaited(board.reloadPlanning());
+    await tester.pump();
+    backend.load.value = PlanningLoad(since: since, place: 'GitHub', read: 10, total: 1548);
+    await tester.pump();
+    backend.answer.completeError(const PlanningRefusal('TimedOut', {}, 'the planner did not answer within 30 s'));
+    await tester.pump();
+    expect(board.refusal?.name, 'TimedOut', reason: 'the Reload\'s refusal is said first');
+    expect(board.moveProblem, isNotNull);
+    const refused = PlanningRefusal('Conflict', {}, 'The change was refused.');
+    board.reportActionProblem(refused);
+
+    backend.load.value = PlanningLoad(since: since, place: 'GitHub', read: 750, total: 1548);
+    await tester.pump();
+
+    expect(board.moveProblem, isNull, reason: 'the read the Reload began goes on, so it did answer');
+    expect(board.refusal, same(refused), reason: 'the refused action stays');
+    expect(board.actionProblem, isNotNull, reason: 'the refused action is still said');
+  });
+
+  // Harm: a retry shows the old read's failure beside the new read's progress, as if the new read failed too.
+  test('a retry clears the shown failure of a refusal that progress does not disprove', () async {
+    final backend = _ReadingFirst();
+    final board = PlanningBoard(backend, 'demo');
+    addTearDown(() async {
+      board.dispose();
+      for (final watch in backend.watches) {
+        await watch.close();
+      }
+      backend.load.dispose();
+      await backend.end();
+    });
+    final since = DateTime.utc(2026, 11, 23, 5);
+    backend.load.value = PlanningLoad(since: since, place: 'GitHub', read: 1, total: 4);
+    await pumpEventQueue();
+    backend.watches.single.addError(const PlanningRefusal('Forbidden', {}, 'Access refused.'));
+    await pumpEventQueue();
+    expect(board.problem, isNotNull, reason: 'the refusal is shown');
+
+    await board.retry();
+    backend.load.value = PlanningLoad(since: since.add(const Duration(seconds: 1)), place: 'GitHub', read: 1, total: 4);
+    await pumpEventQueue();
+
+    expect(board.problem, isNull, reason: 'the retry took the old failure away');
+  });
+
+  // Harm: a read that began after the refusal was kept, told with the same start as the refused read, stays refused.
+  test('a read that began no earlier than the refusal replaces it, at the refused read\'s start too', () async {
+    final backend = _ReadingFirst();
+    final board = PlanningBoard(backend, 'demo');
+    addTearDown(() async {
+      board.dispose();
+      for (final watch in backend.watches) {
+        await watch.close();
+      }
+      backend.load.dispose();
+      await backend.end();
+    });
+    // A start the window's clock has not reached when it keeps the refusal: no read refused before it began there.
+    final since = DateTime.now().toUtc().add(const Duration(hours: 1));
+    backend.load.value = PlanningLoad(since: since, place: 'GitHub', read: 3, total: 4);
+    await pumpEventQueue();
+    backend.load.value = null;
+    backend.watches.single.addError(const PlanningRefusal('NoForgeAccess', {}, 'Forge access refused.'));
+    await pumpEventQueue();
+    expect(board.refusal?.name, 'NoForgeAccess');
+
+    await board.retry();
+    backend.load.value = PlanningLoad(since: since, place: 'GitHub', read: 1, total: 4);
+    await pumpEventQueue();
+
+    expect(board.refusal, isNull, reason: 'a load that follows the refusal in time is a new read');
   });
 }

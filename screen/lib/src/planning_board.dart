@@ -444,8 +444,14 @@ class PlanningBoard extends ChangeNotifier {
   /// The refused save, including typed details needed after a partial push.
   PlanningRefusal? moveRefusal;
 
-  /// The last refusal, retained until a new board for reads or the next action for saves.
+  /// The last refusal, retained until a new read or board for reads or the next action for saves.
   PlanningRefusal? refusal;
+
+  /// The latest read's start, retained across watch replacement so replayed progress cannot undo its refusal.
+  DateTime? _readSince;
+
+  /// The read [refusal] refused, or null where any read's progress may replace it.
+  _RefusedRead? _refusedRead;
 
   /// The order of the last board received when [refusal] was kept; a board received later clears a read's refusal.
   int _refusalOrder = 0;
@@ -457,6 +463,7 @@ class PlanningBoard extends ChangeNotifier {
     if (_actionRefusal && !action) return;
     refusal = error is PlanningRefusal ? error : null;
     _refusalOrder = _replyOrder;
+    _refusedRead = _RefusedRead(_readSince);
     _actionRefusal = action;
   }
 
@@ -464,6 +471,7 @@ class PlanningBoard extends ChangeNotifier {
     if (_actionRefusal && !action) return;
     _actionRefusal = false;
     refusal = null;
+    _refusedRead = null;
   }
 
   /// The refusals a read that progresses proves wrong: the planner answers, and it reads the forge with the person's
@@ -477,19 +485,50 @@ class PlanningBoard extends ChangeNotifier {
     'Unreachable',
   };
 
+  /// The refusals that only say a Reload's fetch was not answered in time: the read it began goes on, so they refuse
+  /// no read, and that read's own progress takes them back.
+  static const _fetchTimeouts = {'TimedOut', 'PlannerSilent'};
+
   /// The words a Reload's refused fetch left in [moveProblem], so a read's progress can take them back.
   String? _reloadProblem;
 
-  /// Takes back, at a read's progress, every line an earlier step left that the progress proves wrong, an action's
-  /// too, and at a read's start the failure of the read before; every other refusal stays.
+  /// The read [_reloadProblem] refused, or null where a fetch only timed out and refused none.
+  _RefusedRead? _reloadRead;
+
+  /// Whether [error] only says a Reload's fetch was not answered in time.
+  static bool _fetchTimedOut(Object? error) => error is PlanningRefusal && _fetchTimeouts.contains(error.name);
+
+  /// Binds the words [moveProblem] holds for a Reload's refused fetch to the read a progress must belong to for taking
+  /// them back: any read for a timeout, a later read for any other refusal progress disproves.
+  void _bindReloadProblem(Object error) {
+    _reloadProblem = error is PlanningRefusal && _disprovedByProgress.contains(error.name) ? moveProblem : null;
+    _reloadRead = _fetchTimedOut(error) ? null : _RefusedRead(_readSince);
+  }
+
+  /// Keeps a Reload's refused fetch as the board's refusal; a timeout refuses no read, so any progress replaces it.
+  void _keepReloadRefusal(Object error) {
+    _keepRefusal(error);
+    if (_fetchTimedOut(error) && !_actionRefusal) _refusedRead = null;
+  }
+
+  /// Replaces a read's refusal with a later read's progress; a refused action cannot be undone by a board read, nor
+  /// does it hold back the Reload's own words.
   void _progressed({required bool began}) {
+    final load = loading!;
     final kept = refusal;
-    if (kept != null && _disprovedByProgress.contains(kept.name)) {
-      _actionRefusal = false;
-      refusal = null;
+    if (!_actionRefusal &&
+        kept != null &&
+        _disprovedByProgress.contains(kept.name) &&
+        (_refusedRead?.replacedBy(load) ?? true)) {
+      if (problem == planningFailureWords(kept)) problem = null;
+      _clearRefusal();
     }
-    if (_reloadProblem != null && moveProblem == _reloadProblem) moveProblem = null;
-    _reloadProblem = null;
+    final reloadProblem = _reloadProblem;
+    if (reloadProblem != null && (_reloadRead?.replacedBy(load) ?? true)) {
+      if (moveProblem == reloadProblem) moveProblem = null;
+      _reloadProblem = null;
+      _reloadRead = null;
+    }
     if (began) {
       readProblem = null;
       readRefusal = null;
@@ -497,7 +536,7 @@ class PlanningBoard extends ChangeNotifier {
   }
 
   void _beginAction() {
-    // A read's refusal, such as missing forge access, holds until a board read shows it mended.
+    // A read's refusal holds until a later read starts or a new board arrives.
     if (_actionRefusal) _clearRefusal(action: true);
     actionProblem = null;
     moveNotice = null;
@@ -636,9 +675,14 @@ class PlanningBoard extends ChangeNotifier {
       _tellsReads = watch is PlanningWatch && watch.tellsReads;
       void read() {
         if (!current() || loading == progress?.value) return;
-        final began = loading == null;
-        loading = progress?.value;
-        if (loading != null) _progressed(began: began);
+        final load = progress?.value;
+        final since = _readSince;
+        final began = load != null && (since == null || load.since.isAfter(since));
+        loading = load;
+        if (load != null) {
+          if (began) _readSince = load.since;
+          _progressed(began: began);
+        }
         // The read behind a Reload is told now: its bar is the watch's from here. A look the Reload may wait behind
         // is not that read.
         if (loading?.look != true) _endFetch();
@@ -1744,6 +1788,7 @@ class PlanningBoard extends ChangeNotifier {
     noStoryProblem = null;
     if (!sameProject) {
       snapshot = null;
+      _readSince = null;
       _repositories = const [];
       _repositoryWarnings = const [];
       _pending.clear();
@@ -1825,9 +1870,12 @@ class PlanningBoard extends ChangeNotifier {
     if (!_sameBoard(source, name)) return;
     moveProblem = refused;
     // A fetch that timed out while the read it began goes on is taken back by that read's progress.
-    _reloadProblem = refusedError is PlanningRefusal && _disprovedByProgress.contains(refusedError.name)
-        ? refused
-        : null;
+    if (refusedError == null) {
+      _reloadProblem = null;
+      _reloadRead = null;
+    } else {
+      _bindReloadProblem(refusedError);
+    }
     if (_queuedProject != null) {
       // A project chosen meanwhile is opened by the save's end instead.
       reopening = false;
@@ -1837,7 +1885,7 @@ class PlanningBoard extends ChangeNotifier {
     await _reopen();
     // Kept past the new watch's start, so a board it reads afterwards is what clears it.
     if (refusedError != null && _sameBoard(source, name)) {
-      _keepRefusal(refusedError);
+      _keepReloadRefusal(refusedError);
       _changed();
     }
   }
@@ -3112,9 +3160,9 @@ class PlanningBoard extends ChangeNotifier {
         await backend.refreshProject(project);
       } catch (error) {
         if (!_disposed && generation == _generation) {
-          _keepRefusal(error);
           moveProblem = planningFailureWords(error);
-          _reloadProblem = error is PlanningRefusal && _disprovedByProgress.contains(error.name) ? moveProblem : null;
+          _keepReloadRefusal(error);
+          _bindReloadProblem(error);
         }
         _endFetch();
         return;
@@ -4011,4 +4059,25 @@ List<String> planningChangedItems(Object error) {
     if (changed is List)
       for (final id in changed.whereType<String>().toSet()) gone.contains(id) ? '$id (gone)' : id,
   ];
+}
+
+/// The read a refusal was kept beside, so progress told afterwards can be judged a new read or the refused one's.
+///
+/// The planner's progress names a read only by its start, so a read is new where it began after the refused read, or
+/// no earlier than the moment the refusal was kept: the planner runs on this computer and shares its clock.
+class _RefusedRead {
+  /// Kept now beside the read that began at [since], or beside none where it is null.
+  _RefusedRead(this.since) : at = DateTime.now();
+
+  /// The refused read's start, or null where no read was told before the refusal.
+  final DateTime? since;
+
+  /// When the refusal was kept.
+  final DateTime at;
+
+  /// Whether [load] is a read other than the refused one.
+  bool replacedBy(PlanningLoad load) {
+    final refused = since;
+    return refused == null || load.since.isAfter(refused) || !load.since.isBefore(at);
+  }
 }

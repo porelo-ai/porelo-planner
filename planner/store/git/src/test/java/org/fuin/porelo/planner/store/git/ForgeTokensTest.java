@@ -53,6 +53,8 @@ class ForgeTokensTest {
                 printf 'username=person\\npassword=\\n' ;;
               none)
                 printf 'username=person\\n' ;;
+              file)
+                cat "$here/answer" ;;
               slow)
                 sleep 30
                 printf 'password=%s\\n' "$STAND_IN_TOKEN" ;;
@@ -137,6 +139,24 @@ class ForgeTokensTest {
         // Harm: the GitHub store calls the API with no login, or with another line of the answer.
         assertThat(ForgeTokens.of(person("answer")).token(ORIGIN, "team"))
                 .as("the password line's value")
+                .isEqualTo(token);
+    }
+
+    /** A missing login must not keep the running planner from taking a renewed token. */
+    @Test
+    void theSameTokensAskTheHelperAgainAfterAccessWasMissing() throws IOException {
+        // Harm: renewed access needs a planner restart because a missing token was kept.
+        Files.writeString(beside("answer"), "username=person\n");
+        final ForgeTokens tokens = ForgeTokens.of(person("file"));
+
+        assertThatThrownBy(() -> tokens.token(ORIGIN, "team"))
+                .as("the helper has no token on the first call")
+                .isInstanceOf(StoreException.NoForgeAccess.class);
+
+        Files.writeString(beside("answer"), "username=person\npassword=" + token + "\n");
+
+        assertThat(tokens.token(ORIGIN, "team"))
+                .as("the same token source reads the helper's renewed answer")
                 .isEqualTo(token);
     }
 

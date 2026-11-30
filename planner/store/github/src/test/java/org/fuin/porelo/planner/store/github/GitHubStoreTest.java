@@ -5,12 +5,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.forge.github.GitHubRefusals;
+import org.fuin.porelo.forge.github.GraphQlCost;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.NewIdea;
@@ -21,6 +24,7 @@ import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TextFormat;
+import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
@@ -489,6 +493,83 @@ class GitHubStoreTest {
                 .as("the board asked for after the refusal")
                 .isInstanceOf(StoreException.NoForgeAccess.class);
         assertThat(reads.get()).as("the board was read again").isEqualTo(3);
+    }
+
+    /** The next board read must use renewed access without replacing the store. */
+    @Test
+    void theSameStoreReadsWithTheRenewedTokenAfterAccessWasMissing() {
+        // Harm: the running store keeps a missing login and requires a planner restart.
+        final AtomicInteger calls = new AtomicInteger();
+        final TokenSource tokens =
+                origin -> {
+                    if (calls.incrementAndGet() == 1) {
+                        throw new StoreException.NoForgeAccess(origin.toString(), null);
+                    }
+                    return TOKEN;
+                };
+        final List<String> readWith = new java.util.ArrayList<>();
+        final GitHubGraphQl.PageInfo last = new GitHubGraphQl.PageInfo(false, null);
+        final GraphQlCost cost = new GraphQlCost(1, 4999, Instant.EPOCH);
+        final ProjectQueries queries =
+                new ProjectQueries() {
+                    /** Records the credential that reaches the project's field read. */
+                    @Override
+                    public GitHubGraphQl.ProjectFields projectFields(
+                            final String token,
+                            final String owner,
+                            final int number,
+                            final @Nullable String after) {
+                        readWith.add(token);
+                        return new GitHubGraphQl.ProjectFields(
+                                "PVT_7", "Plan", Instant.EPOCH, List.of(), last, cost);
+                    }
+
+                    /** Records the credential that reaches the project's item read. */
+                    @Override
+                    public GitHubGraphQl.ProjectItems projectItems(
+                            final String token,
+                            final String owner,
+                            final int number,
+                            final @Nullable String after) {
+                        readWith.add(token);
+                        return new GitHubGraphQl.ProjectItems(List.of(), last, cost, 0);
+                    }
+
+                    /** An empty project has no issues whose board must be read separately. */
+                    @Override
+                    public GitHubGraphQl.IssueBoard issueBoard(
+                            final String token,
+                            final List<String> issueIds,
+                            final String projectId) {
+                        throw new AssertionError("An empty project needs no issue read");
+                    }
+                };
+        final GitHubStore store =
+                new GitHubStore(
+                        CONFIG,
+                        () -> CONFIG,
+                        GitHubStore.Parts.reading(
+                                new ItemsBoardReader(
+                                        queries, tokens, AccessRefusals.DEFAULT, states -> null),
+                                states -> null),
+                        tokens,
+                        Duration.ofMillis(200));
+
+        assertThatThrownBy(store::board)
+                .as("the first read has no forge access")
+                .isInstanceOf(StoreException.NoForgeAccess.class);
+
+        final Board renewed = store.board();
+        assertThat(renewed.names())
+                .as("the next call on the same store returns the configured project's board")
+                .containsExactly("example-project");
+        assertThat(renewed.revision().value())
+                .as("the board read anew has a revision")
+                .isNotEmpty();
+        assertThat(readWith)
+                .as("the renewed token reaches both GitHub reads through the production reader")
+                .containsExactly(TOKEN, TOKEN);
+        assertThat(calls.get()).as("the token source is asked on both reads").isEqualTo(2);
     }
 
     @Test
