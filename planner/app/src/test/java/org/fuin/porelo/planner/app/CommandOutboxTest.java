@@ -506,7 +506,10 @@ class CommandOutboxTest {
                         good.substring(0, second)
                                 + "\"state\":\"DONE\""
                                 + good.substring(second + "\"state\":\"QUEUED\"".length()),
-                        good.replace("\"state\":\"QUEUED\"", "\"state\":\"IN_FLIGHT\""));
+                        // Commands begun together are begun in order: none after one waiting.
+                        good.substring(0, second)
+                                + "\"state\":\"IN_FLIGHT\""
+                                + good.substring(second + "\"state\":\"QUEUED\"".length()));
         for (final String text : forged) {
             assertThat(text).as("forged").isNotEqualTo(good);
             Files.writeString(file(), text);

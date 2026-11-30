@@ -431,6 +431,34 @@ public interface PlanningStore {
     }
 
     /**
+     * Writes consecutive window writes of one group, each on its own target and checked on that
+     * target's own version, as {@link #writeAlone} writes each. This one writes them one after
+     * another and stops at the first conflict or failure; a store that can write many items in
+     * fewer calls writes them together, and one whose shared check refuses any of them before
+     * anything is written writes each alone instead, so each refusal names its own item.
+     *
+     * @param commands the commands, in their group's order, each on a target of its own
+     * @return each command answered, and the failure of the next ones if any
+     */
+    default WrittenTogether writeTogether(final java.util.List<Command.Write> commands) {
+        final java.util.List<Written> written = new java.util.ArrayList<>();
+        for (final Command.Write command : commands) {
+            final Written one;
+            try {
+                one = writeAlone(command);
+            } catch (final RuntimeException failed) {
+                return new WrittenTogether(written, failed, 1);
+            }
+            written.add(one);
+            if (one instanceof Written.Conflict) {
+                // Nothing after a conflict is sent: the owner account decides first.
+                break;
+            }
+        }
+        return WrittenTogether.answered(written);
+    }
+
+    /**
      * Reads the items a group wrote again, once after its last write.
      *
      * @param written the ids of the items written

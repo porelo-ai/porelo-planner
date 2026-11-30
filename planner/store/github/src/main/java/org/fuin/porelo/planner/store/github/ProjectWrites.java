@@ -168,7 +168,7 @@ public interface ProjectWrites {
      *
      * @param token the person's token
      * @param projectId the project's node id
-     * @param values at most {@link GitHubGraphQl#MAX_BATCH} values
+     * @param values at most {@link GitHubGraphQl#MAX_FIELD_WRITES} values
      * @return each value's outcome, in their order
      */
     Batch<String> setFieldValues(

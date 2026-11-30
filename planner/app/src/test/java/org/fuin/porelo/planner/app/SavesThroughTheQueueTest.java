@@ -39,6 +39,7 @@ class SavesThroughTheQueueTest {
                     "correctLabels",
                     "judge",
                     "writeAlone",
+                    "writeTogether",
                     "readAfter");
 
     @Test

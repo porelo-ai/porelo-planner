@@ -478,6 +478,10 @@ class FieldsBoardWriterTest {
         @Override
         public Batch<String> setFieldValues(
                 final String token, final String projectId, final List<FieldValue> values) {
+            // As the GitHub client does, a mutation of more values than GitHub holds is refused.
+            if (values.size() > GitHubGraphQl.MAX_FIELD_WRITES) {
+                throw new IllegalArgumentException("more field values than one mutation holds");
+            }
             calls.add("setFieldValues");
             mutations.add(List.copyOf(values));
             final Function<List<FieldValue>, Batch<String>> answer = batches.poll();

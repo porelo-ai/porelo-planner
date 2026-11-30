@@ -57,6 +57,18 @@ class MoveIssuesEndpointTest {
 
     private Board current = board("r1");
 
+    private PlanningStore store;
+
+    /** The issue another client moves right before the first save that writes it; empty: none. */
+    private String underneath = "";
+
+    /** Whether the store tells it tracks a GitHub project, whose saves go through an outbox. */
+    private boolean onGitHub;
+
+    private WorkRecord records;
+
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory;
+
     private MockMvc mvc;
 
     private ChangesRegistry changes;
@@ -116,7 +128,7 @@ class MoveIssuesEndpointTest {
 
     @BeforeEach
     void serve() throws Exception {
-        final PlanningStore store =
+        store =
                 new PlanningStore() {
                     @Override
                     public Board board() {
@@ -141,6 +153,14 @@ class MoveIssuesEndpointTest {
                             current = MoveIssuesEndpointTest.this.board("r1");
                             throw new StoreException.Changed(List.of("AB1"));
                         }
+                        final String moved = underneath;
+                        if (!moved.isEmpty() && writes.issues().containsKey(moved)) {
+                            // Another client moved the issue between the judging and the save.
+                            underneath = "";
+                            states.put(moved, "Review");
+                            current = MoveIssuesEndpointTest.this.board("r1");
+                            throw new StoreException.Changed(List.of(moved));
+                        }
                         saved.add(writes);
                         states.putAll(writes.issues());
                         current = MoveIssuesEndpointTest.this.board("r2");
@@ -150,6 +170,13 @@ class MoveIssuesEndpointTest {
                     @Override
                     public boolean keepsReasons() {
                         return keeps;
+                    }
+
+                    @Override
+                    public org.fuin.porelo.planner.store.Tracker tracker() {
+                        return onGitHub
+                                ? org.fuin.porelo.planner.store.Tracker.GITHUB
+                                : PlanningStore.super.tracker();
                     }
                 };
         final Projects projects = new Projects((project, repository, branch) -> store);
@@ -169,6 +196,37 @@ class MoveIssuesEndpointTest {
     @AfterEach
     void close() {
         changes.close();
+        if (records != null) {
+            records.close();
+        }
+    }
+
+    /**
+     * Serves the project as a GitHub project is served: its saves through the command runner and
+     * its outbox on disk.
+     *
+     * @return the registry
+     */
+    private Projects serveThroughOutbox() throws Exception {
+        onGitHub = true;
+        changes.close();
+        records = new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false);
+        final PlanningStore served = store;
+        final Projects projects =
+                new Projects((project, repository, branch) -> served, records, new RunnerQueues());
+        changes =
+                new ChangesRegistry(
+                        projects,
+                        Duration.ofHours(1),
+                        Executors.newSingleThreadScheduledExecutor());
+        mvc =
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(projects, changes, projects::queue))
+                        .setControllerAdvice(new Problems(projects))
+                        .build();
+        mvc.perform(put("/projects/alpha").contentType(MediaType.APPLICATION_JSON).content(SOURCE))
+                .andExpect(status().isNoContent());
+        return projects;
     }
 
     private ResultActions moveIssues(final String body) throws Exception {
@@ -380,6 +438,104 @@ class MoveIssuesEndpointTest {
                 .as("one save per stage, then the target")
                 .containsExactly("Backlog", "Review", "Rejected");
         assertThat(saveCalls).as("three saves, no more").isEqualTo(3);
+    }
+
+    @Test
+    void nineteenIssuesMovedThroughOneStageSaveTheStageOnceForAllAndTheTargetsOnce()
+            throws Exception {
+        // Harm: one save per issue for its stage, so a batch of many staged moves outlasts the
+        // agent's call before the planner answers.
+        final StringBuilder moves = new StringBuilder();
+        for (int n = 10; n < 29; n++) {
+            states.put("AC" + n, "Backlog");
+            moves.append(moves.isEmpty() ? "" : ",")
+                    .append("{\"issue\": \"AC")
+                    .append(n)
+                    .append("\", \"to\": \"Rejected\", \"through\": [\"Review\"]}");
+        }
+        current = board("r1");
+
+        moveIssues("{\"moves\": [" + moves + "]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[18].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[18].state").value("Rejected"));
+
+        assertThat(saveCalls).as("the stage once for all, then the targets").isEqualTo(2);
+        assertThat(saved.getFirst().issues())
+                .as("every issue's stage in the first save")
+                .hasSize(19)
+                .containsValue("Review")
+                .doesNotContainValue("Rejected");
+        for (int n = 10; n < 29; n++) {
+            assertThat(savedStatesOf("AC" + n))
+                    .as("AC%s's stage as a move of its own, then its target", n)
+                    .containsExactly("Review", "Rejected");
+        }
+    }
+
+    @Test
+    void stagesOfDifferentListsAreSavedStepByStepKeepingEachIssuesOrder() throws Exception {
+        // Harm: an issue's stages saved out of order when other issues pass through other ones,
+        // or a stage saved once per issue.
+        moveIssues(
+                        "{\"moves\": ["
+                                + "{\"issue\": \"AB5\", \"to\": \"Rejected\","
+                                + " \"through\": [\"Backlog\", \"Review\"]},"
+                                + "{\"issue\": \"AB1\", \"to\": \"Rejected\","
+                                + " \"through\": [\"Review\"]},"
+                                + "{\"issue\": \"AB4\", \"to\": \"Rejected\","
+                                + " \"through\": [\"Review\"]}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[2].outcome").value("SAVED"));
+
+        assertThat(savedStatesOf("AB5")).containsExactly("Backlog", "Review", "Rejected");
+        assertThat(savedStatesOf("AB1")).containsExactly("Review", "Rejected");
+        assertThat(savedStatesOf("AB4")).containsExactly("Review", "Rejected");
+        assertThat(saveCalls)
+                .as("the first step in two saves by state, the second in one, the targets in one")
+                .isEqualTo(4);
+    }
+
+    @Test
+    void anIssueChangedUnderAStepTakenTogetherFailsAloneAndTheOthersReachTheirTargets()
+            throws Exception {
+        // Harm: one issue changed by another client stops every issue of the batch, a step that
+        // stood is not counted, or a command never sent stays held for the owner account beside
+        // the one sent again, so it could be written twice later.
+        final Projects projects = serveThroughOutbox();
+        underneath = "AB4";
+
+        moveIssues(
+                        "{\"moves\": ["
+                                + "{\"issue\": \"AB1\", \"to\": \"Rejected\","
+                                + " \"through\": [\"Review\"]},"
+                                + "{\"issue\": \"AB4\", \"to\": \"Rejected\","
+                                + " \"through\": [\"Review\"]},"
+                                + "{\"issue\": \"AB5\", \"to\": \"Rejected\","
+                                + " \"through\": [\"Review\"]}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[0].state").value("Rejected"))
+                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[1].state").value("Rejected"))
+                .andExpect(jsonPath("$.results[2].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[2].state").value("Rejected"));
+
+        assertThat(savedStatesOf("AB1"))
+                .as("its step stood once and counts, then its target")
+                .containsExactly("Review", "Rejected");
+        assertThat(savedStatesOf("AB4"))
+                .as("judged alone on the board the other client left")
+                .containsExactly("Rejected");
+        assertThat(savedStatesOf("AB5"))
+                .as("the one after it sent again, then its target")
+                .containsExactly("Review", "Rejected");
+        assertThat(((ProjectQueue) projects.queue("alpha", projects.store("alpha"))).pending())
+                .as("nothing kept for the owner account")
+                .isEmpty();
     }
 
     @Test

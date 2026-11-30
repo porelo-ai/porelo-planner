@@ -36,6 +36,7 @@ import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.Written;
+import org.fuin.porelo.planner.store.WrittenTogether;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
@@ -124,6 +125,25 @@ class CommandRunnerTest {
         public Written writeAlone(final Command command) {
             calls.add("write " + command.id());
             return onWrite.apply(command);
+        }
+
+        /** Answers a group's writes together as told, or one after another when told nothing. */
+        volatile @Nullable Function<List<Command.Write>, WrittenTogether> onTogether;
+
+        /** Runs when writes come in together, before they are written. */
+        volatile Runnable whileTogether = () -> {};
+
+        /** The commands of each call that carried several, kept apart from the other calls. */
+        final List<String> together = Collections.synchronizedList(new ArrayList<>());
+
+        @Override
+        public WrittenTogether writeTogether(final List<Command.Write> commands) {
+            together.add(String.join(",", commands.stream().map(Command::id).toList()));
+            whileTogether.run();
+            final Function<List<Command.Write>, WrittenTogether> answer = onTogether;
+            return answer != null
+                    ? answer.apply(commands)
+                    : PlanningStore.super.writeTogether(commands);
         }
 
         @Override
@@ -1095,5 +1115,197 @@ class CommandRunnerTest {
 
         assertThat(written.get(1).basis().of("ST1"))
                 .isEqualTo(org.fuin.porelo.planner.store.Version.of("v1"));
+    }
+
+    @Test
+    void aGroupsMovesAreBegunTogetherWrittenInOneCallAndEndedTogether() {
+        // Harm: a large batch of moves written one issue at a time, each with its own check read
+        // at GitHub, so the caller's wait runs out before the planner answers.
+        final Fake store = new Fake();
+        final CommandOutbox outbox = outbox();
+        final List<State> begun = new ArrayList<>();
+        store.whileTogether =
+                () -> List.of("c1", "c2", "c3").forEach(id -> begun.add(state(outbox, "g1", id)));
+        final CommandRunner runner = new CommandRunner(outbox, store);
+
+        final CommandOutcome outcome =
+                runner.submit(
+                        new CommandGroup(
+                                "g1",
+                                List.of(
+                                        move("c1", "AA1", "Building"),
+                                        move("c2", "AB2", "Building"),
+                                        move("c3", "AC3", "Building"))));
+
+        assertThat(outcome).isInstanceOf(CommandOutcome.Done.class);
+        assertThat(store.together).as("one call for the three").containsExactly("c1,c2,c3");
+        assertThat(store.calls).as("judged once, read once after").containsOnlyOnce("readAfter");
+        assertThat(begun)
+                .as("every command begun on disk before the call")
+                .containsOnly(State.IN_FLIGHT);
+        assertThat(outbox.pending()).as("all ended done").isEmpty();
+    }
+
+    @Test
+    void aCallThatCarriedSeveralAndFailedEndsEachAsTheBoardShowsIt() {
+        // Harm: a command the failed call may have written sent again unseen, or one the board
+        // shows written held for the owner account.
+        final Fake store = new Fake();
+        store.onTogether =
+                commands -> {
+                    store.board =
+                            board(
+                                    issue("AA1", "Building"),
+                                    issue("AB2", "Building"),
+                                    issue("AC3", "Ready"));
+                    return new WrittenTogether(
+                            List.of(),
+                            new IllegalStateException("GitHub answered 502"),
+                            commands.size());
+                };
+        final CommandOutbox outbox = outbox();
+        final CommandRunner runner = new CommandRunner(outbox, store);
+        final Command first = move("c1", "AA1", "Building");
+        final Command second = move("c2", "AB2", "Building");
+        final Command third = move("c3", "AC3", "Building");
+
+        final CommandOutcome outcome =
+                runner.submit(new CommandGroup("g1", List.of(first, second, third)));
+
+        assertThat(state(outbox, "g1", "c1")).as("the board shows it").isEqualTo(State.DONE);
+        assertThat(state(outbox, "g1", "c2")).as("the board shows it").isEqualTo(State.DONE);
+        assertThat(state(outbox, "g1", "c3")).as("it may stand").isEqualTo(State.HELD);
+        assertThat(store.calls).as("nothing sent again").doesNotContain("write c3");
+        assertThat(outcome)
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Refused.class,
+                        refused -> {
+                            assertThat(refused.refused()).isEqualTo(third);
+                            assertThat(refused.mayHaveWritten()).isTrue();
+                            assertThat(refused.done()).containsExactly(first, second);
+                        });
+    }
+
+    @Test
+    void aGroupBegunTogetherAndNeverEndedIsSettledAtTheNextOpenAndTheRestRunOnce() {
+        // Harm: after a crash during a call that carried several commands, one that stands is
+        // written again, or one never written is lost.
+        final Fake store = new Fake();
+        store.onWrite =
+                command -> {
+                    if (command.id().equals("c2")) {
+                        // The planner dies here: c1 stands at the store, its answer lost.
+                        store.board =
+                                board(
+                                        issue("AA1", "Building"),
+                                        issue("AB2", "Ready"),
+                                        issue("AC3", "Ready"));
+                        throw new StackOverflowError();
+                    }
+                    return new Written.Done(null, null);
+                };
+        final CommandOutbox first = outbox();
+        final CommandRunner dying = new CommandRunner(first, store);
+
+        final CommandOutcome outcome =
+                dying.submit(
+                        new CommandGroup(
+                                "g1",
+                                List.of(
+                                        move("c1", "AA1", "Building"),
+                                        move("c2", "AB2", "Building"),
+                                        move("c3", "AC3", "Building"))));
+
+        assertThat(outcome)
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Refused.class,
+                        refused -> assertThat(refused.mayHaveWritten()).isTrue());
+        assertThat(List.of("c1", "c2", "c3"))
+                .as("every command of the call left begun on disk")
+                .allSatisfy(id -> assertThat(state(first, "g1", id)).isEqualTo(State.IN_FLIGHT));
+        first.close();
+
+        final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
+        final CommandOutbox again =
+                new CommandOutbox(
+                        environment,
+                        directory,
+                        "planning",
+                        "porelo-lib",
+                        "main",
+                        PrivateFiles.of(environment),
+                        LimitFactors.DEFAULT);
+        final Map<String, State> settled = again.open(() -> store.board);
+        assertThat(settled)
+                .as("each begun command settled against the board on its own")
+                .containsEntry("c1", State.DONE)
+                .containsEntry("c2", State.QUEUED)
+                .containsEntry("c3", State.QUEUED);
+        store.calls.clear();
+        store.onWrite = command -> new Written.Done(null, null);
+        final CommandRunner restarted = new CommandRunner(again, store);
+
+        assertThat(restarted.resume(again.waiting())).isTrue();
+
+        assertThat(store.calls)
+                .as("only those not standing written, once each")
+                .contains("write c2", "write c3")
+                .doesNotContain("write c1");
+        assertThat(again.pending()).as("all done").isEmpty();
+    }
+
+    @Test
+    void aCommandStandingBehindOneNotWrittenWaitsBehindItAfterACrash() {
+        // Harm: a file the next open refuses because a command stands done behind one that was
+        // never written, or a command that stands written again blind.
+        final Fake store = new Fake();
+        store.onTogether =
+                commands -> {
+                    // The planner dies after GitHub took the second command's field, before the
+                    // first command's close.
+                    store.board =
+                            board(
+                                    issue("AA1", "Ready"),
+                                    issue("AB2", "Building"),
+                                    issue("AC3", "Ready"));
+                    throw new StackOverflowError();
+                };
+        final CommandOutbox first = outbox();
+        final CommandOutcome outcome =
+                new CommandRunner(first, store)
+                        .submit(
+                                new CommandGroup(
+                                        "g1",
+                                        List.of(
+                                                move("c1", "AA1", "Building"),
+                                                move("c2", "AB2", "Building"))));
+        assertThat(outcome).isInstanceOf(CommandOutcome.Refused.class);
+        first.close();
+        final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
+        final CommandOutbox again =
+                new CommandOutbox(
+                        environment,
+                        directory,
+                        "planning",
+                        "porelo-lib",
+                        "main",
+                        PrivateFiles.of(environment),
+                        LimitFactors.DEFAULT);
+
+        final Map<String, State> settled = again.open(() -> store.board);
+
+        assertThat(settled).containsEntry("c1", State.QUEUED).containsEntry("c2", State.QUEUED);
+        assertThat(again.resumed("c2")).as("it may stand").isTrue();
+        again.close();
+        final CommandOutbox third =
+                new CommandOutbox(
+                        environment,
+                        directory,
+                        "planning",
+                        "porelo-lib",
+                        "main",
+                        PrivateFiles.of(environment),
+                        LimitFactors.DEFAULT);
+        assertThat(third.open(() -> store.board)).as("the file reads again").isEmpty();
     }
 }

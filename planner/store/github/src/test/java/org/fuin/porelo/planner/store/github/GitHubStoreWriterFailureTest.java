@@ -19,6 +19,8 @@ import org.fuin.porelo.forge.github.GraphQlCost;
 import org.fuin.porelo.forge.github.model.IssuesCreateRequestIssueFieldValuesInner;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.Recheck;
@@ -28,13 +30,16 @@ import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
+import org.fuin.porelo.planner.store.Written;
+import org.fuin.porelo.planner.store.WrittenTogether;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /**
  * A save the real writer fails, halfway or after its writes, against GitHub's calls: the board is
- * kept where it can be read again by id, with the parts written held, and forgotten otherwise.
+ * kept where it can be read again by id, with the parts written held, and forgotten otherwise. And
+ * the calls a group's window writes take when written together.
  */
 class GitHubStoreWriterFailureTest {
 
@@ -109,7 +114,12 @@ class GitHubStoreWriterFailureTest {
         private final List<ProjectWrites.Comment> comments = new ArrayList<>();
 
         GitHub() {
-            for (int n = 1; n <= ISSUES; n++) {
+            this(ISSUES);
+        }
+
+        /** A project of as many issues as given, each in Idea. */
+        GitHub(final int issues) {
+            for (int n = 1; n <= issues; n++) {
                 byId.put("I_" + n, "O_idea");
                 listed.put("I_" + n, "O_idea");
             }
@@ -193,6 +203,10 @@ class GitHubStoreWriterFailureTest {
         }
 
         Batch<String> setFieldValues(final List<?> written) {
+            // As the GitHub client does, a mutation of more values than GitHub holds is refused.
+            if (written.size() > GitHubGraphQl.MAX_FIELD_WRITES) {
+                throw new IllegalArgumentException("more field values than one mutation holds");
+            }
             calls.add("setFieldValues");
             if (failingValues >= 0 && values++ >= failingValues) {
                 throw GitHubExceptions.refused(502, "Bad gateway " + TOKEN);
@@ -488,9 +502,11 @@ class GitHubStoreWriterFailureTest {
                 .containsExactlyElementsOf(
                         java.util.stream.Stream.concat(
                                         java.util.Collections.nCopies(
-                                                GitHubGraphQl.MAX_BATCH, "Ready")
+                                                GitHubGraphQl.MAX_FIELD_WRITES, "Ready")
                                                 .stream(),
-                                        java.util.stream.Stream.of("Idea"))
+                                        java.util.Collections.nCopies(
+                                                ISSUES - GitHubGraphQl.MAX_FIELD_WRITES, "Idea")
+                                                .stream())
                                 .toList());
     }
 
@@ -566,5 +582,102 @@ class GitHubStoreWriterFailureTest {
         assertThat(count(github, "projectItems")).as("whole reads").isZero();
         assertThat(store.board().issue(made)).as("the issue made, on the board held").isPresent();
         assertThat(count(github, "projectItems")).as("whole reads for the board").isZero();
+    }
+
+    /** As many moves as an agent's batch held that GitHub took too long for one at a time. */
+    private static final int MANY = 55;
+
+    /** Each issue on the board moved into the state given, by a command of its own. */
+    private static List<Command.Write> eachInto(final Board board, final String state) {
+        final Basis seen = Basis.of(board);
+        final List<Command.Write> writes = new ArrayList<>();
+        for (final Issue issue : board.issues()) {
+            writes.add(
+                    new Command.Write(
+                            "g1/" + writes.size(),
+                            issue.id(),
+                            new Writes(Map.of(issue.id(), state), Map.of()),
+                            Basis.none()
+                                    .with(
+                                            issue.id(),
+                                            java.util.Objects.requireNonNull(seen.of(issue.id()))),
+                            Recheck.none()));
+        }
+        return writes;
+    }
+
+    private static long calls(final int items, final int perCall) {
+        return (items + perCall - 1) / perCall;
+    }
+
+    @Test
+    void manyMovesWrittenTogetherReadTheirIssuesPerHundredAndWriteTheirFieldsPerTen() {
+        // Harm: a large batch of moves checked and written one issue at a time, so the agent's
+        // call runs out of time before the planner answers.
+        final GitHub github = new GitHub(MANY);
+        final GitHubStore store = store(github);
+        final Board board = store.refresh();
+        final List<Command.Write> writes = eachInto(board, "Ready");
+        store.judge(new CommandGroup("g1", List.<Command>copyOf(writes)));
+        github.calls.clear();
+
+        final WrittenTogether result = store.writeTogether(writes);
+
+        assertThat(result.failed()).as("no failure").isNull();
+        assertThat(result.written())
+                .as("every command written")
+                .hasSize(MANY)
+                .allMatch(Written.Done.class::isInstance);
+        assertThat(count(github, "issueBoard"))
+                .as("the checks before the write")
+                .isEqualTo(calls(MANY, GitHubGraphQl.MAX_ISSUES));
+        assertThat(count(github, "setFieldValues"))
+                .as("the field writes")
+                .isEqualTo(calls(MANY, GitHubGraphQl.MAX_FIELD_WRITES));
+        assertThat(github.byId.values()).as("every issue moved").containsOnly("O_ready");
+    }
+
+    @Test
+    void manyClosesWrittenTogetherReadTheirIssuesOnceBeforeTheirCloses() {
+        // Harm: each close waiting on a check of its own issue before its call, so a large batch
+        // of closes outlasts the agent's call.
+        final GitHub github = new GitHub(MANY);
+        final GitHubStore store = store(github);
+        final Board board = store.refresh();
+        final List<Command.Write> writes = eachInto(board, "Finished");
+        store.judge(new CommandGroup("g1", List.<Command>copyOf(writes)));
+        github.calls.clear();
+
+        final WrittenTogether result = store.writeTogether(writes);
+
+        assertThat(result.written()).hasSize(MANY).allMatch(Written.Done.class::isInstance);
+        assertThat(count(github, "issueBoard"))
+                .as("the checks before the closes")
+                .isEqualTo(calls(MANY, GitHubGraphQl.MAX_ISSUES));
+        assertThat(count(github, "updateIssue")).as("one close each").isEqualTo(MANY);
+    }
+
+    @Test
+    void oneIssueChangedSinceIsRefusedByItselfWithThoseBeforeItWrittenAndNoneAfterSent() {
+        // Harm: one moved issue refusing the whole batch though the others stand as judged, or
+        // the commands after a conflict written although the owner account decides first.
+        final GitHub github = new GitHub(3);
+        final GitHubStore store = store(github);
+        final Board board = store.refresh();
+        final List<Command.Write> writes = eachInto(board, "Ready");
+        store.judge(new CommandGroup("g1", List.<Command>copyOf(writes)));
+        github.byId.put("I_2", "O_finished");
+
+        final WrittenTogether result = store.writeTogether(writes);
+
+        assertThat(result.failed()).isNull();
+        assertThat(result.written()).hasSize(2);
+        assertThat(result.written().get(0)).isInstanceOf(Written.Done.class);
+        assertThat(result.written().get(1)).isInstanceOf(Written.Conflict.class);
+        assertThat(github.byId)
+                .as("the first written, the moved one and the one after it not")
+                .containsEntry("I_1", "O_ready")
+                .containsEntry("I_2", "O_finished")
+                .containsEntry("I_3", "O_idea");
     }
 }

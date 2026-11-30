@@ -52,7 +52,6 @@ import org.jspecify.annotations.Nullable;
  * write given a {@link Basis} compares only its targets' versions with the ones the caller saw.
  */
 public final class FieldsBoardWriter implements BoardWriter {
-
     /**
      * The first words of the refusal of a save whose issue's comments GitHub answered with a page
      * of none but comments already read and a page after it, before what was sought in them.
@@ -1688,9 +1687,10 @@ public final class FieldsBoardWriter implements BoardWriter {
                                         && added(value.value().fieldId(), planned, found));
             }
             final String projectId = current.config().projectId();
-            for (int from = 0; from < all.size(); from += GitHubGraphQl.MAX_BATCH) {
+            for (int from = 0; from < all.size(); from += GitHubGraphQl.MAX_FIELD_WRITES) {
                 final List<Value> chunk =
-                        all.subList(from, Math.min(all.size(), from + GitHubGraphQl.MAX_BATCH));
+                        all.subList(
+                                from, Math.min(all.size(), from + GitHubGraphQl.MAX_FIELD_WRITES));
                 final Batch<String> batch;
                 try {
                     batch =

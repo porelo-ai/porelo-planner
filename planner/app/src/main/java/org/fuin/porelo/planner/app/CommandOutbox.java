@@ -668,21 +668,39 @@ final class CommandOutbox implements AutoCloseable {
      *     before it not written
      */
     synchronized void begin(final String id) {
+        begin(List.of(id));
+    }
+
+    /**
+     * Marks several commands of one group begun in one write of the file, before the store is
+     * called for them together; each may then stand, as one begun alone may.
+     *
+     * @param ids the commands' ids, in their group's order
+     * @throws IllegalStateException for a command not waiting, or one whose group holds a command
+     *     before it neither written nor begun with it; then none is marked
+     */
+    synchronized void begin(final List<String> ids) {
         running();
-        final int at = at(id);
-        final Entry entry = entries.get(at);
-        if (entry.state() != State.QUEUED) {
-            throw new IllegalStateException("The command " + id + " is not waiting.");
-        }
-        for (int before = at - 1;
-                before >= 0 && entries.get(before).group().equals(entry.group());
-                before--) {
-            if (entries.get(before).state() != State.DONE) {
-                throw new IllegalStateException(
-                        "The command " + id + " waits on one before it in its group.");
+        final Set<String> together = new HashSet<>(ids);
+        final Map<Integer, Entry> begun = new LinkedHashMap<>();
+        for (final String id : ids) {
+            final int at = at(id);
+            final Entry entry = entries.get(at);
+            if (entry.state() != State.QUEUED) {
+                throw new IllegalStateException("The command " + id + " is not waiting.");
             }
+            for (int before = at - 1;
+                    before >= 0 && entries.get(before).group().equals(entry.group());
+                    before--) {
+                final Entry earlier = entries.get(before);
+                if (earlier.state() != State.DONE && !together.contains(earlier.id())) {
+                    throw new IllegalStateException(
+                            "The command " + id + " waits on one before it in its group.");
+                }
+            }
+            begun.put(at, entry.to(State.IN_FLIGHT, Why.NONE));
         }
-        replace(at, List.of(entry.to(State.IN_FLIGHT, Why.NONE)), false);
+        replaceEach(begun, false);
     }
 
     /**
@@ -691,9 +709,23 @@ final class CommandOutbox implements AutoCloseable {
      * @param id the command's id
      */
     synchronized void done(final String id) {
+        done(List.of(id));
+    }
+
+    /**
+     * Marks several begun commands written in one write of the file.
+     *
+     * @param ids the commands' ids
+     * @throws IllegalStateException for a command not begun; then none is marked
+     */
+    synchronized void done(final List<String> ids) {
         running();
-        final int at = inFlight(id);
-        replace(at, List.of(entries.get(at).to(State.DONE, Why.NONE)), true);
+        final Map<Integer, Entry> written = new LinkedHashMap<>();
+        for (final String id : ids) {
+            final int at = inFlight(id);
+            written.put(at, entries.get(at).to(State.DONE, Why.NONE));
+        }
+        replaceEach(written, true);
     }
 
     /**
@@ -792,9 +824,27 @@ final class CommandOutbox implements AutoCloseable {
      * @param id the command's id
      */
     synchronized void requeue(final String id) {
+        requeue(List.of(id));
+    }
+
+    /**
+     * Puts several begun commands back to wait in one write of the file, when none of them was
+     * sent, such as those behind a command of a group written together that failed or conflicted.
+     *
+     * @param ids the commands' ids
+     * @throws IllegalStateException for a command not begun; then none is put back
+     */
+    synchronized void requeue(final List<String> ids) {
+        if (ids.isEmpty()) {
+            return;
+        }
         running();
-        final int at = inFlight(id);
-        replace(at, List.of(entries.get(at).to(State.QUEUED, Why.NONE)), false);
+        final Map<Integer, Entry> waiting = new LinkedHashMap<>();
+        for (final String id : ids) {
+            final int at = inFlight(id);
+            waiting.put(at, entries.get(at).to(State.QUEUED, Why.NONE));
+        }
+        replaceEach(waiting, false);
     }
 
     /**
@@ -855,6 +905,21 @@ final class CommandOutbox implements AutoCloseable {
             return false;
         }
         return of.stream().skip(1).allMatch(e -> e.state() == State.HELD && !e.resumed());
+    }
+
+    /**
+     * Tells whether a group could be dropped now: one of its commands refused or held, and none
+     * waiting or begun.
+     *
+     * @param group the group's id
+     * @return true for such a group of this source; false for one the outbox does not hold
+     */
+    synchronized boolean droppable(final String group) {
+        running();
+        final List<Entry> of = entries.stream().filter(e -> e.group().equals(group)).toList();
+        return of.stream().anyMatch(e -> e.state() == State.REFUSED || e.state() == State.HELD)
+                && of.stream()
+                        .noneMatch(e -> e.state() == State.QUEUED || e.state() == State.IN_FLIGHT);
     }
 
     /**
@@ -1025,7 +1090,11 @@ final class CommandOutbox implements AutoCloseable {
         for (int after = at + 1;
                 after < entries.size() && entries.get(after).group().equals(entry.group());
                 after++) {
-            ended.add(entries.get(after).to(State.HELD, why));
+            final Entry later = entries.get(after);
+            // One begun with it, as a group written together begins its commands, may stand.
+            ended.add(
+                    later.to(State.HELD, why)
+                            .resumed(later.resumed() || later.state() == State.IN_FLIGHT));
         }
         replace(at, ended, false);
         return state;
@@ -1235,7 +1304,10 @@ final class CommandOutbox implements AutoCloseable {
                     stop = state;
                 }
             } else if (stop == State.QUEUED || stop == State.IN_FLIGHT) {
-                if (state != State.QUEUED) {
+                // Commands begun together are begun one after another in their group's order.
+                if (state == State.QUEUED) {
+                    stop = State.QUEUED;
+                } else if (state != State.IN_FLIGHT || stop != State.IN_FLIGHT) {
                     throw new IllegalArgumentException("a state out of order");
                 }
             } else if (state != State.HELD) {
@@ -1246,7 +1318,10 @@ final class CommandOutbox implements AutoCloseable {
 
     // --- settling
 
-    /** Settles each begun command against the board, and holds the rest of a held one's group. */
+    /**
+     * Settles each begun command against the board, holds the rest of a held one's group, and keeps
+     * one begun behind a command that waits again waiting behind it, as one that may stand.
+     */
     private static List<Entry> settledAtOpen(
             final List<Entry> list,
             final Supplier<Board> boards,
@@ -1254,10 +1329,25 @@ final class CommandOutbox implements AutoCloseable {
             final Clock clock) {
         final List<Entry> next = new ArrayList<>();
         Entry heldBy = null;
+        Entry waitsBy = null;
         Board board = null;
         for (final Entry entry : list) {
+            if (waitsBy != null
+                    && entry.group().equals(waitsBy.group())
+                    && entry.state() == State.IN_FLIGHT) {
+                // Begun together with one that waits again: it waits behind it, as one that may
+                // stand, so its run finds it standing or refuses it for the owner account; a
+                // command done behind one not written would break the group's order.
+                final Entry waits = entry.to(State.QUEUED, Why.NONE).resumed(true);
+                next.add(waits);
+                settled.put(entry.id(), State.QUEUED);
+                continue;
+            }
             if (heldBy != null && entry.group().equals(heldBy.group())) {
-                next.add(entry.to(State.HELD, heldBy.why()));
+                // One begun with the command that holds it may stand, and is never sent unseen.
+                next.add(
+                        entry.to(State.HELD, heldBy.why())
+                                .resumed(entry.resumed() || entry.state() == State.IN_FLIGHT));
                 settled.put(entry.id(), State.HELD);
                 continue;
             }
@@ -1280,6 +1370,8 @@ final class CommandOutbox implements AutoCloseable {
             settled.put(entry.id(), after.state());
             if (after.state() == State.HELD) {
                 heldBy = after;
+            } else if (after.state() == State.QUEUED) {
+                waitsBy = after;
             }
         }
         return next;
@@ -1866,10 +1958,17 @@ final class CommandOutbox implements AutoCloseable {
     // --- writing
 
     private void replace(final int at, final List<Entry> with, final boolean prune) {
-        final List<Entry> next = new ArrayList<>(entries);
+        final Map<Integer, Entry> each = new LinkedHashMap<>();
         for (int i = 0; i < with.size(); i++) {
-            next.set(at + i, with.get(i));
+            each.put(at + i, with.get(i));
         }
+        replaceEach(each, prune);
+    }
+
+    /** Replaces the entries at the indexes given, in one write of the file. */
+    private void replaceEach(final Map<Integer, Entry> with, final boolean prune) {
+        final List<Entry> next = new ArrayList<>(entries);
+        with.forEach(next::set);
         final List<Entry> kept = prune ? pruned(next) : List.copyOf(next);
         write(
                 new Document(FORMAT, project, source, kept, earlier),

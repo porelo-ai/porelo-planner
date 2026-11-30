@@ -59,6 +59,11 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         @Override
+        public void forget(final String group) {
+            runner.forget(group);
+        }
+
+        @Override
         public Map<String, CommandOutbox.State> open(final Supplier<Board> board) {
             final Map<String, CommandOutbox.State> states = outbox.open(board);
             // Taken before the project is given: a group queued later is its submitter's alone.

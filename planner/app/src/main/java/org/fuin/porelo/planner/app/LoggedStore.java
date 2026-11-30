@@ -280,6 +280,13 @@ final class LoggedStore implements PlanningStore {
         return store.writeAlone(command);
     }
 
+    /** The store's own write of several commands, in as few calls as that store takes. */
+    @Override
+    public org.fuin.porelo.planner.store.WrittenTogether writeTogether(
+            final List<org.fuin.porelo.planner.store.Command.Write> commands) {
+        return store.writeTogether(commands);
+    }
+
     /** The store's own read after a group, logged as every board read is. */
     @Override
     public Board readAfter(final java.util.Set<String> written) {

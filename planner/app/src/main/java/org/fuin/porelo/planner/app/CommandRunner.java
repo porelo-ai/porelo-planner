@@ -21,6 +21,7 @@ import org.fuin.porelo.planner.store.Rebasing;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Written;
+import org.fuin.porelo.planner.store.WrittenTogether;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -28,10 +29,12 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Runs command groups from the outbox one command at a time per item and several items at once:
- * each command is begun on disk, written alone, and ended on disk, so the outbox is right after a
- * crash at any point. A group is judged once before its first write; each command is checked on its
- * own target right before its write, and one whose item moved is merged or refused for the owner
- * account. The reads after are made once per group.
+ * consecutive window writes of a group on items of their own are begun on disk together, written to
+ * the store together, and ended on disk together; any other command is begun, written alone and
+ * ended. The outbox is right after a crash at any point: every command begun may stand, and the
+ * next open settles each against the board. A group is judged once before its first write; each
+ * command is checked on its own target right before its write, and one whose item moved is merged
+ * or refused for the owner account. The reads after are made once per group.
  */
 final class CommandRunner implements CommandQueue {
 
@@ -227,6 +230,33 @@ final class CommandRunner implements CommandQueue {
         }
     }
 
+    /**
+     * Drops a group its caller sends again in part, when the outbox keeps it refused or held and
+     * none of it waits or is begun; a group the outbox keeps nothing of, or one still to run, is
+     * left as it is.
+     *
+     * @param group the group's id
+     * @throws StoreException.Busy while the runner drains; the group stays as it was
+     */
+    @Override
+    public void forget(final String group) {
+        enter();
+        try {
+            if (!take(group)) {
+                return;
+            }
+            try {
+                if (outbox.droppable(group)) {
+                    outbox.drop(group);
+                }
+            } finally {
+                hand(group);
+            }
+        } finally {
+            leave();
+        }
+    }
+
     /** Takes a group for this thread alone; false when another thread runs it. */
     private boolean take(final String group) {
         synchronized (gate) {
@@ -318,21 +348,30 @@ final class CommandRunner implements CommandQueue {
         // on one only when an earlier write of the same run answered it. A group resumed after a
         // restart has none, so a later command keeps its own versions and fails closed.
         final Map<String, Version> versionsLeft = new HashMap<>();
-        for (int index = 0; index < left.size(); index++) {
-            final Command command = left.get(index);
+        int index = 0;
+        while (index < left.size()) {
+            final List<Command> batch = left.subList(index, together(left, index, targets));
             final List<Command> unsent = left.subList(index, left.size());
-            final List<Command> rest = left.subList(index + 1, left.size());
-            final String target = java.util.Objects.requireNonNull(targets.get(command.id()));
-            claim(target);
+            final List<String> claimed =
+                    batch.stream()
+                            .map(
+                                    command ->
+                                            java.util.Objects.requireNonNull(
+                                                    targets.get(command.id())))
+                            .distinct()
+                            .sorted()
+                            .toList();
+            // Claimed in one order by every group, so two groups never wait on each other.
+            claimed.forEach(this::claim);
             try {
                 try {
-                    outbox.begin(command.id());
+                    outbox.begin(ids(batch));
                 } catch (final RuntimeException unbegun) {
                     // Nothing was called: the group is held for the owner account if the outbox
                     // takes it, and waits for the next open otherwise.
                     LOG.warn(
                             "Command {} of group {} could not be marked begun: {}",
-                            LogText.of(command.id()),
+                            LogText.of(batch.getFirst().id()),
                             LogText.of(group),
                             cause(unbegun));
                     return held(
@@ -344,100 +383,271 @@ final class CommandRunner implements CommandQueue {
                             "The outbox could not be written; the save waits for the owner"
                                     + " account.");
                 }
-                final Written result;
-                try {
-                    result = written(Rebasing.of(command, versionsLeft));
-                } catch (final StoreException.Busy busy) {
-                    try {
-                        outbox.requeue(command.id());
-                    } catch (final RuntimeException unqueued) {
-                        LOG.warn(
-                                "Command {} of group {} could not wait again: {}",
-                                LogText.of(command.id()),
-                                LogText.of(group),
-                                cause(unqueued));
-                    }
-                    return held(
-                            group,
-                            busy,
-                            done,
-                            unsent,
-                            written,
-                            "The project stayed busy; the save waits for the owner account.");
-                } catch (final Error error) {
-                    // Left begun on disk: the next open settles it against what GitHub holds.
-                    return new CommandOutcome.Refused(command, error, true, done, rest);
-                } catch (final RuntimeException failed) {
-                    final boolean may = !StoreException.refusedBeforeWriting(failed);
-                    // A command begun before this run may stand already: the board tells.
-                    final Board board =
-                            may || outbox.resumed(command.id()) ? readAfter(Set.of(target)) : null;
-                    final CommandOutbox.State ended;
-                    try {
-                        ended = outbox.refused(command.id(), failed, may, board);
-                    } catch (final RuntimeException unkept) {
-                        return unkept(group, unkept, done, unsent, written);
-                    }
-                    if (ended == CommandOutbox.State.DONE) {
-                        done.add(command);
-                        written.add(target);
-                        continue;
-                    }
-                    readAfter(written);
-                    return new CommandOutcome.Refused(command, failed, may, done, rest);
+                final Ran ran =
+                        ran(
+                                group,
+                                left,
+                                index,
+                                batch,
+                                targets,
+                                done,
+                                written,
+                                versionsLeft,
+                                created);
+                if (ran.outcome() != null) {
+                    return ran.outcome();
                 }
-                switch (result) {
-                    case Written.Done ok -> {
-                        done.add(command);
-                        written.add(target);
-                        // The outbox's target is the key the command is claimed and named by (a
-                        // create's repository); the item it changes is Rebasing's target.
-                        final String changed = Rebasing.target(command);
-                        final @Nullable Version version = Rebasing.left(ok.board(), changed);
-                        if (version == null) {
-                            versionsLeft.remove(changed);
-                        } else {
-                            versionsLeft.put(changed, version);
-                        }
-                        if (ok.created() != null) {
-                            created.put(command.id(), ok.created());
-                        }
-                        try {
-                            outbox.done(command.id());
-                        } catch (final RuntimeException unkept) {
-                            // It stands: the next open finds it begun and settles it as done.
-                            if (rest.isEmpty()) {
-                                LOG.warn(
-                                        "Command {} of group {} stands, but could not be marked"
-                                                + " done: {}",
-                                        LogText.of(command.id()),
-                                        LogText.of(group),
-                                        cause(unkept));
-                                return new CommandOutcome.Done(readAfter(written), created);
-                            }
-                            return unkept(group, unkept, done, rest, written);
-                        }
+                index = ran.next();
+            } finally {
+                claimed.forEach(this::release);
+            }
+        }
+        return new CommandOutcome.Done(readAfter(written), created);
+    }
+
+    /**
+     * Where a run goes on after commands written together: at the next command, or with the group's
+     * answer.
+     *
+     * @param next the index in the commands left of the next command to run
+     * @param outcome the group's answer, or null to go on
+     */
+    private record Ran(int next, @Nullable CommandOutcome outcome) {}
+
+    /**
+     * Writes commands begun together and ends each on disk as a command written alone ends: those
+     * written marked done at once, a conflict refused for the owner account, a busy store tried
+     * again, a failure ending the command it concerns; a command never sent is put back to wait.
+     */
+    private Ran ran(
+            final String group,
+            final List<Command> left,
+            final int index,
+            final List<Command> batch,
+            final Map<String, String> targets,
+            final List<Command> done,
+            final Set<String> written,
+            final Map<String, Version> versionsLeft,
+            final Map<String, CommandOutcome.Created> created) {
+        int from = 0;
+        int busy = 0;
+        while (true) {
+            final List<Command> pending = batch.subList(from, batch.size());
+            final WrittenTogether result;
+            try {
+                result = writtenTogether(pending, versionsLeft);
+            } catch (final Error error) {
+                // Left begun on disk: the next open settles each against what GitHub holds.
+                return new Ran(
+                        0,
+                        new CommandOutcome.Refused(
+                                pending.getFirst(),
+                                error,
+                                true,
+                                done,
+                                left.subList(index + from + 1, left.size())));
+            }
+            final List<String> ended = new ArrayList<>();
+            Written.@Nullable Conflict conflict = null;
+            for (final Written each : result.written()) {
+                if (each instanceof Written.Conflict found) {
+                    conflict = found;
+                    break;
+                }
+                final Command command = batch.get(from);
+                final Written.Done ok = (Written.Done) each;
+                done.add(command);
+                written.add(java.util.Objects.requireNonNull(targets.get(command.id())));
+                // The outbox's target is the key the command is claimed and named by (a create's
+                // repository); the item it changes is Rebasing's target.
+                final String changed = Rebasing.target(command);
+                final @Nullable Version version = Rebasing.left(ok.board(), changed);
+                if (version == null) {
+                    versionsLeft.remove(changed);
+                } else {
+                    versionsLeft.put(changed, version);
+                }
+                if (ok.created() != null) {
+                    created.put(command.id(), ok.created());
+                }
+                ended.add(command.id());
+                from++;
+            }
+            if (!ended.isEmpty()) {
+                busy = 0;
+                try {
+                    outbox.done(ended);
+                } catch (final RuntimeException unkept) {
+                    // They stand: the next open finds them begun and settles them as done.
+                    if (index + from == left.size()) {
+                        LOG.warn(
+                                "Commands {} of group {} stand, but could not be marked done: {}",
+                                LogText.of(String.join(", ", ended)),
+                                LogText.of(group),
+                                cause(unkept));
+                        return new Ran(0, new CommandOutcome.Done(readAfter(written), created));
                     }
-                    case Written.Conflict conflict -> {
-                        try {
-                            outbox.conflict(command.id(), conflict.places());
-                        } catch (final RuntimeException unkept) {
-                            return unkept(group, unkept, done, unsent, written);
-                        }
-                        readAfter(written);
-                        return new CommandOutcome.Refused(
+                    return new Ran(
+                            0,
+                            unkept(
+                                    group,
+                                    unkept,
+                                    done,
+                                    left.subList(index + from, left.size()),
+                                    written));
+                }
+            }
+            if (conflict != null) {
+                final Command command = batch.get(from);
+                final String target = java.util.Objects.requireNonNull(targets.get(command.id()));
+                try {
+                    // Nothing after a conflict was sent.
+                    outbox.requeue(ids(batch.subList(from + 1, batch.size())));
+                    outbox.conflict(command.id(), conflict.places());
+                } catch (final RuntimeException unkept) {
+                    return new Ran(
+                            0,
+                            unkept(
+                                    group,
+                                    unkept,
+                                    done,
+                                    left.subList(index + from, left.size()),
+                                    written));
+                }
+                readAfter(written);
+                return new Ran(
+                        0,
+                        new CommandOutcome.Refused(
                                 command,
                                 new StoreException.Changed(List.of(target)),
                                 false,
                                 done,
-                                rest);
-                    }
-                }
-            } finally {
-                release(target);
+                                left.subList(index + from + 1, left.size())));
             }
+            final @Nullable RuntimeException failed = result.failed();
+            if (failed == null) {
+                return new Ran(index + batch.size(), null);
+            }
+            if (failed instanceof StoreException.Busy) {
+                if (++busy < BUSY_TRIES) {
+                    // Nothing of the rest was written: each is still begun, and sent again.
+                    continue;
+                }
+                try {
+                    outbox.requeue(ids(batch.subList(from, batch.size())));
+                } catch (final RuntimeException unqueued) {
+                    LOG.warn(
+                            "Command {} of group {} could not wait again: {}",
+                            LogText.of(batch.get(from).id()),
+                            LogText.of(group),
+                            cause(unqueued));
+                }
+                return new Ran(
+                        0,
+                        held(
+                                group,
+                                failed,
+                                done,
+                                left.subList(index + from, left.size()),
+                                written,
+                                "The project stayed busy; the save waits for the owner"
+                                        + " account."));
+            }
+            return failedTogether(
+                    group, left, index, batch, from, result.sent(), failed, targets, done, written);
         }
-        return new CommandOutcome.Done(readAfter(written), created);
+    }
+
+    /**
+     * Ends the commands a failed call concerns, in order, as a failed write alone ends: refused
+     * before writing, the first is refused; one that may have written is done when the board shows
+     * it, and the first the board does not show is held with the rest of its group. Those the call
+     * never sent wait again; when every command it concerns stands, the run goes on after them.
+     */
+    private Ran failedTogether(
+            final String group,
+            final List<Command> left,
+            final int index,
+            final List<Command> batch,
+            final int from,
+            final int sent,
+            final RuntimeException failed,
+            final Map<String, String> targets,
+            final List<Command> done,
+            final Set<String> written) {
+        final boolean may = !StoreException.refusedBeforeWriting(failed);
+        // Refused before writing, only the first was refused; the call never sent the rest.
+        final int reached = Math.min(batch.size(), may ? from + sent : from + 1);
+        final List<Command> concerned = batch.subList(from, reached);
+        final Set<String> read = new LinkedHashSet<>();
+        boolean resumed = false;
+        for (final Command command : concerned) {
+            read.add(java.util.Objects.requireNonNull(targets.get(command.id())));
+            resumed |= outbox.resumed(command.id());
+        }
+        try {
+            outbox.requeue(ids(batch.subList(reached, batch.size())));
+        } catch (final RuntimeException unkept) {
+            return new Ran(
+                    0,
+                    unkept(group, unkept, done, left.subList(index + from, left.size()), written));
+        }
+        // A command begun before this run may stand already: the board tells.
+        final Board board = may || resumed ? readAfter(read) : null;
+        for (int at = from; at < reached; at++) {
+            final Command command = batch.get(at);
+            final CommandOutbox.State ended;
+            try {
+                ended = outbox.refused(command.id(), failed, may, board);
+            } catch (final RuntimeException unkept) {
+                return new Ran(
+                        0,
+                        unkept(
+                                group,
+                                unkept,
+                                done,
+                                left.subList(index + at, left.size()),
+                                written));
+            }
+            if (ended != CommandOutbox.State.DONE) {
+                readAfter(written);
+                return new Ran(
+                        0,
+                        new CommandOutcome.Refused(
+                                command,
+                                failed,
+                                may,
+                                done,
+                                left.subList(index + at + 1, left.size())));
+            }
+            done.add(command);
+            written.add(java.util.Objects.requireNonNull(targets.get(command.id())));
+        }
+        return new Ran(index + reached, null);
+    }
+
+    /**
+     * The end of the commands written together from the index given: one command, or consecutive
+     * window writes each on an item of its own, which a store writes in fewer calls than one each.
+     */
+    private static int together(
+            final List<Command> left, final int index, final Map<String, String> targets) {
+        int end = index + 1;
+        if (!(left.get(index) instanceof Command.Write)) {
+            return end;
+        }
+        final Set<String> items = new HashSet<>();
+        items.add(java.util.Objects.requireNonNull(targets.get(left.get(index).id())));
+        while (end < left.size()
+                && left.get(end) instanceof Command.Write
+                && items.add(java.util.Objects.requireNonNull(targets.get(left.get(end).id())))) {
+            end++;
+        }
+        return end;
+    }
+
+    private static List<String> ids(final List<Command> commands) {
+        return commands.stream().map(Command::id).toList();
     }
 
     /**
@@ -489,17 +699,23 @@ final class CommandRunner implements CommandQueue {
         return LogText.of(cause.getClass().getSimpleName() + ": " + cause.getMessage());
     }
 
-    /** Writes a command, trying again a bounded number of times while the store is busy. */
-    private Written written(final Command command) {
-        for (int attempt = 1; ; attempt++) {
+    /**
+     * Writes commands begun together, each on the version an earlier write of this run answered for
+     * its target if any: a window's writes with the store's own call for several, any other command
+     * alone, its failure answered as the failure of that one command.
+     */
+    private WrittenTogether writtenTogether(
+            final List<Command> pending, final Map<String, Version> versionsLeft) {
+        final List<Command> sent =
+                pending.stream().map(command -> Rebasing.of(command, versionsLeft)).toList();
+        if (sent.size() == 1 && !(sent.getFirst() instanceof Command.Write)) {
             try {
-                return store.writeAlone(command);
-            } catch (final StoreException.Busy busy) {
-                if (attempt >= BUSY_TRIES) {
-                    throw busy;
-                }
+                return WrittenTogether.answered(List.of(store.writeAlone(sent.getFirst())));
+            } catch (final RuntimeException failed) {
+                return new WrittenTogether(List.of(), failed, 1);
             }
         }
+        return store.writeTogether(sent.stream().map(Command.Write.class::cast).toList());
     }
 
     /**

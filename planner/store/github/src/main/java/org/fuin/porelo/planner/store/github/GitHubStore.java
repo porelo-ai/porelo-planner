@@ -41,9 +41,12 @@ import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TextFormat;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.Tracker;
+import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Wait;
+import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.Written;
+import org.fuin.porelo.planner.store.WrittenTogether;
 import org.fuin.porelo.planner.store.cache.BoardCopies;
 import org.fuin.porelo.planner.store.cache.BoardCopy;
 import org.fuin.porelo.planner.store.cache.ChangeCursor;
@@ -1041,6 +1044,70 @@ public final class GitHubStore implements PlanningStore {
                     return current();
                 });
         return java.util.Objects.requireNonNull(result.get());
+    }
+
+    /**
+     * Writes a group's window writes as one save: every target read in one query per hundred and
+     * checked on its own command's version before the first write, the field values in batches, and
+     * each open or close in its own call. A refusal given before anything was written, such as one
+     * target moved, writes each command alone instead, so a moved target is merged or refused for
+     * the owner account by itself and the commands before it still stand. A failure after a write
+     * began concerns every command, each of which may then stand.
+     */
+    @Override
+    public WrittenTogether writeTogether(final List<Command.Write> commands) {
+        if (commands.size() < 2) {
+            return PlanningStore.super.writeTogether(commands);
+        }
+        Basis basis = Basis.none();
+        final List<Writes> writes = new ArrayList<>();
+        for (final Command.Write write : commands) {
+            final Version version = write.basis().of(write.target());
+            if (version != null) {
+                // Each target is judged on its own command's version alone.
+                basis = basis.with(write.target(), version);
+            }
+            writes.add(write.writes());
+        }
+        final Basis judged = basis;
+        final Writes all = joined(writes);
+        try {
+            writing(
+                    () -> {
+                        final Snapshot held = current();
+                        parts.writer().save(held, judged, all, BoardWriter.ReadBefore.none(held));
+                        return held;
+                    });
+        } catch (final StoreException.Busy busy) {
+            return new WrittenTogether(List.of(), busy, 1);
+        } catch (final RuntimeException failed) {
+            if (StoreException.refusedBeforeWriting(failed)) {
+                // Nothing stands: each alone, so a moved one is merged or refused by itself.
+                return PlanningStore.super.writeTogether(commands);
+            }
+            return new WrittenTogether(List.of(), failed, commands.size());
+        }
+        return WrittenTogether.answered(
+                commands.stream().<Written>map(write -> new Written.Done(null, null)).toList());
+    }
+
+    /** The writes of several targets as one, each map in the commands' order. */
+    private static Writes joined(final List<Writes> each) {
+        final Map<String, String> issues = new LinkedHashMap<>();
+        final Map<String, String> stories = new LinkedHashMap<>();
+        final Map<String, Worker> workers = new LinkedHashMap<>();
+        final Map<String, String> priorities = new LinkedHashMap<>();
+        final Map<String, Writes.Reason> issueReasons = new LinkedHashMap<>();
+        final Map<String, Writes.Reason> storyReasons = new LinkedHashMap<>();
+        for (final Writes part : each) {
+            issues.putAll(part.issues());
+            stories.putAll(part.stories());
+            workers.putAll(part.workers());
+            priorities.putAll(part.priorities());
+            issueReasons.putAll(part.issueReasons());
+            storyReasons.putAll(part.storyReasons());
+        }
+        return new Writes(issues, stories, workers, priorities, issueReasons, storyReasons);
     }
 
     /**
