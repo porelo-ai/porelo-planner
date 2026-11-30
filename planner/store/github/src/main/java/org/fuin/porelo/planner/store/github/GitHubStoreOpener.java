@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.InstantSource;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -96,9 +97,12 @@ public final class GitHubStoreOpener implements TrackedStores {
                                 writes::issueFields,
                                 // No pace of the token: a rate limit holds only this read.
                                 ItemsBoardReader.RateHolds.NONE),
-                touched ->
-                        new FieldsBoardWriter(
-                                touched.recording(writes), tokens, new ForgeAccessRefusals(GITHUB)),
+                writers(
+                        writes,
+                        tokens,
+                        InstantSource.system(),
+                        Thread::sleep,
+                        LimitFactors.DEFAULT),
                 () -> ChangeProbe.ALWAYS_CHANGED,
                 lockWait,
                 SETTLE_LOOKS);
@@ -207,12 +211,7 @@ public final class GitHubStoreOpener implements TrackedStores {
                                 readSilence,
                                 limits,
                                 pace::spent),
-                touched ->
-                        new FieldsBoardWriter(
-                                touched.recording(writes),
-                                tokens,
-                                new ForgeAccessRefusals(GITHUB),
-                                limits),
+                writers(writes, tokens, InstantSource.system(), Thread::sleep, limits),
                 () -> new ConditionalChangeProbe(conditional, tokens, pace, executor, limits),
                 lockWait,
                 executor,
@@ -221,6 +220,48 @@ public final class GitHubStoreOpener implements TrackedStores {
                 pace,
                 null,
                 GitHubStore.LOAD_WAIT);
+    }
+
+    /**
+     * Makes the opener's writers with one pace per token, retained by the same factory in every
+     * opener variant; no token is asked for until a writer needs it.
+     */
+    private static Function<Touched, BoardWriter> writers(
+            final ProjectWrites writes,
+            final TokenSource tokens,
+            final InstantSource clock,
+            final WritePace.Sleeper sleeper,
+            final LimitFactors limits) {
+        final Map<String, WritePace> paces = new ConcurrentHashMap<>();
+        return touched ->
+                new FieldsBoardWriter(
+                        touched.recording(writes),
+                        tokens,
+                        new ForgeAccessRefusals(GITHUB),
+                        clock,
+                        sleeper,
+                        limits,
+                        token ->
+                                paces.computeIfAbsent(
+                                        token, key -> new WritePace(clock, sleeper, key, limits)));
+    }
+
+    /** Makes an opener with its own reader and waits, sharing writes by their actual token. */
+    GitHubStoreOpener(
+            final TokenSource tokens,
+            final Function<StoryStates, BoardReader> readers,
+            final ProjectWrites writes,
+            final Duration lockWait,
+            final InstantSource clock,
+            final WritePace.Sleeper sleeper,
+            final LimitFactors limits) {
+        this(
+                tokens,
+                readers,
+                writers(writes, tokens, clock, sleeper, limits),
+                () -> ChangeProbe.ALWAYS_CHANGED,
+                lockWait,
+                Runnable::run);
     }
 
     /**

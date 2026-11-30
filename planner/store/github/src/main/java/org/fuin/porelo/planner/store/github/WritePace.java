@@ -13,16 +13,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Keeps the writes of every save of one project with one token under GitHub's limits on writes made
- * in a burst: the first {@link #BURST} go at once, so a move is written without a wait, and each
- * later one stands {@link #SPACING} after the last, whichever save makes it, the burst filling
- * again by one for each {@link #SPACING} the pace stands idle. A call that writes the same however
- * often it is made is made again after a failure on GitHub's side, a lost answer or a refusal as
- * rate limited, after the wait GitHub asked for or a backoff, at most {@link #TRIES} times in all;
- * the tries, the backoff and the longest wait follow the factor {@code retries}. A wait GitHub asks
- * for holds every save's next write. Every failure is logged with GitHub's status and words,
- * scrubbed of the token. Saves on many threads share the pace: each takes its turn in memory and
- * waits for it outside, so no save waits for another save's call to GitHub.
+ * Keeps the writes of every save sharing one token under GitHub's limits on writes made in a burst:
+ * the first {@link #BURST} go at once, so a move is written without a wait, and each later one
+ * stands {@link #SPACING} after the last, whichever save makes it, the burst filling again by one
+ * for each {@link #SPACING} the pace stands idle. A call that writes the same however often it is
+ * made is made again after a failure on GitHub's side, a lost answer or a refusal as rate limited,
+ * after the wait GitHub asked for or a backoff, at most {@link #TRIES} times in all; the tries, the
+ * backoff and the longest wait follow the factor {@code retries}. A wait GitHub asks for holds
+ * every save's next write. Every failure is logged with GitHub's status and words, scrubbed of the
+ * token. Saves on many threads share the pace: each takes its turn in memory and waits for it
+ * outside, so no save waits for another save's call to GitHub.
  */
 final class WritePace {
 
@@ -87,7 +87,7 @@ final class WritePace {
     private @Nullable Instant held;
 
     /**
-     * Makes the pace of a project's saves with one token.
+     * Makes the pace of saves with one token.
      *
      * @param clock tells the time
      * @param sleeper waits

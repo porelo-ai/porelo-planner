@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
 import org.fuin.porelo.forge.github.Batch;
 import org.fuin.porelo.forge.github.Delivery;
 import org.fuin.porelo.forge.github.GitHubException;
@@ -81,7 +82,10 @@ public final class FieldsBoardWriter implements BoardWriter {
     /** The factors a write's tries and their waits follow. */
     private final LimitFactors limits;
 
-    /** The pace every save of the project shares with the person's token, made by the first. */
+    /** The opener's lookup of the pace shared by all projects writing with the same token. */
+    private final @Nullable Function<String, WritePace> paces;
+
+    /** A standalone writer's pace, made by its first save with the person's token. */
     private @Nullable WritePace shared;
 
     /**
@@ -145,12 +149,25 @@ public final class FieldsBoardWriter implements BoardWriter {
             final InstantSource clock,
             final WritePace.Sleeper sleeper,
             final LimitFactors limits) {
+        this(github, tokens, refusals, clock, sleeper, limits, null);
+    }
+
+    /** Makes a writer using the opener's token paces, or its own when no lookup is given. */
+    FieldsBoardWriter(
+            final ProjectWrites github,
+            final TokenSource tokens,
+            final AccessRefusals refusals,
+            final InstantSource clock,
+            final WritePace.Sleeper sleeper,
+            final LimitFactors limits,
+            final @Nullable Function<String, WritePace> paces) {
         this.github = github;
         this.tokens = tokens;
         this.refusals = refusals;
         this.clock = clock;
         this.sleeper = sleeper;
         this.limits = limits;
+        this.paces = paces;
     }
 
     @Override
@@ -228,10 +245,13 @@ public final class FieldsBoardWriter implements BoardWriter {
     }
 
     /**
-     * Answers the pace every save of the project takes its turns in, made anew only for another
-     * token, so saves made at once never each start a burst of their own.
+     * Answers the token's pace from the opener, or keeps one for a standalone writer, so saves made
+     * at once never each start a burst of their own.
      */
     private synchronized WritePace paceOf(final String token) {
+        if (paces != null) {
+            return paces.apply(token);
+        }
         final WritePace held = shared;
         if (held != null && held.serves(token)) {
             return held;

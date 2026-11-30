@@ -17,8 +17,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * One {@link Changes} per project while a window follows it, polled on one scheduler and no more
- * once the last window has gone.
+ * One {@link Changes} per project while a window follows it, each polled on its own virtual thread
+ * and no more once the last window has gone; one scheduler only times the polls.
  */
 public final class ChangesRegistry implements AutoCloseable {
 
@@ -112,6 +112,13 @@ public final class ChangesRegistry implements AutoCloseable {
      */
     public record ReadFailure(java.time.Instant at, RuntimeException cause) {}
 
+    /**
+     * The poll each project ran last, while it runs: a project followed again waits for it before
+     * its first poll, so no two timed polls of a project ever run at once, and the registry's close
+     * interrupts it, as it stops the planner.
+     */
+    private final Map<String, Thread> polls = new java.util.HashMap<>();
+
     /** The last read of each followed project that failed, until a read succeeds. */
     private final Map<String, ReadFailure> failures =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -164,7 +171,7 @@ public final class ChangesRegistry implements AutoCloseable {
      *
      * @param projects the projects the window has given
      * @param interval how often a followed project's repositories are fetched
-     * @param scheduler runs the polls; closed with the registry
+     * @param scheduler times the polls; closed with the registry
      */
     public ChangesRegistry(
             final Projects projects,
@@ -180,7 +187,7 @@ public final class ChangesRegistry implements AutoCloseable {
      * @param interval how often a followed project's repositories are fetched
      * @param probed how often a followed project whose store asks cheaply whether it changed is
      *     asked, as its store's pace allows
-     * @param scheduler runs the polls; closed with the registry
+     * @param scheduler times the polls; closed with the registry
      */
     public ChangesRegistry(
             final Projects projects,
@@ -197,7 +204,7 @@ public final class ChangesRegistry implements AutoCloseable {
      * @param interval how often a followed project's repositories are fetched
      * @param probed how often a followed project whose store asks cheaply whether it changed is
      *     asked, as its store's pace allows
-     * @param scheduler runs the polls; closed with the registry
+     * @param scheduler times the polls; closed with the registry
      * @param longestWait the longest wait between two polls of a project, whatever its store names
      */
     public ChangesRegistry(
@@ -216,7 +223,7 @@ public final class ChangesRegistry implements AutoCloseable {
      * @param interval how often a followed project's repositories are fetched
      * @param probed how often a followed project whose store asks cheaply whether it changed is
      *     asked, as its store's pace allows
-     * @param scheduler runs the polls; closed with the registry
+     * @param scheduler times the polls; closed with the registry
      * @param longestWait the longest wait between two polls of a project, whatever its store names
      * @param held gives each project the saves its outbox keeps
      */
@@ -424,6 +431,12 @@ public final class ChangesRegistry implements AutoCloseable {
                     each.changes().closeAll();
                 });
         scheduler.shutdownNow();
+        final java.util.List<Thread> running;
+        synchronized (polls) {
+            running = java.util.List.copyOf(polls.values());
+        }
+        // The planner stops: a read under way ends as the scheduler's thread did.
+        running.forEach(Thread::interrupt);
     }
 
     private void drop(final String project) {
@@ -498,14 +511,50 @@ public final class ChangesRegistry implements AutoCloseable {
             if (pending != null) {
                 pending.cancel(false);
             }
+            // A poll under way ends by itself and schedules no other.
         }
 
-        private void run() {
+        private synchronized void run() {
+            if (cancelled) {
+                return;
+            }
+            synchronized (polls) {
+                final Thread before = polls.get(project);
+                final Thread poll =
+                        Thread.ofVirtual()
+                                .name("poll-" + project)
+                                .unstarted(() -> afterThe(before));
+                polls.put(project, poll);
+                poll.start();
+            }
+        }
+
+        /** Waits for the poll an earlier following of the project left running, then polls. */
+        private void afterThe(final @Nullable Thread before) {
+            if (before != null && before != Thread.currentThread()) {
+                try {
+                    before.join();
+                } catch (final InterruptedException stopped) {
+                    synchronized (polls) {
+                        polls.remove(project, Thread.currentThread());
+                    }
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+            polled();
+        }
+
+        private void polled() {
             try {
                 poll(project, changes);
             } finally {
-                // Whatever the poll threw, the project stays polled while it is followed.
-                schedule(delay());
+                synchronized (polls) {
+                    polls.remove(project, Thread.currentThread());
+                }
+                final Duration wait = delay();
+                // Whatever the poll threw, it stays polled only while followed.
+                schedule(wait);
             }
         }
 

@@ -16,6 +16,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.forge.github.Batch;
@@ -38,12 +44,15 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
+import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StageEntry;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
+import org.fuin.porelo.planner.store.TokenSource;
+import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.WorkRule;
@@ -317,6 +326,12 @@ class FieldsBoardWriterTest {
 
     /** GitHub's side of a write: what it holds, what it answers, and every call made. */
     private static final class GitHub implements ProjectWrites {
+        private String expectedToken = TOKEN;
+
+        private Set<String> projectIds = Set.of("PVT_7");
+
+        private Runnable beforeIssueRead = () -> {};
+
         private final Map<String, IssueOnBoard> held = new LinkedHashMap<>();
         private final Deque<Function<List<FieldValue>, Batch<String>>> batches = new ArrayDeque<>();
         private final List<List<FieldValue>> mutations = new ArrayList<>();
@@ -451,10 +466,11 @@ class FieldsBoardWriterTest {
         @Override
         public GitHubGraphQl.IssueBoard issueBoard(
                 final String token, final List<String> issueIds, final String projectId) {
+            beforeIssueRead.run();
             calls.add("issueBoard");
             readIds.addAll(issueIds);
-            assertThat(token).as("the token of the read").isEqualTo(TOKEN);
-            assertThat(projectId).as("the project read").isEqualTo("PVT_7");
+            assertThat(token).as("the token of the read").isEqualTo(expectedToken);
+            assertThat(projectId).as("the project read").isIn(projectIds);
             return new GitHubGraphQl.IssueBoard(
                     issueIds.stream().map(held::get).toList(),
                     new GraphQlCost(1, 4999, Instant.EPOCH));
@@ -1664,6 +1680,211 @@ class FieldsBoardWriterTest {
 
         assertThat(github.updates).as("the issue closed").hasSize(1);
         assertThat(github.waits).as("the waits").containsExactly(Duration.ofSeconds(3));
+    }
+
+    @Test
+    void twoProjectsWritingWithOneTokenSpendOneBurst() {
+        // Harm: each project starts its own burst and their combined saves exceed GitHub's pace.
+        final List<ItemView> items = closingItems();
+        final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
+        final GitHubStoreOpener opener = projectOpener(github, origin -> TOKEN, items);
+        final PlanningStore first = opened(opener, 7);
+        final PlanningStore second = opened(opener.answeringLoadWithin(Duration.ofSeconds(1)), 8);
+
+        first.save(SHOWN, new Writes(ordered("PL1", "Finished", "PL2", "Finished"), Map.of()));
+        second.save(SHOWN, new Writes(ordered("PL3", "Finished", "PL4", "Finished"), Map.of()));
+
+        assertThat(github.updates).as("both projects' closes reached GitHub").hasSize(4);
+        assertThat(github.mutations).as("both projects' Status writes reached GitHub").hasSize(2);
+        assertThat(github.waits)
+                .as("the sixth combined write waits its spacing")
+                .containsExactly(WritePace.SPACING);
+    }
+
+    @Test
+    void twoProjectsSavedAtOnceShareTheBurstOfTheirToken() throws Exception {
+        // Harm: saves on two projects made at once, one held at GitHub's check before its writes,
+        // each starting a burst of their own.
+        final List<ItemView> items = closingItems();
+        final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
+        final GitHubStoreOpener opener = projectOpener(github, origin -> TOKEN, items);
+        final PlanningStore first = opened(opener, 7);
+        final PlanningStore second = opened(opener, 8);
+        final CountDownLatch reading = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicBoolean held = new AtomicBoolean();
+        github.beforeIssueRead =
+                () -> {
+                    if (held.compareAndSet(false, true)) {
+                        reading.countDown();
+                        try {
+                            release.await();
+                        } catch (final InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new AssertionError("The held read was interrupted", e);
+                        }
+                    }
+                };
+        try (var saves = Executors.newVirtualThreadPerTaskExecutor()) {
+            try {
+                final Future<Board> slow =
+                        saves.submit(
+                                () ->
+                                        first.save(
+                                                SHOWN,
+                                                new Writes(
+                                                        ordered(
+                                                                "PL1",
+                                                                "Finished",
+                                                                "PL2",
+                                                                "Finished"),
+                                                        Map.of())));
+                assertThat(reading.await(5, TimeUnit.SECONDS))
+                        .as("the first save held at GitHub")
+                        .isTrue();
+
+                second.save(
+                        SHOWN, new Writes(ordered("PL3", "Finished", "PL4", "Finished"), Map.of()));
+
+                assertThat(slow.isDone()).as("the first save still waits for its call").isFalse();
+                assertThat(github.updates)
+                        .as("the other project's closes already reached GitHub")
+                        .hasSize(2);
+                release.countDown();
+                assertThat(slow.get(5, TimeUnit.SECONDS))
+                        .as("the first save completed")
+                        .isNotNull();
+                assertThat(github.updates).as("both projects' closes reached GitHub").hasSize(4);
+                assertThat(github.waits)
+                        .as("both first saves spent one burst")
+                        .containsExactly(WritePace.SPACING);
+            } finally {
+                release.countDown();
+            }
+        }
+    }
+
+    @Test
+    void twoProjectsWritingWithDifferentTokensEachHaveTheirOwnBurst() {
+        // Harm: a token's spent burst delays an unrelated person's writes on another project.
+        final List<ItemView> items = closingItems();
+        final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
+        final AtomicReference<String> token = new AtomicReference<>(TOKEN);
+        final GitHubStoreOpener opener = projectOpener(github, origin -> token.get(), items);
+        final PlanningStore first = opened(opener, 7);
+        final PlanningStore second = opened(opener, 8);
+
+        first.save(SHOWN, new Writes(ordered("PL1", "Finished", "PL2", "Finished"), Map.of()));
+        token.set("another-test-token");
+        github.expectedToken = "another-test-token";
+        second.save(SHOWN, new Writes(ordered("PL3", "Finished", "PL4", "Finished"), Map.of()));
+
+        assertThat(github.updates).as("both tokens' closes reached GitHub").hasSize(4);
+        assertThat(github.mutations).as("both tokens' Status writes reached GitHub").hasSize(2);
+        assertThat(github.waits).as("each token keeps its own burst").isEmpty();
+    }
+
+    @Test
+    void returningToATokenKeepsTheBurstItsProjectsAlreadySpent() {
+        // Harm: replacing a token and returning to it resets its spent burst, overrunning GitHub.
+        final List<ItemView> items = closingItems();
+        final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
+        final AtomicReference<String> token = new AtomicReference<>(TOKEN);
+        final GitHubStoreOpener opener = projectOpener(github, origin -> token.get(), items);
+        final PlanningStore first = opened(opener, 7);
+        final PlanningStore second = opened(opener, 8);
+
+        first.save(SHOWN, new Writes(ordered("PL1", "Finished", "PL2", "Finished"), Map.of()));
+        token.set("another-test-token");
+        github.expectedToken = "another-test-token";
+        second.save(SHOWN, new Writes(ordered("PL3", "Finished", "PL4", "Finished"), Map.of()));
+        token.set(TOKEN);
+        github.expectedToken = TOKEN;
+        second.save(SHOWN, new Writes(ordered("PL3", "Finished", "PL4", "Finished"), Map.of()));
+
+        assertThat(github.updates).as("the saves made with both tokens reached GitHub").hasSize(6);
+        assertThat(github.waits)
+                .as("the original token's sixth write waits")
+                .containsExactly(WritePace.SPACING);
+    }
+
+    @Test
+    void aRateLimitHoldOfOneProjectsWriteHoldsAnotherProjectsWriteWithTheSameToken() {
+        // Harm: another project writes while GitHub asked the shared token to wait.
+        final List<ItemView> items = closingItems();
+        final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
+        final GitHubStoreOpener opener = projectOpener(github, origin -> TOKEN, items);
+        final PlanningStore first = opened(opener, 7);
+        final PlanningStore second = opened(opener, 8);
+        final Duration asked = Duration.ofSeconds(3);
+        github.updateFailure = GitHubExceptions.rateLimited(403, "secondary rate limit", asked);
+
+        assertThatThrownBy(
+                        () -> first.save(SHOWN, new Writes(ordered("PL1", "Finished"), Map.of())))
+                .as("the first project's write is rate limited at every try")
+                .isInstanceOf(StoreException.class);
+        final int before = github.waits.size();
+        github.updateFailure = null;
+        second.save(SHOWN, new Writes(ordered("PL3", "Finished"), Map.of()));
+
+        assertThat(github.updates).as("the second project's close reached GitHub").hasSize(1);
+        assertThat(github.waits.subList(before, github.waits.size()))
+                .as("the second project's first write waits out GitHub's hold")
+                .containsExactly(asked);
+    }
+
+    private static List<ItemView> closingItems() {
+        final List<ItemView> items = new ArrayList<>();
+        for (int n = 1; n <= 4; n++) {
+            items.add(item("PL" + n, "example-project", n, true, "", state("Backlog")));
+        }
+        return items;
+    }
+
+    private static GitHubStoreOpener projectOpener(
+            final GitHub github, final TokenSource tokens, final List<ItemView> items) {
+        github.projectIds = Set.of("PVT_7", "PVT_8");
+        final Snapshot held = snapshot(items.toArray(ItemView[]::new));
+        return new GitHubStoreOpener(
+                tokens,
+                states ->
+                        config ->
+                                new Snapshot(
+                                        held.board(),
+                                        held.items(),
+                                        new ProjectConfig(
+                                                config.forge(),
+                                                config.project(),
+                                                config.commit(),
+                                                config.workflow(),
+                                                config.work(),
+                                                config.repositories(),
+                                                FIELD_IDS,
+                                                OPTION_IDS,
+                                                "PVT_" + config.project().number())),
+                github,
+                Duration.ofSeconds(1),
+                () -> github.now,
+                wait -> {
+                    github.waits.add(wait);
+                    github.now = github.now.plus(wait);
+                },
+                LimitFactors.DEFAULT);
+    }
+
+    private static PlanningStore opened(final GitHubStoreOpener opener, final int number) {
+        final TrackedProject project =
+                new TrackedProject(
+                        CONFIG.forge(),
+                        OWNER,
+                        "github",
+                        Integer.toString(number),
+                        CONFIG.repositories(),
+                        WORKFLOW,
+                        CONFIG.work(),
+                        CONFIG.commit(),
+                        states -> null);
+        return opener.open(project, () -> project);
     }
 
     @Test
