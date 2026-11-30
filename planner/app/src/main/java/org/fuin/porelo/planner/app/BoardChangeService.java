@@ -142,7 +142,8 @@ public class BoardChangeService {
         outcomes.addAll(updates);
         BoardChanges.judge(read, asked).forEach((at, refusal) -> outcomes.get(at).fail(refusal));
         // Each item's texts are judged against the board as read, so a dated line or an
-        // unconfirmed line naming who asked refuses its item before anything is written.
+        // unconfirmed line naming who asked refuses its item before anything is written; the
+        // judge under the lock at each write settles a text another call changed since the read.
         for (int index = 0; index < creates.size(); index++) {
             final BoardChangeRequests.NewItem item = change.creates().get(index);
             creates.get(index)
@@ -231,7 +232,15 @@ public class BoardChangeService {
         for (int index = 0; index < updates.size(); index++) {
             final BoardChangeRequests.Update item = change.updates().get(index);
             final Outcome outcome = updates.get(index);
-            outcome.attempt(() -> update(name, given, item, outcome, made));
+            outcome.attempt(
+                    () ->
+                            update(
+                                    name,
+                                    given,
+                                    item,
+                                    outcome,
+                                    made,
+                                    Boolean.TRUE.equals(change.confirm())));
         }
 
         final List<ItemResult> results = new ArrayList<>();
@@ -336,7 +345,8 @@ public class BoardChangeService {
             final Projects.Given given,
             final BoardChangeRequests.Update item,
             final Outcome outcome,
-            final Map<String, String> made) {
+            final Map<String, String> made,
+            final boolean confirm) {
         final PlanningStore store = given.store();
         final String issue = item.issue();
         final org.fuin.porelo.planner.store.Issue held =
@@ -365,7 +375,9 @@ public class BoardChangeService {
                                             item.title(),
                                             parts == null ? Map.of() : parts.written(),
                                             parts == null ? Set.of() : parts.removed()),
-                                    true));
+                                    // Judged again under the lock with the body's own confirm,
+                                    // against the text standing at the write.
+                                    confirm));
         }
         // A field equal to the issue's is not named, so a change of nothing writes nothing.
         final BoardChangeRequests.@Nullable Size asked = item.size();

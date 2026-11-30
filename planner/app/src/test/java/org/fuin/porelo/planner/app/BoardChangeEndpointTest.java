@@ -76,6 +76,12 @@ class BoardChangeEndpointTest {
 
     private int rewrites;
 
+    /**
+     * The text another writer saves for issue AB1 right after the next read of the board, so that
+     * read still shows the text before it and every later read the text after it.
+     */
+    private @org.jspecify.annotations.Nullable String rewriteAfterNextRead;
+
     /** A per-item read-back may retain older cached values for the other items. */
     private @org.jspecify.annotations.Nullable Board snapshotBase;
 
@@ -105,7 +111,29 @@ class BoardChangeEndpointTest {
             rewrites++;
             issues.put("AB1", stored("AB1", "Rewritten " + rewrites, "M", List.of()));
         }
-        return board();
+        final Board read = board();
+        final String text = rewriteAfterNextRead;
+        if (text != null) {
+            rewriteAfterNextRead = null;
+            issues.put("AB1", withText(issues.get("AB1"), text));
+            revision++;
+        }
+        return read;
+    }
+
+    private static Issue withText(final Issue issue, final String text) {
+        return new Issue(
+                issue.id(),
+                issue.repository(),
+                issue.title(),
+                issue.state(),
+                issue.size(),
+                issue.blockedBy(),
+                null,
+                null,
+                text,
+                issue.worker(),
+                issue.risk());
     }
 
     private static Issue stored(
@@ -562,6 +590,61 @@ class BoardChangeEndpointTest {
                 .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
                 .andExpect(jsonPath("$.results[1].outcome").value("SAVED"));
         assertThat(made).as("the confirmed issue made").hasSize(1);
+    }
+
+    @Test
+    void aDatedLineAnotherWriterRemovedSinceTheReadIsRefusedWhenTheChangeWritesItAgain()
+            throws Exception {
+        // Harm: a change judged against its stale read writes a dated line back over another
+        // writer's removal of it, unjudged.
+        textOffered = true;
+        issues.put(
+                "AB1",
+                withText(issues.get("AB1"), "Covers it.\n\n## Plan\n\nMeasured on 2026-11-26.\n"));
+        final String removed = "Covers it.\n\n## Plan\n\nRefill nightly.\n";
+        rewriteAfterNextRead = removed;
+
+        change(
+                        "{\"updates\": [{\"issue\": \"AB1\", \"parts\": {\"plan\":"
+                                + " \"Measured on 2026-11-26.\\nRefill nightly.\"}}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[0].refusal.title").value("TextDated"));
+
+        assertThat(rewriteAfterNextRead).as("the other write came after the read").isNull();
+        assertThat(textWrites).as("nothing written over the other write").isEmpty();
+        assertThat(issues.get("AB1").text()).as("the plan the other write left").isEqualTo(removed);
+    }
+
+    @Test
+    void aWhoAskedLineAnotherWriterRemovedSinceTheReadNeedsTheBodysConfirmToBeWrittenAgain()
+            throws Exception {
+        // Harm: a change judged against its stale read writes who asked back over another
+        // writer's removal of it without the agent seeing the warning.
+        textOffered = true;
+        final String held =
+                "Covers it.\n\n## Plan\n\nRefill nightly, at the request of a reviewer.\n";
+        final String removed = "Covers it.\n\n## Plan\n\nRefill nightly.\n";
+        final String items =
+                "\"updates\": [{\"issue\": \"AB1\", \"parts\": {\"plan\":"
+                        + " \"Refill nightly, at the request of a reviewer.\"}}]";
+        issues.put("AB1", withText(issues.get("AB1"), held));
+        rewriteAfterNextRead = removed;
+
+        change("{" + items + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[0].refusal.title").value("TextNeedsConfirm"));
+        assertThat(rewriteAfterNextRead).as("the other write came after the read").isNull();
+        assertThat(textWrites).as("nothing written unconfirmed").isEmpty();
+        assertThat(issues.get("AB1").text()).as("the plan the other write left").isEqualTo(removed);
+
+        issues.put("AB1", withText(issues.get("AB1"), held));
+        rewriteAfterNextRead = removed;
+        change("{" + items + ", \"confirm\": true}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"));
+        assertThat(textWrites).as("the confirmed line written").hasSize(1);
     }
 
     @Test
