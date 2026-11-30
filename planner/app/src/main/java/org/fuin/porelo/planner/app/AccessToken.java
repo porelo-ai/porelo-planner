@@ -20,6 +20,9 @@ public final class AccessToken {
 
     private static final String ALGORITHM = "HmacSHA256";
 
+    /** The label of the run digest, which no other use of the token shares. */
+    static final String RUN = "porelo-planner-run-1";
+
     private final byte[] value;
 
     private AccessToken(final byte[] value) {
@@ -57,6 +60,22 @@ public final class AccessToken {
             // Every Java runtime has HmacSHA256; without it no call can be checked.
             throw new IllegalStateException("HmacSHA256 is not available", e);
         }
+    }
+
+    /**
+     * The digest that binds a task's signature to this planner run: the SHA-256 of the ASCII label
+     * {@value #RUN}, one zero byte and the token's UTF-8 bytes. A task signs it without sending it,
+     * so a signature made for one run fails at every later run, whose token is new.
+     *
+     * @return The 32 bytes of the digest.
+     */
+    byte[] runDigest() {
+        final byte[] label = RUN.getBytes(StandardCharsets.US_ASCII);
+        final byte[] bound = new byte[label.length + 1 + value.length];
+        System.arraycopy(label, 0, bound, 0, label.length);
+        // The domain label keeps this digest apart from any other hash of the token.
+        System.arraycopy(value, 0, bound, label.length + 1, value.length);
+        return CallSignature.sha256(bound);
     }
 
     /**

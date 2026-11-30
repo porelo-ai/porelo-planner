@@ -354,7 +354,8 @@ public final class AccessFilter implements Filter {
                         types.isEmpty() ? "" : types.getFirst(),
                         body,
                         signed.time(),
-                        signed.nonce());
+                        signed.nonce(),
+                        token);
         // Never waited for: a request's thread that waited would be as lost to the window.
         if (!verifications.tryAcquire()) {
             LOG.info("A task's call was refused: Porelo is verifying as many calls as it may");

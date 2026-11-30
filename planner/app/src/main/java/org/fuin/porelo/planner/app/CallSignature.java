@@ -244,7 +244,13 @@ final class CallSignature {
         return form;
     }
 
-    private static void field(final ByteArrayOutputStream form, final byte[] bytes) {
+    /**
+     * Writes one field: its length as four bytes, big endian, then its bytes.
+     *
+     * @param form The form written so far.
+     * @param bytes The field's bytes.
+     */
+    static void field(final ByteArrayOutputStream form, final byte[] bytes) {
         form.write(bytes.length >>> 24);
         form.write(bytes.length >>> 16);
         form.write(bytes.length >>> 8);

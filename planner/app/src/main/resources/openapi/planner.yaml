@@ -30,8 +30,12 @@ info:
     namespace porelo-planner, made with the task's key and carrying its certificate, in base64url without padding in
     its one canonical form. It signs the window's form's bytes under its own label: the ASCII label
     porelo-planner-task-request-1 and one zero byte, then the same length-prefixed fields - method, raw request
-    target, Host, Content-Type, SHA-256 of the body, time and nonce. A request with both headers, with two of either,
-    or with a malformed or late one answers 401 with an empty body, as above. The signature's key is an OpenSSH user
+    target, Host, Content-Type, SHA-256 of the body, time and nonce - and last the run field: the SHA-256 of the
+    ASCII text porelo-planner-run-1, one zero byte and the UTF-8 bytes of the token's text as the address file
+    planner.json gives it, never sent, which binds the signature to this run of the planner, so a signature made
+    for an earlier run answers 401 NotCertified and its signer reads the address file again. A request with both
+    headers, with two of either, or with a malformed or late one answers 401 with an empty body, as above.
+    The signature's key is an OpenSSH user
     certificate whose one principal is `task:<project>:<task>`; that project must be the one in the path, and for GET
     /openapi, which names none, it is the project judged for. A signature without such a certificate, with not
     exactly one such principal, or of another project than the path's answers 401 NotCertified before Porelo is
@@ -2571,7 +2575,8 @@ components:
       name: Porelo-Task-Signature
       description: >-
         A Porelo task's OpenSSH signature of the request, made with its certified key in the namespace porelo-planner,
-        as the description of the API gives its form; no token is sent. A missing, malformed, repeated, late or
+        as the description of the API gives its form, bound to this run of the planner by its token's run digest; no
+        token is sent. A missing, malformed, repeated, late or
         replayed signature answers 401 with an empty body, one whose certificate names no one principal of the
         project in the path, or that Porelo does not certify for it, 401 NotCertified, an operation not marked for
         agents 403 NotForAgents, and a call while four are being verified 503 VerifierBusy.

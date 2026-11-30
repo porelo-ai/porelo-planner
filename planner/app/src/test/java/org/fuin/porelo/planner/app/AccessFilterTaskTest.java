@@ -31,7 +31,7 @@ class AccessFilterTaskTest {
 
     private static final String BOARD = "{\"board\":1}";
 
-    private final AccessToken token = AccessToken.random();
+    private AccessToken token;
 
     private JsonNode vector;
 
@@ -51,8 +51,9 @@ class AccessFilterTaskTest {
     private AccessFilter filter;
 
     @BeforeEach
-    void read() throws IOException {
+    void read() throws IOException, ReflectiveOperationException {
         vector = TaskVectors.vector();
+        token = TaskVectors.token(vector.get("plannerToken").asString());
         sent = vector.get("request");
         time = Long.parseLong(sent.get("time").asString());
         nonce = HexFormat.of().parseHex(sent.get("nonceHex").asString());

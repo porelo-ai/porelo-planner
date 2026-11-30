@@ -5,9 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Base64;
 import java.util.HexFormat;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -33,7 +37,7 @@ class TaskSignatureTest {
     }
 
     @Test
-    void theFormIsTheVectorsBytes() throws IOException {
+    void theFormIsTheVectorsBytes() throws IOException, ReflectiveOperationException {
         // Harm: a planner that builds other bytes than the task's signer refuses every task call
         // as not certified, found only once a real task calls.
         final JsonNode vector = vector();
@@ -54,12 +58,112 @@ class TaskSignatureTest {
                                                 Long.parseLong(request.get("time").asString()),
                                                 HexFormat.of()
                                                         .parseHex(
-                                                                request.get("nonceHex")
-                                                                        .asString()))))
+                                                                request.get("nonceHex").asString()),
+                                                TaskVectors.token(
+                                                        vector.get("plannerToken").asString()))))
                 .as("the signed bytes")
                 .isEqualTo(vector.get("formHex").asString());
         assertThat(TaskSignature.REQUEST).isEqualTo(vector.get("label").asString());
         assertThat(TaskSignature.NAMESPACE).isEqualTo(vector.get("namespace").asString());
+    }
+
+    @Test
+    void theRunFieldIsTheVectorsDigestOfThePlannersToken()
+            throws IOException, ReflectiveOperationException {
+        // Harm: a run field the signer computes otherwise binds no signature to a run, or refuses
+        // every task call after the planner's next start.
+        final JsonNode vector = vector();
+        assertThat(
+                        HexFormat.of()
+                                .formatHex(
+                                        TaskVectors.token(vector.get("plannerToken").asString())
+                                                .runDigest()))
+                .isEqualTo(vector.get("runDigestHex").asString());
+        assertThat(
+                        HexFormat.of()
+                                .formatHex(
+                                        TaskVectors.token(
+                                                        vector.at("/otherRun/plannerToken")
+                                                                .asString())
+                                                .runDigest()))
+                .isEqualTo(vector.at("/otherRun/runDigestHex").asString());
+    }
+
+    @Test
+    void anotherRunsTokenMakesAnotherForm() throws IOException, ReflectiveOperationException {
+        // Harm: a request signed for a planner run that ended would pass a later run on the same
+        // port within the time window, a replay its nonce cache no longer holds.
+        final JsonNode vector = vector();
+        final JsonNode request = vector.get("request");
+        final byte[] body = request.get("body").asString().getBytes(StandardCharsets.UTF_8);
+        final byte[] other =
+                TaskSignature.form(
+                        request.get("method").asString(),
+                        request.get("target").asString(),
+                        request.get("host").asString(),
+                        request.get("contentType").asString(),
+                        body,
+                        Long.parseLong(request.get("time").asString()),
+                        HexFormat.of().parseHex(request.get("nonceHex").asString()),
+                        TaskVectors.token(vector.at("/otherRun/plannerToken").asString()));
+        assertThat(HexFormat.of().formatHex(other))
+                .isEqualTo(vector.at("/otherRun/formHex").asString())
+                .isNotEqualTo(vector.get("formHex").asString());
+    }
+
+    @Test
+    @Tag("linux")
+    void aSignatureMadeForAnotherRunIsRefusedBySshKeygen(@TempDir final Path dir) throws Exception {
+        // Harm: the planner hands Porelo the bytes of its own run; a signature made for another
+        // run must fail there, or the run field binds nothing. ssh-keygen is what Porelo runs.
+        final JsonNode vector = vector();
+        final Path signers =
+                Files.writeString(
+                        dir.resolve("allowed_signers"),
+                        vector.get("allowedSigners").asString() + "\n");
+        final byte[] form = HexFormat.of().parseHex(vector.get("formHex").asString());
+        assertThat(verify(dir, signers, form, vector.get("sshsigArmored").asString()))
+                .as("the vector's own signature over its run's form")
+                .isZero();
+        final byte[] otherSignature =
+                Base64.getUrlDecoder().decode(vector.at("/otherRun/sshsigB64url").asString());
+        assertThat(verify(dir, signers, form, armored(otherSignature)))
+                .as("another run's signature over this run's form")
+                .isNotZero();
+    }
+
+    private static String armored(final byte[] blob) {
+        return "-----BEGIN SSH SIGNATURE-----\n"
+                + Base64.getMimeEncoder(70, "\n".getBytes(StandardCharsets.US_ASCII))
+                        .encodeToString(blob)
+                + "\n-----END SSH SIGNATURE-----\n";
+    }
+
+    private static int verify(
+            final Path dir, final Path signers, final byte[] form, final String signature)
+            throws IOException, InterruptedException {
+        final Path sig = Files.writeString(dir.resolve("form.sig"), signature);
+        final Process process =
+                new ProcessBuilder(
+                                "ssh-keygen",
+                                "-Y",
+                                "verify",
+                                "-f",
+                                signers.toString(),
+                                "-I",
+                                "task:walk357:coord",
+                                "-n",
+                                TaskSignature.NAMESPACE,
+                                "-s",
+                                sig.toString(),
+                                "-Overify-time=" + vector().get("verifyTime").asString())
+                        .redirectErrorStream(true)
+                        .start();
+        try (var in = process.getOutputStream()) {
+            in.write(form);
+        }
+        process.getInputStream().readAllBytes();
+        return process.waitFor();
     }
 
     @Test

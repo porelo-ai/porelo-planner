@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.app;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
@@ -100,6 +101,7 @@ final class TaskSignature {
      * @param body The body's bytes as read, empty when absent.
      * @param time The UTC time in seconds.
      * @param nonce The nonce.
+     * @param token The token of the planner run called, whose run digest closes the form.
      * @return The bytes signed.
      */
     static byte[] form(
@@ -109,8 +111,14 @@ final class TaskSignature {
             final String contentType,
             final byte[] body,
             final long time,
-            final byte[] nonce) {
-        return CallSignature.form(REQUEST, method, target, host, contentType, body, time, nonce);
+            final byte[] nonce,
+            final AccessToken token) {
+        final ByteArrayOutputStream form = new ByteArrayOutputStream();
+        form.writeBytes(
+                CallSignature.form(REQUEST, method, target, host, contentType, body, time, nonce));
+        // Never sent: a signature made for an earlier run on this port fails against this run's.
+        CallSignature.field(form, token.runDigest());
+        return form.toByteArray();
     }
 
     /** The blob a canonical base64url text stands for, only when it opens as an SSHSIG. */
