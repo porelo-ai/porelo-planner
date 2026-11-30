@@ -45,6 +45,7 @@ import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
@@ -292,16 +293,20 @@ public class BoardService {
      * @param seen the versions the caller saw
      * @param idea the idea, each member null where it is missing
      * @param shape the faults of the idea's shape its reader found
+     * @param confirm whether the caller confirmed the lines that name who asked for them
      * @return the story's and its issues' ids and the board after the save
      * @throws org.fuin.porelo.planner.core.WorkRefusal {@code IdeaRefused} for a malformed idea,
      *     {@code WorkRunning} while a task of a gone story's run still works
+     * @throws Refusal {@code TextDated} for a line that carries a date, {@code TextNeedsConfirm}
+     *     for one that names who asked for it while not confirmed
      * @throws UnsupportedOperationException when the store adds no ideas
      */
     public Added createStory(
             final String project,
             final Basis seen,
             final NewIdeas.Idea idea,
-            final List<String> shape) {
+            final List<String> shape,
+            final boolean confirm) {
         final Projects.Given given = projects.given(project);
         try {
             final Added added =
@@ -312,7 +317,10 @@ public class BoardService {
                                                 board,
                                                 seen,
                                                 Targets.of(board, new Operation.StoryFromIdea()));
-                                        return NewIdeas.check(board, idea, shape);
+                                        final NewIdea checked = NewIdeas.check(board, idea, shape);
+                                        BoardTextChecks.judge(
+                                                BoardTextChecks.idea(checked), confirm);
+                                        return checked;
                                     },
                                     (board, checked) ->
                                             added(
@@ -360,6 +368,7 @@ public class BoardService {
      * @param story the story, each member null where it is missing; null when it is no object
      * @param existing the issues' checked ids, in the story's order
      * @param shape the faults of the story's shape its reader found
+     * @param confirm whether the caller confirmed the lines that name who asked for them
      * @return the story's and its issues' ids and the board after the save
      * @throws org.fuin.porelo.planner.core.WorkRefusal {@code IdeaRefused} naming each issue that
      *     cannot be taken, {@code IssueInStory} for one another story holds, {@code WorkRunning}
@@ -371,7 +380,8 @@ public class BoardService {
             final Basis seen,
             final NewIdeas.@Nullable Story story,
             final List<String> existing,
-            final List<String> shape) {
+            final List<String> shape,
+            final boolean confirm) {
         final Projects.Given given = projects.given(project);
         try {
             final Added added =
@@ -389,6 +399,8 @@ public class BoardService {
                                                         board,
                                                         new Operation.CreateStoryFromIssues(
                                                                 checked)));
+                                        BoardTextChecks.judge(
+                                                BoardTextChecks.story(checked), confirm);
                                         return checked;
                                     },
                                     (board, checked) ->
@@ -653,13 +665,20 @@ public class BoardService {
      * @param id the item's checked id
      * @param seen the versions the caller saw
      * @param edit the change
+     * @param confirm whether the caller confirmed the lines that name who asked for them
      * @return the saved board and versions, current when nothing changed
      * @throws org.fuin.porelo.planner.core.Moves.Refused {@code EditNotAllowed} for a change core
      *     or the store refuses
+     * @throws Refusal {@code TextDated} for a line added or changed that carries a date, {@code
+     *     TextNeedsConfirm} for one that names who asked for it while not confirmed
      */
     public Saved setText(
-            final String project, final String id, final Basis seen, final TextEdit edit) {
-        return setText(projects.given(project), project, id, seen, edit);
+            final String project,
+            final String id,
+            final Basis seen,
+            final TextEdit edit,
+            final boolean confirm) {
+        return setText(projects.given(project), project, id, seen, edit, confirm);
     }
 
     /**
@@ -667,6 +686,7 @@ public class BoardService {
      * steps reads one store.
      *
      * @param given the project's entry, taken once by the caller
+     * @param confirm whether the caller confirmed the lines that name who asked for them
      * @return the saved board and versions
      */
     public Saved setText(
@@ -674,7 +694,8 @@ public class BoardService {
             final String project,
             final String id,
             final Basis seen,
-            final TextEdit edit) {
+            final TextEdit edit,
+            final boolean confirm) {
         try {
             return given.work()
                     .alone(
@@ -690,6 +711,10 @@ public class BoardService {
                                                         ? new Operation.SetStoryText(id)
                                                         : new Operation.SetIssueText(id)));
                                 final TextEdit checked = Edits.text(board, id, edit);
+                                // Only the lines the edit adds are judged, against the board read
+                                // under the lock, before anything is written.
+                                BoardTextChecks.judge(
+                                        BoardTextChecks.edit(board, id, checked), confirm);
                                 final Saved saved;
                                 try {
                                     saved =
@@ -1659,7 +1684,7 @@ public class BoardService {
             // The body is judged before the project is looked up, as ever.
             throw NewIssues.refused("seen", "The body names no versions seen.");
         }
-        return addIssue(name, projects.given(name), body);
+        return addIssue(name, projects.given(name), body, body.confirm());
     }
 
     /**
@@ -1668,17 +1693,25 @@ public class BoardService {
      * @param name the project's checked name
      * @param given the project's entry
      * @param body the new issue
+     * @param textConfirmed whether the caller confirmed the lines of its text that name who asked
+     *     for them
      * @return the new issue's id and the board after the save
      */
     AddedIssue addIssue(
-            final String name, final Projects.Given given, final WorkRequests.IssueRequest body) {
+            final String name,
+            final Projects.Given given,
+            final WorkRequests.IssueRequest body,
+            final boolean textConfirmed) {
         final Basis seen = body.seen();
         if (seen == null) {
             throw NewIssues.refused("seen", "The body names no versions seen.");
         }
         try {
             return given.work()
-                    .withRuns(runs -> createIssue(name, given.store(), seen, body, runs));
+                    .withRuns(
+                            runs ->
+                                    createIssue(
+                                            name, given.store(), seen, body, runs, textConfirmed));
         } catch (final StoreException.NotSavable e) {
             throw NewIssues.refused(e.field(), String.valueOf(e.getMessage()));
         } catch (final UnsupportedOperationException e) {
@@ -1691,7 +1724,8 @@ public class BoardService {
             final PlanningStore store,
             final Basis seen,
             final WorkRequests.IssueRequest body,
-            final Moves.Runs runs) {
+            final Moves.Runs runs,
+            final boolean textConfirmed) {
         final Board board = store.board();
         final NewIssue issue =
                 NewIssues.check(
@@ -1702,6 +1736,8 @@ public class BoardService {
                         body.size(),
                         body.worker(),
                         body.task());
+        // The title and What must be true are judged as they are made, before anything is written.
+        BoardTextChecks.judge(BoardTextChecks.newIssue(issue), textConfirmed);
         final String priority = body.priority();
         if (priority != null && !Story.PRIORITIES.contains(priority)) {
             throw NewIssues.refused("priority", "The priority must be Highest to Lowest.");

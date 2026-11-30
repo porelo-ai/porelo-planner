@@ -36,6 +36,17 @@ Look at the line above the columns. It says:
 Move it on the board. The planner writes the move straight back to the project's tracker, such as its GitHub
 project, so the tracker always shows the same.
 
+## You want to write a story or an issue
+
+When you make an issue in the window, or an agent writes a story's or an issue's text, the planner checks only the
+lines added or changed:
+
+- **A line with a date is refused**, such as *Measured on 2026-11-26* or *November 26*: the text should say what is
+  true now. The refusal names the part and the line, and nothing is written.
+- **A line that names who asked for it is shown to you first**, such as *at the request of*: it is written once you
+  confirm it.
+- **A line the text held already is never checked**, so an old line does not stop an edit.
+
 ## You want an AI agent to work the board
 
 While the window runs, an agent reads and changes the same stories and issues through `porelo-mcp planner`. Its

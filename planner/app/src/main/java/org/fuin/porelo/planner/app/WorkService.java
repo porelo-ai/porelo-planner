@@ -273,10 +273,20 @@ public class WorkService {
                         });
     }
 
-    /** Records an idea discussion offer without saving or announcing a board. */
-    public PlanningStartTask discussIdea(final String project, final String idea) {
+    /**
+     * Records an idea discussion offer without saving or announcing a board; the idea's words are
+     * judged as a text written to the board before anything is recorded.
+     *
+     * @param project the project's checked name
+     * @param idea the person's first words of the idea
+     * @param confirm whether the caller confirmed the lines that name who asked for them
+     * @return the one task to pass to Porelo's Start
+     */
+    public PlanningStartTask discussIdea(
+            final String project, final String idea, final boolean confirm) {
         final Projects.Given given = projects.given(project);
         final IdeaDiscussion discussion = IdeaDiscussion.offer(given.store().board(), idea);
+        BoardTextChecks.judge(BoardTextChecks.discussion(idea), confirm);
         final String offer = java.util.UUID.randomUUID().toString();
         try {
             given.work().discussed(offer);
@@ -325,7 +335,13 @@ public class WorkService {
     public StageResultReply handStageResult(
             final String project, final String task, final WorkRequests.ResultHandIn handIn) {
         try {
-            final WorkRun work = projects.work(project);
+            final Projects.Given given = projects.given(project);
+            // The result's texts are judged before the offer records any outcome, so a result
+            // refused here may be sent again, repaired or confirmed.
+            BoardTextChecks.judge(
+                    BoardTextChecks.result(given.store().board(), handIn.handIn().result()),
+                    handIn.confirm());
+            final WorkRun work = given.work();
             final HandedResults.Answer answer = work.result(task, handIn.offer(), handIn.handIn());
             LOG.info(
                     "Task {} of project {} handed in its result: {}",

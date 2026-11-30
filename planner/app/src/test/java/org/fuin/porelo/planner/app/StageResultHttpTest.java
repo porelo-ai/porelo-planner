@@ -300,6 +300,72 @@ class StageResultHttpTest {
                 + ",\"lacks\":[\"PLAN\"],\"why\":\"No plan section.\"}]}}";
     }
 
+    /** An analysis of AA1 with the plan given, already escaped for JSON. */
+    private static String planHandIn(final String offer, final String plan) {
+        return "{\"offer\":\""
+                + offer
+                + "\",\"result\":{\"format\":\"porelo-stage-result-1\",\"kind\":\"ANALYSIS\","
+                + "\"issues\":[{\"id\":\"AA1\",\"plan\":\""
+                + plan
+                + "\",\"size\":\"M\",\"sizeWhy\":\"One module.\","
+                + "\"toBeChecked\":[\"The bound.\"]}]}}";
+    }
+
+    @Test
+    void aResultAddingADatedLineIsRefusedRecordingNothingAndAnUnchangedOneIsSaved()
+            throws Exception {
+        // Harm: a stage's plan writes history into the board, or an old dated line blocks it.
+        store.text("**What must be true.** It works.\n\n## Plan\n\nMeasured on 2026-11-26.\n");
+        final String offer = started();
+
+        final JsonNode refused =
+                call(
+                        "/tasks/analyze/result",
+                        planHandIn(offer, "Measured on 2026-11-26.\\nChecked on November 27."),
+                        422);
+
+        assertThat(
+                        List.of(
+                                refused.path("title").asString(),
+                                refused.at("/parameters/item").asString(),
+                                refused.at("/parameters/part").asString(),
+                                refused.at("/parameters/line").asString(),
+                                refused.at("/parameters/text").asString()))
+                .as("the dated line named")
+                .containsExactly("TextDated", "AA1", "Plan", "2", "Checked on November 27.");
+        assertThat(store.results).as("nothing is saved").isEmpty();
+        assertThat(
+                        call(
+                                        "/tasks/analyze/result",
+                                        planHandIn(offer, "Measured on 2026-11-26.\\nChange it."),
+                                        200)
+                                .path("outcome")
+                                .asString())
+                .as("the refusal recorded no outcome, and an unchanged dated line is saved")
+                .isEqualTo("SAVED");
+        assertThat(store.results).as("one saved result").hasSize(1);
+    }
+
+    @Test
+    void aResultNamingWhoAskedIsRefusedUntilConfirmedAndThenSaved() throws Exception {
+        // Harm: a stage writes who asked into the board without the caller seeing the warning.
+        final String offer = started();
+        final String body = planHandIn(offer, "Built at the request of a reviewer.");
+
+        final JsonNode refused = call("/tasks/analyze/result", body, 409);
+
+        assertThat(refused.path("title").asString()).isEqualTo("TextNeedsConfirm");
+        assertThat(refused.at("/parameters/warnings/0").asString())
+                .as("the line named with its part")
+                .isEqualTo("Plan line 1: Built at the request of a reviewer.");
+        assertThat(store.results).as("nothing is saved unconfirmed").isEmpty();
+        final String confirmed = body.substring(0, body.length() - 1) + ",\"confirm\":true}";
+        assertThat(call("/tasks/analyze/result", confirmed, 200).path("outcome").asString())
+                .as("the confirmed result saved")
+                .isEqualTo("SAVED");
+        assertThat(store.results).as("one saved result").hasSize(1);
+    }
+
     private static String handIn(final String offer, final String size) {
         return "{\"offer\":\""
                 + offer
@@ -327,6 +393,9 @@ class StageResultHttpTest {
      * A store with one stage, an analysis or a readiness check, whose saved results can be seen.
      */
     private static final class Store implements PlanningStore {
+        /** Every issue's text, as the board holds it. */
+        private String text = "**What must be true.** It works.";
+
         private Board current;
         private final Map<String, String> states = new java.util.LinkedHashMap<>();
         private final List<StageResult> results = new ArrayList<>();
@@ -392,6 +461,19 @@ class StageResultHttpTest {
                     List.of("AA1", "AA2"));
         }
 
+        /** Gives every issue the text, as a board read after it was written shows it. */
+        private void text(final String held) {
+            text = held;
+            current =
+                    new Board(
+                            current.revision(),
+                            current.workflow(),
+                            current.stories(),
+                            issues(),
+                            current.work(),
+                            current.repositories());
+        }
+
         private List<Issue> issues() {
             return states.entrySet().stream()
                     .map(
@@ -405,7 +487,7 @@ class StageResultHttpTest {
                                             List.of(),
                                             null,
                                             null,
-                                            "**What must be true.** It works.",
+                                            text,
                                             Worker.AGENT,
                                             Risk.ORDINARY))
                     .toList();

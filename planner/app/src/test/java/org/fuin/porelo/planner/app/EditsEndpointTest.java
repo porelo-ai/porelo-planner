@@ -1487,4 +1487,205 @@ class EditsEndpointTest {
                 .andExpect(jsonPath("$.parameters.pushed").value("porelo-store"));
         assertThat(written).as("nothing written").isEmpty();
     }
+
+    /** An issue's text whose plan holds a dated line already, as a board cleanup left it. */
+    private static final String DATED_ISSUE_TEXT =
+            "It covers the cache.\n\n**What must be true.** The cache is warm.\n\n"
+                    + "## Plan\n\nMeasured on 2026-11-26.\n";
+
+    /** A story's text whose gain holds a dated line already. */
+    private static final String DATED_STORY_TEXT =
+            "**What a user gains.** Faster since 2026-11-26.\n\n**The test.** Open it.\n";
+
+    /** Gives AB1 and ST1 texts that hold a dated line already. */
+    private void datedTexts() {
+        current =
+                new Board(
+                        current.revision(),
+                        current.workflow(),
+                        List.of(
+                                new Story(
+                                        "ST1",
+                                        "One",
+                                        "Idea",
+                                        "High",
+                                        null,
+                                        List.of("AB1"),
+                                        DATED_STORY_TEXT,
+                                        null)),
+                        List.of(
+                                new Issue(
+                                        "AB1",
+                                        "porelo-store",
+                                        "One",
+                                        "Idea",
+                                        null,
+                                        List.of(),
+                                        null,
+                                        null,
+                                        DATED_ISSUE_TEXT),
+                                current.issue("AB2").orElseThrow()),
+                        current.work(),
+                        current.repositories());
+    }
+
+    @Test
+    void anIssueTextAddingADatedLineIsRefusedNamingItAndAnUnchangedDatedLineIsWritten()
+            throws Exception {
+        // Harm: a dated line reaches the board's prose, or an old one blocks every later edit.
+        datedTexts();
+        send(
+                        "PUT",
+                        "/issues/AB1/text",
+                        "{\"plan\": \"Measured on 2026-11-26.\\nChecked on November 27.\","
+                                + " \"seen\": "
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("TextDated"))
+                .andExpect(jsonPath("$.parameters.item").value("AB1"))
+                .andExpect(jsonPath("$.parameters.part").value("Plan"))
+                .andExpect(jsonPath("$.parameters.line").value(2))
+                .andExpect(jsonPath("$.parameters.text").value("Checked on November 27."));
+        assertThat(written).as("nothing written").isEmpty();
+
+        send(
+                        "PUT",
+                        "/issues/AB1/text",
+                        "{\"plan\": \"Measured on 2026-11-26.\\nRefill nightly.\", \"seen\": "
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isOk());
+        assertThat(written).as("the unchanged dated line written beside the new one").hasSize(1);
+    }
+
+    @Test
+    void anIssueTextNamingWhoAskedIsRefusedUntilConfirmedAndThenWritten() throws Exception {
+        // Harm: a line naming who asked reaches the board without the caller seeing the warning.
+        final String body =
+                "{\"title\": \"Retry asked for by a reviewer\", \"plan\": \"Built at the"
+                        + " request of a reviewer.\", \"seen\": "
+                        + Seens.of(current);
+        send("PUT", "/issues/AB1/text", body + "}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("TextNeedsConfirm"))
+                .andExpect(jsonPath("$.parameters.item").value("AB1"))
+                .andExpect(
+                        jsonPath("$.parameters.warnings[0]")
+                                .value("title line 1: Retry asked for by a reviewer"))
+                .andExpect(
+                        jsonPath("$.parameters.warnings[1]")
+                                .value("Plan line 1: Built at the request of a reviewer."));
+        assertThat(written).as("nothing written unconfirmed").isEmpty();
+
+        send("PUT", "/issues/AB1/text", body + ", \"confirm\": true}").andExpect(status().isOk());
+        assertThat(written).as("the confirmed text written").hasSize(1);
+    }
+
+    @Test
+    void aStoryTextAddingADatedLineIsRefusedAndAWhoAskedLineIsWrittenOnlyConfirmed()
+            throws Exception {
+        // Harm: a story's prose carries history or who asked, which no write checked.
+        datedTexts();
+        send(
+                        "PUT",
+                        "/stories/ST1/text",
+                        "{\"title\": \"Report of 2026-11-26\", \"seen\": "
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("TextDated"))
+                .andExpect(jsonPath("$.parameters.item").value("ST1"))
+                .andExpect(jsonPath("$.parameters.part").value("title"))
+                .andExpect(jsonPath("$.parameters.line").value(1));
+        send(
+                        "PUT",
+                        "/stories/ST1/text",
+                        "{\"gain\": \"Faster since 2026-11-26.\\nKept warm.\", \"seen\": "
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isOk());
+        assertThat(written).as("only the unchanged dated line written").hasSize(1);
+
+        final String body =
+                "{\"test\": \"Open it, at the request of a reviewer.\", \"seen\": "
+                        + Seens.of(current);
+        send("PUT", "/stories/ST1/text", body + "}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("TextNeedsConfirm"))
+                .andExpect(
+                        jsonPath("$.parameters.warnings[0]")
+                                .value("The test line 1: Open it, at the request of a reviewer."));
+        assertThat(written).as("nothing more written unconfirmed").hasSize(1);
+        send("PUT", "/stories/ST1/text", body + ", \"confirm\": true}").andExpect(status().isOk());
+        assertThat(written).as("the confirmed text written").hasSize(2);
+    }
+
+    @Test
+    void aNewStoryWithADatedLineIsRefusedAndOneNamingWhoAskedIsMadeOnlyConfirmed()
+            throws Exception {
+        // Harm: a new story or issue carries history or who asked from its first save.
+        final String dated =
+                "{\"idea\": {\"story\": {\"title\": \"A story\", \"gain\": \"A gain.\","
+                        + " \"test\": \"A test.\", \"priority\": \"High\"}, \"issues\":"
+                        + " [{\"repository\": \"porelo-store\", \"title\": \"An issue\","
+                        + " \"mustBeTrue\": \"It works since 2026-11-26.\", \"worker\":"
+                        + " \"Agent\"}]}, \"seen\": "
+                        + Seens.of(current)
+                        + "}";
+        send("POST", "/stories", dated)
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("TextDated"))
+                .andExpect(jsonPath("$.parameters.item").value("new"))
+                .andExpect(jsonPath("$.parameters.part").value("What must be true"))
+                .andExpect(jsonPath("$.parameters.text").value("It works since 2026-11-26."));
+
+        final String asked =
+                "{\"idea\": {\"story\": {\"title\": \"A story\", \"gain\": \"A gain"
+                        + " asked for by a reviewer.\", \"test\": \"A test.\", \"priority\":"
+                        + " \"High\"}, \"issues\": [{\"repository\": \"porelo-store\","
+                        + " \"title\": \"An issue\", \"mustBeTrue\": \"It works.\","
+                        + " \"worker\": \"Agent\"}]}, \"seen\": "
+                        + Seens.of(current);
+        send("POST", "/stories", asked + "}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("TextNeedsConfirm"))
+                .andExpect(jsonPath("$.parameters.item").value("new"))
+                .andExpect(
+                        jsonPath("$.parameters.warnings[0]")
+                                .value(
+                                        "What a user gains line 1: A gain asked for by a reviewer."));
+        assertThat(written).as("nothing made").isEmpty();
+        send("POST", "/stories", asked + ", \"confirm\": true}").andExpect(status().isCreated());
+        assertThat(written).as("the confirmed story made").containsExactly("A story");
+    }
+
+    @Test
+    void aStoryFromIssuesWithADatedTitleIsRefusedAndOneNamingWhoAskedIsMadeOnlyConfirmed()
+            throws Exception {
+        // Harm: a story over standing issues carries history or who asked in its own texts.
+        send(
+                        "POST",
+                        "/stories",
+                        "{\"story\": {\"title\": \"Cleanup of November 26\", \"gain\": \"A"
+                                + " gain.\", \"test\": \"A test.\", \"priority\": \"High\"},"
+                                + " \"existing\": [\"AB2\"], \"seen\": "
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("TextDated"))
+                .andExpect(jsonPath("$.parameters.part").value("title"))
+                .andExpect(jsonPath("$.parameters.text").value("Cleanup of November 26"));
+        final String asked =
+                "{\"story\": {\"title\": \"Cleanup\", \"gain\": \"A gain.\", \"test\":"
+                        + " \"Checked on behalf of Agent Planner.\", \"priority\": \"High\"},"
+                        + " \"existing\": [\"AB2\"], \"seen\": "
+                        + Seens.of(current);
+        send("POST", "/stories", asked + "}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("TextNeedsConfirm"));
+        assertThat(written).as("nothing made").isEmpty();
+        send("POST", "/stories", asked + ", \"confirm\": true}").andExpect(status().isCreated());
+        assertThat(written).as("the confirmed story made").hasSize(1);
+    }
 }

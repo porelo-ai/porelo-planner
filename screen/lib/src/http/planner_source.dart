@@ -915,6 +915,7 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
     Map<String, String> seen, {
     IssueWorker worker = IssueWorker.agent,
     String? task,
+    bool confirm = false,
   }) async {
     final answer = await _write(
       project,
@@ -927,6 +928,7 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
         'worker': worker.wire,
         'seen': _seen(seen),
         'task': ?task,
+        if (confirm) 'confirm': true,
       },
     );
     final id = answer['id'];

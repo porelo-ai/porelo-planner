@@ -255,6 +255,7 @@ class MockPlanningSource implements PlanningSource {
     Map<String, String> seen, {
     IssueWorker worker = IssueWorker.agent,
     String? task,
+    bool confirm = false,
   }) async {
     issueCalls.add({
       'project': project,

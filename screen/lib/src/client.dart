@@ -316,7 +316,7 @@ abstract interface class PlanningSource {
 
   /// Adds an idea as a new issue in state New of [repository], against the versions [seen]; [size] is one of
   /// `XS` to `XL`, or null when it is not known yet; [task] names the Porelo task that proposed it, null when a person
-  /// did.
+  /// did. A line the planner warns of (`TextNeedsConfirm`) is written only when [confirm] says the person confirmed it.
   Future<PlanningIssueAdded> createIssue(
     String project,
     String repository,
@@ -326,6 +326,7 @@ abstract interface class PlanningSource {
     Map<String, String> seen, {
     IssueWorker worker = IssueWorker.agent,
     String? task,
+    bool confirm = false,
   });
 
   /// Sets who works [issue], against the versions [seen]; a sub-issue is refused, as it takes its parent's.

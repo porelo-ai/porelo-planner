@@ -23,6 +23,7 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
@@ -61,6 +62,11 @@ class BoardChangeEndpointTest {
     private final List<String> stateSaves = new ArrayList<>();
 
     private int revision = 1;
+
+    /** Whether the store writes texts, each text write kept in the order received. */
+    private boolean textOffered;
+
+    private final List<TextEdit> textWrites = new ArrayList<>();
 
     /** Whether every read of the board finds it moved, as another call's saves would leave it. */
     private boolean moving;
@@ -214,6 +220,26 @@ class BoardChangeEndpointTest {
                                                 stateSaves.add(state);
                                             }
                                         });
+                        revision++;
+                        return board();
+                    }
+
+                    @Override
+                    public Board setText(
+                            final Revision seen, final String id, final TextEdit edit) {
+                        if (!textOffered) {
+                            throw new UnsupportedOperationException(PlanningStore.NOT_OFFERED);
+                        }
+                        textWrites.add(edit);
+                        final Issue now = issues.get(id);
+                        final String title = edit.title();
+                        issues.put(
+                                id,
+                                stored(
+                                        id,
+                                        title == null ? now.title() : title,
+                                        now.size(),
+                                        now.blockedBy()));
                         revision++;
                         return board();
                     }
@@ -472,6 +498,70 @@ class BoardChangeEndpointTest {
                 .andExpect(jsonPath("$.results[2].refusal.title").value("StateNotAllowed"));
 
         assertThat(made).as("nothing made, the forward key included").isEmpty();
+    }
+
+    @Test
+    void anItemAddingADatedLineIsRefusedNamingItWhileAnUnchangedDatedLineIsWritten()
+            throws Exception {
+        // Harm: an agent's change writes history into the board, or an old dated line blocks it.
+        textOffered = true;
+        issues.put(
+                "AB1",
+                new Issue(
+                        "AB1",
+                        "porelo-store",
+                        "Existing",
+                        "Idea",
+                        null,
+                        List.of(),
+                        null,
+                        null,
+                        "Covers it.\n\n## Plan\n\nMeasured on 2026-11-26.\n",
+                        Worker.AGENT,
+                        Risk.ORDINARY));
+        change(
+                        "{\"creates\": [{\"key\": \"first\", \"repository\": \"porelo-store\","
+                                + " \"title\": \"T\", \"parts\": {\"whatMustBeTrue\": \"X since"
+                                + " 2026-11-26.\"}}], \"updates\": [{\"issue\": \"AB1\", \"parts\":"
+                                + " {\"plan\": \"Measured on 2026-11-26.\\nRefill nightly.\"}}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[0].refusal.title").value("TextDated"))
+                .andExpect(jsonPath("$.results[0].refusal.parameters.item").value("new"))
+                .andExpect(
+                        jsonPath("$.results[0].refusal.parameters.part").value("What must be true"))
+                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"));
+
+        assertThat(made).as("the dated new issue not made").isEmpty();
+        assertThat(textWrites).as("the unchanged dated line written").hasSize(1);
+    }
+
+    @Test
+    void anItemNamingWhoAskedIsRefusedUntilTheBodyConfirmsIt() throws Exception {
+        // Harm: an agent's change writes who asked into the board without seeing the warning.
+        textOffered = true;
+        final String items =
+                "\"creates\": [{\"key\": \"first\", \"repository\": \"porelo-store\","
+                        + " \"title\": \"T\", \"parts\": {\"whatMustBeTrue\": \"X, at the"
+                        + " request of a reviewer.\"}}], \"updates\": [{\"issue\": \"AB1\","
+                        + " \"title\": \"Existing, on behalf of Agent Planner\"}]";
+        change("{" + items + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].refusal.title").value("TextNeedsConfirm"))
+                .andExpect(
+                        jsonPath("$.results[0].refusal.parameters.warnings[0]")
+                                .value(
+                                        "What must be true line 1: X, at the request of a reviewer."))
+                .andExpect(jsonPath("$.results[1].refusal.title").value("TextNeedsConfirm"))
+                .andExpect(jsonPath("$.results[1].refusal.parameters.item").value("AB1"));
+        assertThat(made).as("nothing made unconfirmed").isEmpty();
+        assertThat(issues.get("AB1").title()).as("nothing renamed").isEqualTo("Existing");
+
+        change("{" + items + ", \"confirm\": true}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"));
+        assertThat(made).as("the confirmed issue made").hasSize(1);
     }
 
     @Test

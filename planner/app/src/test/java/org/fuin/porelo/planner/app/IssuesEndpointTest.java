@@ -589,6 +589,36 @@ class IssuesEndpointTest {
         assertThat(added).as("no malformed confirmation creates an issue").isEmpty();
     }
 
+    @Test
+    void aNewIssueWithADatedLineIsRefusedAndOneNamingWhoAskedIsMadeOnlyConfirmed()
+            throws Exception {
+        // Harm: a new issue carries history or who asked from its first save.
+        issue(
+                        "{\"repository\": \"porelo-other\", \"title\": \"An idea\","
+                                + " \"mustBeTrue\": \"It holds.\\nMeasured on 26 November 2026.\","
+                                + " \"seen\": {}}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("TextDated"))
+                .andExpect(jsonPath("$.parameters.item").value("new"))
+                .andExpect(jsonPath("$.parameters.part").value("What must be true"))
+                .andExpect(jsonPath("$.parameters.line").value(2))
+                .andExpect(jsonPath("$.parameters.text").value("Measured on 26 November 2026."));
+        final String asked =
+                "{\"repository\": \"porelo-other\", \"title\": \"An idea asked for by a"
+                        + " reviewer\", \"mustBeTrue\": \"It holds.\", \"seen\": {}";
+        issue(asked + "}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("TextNeedsConfirm"))
+                .andExpect(jsonPath("$.parameters.item").value("new"))
+                .andExpect(
+                        jsonPath("$.parameters.warnings[0]")
+                                .value("title line 1: An idea asked for by a reviewer"));
+        assertThat(added).as("nothing made").isEmpty();
+
+        issue(asked + ", \"confirm\": true}").andExpect(status().isCreated());
+        assertThat(added).as("the confirmed issue made").hasSize(1);
+    }
+
     private ResultActions issueInState(final String state) throws Exception {
         return issue(
                 "{\"repository\": \"porelo-other\", \"title\": \"T\","

@@ -380,19 +380,23 @@ public final class WorkRequests {
      * @param offer the offer of the stage's task
      * @param result the result file, or null when missing
      * @param missing why the result is missing, or null when it is handed in
+     * @param confirm true when the caller confirmed the lines that name who asked for them, null
+     *     when it did not
      */
     public record StageResultRequest(
             String offer,
             @JsonInclude(JsonInclude.Include.NON_NULL) HandedResults.@Nullable File result,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String missing) {}
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String missing,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Boolean confirm) {}
 
     /**
      * A stage's hand-in as read: its offer and what the core checks.
      *
      * @param offer the offer
      * @param handIn the result or why it is missing, with the faults of its shape
+     * @param confirm whether the caller confirmed the lines that name who asked for them
      */
-    record ResultHandIn(String offer, HandedResults.HandIn handIn) {}
+    record ResultHandIn(String offer, HandedResults.HandIn handIn, boolean confirm) {}
 
     /** The most bytes of a stage's hand-in: a result file of 1048576 bytes and its envelope. */
     static final int MOST_RESULT = AccessFilter.MOST_RESULT;
@@ -416,7 +420,7 @@ public final class WorkRequests {
         } catch (final WorkRefusal invalid) {
             throw WorkRefusal.resultRefused(NOT_HANDED, List.of(NO_RESULT));
         }
-        if (!Set.of("offer", "result", "missing").containsAll(body.propertyNames())
+        if (!Set.of("offer", "result", "missing", "confirm").containsAll(body.propertyNames())
                 || !body.has("offer")) {
             throw WorkRefusal.resultRefused(
                     NOT_HANDED,
@@ -449,7 +453,15 @@ public final class WorkRequests {
             final JsonNode reason = body.get("missing");
             missing = reason.isString() ? reason.asString() : "";
         }
-        return new ResultHandIn(offer.asString(), new HandedResults.HandIn(file, missing, shape));
+        final JsonNode confirm = body.get("confirm");
+        if (confirm != null && !confirm.isBoolean()) {
+            throw WorkRefusal.resultRefused(
+                    NOT_HANDED, List.of("confirm: The member confirm must be a boolean."));
+        }
+        return new ResultHandIn(
+                offer.asString(),
+                new HandedResults.HandIn(file, missing, shape),
+                confirm != null && confirm.asBoolean());
     }
 
     private static final String NOT_HANDED = "The hand-in is refused.";
@@ -965,14 +977,28 @@ public final class WorkRequests {
     }
 
     /**
-     * The words a discussion of an idea starts from, the body's one field.
+     * The words a discussion of an idea starts from, and whether the caller confirmed its lines
+     * that name who asked for them.
+     *
+     * @param idea the words, checked further by the discussion
+     * @param confirm whether the caller confirmed the lines that name who asked for them
+     */
+    record Discussion(String idea, boolean confirm) {}
+
+    /**
+     * Reads the words a discussion of an idea starts from, and an optional confirm.
      *
      * @param body the request's body
-     * @return the words, checked further by the discussion
+     * @return the words and the confirm
+     * @throws WorkRefusal {@code InvalidSettings} for a member unknown or of another kind
      */
-    static String idea(final JsonNode body) {
-        fields(body, Set.of("idea"));
-        return text(body, "idea");
+    static Discussion idea(final JsonNode body) {
+        fields(body, Set.of("idea", "confirm"));
+        final JsonNode confirm = body.get("confirm");
+        if (confirm != null && !confirm.isBoolean()) {
+            throw WorkRefusal.invalidSettings();
+        }
+        return new Discussion(text(body, "idea"), confirm != null && confirm.asBoolean());
     }
 
     static String target(final JsonNode body) {

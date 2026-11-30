@@ -41,7 +41,7 @@ final class BoardChangeRequests {
 
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
-    private static final Set<String> CHANGE_MEMBERS = Set.of("creates", "updates");
+    private static final Set<String> CHANGE_MEMBERS = Set.of("creates", "updates", "confirm");
 
     private static final Set<String> NEW_MEMBERS =
             Set.of(
@@ -77,10 +77,13 @@ final class BoardChangeRequests {
      *
      * @param creates the new issues, in the order sent
      * @param updates the changes of existing issues, in the order sent
+     * @param confirm true when the caller confirmed the lines that name who asked for them, null
+     *     when it did not
      */
     record Change(
             @JsonInclude(JsonInclude.Include.NON_NULL) List<NewItem> creates,
-            @JsonInclude(JsonInclude.Include.NON_NULL) List<Update> updates) {}
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<Update> updates,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Boolean confirm) {}
 
     /**
      * One new issue.
@@ -202,7 +205,14 @@ final class BoardChangeRequests {
                 }
             }
         }
-        return new Change(List.copyOf(creates), List.copyOf(updates));
+        final JsonNode confirm = body.get("confirm");
+        if (confirm != null && !confirm.isBoolean()) {
+            throw refused("confirm", "The member confirm must be a boolean.");
+        }
+        return new Change(
+                List.copyOf(creates),
+                List.copyOf(updates),
+                confirm != null && confirm.asBoolean() ? Boolean.TRUE : null);
     }
 
     private static NewItem newItem(final JsonNode item) {

@@ -767,8 +767,8 @@ public class BoardController {
     public PlanningStartTask discussIdea(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
-        final String idea = WorkRequests.idea(WorkRequests.read(request));
-        return work.discussIdea(name, idea);
+        final WorkRequests.Discussion idea = WorkRequests.idea(WorkRequests.read(request));
+        return work.discussIdea(name, idea.idea(), idea.confirm());
     }
 
     /** Computes the proposal from one board without starting or recording work. */

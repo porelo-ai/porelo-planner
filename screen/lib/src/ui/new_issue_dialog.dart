@@ -9,7 +9,8 @@ import 'style.dart';
 /// its size.
 ///
 /// It answers the new issue's id once the planner has written it; a refusal stays in the form, in the planner's words,
-/// so nothing written is lost.
+/// so nothing written is lost. A line the planner warns of is shown with its place, and the issue is added with it only
+/// once the person confirms; a change of the text drops the confirmation, so the changed text is checked anew.
 class NewIssueDialog extends StatefulWidget {
   /// Takes the board the issue is added against.
   const NewIssueDialog({required this.board, super.key});
@@ -33,6 +34,9 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
   String? _problem;
   bool _sending = false;
 
+  /// The lines the planner warned of for the text as it stands, each with its place; empty when none waits.
+  List<String> _warnings = const [];
+
   @override
   void dispose() {
     _title.dispose();
@@ -55,15 +59,29 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
       _sending = true;
       _problem = null;
     });
-    final id = await widget.board.createIssue(repository, _title.text, _mustBeTrue.text, _size, worker: _worker);
+    final id = await widget.board.createIssue(
+      repository,
+      _title.text,
+      _mustBeTrue.text,
+      _size,
+      worker: _worker,
+      confirm: _warnings.isNotEmpty,
+    );
     if (!mounted) return;
     if (id != null) {
       Navigator.pop(context, id);
       return;
     }
+    final refusal = widget.board.refusal;
+    final warned = refusal?.name == 'TextNeedsConfirm'
+        ? [if (refusal!.parameters['warnings'] case final List<dynamic> lines) ...lines.whereType<String>()]
+        : const <String>[];
     setState(() {
       _sending = false;
-      _problem = widget.board.actionProblem ?? 'The planner did not add the issue.';
+      _warnings = warned;
+      _problem = warned.isNotEmpty
+          ? 'The planner warns of these lines. Add the issue anyway, or change the text.'
+          : widget.board.actionProblem ?? 'The planner did not add the issue.';
     });
   }
 
@@ -99,7 +117,7 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
               enabled: !_sending,
               maxLength: 256,
               decoration: const InputDecoration(labelText: 'Title'),
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() => _warnings = const []),
             ),
             TextField(
               key: const Key('new-issue-must-be-true'),
@@ -109,7 +127,7 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
               minLines: 3,
               maxLines: 8,
               decoration: const InputDecoration(labelText: 'What must be true'),
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() => _warnings = const []),
             ),
             DropdownButtonFormField<String?>(
               key: const Key('new-issue-size'),
@@ -142,6 +160,15 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
+            if (_warnings.isNotEmpty)
+              Padding(
+                key: const Key('new-issue-text-warnings'),
+                padding: const EdgeInsets.only(top: Space.small),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [for (final line in _warnings) Text(planningShown(line))],
+                ),
+              ),
           ],
         ),
       ),
@@ -155,7 +182,7 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
       FilledButton(
         key: const Key('new-issue-create'),
         onPressed: _sending || !_complete ? null : _create,
-        child: Text(_sending ? 'Adding…' : 'Add issue'),
+        child: Text(_sending ? 'Adding…' : (_warnings.isEmpty ? 'Add issue' : 'Add anyway')),
       ),
     ],
   );

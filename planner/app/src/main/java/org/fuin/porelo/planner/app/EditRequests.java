@@ -32,8 +32,13 @@ final class EditRequests {
      *
      * @param idea the idea, each member null where it is missing or no text
      * @param seen the versions the caller saw
+     * @param confirm true when the caller confirmed the lines that name who asked for them, null
+     *     when it did not
      */
-    record StoryRequest(NewIdeas.Idea idea, Basis seen) {}
+    record StoryRequest(
+            NewIdeas.Idea idea,
+            Basis seen,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Boolean confirm) {}
 
     /** A body of the call that makes a story, one of the two the description names. */
     sealed interface StoryBody permits NewStory, FromIssues {}
@@ -53,9 +58,14 @@ final class EditRequests {
      *     object
      * @param existing the issues' checked ids, in the story's order
      * @param seen the versions the caller saw
+     * @param confirm true when the caller confirmed the lines that name who asked for them, null
+     *     when it did not
      */
     record StoryFromIssuesRequest(
-            NewIdeas.@Nullable Story story, List<String> existing, Basis seen) {}
+            NewIdeas.@Nullable Story story,
+            List<String> existing,
+            Basis seen,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Boolean confirm) {}
 
     /**
      * A new story over issues that stand, as read: the request and the faults of the story's shape.
@@ -160,8 +170,9 @@ final class EditRequests {
      *
      * @param edit the change
      * @param seen the versions the caller saw
+     * @param confirm whether the caller confirmed the lines that name who asked for them
      */
-    record TextRequest(TextEdit edit, Basis seen) {}
+    record TextRequest(TextEdit edit, Basis seen, boolean confirm) {}
 
     /** The members of an issue's text edit, each naming a part, in the description's order. */
     static final Map<String, TextEdit.Part> ISSUE_PARTS = parts(TextEdit.Kind.ISSUE);
@@ -203,9 +214,16 @@ final class EditRequests {
             // A store that makes no story from issues refuses the call before its body is judged.
             fromIssuesOffered.run();
         }
-        final Set<String> members = Set.copyOf(body.propertyNames());
+        final Set<String> members = new java.util.HashSet<>(body.propertyNames());
+        // Either body may confirm the lines that name who asked for them.
+        members.remove("confirm");
+        final JsonNode confirmed = body.get("confirm");
+        if (confirmed != null && !confirmed.isBoolean()) {
+            throw noStory("confirm: The member confirm must be a boolean.");
+        }
+        final boolean confirm = confirmed != null && confirmed.asBoolean();
         if (FROM_ISSUES.equals(members)) {
-            return fromIssues(body);
+            return fromIssues(body, confirm);
         }
         if (!Set.of("idea", "seen").equals(members)) {
             throw noStory(
@@ -221,11 +239,14 @@ final class EditRequests {
             throw noStory("idea: The idea must be an object with a story and issues.");
         }
         final List<String> shape = new ArrayList<>();
-        return new NewStory(new StoryRequest(WorkRequests.idea(idea, shape), seen), shape);
+        return new NewStory(
+                new StoryRequest(
+                        WorkRequests.idea(idea, shape), seen, confirm ? Boolean.TRUE : null),
+                shape);
     }
 
     /** Reads a new story over issues that stand, its members known to be exactly those named. */
-    private static FromIssues fromIssues(final JsonNode body) {
+    private static FromIssues fromIssues(final JsonNode body, final boolean confirm) {
         final Basis seen = WorkRequests.seen(body.get("seen"));
         if (seen == null) {
             throw noStory(SEEN);
@@ -249,7 +270,10 @@ final class EditRequests {
         final List<String> shape = new ArrayList<>();
         return new FromIssues(
                 new StoryFromIssuesRequest(
-                        WorkRequests.story(body.get("story"), shape), existing, seen),
+                        WorkRequests.story(body.get("story"), shape),
+                        existing,
+                        seen,
+                        confirm ? Boolean.TRUE : null),
                 shape);
     }
 
@@ -467,11 +491,16 @@ final class EditRequests {
         known.add("seen");
         known.add("labels");
         known.add("sections");
+        known.add("confirm");
         if (kind == TextEdit.Kind.ISSUE) {
             known.add("paragraphs");
         }
         members(body, id, known);
         final Basis seen = seen(body, id);
+        final JsonNode confirm = body.get("confirm");
+        if (confirm != null && !confirm.isBoolean()) {
+            throw Edits.refused(id, "confirm", "The member confirm must be a boolean.");
+        }
         @Nullable String title = null;
         if (body.has("title")) {
             final JsonNode value = body.get("title");
@@ -508,7 +537,8 @@ final class EditRequests {
                         labels(body, id),
                         sections(body, id),
                         paragraphs(body, id)),
-                seen);
+                seen,
+                confirm != null && confirm.asBoolean());
     }
 
     /** The most sections of the person's own headings one text edit names. */

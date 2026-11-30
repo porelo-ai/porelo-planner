@@ -276,6 +276,9 @@ class FakePlanningSource implements PlanningSource {
   /// A refusal of the next new issue, set by a test.
   Object? addFailure;
 
+  /// Whether each new issue asked of it was sent confirmed.
+  final List<bool> addedConfirmed = [];
+
   @override
   Future<PlanningIssueAdded> createIssue(
     String project,
@@ -286,7 +289,9 @@ class FakePlanningSource implements PlanningSource {
     Map<String, String> seen, {
     IssueWorker worker = IssueWorker.agent,
     String? task,
+    bool confirm = false,
   }) async {
+    addedConfirmed.add(confirm);
     added.add((project, repository, title, mustBeTrue, size, board['revision'] as String));
     addedWorkers.add(worker);
     if (addFailure case final failure?) throw failure;

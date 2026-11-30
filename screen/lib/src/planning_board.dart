@@ -1135,7 +1135,8 @@ class PlanningBoard extends ChangeNotifier {
           : null);
 
   /// Adds an idea as a new issue against the revision the board shows; answers its id, or null after a refusal,
-  /// whose words stand in [actionProblem] as every board action's do.
+  /// whose words stand in [actionProblem] and which stays in [refusal], as every board action's does. [confirm] sends
+  /// it with the lines the planner warned of confirmed.
   Future<String?> createIssue(
     String repository,
     String title,
@@ -1143,6 +1144,7 @@ class PlanningBoard extends ChangeNotifier {
     String? size, {
     IssueWorker worker = IssueWorker.agent,
     String? task,
+    bool confirm = false,
   }) async {
     if (newIssueUnavailable case final reason?) {
       actionProblem = 'No new issue: $reason.';
@@ -1165,6 +1167,7 @@ class PlanningBoard extends ChangeNotifier {
         const {},
         worker: worker,
         task: task,
+        confirm: confirm,
       )).id;
     } catch (error) {
       if (_sameBoard(source, name)) {

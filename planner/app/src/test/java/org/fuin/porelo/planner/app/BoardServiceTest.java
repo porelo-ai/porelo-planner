@@ -205,7 +205,13 @@ class BoardServiceTest {
                         () -> edits.setFields("alpha", "AB1", stale(), size()),
                         () -> edits.setStoryIssues("alpha", "ST1", stale(), List.of("AB1")),
                         () -> edits.setBlockedBy("alpha", "AB1", stale(), List.of("AB4")),
-                        () -> edits.setText("alpha", "AB1", stale(), title(TextEdit.Kind.ISSUE)))) {
+                        () ->
+                                edits.setText(
+                                        "alpha",
+                                        "AB1",
+                                        stale(),
+                                        title(TextEdit.Kind.ISSUE),
+                                        false))) {
             assertThat(catchThrowable(edit::run))
                     .as("an edit against versions the items no longer stand at")
                     .isInstanceOf(StoreException.Changed.class);
@@ -286,7 +292,7 @@ class BoardServiceTest {
     @Test
     void aStoryAndACommentReachTheStore() {
         // A use case that checked and then wrote nothing would answer a story or a note never kept.
-        assertThat(edits.createStory("alpha", seen(), idea(), List.of()).story())
+        assertThat(edits.createStory("alpha", seen(), idea(), List.of(), false).story())
                 .as("the story's id")
                 .isEqualTo("ST3");
         edits.comment("alpha", "AB1", "A note.");
@@ -303,7 +309,8 @@ class BoardServiceTest {
                                                 "alpha",
                                                 seen(),
                                                 new NewIdeas.Idea(null, List.of()),
-                                                List.of())))
+                                                List.of(),
+                                                false)))
                 .as("an idea with no story and no issue")
                 .isInstanceOf(WorkRefusal.class);
         assertThat(written).as("nothing written").isEmpty();
@@ -324,7 +331,8 @@ class BoardServiceTest {
                                                 TextEdit.Kind.STORY,
                                                 " One more ",
                                                 Map.of(),
-                                                Set.of()))
+                                                Set.of()),
+                                        false)
                                 .revision())
                 .as("the revision after the save")
                 .isEqualTo("r2");
@@ -350,7 +358,8 @@ class BoardServiceTest {
                                                         TextEdit.Kind.ISSUE,
                                                         null,
                                                         Map.of(TextEdit.Part.PLAN, "## Plan"),
-                                                        Set.of())));
+                                                        Set.of()),
+                                                false));
         assertThat(refused.name()).as("the refusal").isEqualTo(Edits.REFUSED);
         assertThat(refused.parameters()).as("the item named").containsEntry("item", "AB1");
         assertThat(written).as("nothing written").isEmpty();

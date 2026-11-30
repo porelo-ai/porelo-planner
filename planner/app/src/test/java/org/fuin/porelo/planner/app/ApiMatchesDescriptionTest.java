@@ -503,6 +503,7 @@ class ApiMatchesDescriptionTest {
                     members.add("seen");
                     members.add("labels");
                     members.add("sections");
+                    members.add("confirm");
                     if (schema.equals("IssueTextRequest")) {
                         members.add("paragraphs");
                     }

@@ -171,7 +171,8 @@ class BoardChangeServiceTest {
 
     private BatchSaved apply(final BoardChangeRequests.Update... updates) {
         return service.applyBoardChange(
-                "alpha", board -> new BoardChangeRequests.Change(List.of(), List.of(updates)));
+                "alpha",
+                board -> new BoardChangeRequests.Change(List.of(), List.of(updates), null));
     }
 
     @Test

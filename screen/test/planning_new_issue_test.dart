@@ -44,9 +44,20 @@ class _HeldSource extends _Source {
     Map<String, String> seen, {
     IssueWorker worker = IssueWorker.agent,
     String? task,
+    bool confirm = false,
   }) async {
     await answer.future;
-    return super.createIssue(project, repository, title, mustBeTrue, size, seen, worker: worker, task: task);
+    return super.createIssue(
+      project,
+      repository,
+      title,
+      mustBeTrue,
+      size,
+      seen,
+      worker: worker,
+      task: task,
+      confirm: confirm,
+    );
   }
 }
 
@@ -99,7 +110,102 @@ Future<void> _fill(WidgetTester tester) async {
   await settle(tester);
 }
 
+/// A source that warns of a who-asked line until the new issue is sent confirmed.
+class _WarningSource extends _Source {
+  @override
+  Future<PlanningIssueAdded> createIssue(
+    String project,
+    String repository,
+    String title,
+    String mustBeTrue,
+    String? size,
+    Map<String, String> seen, {
+    IssueWorker worker = IssueWorker.agent,
+    String? task,
+    bool confirm = false,
+  }) {
+    if (!confirm) {
+      addedConfirmed.add(confirm);
+      return Future.error(
+        const PlanningRefusal('TextNeedsConfirm', {
+          'item': 'new',
+          'warnings': ['mustBeTrue line 1: Asked for by the release lead.'],
+        }, 'A line names who asked for it.'),
+      );
+    }
+    return super.createIssue(
+      project,
+      repository,
+      title,
+      mustBeTrue,
+      size,
+      seen,
+      worker: worker,
+      task: task,
+      confirm: confirm,
+    );
+  }
+}
+
 void main() {
+  // Harm: a line naming who asked is written without the person seeing it, or the form loses the text when warned.
+  testWidgets('a warned line is shown with its place and the issue is added only once confirmed', (tester) async {
+    final source = _WarningSource();
+    await _show(tester, source);
+    await _openForm(tester);
+    await _pick(tester, 'repo');
+    await _fill(tester);
+    await tester.tap(find.byKey(const Key('new-issue-create')));
+    await settle(tester);
+
+    expect(find.byKey(const Key('new-issue-text-warnings')), findsOneWidget, reason: 'the warning is shown');
+    expect(find.textContaining('mustBeTrue line 1'), findsOneWidget, reason: 'with its place');
+    expect(find.text('Add anyway'), findsOneWidget);
+    expect(source.added, isEmpty, reason: 'nothing written yet');
+
+    await tester.tap(find.byKey(const Key('new-issue-create')));
+    await settle(tester);
+    expect(source.addedConfirmed, [false, true], reason: 'sent again, confirmed');
+    expect(source.added, hasLength(1), reason: 'written once confirmed');
+    expect(find.byKey(const Key('new-issue-text-warnings')), findsNothing, reason: 'the form closed');
+  });
+
+  // Harm: a confirmation given for one text is carried over to a text the planner has not checked.
+  testWidgets('a change of the text drops the confirmation', (tester) async {
+    final source = _WarningSource();
+    await _show(tester, source);
+    await _openForm(tester);
+    await _pick(tester, 'repo');
+    await _fill(tester);
+    await tester.tap(find.byKey(const Key('new-issue-create')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('new-issue-must-be-true')), 'It holds, changed.');
+    await settle(tester);
+
+    expect(find.text('Add issue'), findsOneWidget, reason: 'asked anew');
+    await tester.tap(find.byKey(const Key('new-issue-create')));
+    await settle(tester);
+    expect(source.addedConfirmed, [false, false], reason: 'the changed text is sent unconfirmed');
+  });
+
+  // Harm: a dated line is refused without the person learning why.
+  testWidgets('a dated line is refused in the planner\'s words', (tester) async {
+    final source = _Source()
+      ..addFailure = const PlanningRefusal('TextDated', {
+        'item': 'new',
+        'part': 'mustBeTrue',
+        'line': 1,
+      }, 'Line 1 of mustBeTrue carries a date.');
+    await _show(tester, source);
+    await _openForm(tester);
+    await _pick(tester, 'repo');
+    await _fill(tester);
+    await tester.tap(find.byKey(const Key('new-issue-create')));
+    await settle(tester);
+    expect(tester.widget<Text>(find.byKey(const Key('new-issue-error'))).data, contains('carries a date'));
+    expect(find.byKey(const Key('new-issue-text-warnings')), findsNothing, reason: 'not offered to confirm');
+  });
+
   // Harm: an issue a forge accepts is shortened by the form before it is sent.
   testWidgets('the full title and text at their bounds reach the planner', (tester) async {
     final source = _Source();

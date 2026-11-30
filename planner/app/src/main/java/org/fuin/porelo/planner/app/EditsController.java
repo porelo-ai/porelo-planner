@@ -74,7 +74,9 @@ public class EditsController {
                                                         name,
                                                         body.request().seen(),
                                                         body.request().idea(),
-                                                        body.shape()));
+                                                        body.shape(),
+                                                        Boolean.TRUE.equals(
+                                                                body.request().confirm())));
                         case EditRequests.FromIssues body -> fromIssues(name, body);
                     };
         } catch (final StoreException.NotSavable e) {
@@ -222,7 +224,7 @@ public class EditsController {
                 offered(
                         name,
                         "This planner does not set an item's title and text.",
-                        () -> edits.setText(name, id, body.seen(), body.edit())));
+                        () -> edits.setText(name, id, body.seen(), body.edit(), body.confirm())));
     }
 
     /**
@@ -268,7 +270,8 @@ public class EditsController {
                                     body.request().seen(),
                                     body.request().story(),
                                     existing,
-                                    body.shape()));
+                                    body.shape(),
+                                    Boolean.TRUE.equals(body.request().confirm())));
         } catch (final StoreException.NotSavable e) {
             final int index = existing.indexOf(e.subject());
             final String fault = BoardController.bounded(String.valueOf(e.getMessage()));

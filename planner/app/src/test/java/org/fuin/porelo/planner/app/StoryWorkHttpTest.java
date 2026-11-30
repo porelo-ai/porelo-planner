@@ -366,6 +366,43 @@ class StoryWorkHttpTest {
     }
 
     @Test
+    void aDiscussionOfADatedIdeaIsRefusedAndOneNamingWhoAskedIsOfferedOnlyConfirmed()
+            throws Exception {
+        // Harm: a discussion seeds the board with history or who asked, unseen by the person.
+        final JsonNode dated =
+                json(
+                        call(
+                                "/projects/project/ideas/discussion",
+                                "{\"idea\":\"Tag stories\\nAs discussed on November 26.\"}"),
+                        422);
+        assertThat(
+                        List.of(
+                                dated.path("title").asString(),
+                                dated.at("/parameters/item").asString(),
+                                dated.at("/parameters/part").asString(),
+                                dated.at("/parameters/line").asString()))
+                .as("the dated line named")
+                .containsExactly("TextDated", "new", "idea", "2");
+        final String asked = "{\"idea\":\"Tag stories, at the request of a reviewer.\"";
+        assertThat(
+                        json(call("/projects/project/ideas/discussion", asked + "}"), 409)
+                                .at("/parameters/warnings/0")
+                                .asString())
+                .as("the line naming who asked")
+                .isEqualTo("idea line 1: Tag stories, at the request of a reviewer.");
+        assertThat(
+                        json(
+                                        call(
+                                                "/projects/project/ideas/discussion",
+                                                asked + ",\"confirm\":true}"),
+                                        200)
+                                .path("kind")
+                                .asString())
+                .as("the confirmed discussion offered")
+                .isEqualTo("discussion");
+    }
+
+    @Test
     void aHarmTasksRuleEffortIsProposedAndStartedAndAChangedOneReachesStartInstead()
             throws Exception {
         // The window starting another effort than the rule set or the person chose.

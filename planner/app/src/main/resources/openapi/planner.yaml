@@ -717,7 +717,8 @@ paths:
         nothing itself, and no task events are taken for its offer. The JSON body is at most 65536 bytes; the idea
         is 1 to 4000 characters and not blank, else InvalidSettings. NoDiscussion (reason) when no sound work rule
         offers an agent or the brief would exceed 65536 UTF-8 bytes. RecordUnavailable when the offer cannot be
-        recorded.
+        recorded. A line of the idea that carries a date is refused (TextDated), and one naming who asked for it until
+        the body carries `confirm: true` (TextNeedsConfirm); neither records an offer.
       tags: [work]
       requestBody:
         required: true
@@ -739,7 +740,9 @@ paths:
         '404':
           $ref: '#/components/responses/NoSuchProject'
         '409':
-          $ref: '#/components/responses/ItemsDirectoryRefused'
+          $ref: '#/components/responses/TextConflict'
+        '422':
+          $ref: '#/components/responses/TextDated'
         '501':
           $ref: '#/components/responses/NotOffered'
         '502':
@@ -1853,8 +1856,11 @@ paths:
         or moved, which records nothing, so the same result is handed in again later; or without the person's access
         to the forge (NoForgeAccess), which keeps the result waiting, so the same result is handed in again once a
         token is handed on, even after the task's ENDED. A stage task's ENDED never moves its issues; an ENDED of an
-        offer with no hand-in records its result as missing. The JSON body is at most 1052672 bytes. The changes stream
-        announces the new board after a save.
+        offer with no hand-in records its result as missing. Before the offer records anything, each line a result
+        adds to an issue's plan, findings or, for an analysis, lines to be checked is checked against the part the
+        issue holds: a dated line is refused (TextDated), and one naming who asked for it is refused until the body
+        carries `confirm: true` (TextNeedsConfirm); neither records an outcome. The JSON body is at most 1052672
+        bytes. The changes stream announces the new board after a save.
       tags: [work]
       requestBody:
         required: true
@@ -1876,7 +1882,7 @@ paths:
         '404':
           $ref: '#/components/responses/NoSuchItem'
         '409':
-          $ref: '#/components/responses/ItemsDirectoryRefused'
+          $ref: '#/components/responses/TextConflict'
         '422':
           $ref: '#/components/responses/ResultRefused'
         '501':
@@ -2314,8 +2320,11 @@ paths:
         of the next. The answer names every item once, new issues first in the order sent, each with its key, its id
         when it stands and SAVED, UNCHANGED or REFUSED with the refusal; SAVED is told by whether a step of the item
         wrote. A new open issue made above its story's priority, before review, raises the story in the same save, and
-        the new issue's item names it in `raised`. The JSON body is at most 1048576 bytes. The changes stream
-        announces the new board as it does after any save.
+        the new issue's item names it in `raised`. Each item's title and parts are checked before anything is written,
+        a new issue's whole, an existing issue's against the parts it holds: an item with a line that carries a date
+        is REFUSED with TextDated, and one with a line naming who asked for it with TextNeedsConfirm unless the body
+        carries `confirm: true`. The JSON body is at most 1048576 bytes. The changes stream announces the new board
+        as it does after any save.
       tags: [board]
       requestBody:
         required: true
@@ -3076,7 +3085,9 @@ components:
         A target of the write changed since the version `seen` holds for it (ItemChanged, naming each such target and
         answering it as it stands, or gone), or `seen` holds no version for a target (BasisIncomplete, naming each). On
         a local project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or
-        its default directory, can no longer be used, as that response says.
+        its default directory, can no longer be used, as that response says. A new issue also refuses a line of its
+        title or mustBeTrue that names who asked for it while the body does not carry `confirm: true`
+        (TextNeedsConfirm, item `new` and warnings, as the TextConflict response says).
       content:
         application/problem+json:
           schema:
@@ -3101,6 +3112,16 @@ components:
                 detail: The write names no version for an item it changes.
                 parameters:
                   missing: [PL4]
+            TextNeedsConfirm:
+              value:
+                type: urn:porelo-planner:TextNeedsConfirm
+                title: TextNeedsConfirm
+                status: 409
+                detail: A line the write adds or changes names who asked for it; send it again confirmed to write it.
+                parameters:
+                  item: new
+                  warnings:
+                    - 'title line 1: Retry asked for by a reviewer'
     EditConflict:
       description: >-
         A target of the write changed since the version `seen` holds for it, on the tracker too where the store keeps
@@ -3112,7 +3133,9 @@ components:
         naming the issue, the story holding it - by its id on the board, by its tracker reference when the board does
         not hold it, or empty when neither is known - and the field of the request that named the issue). On a local
         project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or its
-        default directory, can no longer be used, as that response says.
+        default directory, can no longer be used, as that response says. A call that writes a text also refuses a
+        line it adds or changes that names who asked for it while the body does not carry `confirm: true`
+        (TextNeedsConfirm, item and warnings, as the TextConflict response says).
       content:
         application/problem+json:
           schema:
@@ -3137,6 +3160,16 @@ components:
                 detail: The write names no version for an item it changes.
                 parameters:
                   missing: [PL4]
+            TextNeedsConfirm:
+              value:
+                type: urn:porelo-planner:TextNeedsConfirm
+                title: TextNeedsConfirm
+                status: 409
+                detail: A line the write adds or changes names who asked for it; send it again confirmed to write it.
+                parameters:
+                  item: PL3
+                  warnings:
+                    - 'Plan line 1: Built at the request of a reviewer.'
             WorkRunning:
               value:
                 type: urn:porelo-planner:WorkRunning
@@ -3166,19 +3199,34 @@ components:
         StateNotAllowed for an unknown or closed state, EnteredOnlyByWork for an agent's issue entering a working
         state while a run in this planner's record works its story, or
         MoveNotAllowed for another move refusal; item is empty. A state the workflow lacks is refused with
-        StateNotAllowed on every store before anything is created. What was sent is never repeated.
+        StateNotAllowed on every store before anything is created. What was sent is never repeated, but for a line
+        of the title or mustBeTrue that carries a date, refused before anything is created (TextDated, item `new`,
+        part, line and text, as the TextDated response says).
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
-          example:
-            type: urn:porelo-planner:IssueNotAllowed
-            title: IssueNotAllowed
-            status: 422
-            detail: The title must have 1 to 256 characters.
-            parameters:
-              field: title
-              reason: The title must have 1 to 256 characters.
+          examples:
+            IssueNotAllowed:
+              value:
+                type: urn:porelo-planner:IssueNotAllowed
+                title: IssueNotAllowed
+                status: 422
+                detail: The title must have 1 to 256 characters.
+                parameters:
+                  field: title
+                  reason: The title must have 1 to 256 characters.
+            TextDated:
+              value:
+                type: urn:porelo-planner:TextDated
+                title: TextDated
+                status: 422
+                detail: A line the write adds or changes carries a date.
+                parameters:
+                  item: new
+                  part: What must be true
+                  line: 2
+                  text: Measured on 2026-11-26.
     IdeaRefused:
       description: >-
         An idea is refused (IdeaRefused), with fixed words; what was sent is never repeated, but for a refused
@@ -3190,6 +3238,8 @@ components:
         or seen no object of versions by item id - with one fault; or the idea breaks the idea format, at most 100
         faults, each starting with the field it names (story, story.title, issues, issues[0].repository, existing,
         existing[0], counted from 0), an existing issue refused naming its id; or the store cannot write it, its words as the one fault, starting with the field that named the issue when it refuses one.
+        A line of the story's or a new issue's title or text that carries a date is refused before anything is made
+        (TextDated, item `new`, part, line and text, as the TextDated response says).
       content:
         application/problem+json:
           schema:
@@ -3205,6 +3255,17 @@ components:
                   faults:
                     - 'story.title: The title must be one line of 1 to 256 characters.'
                     - 'issues[1].worker: The worker must be Agent or Manual.'
+            TextDated:
+              value:
+                type: urn:porelo-planner:TextDated
+                title: TextDated
+                status: 422
+                detail: A line the write adds or changes carries a date.
+                parameters:
+                  item: new
+                  part: What a user gains
+                  line: 1
+                  text: Measured on 2026-11-26.
     EditRefused:
       description: >-
         A change of an issue's fields, a story's issues, an issue's blockers or an item's title and text, or a
@@ -3222,7 +3283,9 @@ components:
         LabelName, the one thing sent that a refusal repeats, and empty otherwise. MoveNotAllowed (item, from, to, reason) when the store cannot write it, with the store's words, such as an
         issue a story holds only under Also needs in its body taken out, an issue that has a parent on the tracker
         hung in, a call the tracker refused, named by its status alone, or a story that would be raised with an
-        issue's priority or a joining issue and cannot be set, with the story's words.
+        issue's priority or a joining issue and cannot be set, with the story's words. A call that writes a text also
+        refuses a line it adds or changes that carries a date (TextDated, item, part, line and text, as the TextDated
+        response says).
       content:
         application/problem+json:
           schema:
@@ -3258,6 +3321,17 @@ components:
                   from: ''
                   to: ''
                   reason: GitHub refused the call with status 422
+            TextDated:
+              value:
+                type: urn:porelo-planner:TextDated
+                title: TextDated
+                status: 422
+                detail: A line the write adds or changes carries a date.
+                parameters:
+                  item: PL3
+                  part: Plan
+                  line: 2
+                  text: Measured on 2026-11-26.
     ResultRefused:
       description: >-
         A stage's hand-in is refused (ResultRefused), with fixed words; what was sent is never repeated. The body is
@@ -3268,7 +3342,9 @@ components:
         issue no longer belongs to the offer, stands in another state or is worked by a person, with one fault
         starting with issues; or the store did not save it, or its save did not end, with one fault starting with
         result. Every refusal of an offer that takes a result is its recorded outcome, answered again to a second
-        hand-in of the offer.
+        hand-in of the offer. A line of an issue's plan, findings or, for an analysis, lines to be checked that the
+        result adds and that carries a date is refused before the offer records anything (TextDated, item, part, line
+        and text, as the TextDated response says); a line the issue's part held already is not checked.
       content:
         application/problem+json:
           schema:
@@ -3284,6 +3360,17 @@ components:
                   faults:
                     - 'issues[0].size: The size must be one of XS, S, M, L, XL.'
                     - 'issues[0].plan: An analysis needs a plan.'
+            TextDated:
+              value:
+                type: urn:porelo-planner:TextDated
+                title: TextDated
+                status: 422
+                detail: A line the write adds or changes carries a date.
+                parameters:
+                  item: PL3
+                  part: Findings
+                  line: 1
+                  text: '- Measured on 2026-11-26.'
     PriorityRefused:
       description: >-
         A project name or story id was refused (InvalidName), or the body is no priority change (PriorityNotAllowed,
@@ -3336,6 +3423,55 @@ components:
             parameters:
               project: example
               directory: /home/person/planning
+    TextDated:
+      description: >-
+        A line the write adds or changes carries a date (TextDated): an ISO date such as 2026-11-26, or a day beside
+        an English month's name such as November 26 or 26 Nov, outside code spans and fenced code blocks and not
+        inside a longer token such as a file name, a path or CVE-2026-114938. A line the part held already is never
+        checked, wherever it now stands; a title is checked as one line. `item` names the item, `new` for one not yet
+        made; `part` names the part by its heading as the text writes it (Plan, What must be true), `title`, a
+        section's own heading, `paragraph` for a loose paragraph, or `idea` for a discussion's words; `line` is the
+        line's number in the text sent, from 1; `text` is the line as sent. The first such line is named, and nothing
+        is written or recorded.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            TextDated:
+              value:
+                type: urn:porelo-planner:TextDated
+                title: TextDated
+                status: 422
+                detail: A line the write adds or changes carries a date.
+                parameters:
+                  item: PL3
+                  part: Plan
+                  line: 2
+                  text: Measured on 2026-11-26.
+    TextConflict:
+      description: >-
+        A line the write adds or changes names who asked for it (TextNeedsConfirm), such as "at the request of" or
+        "on behalf of Agent" followed by a name, and the body does not carry `confirm: true`: `item` names the item of
+        the first such line, `new` for one not yet made, and `warnings` lists every such line as `<part> line <n>:
+        <line>`, part and line as TextDated names them. Nothing is written or recorded; the same body sent again with
+        `confirm: true` writes it. Also ItemsDirectoryRefused(directory) while the directory kept for a local
+        project's stories and issues, or its default directory, can no longer be used, as that response says.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            TextNeedsConfirm:
+              value:
+                type: urn:porelo-planner:TextNeedsConfirm
+                title: TextNeedsConfirm
+                status: 409
+                detail: A line the write adds or changes names who asked for it; send it again confirmed to write it.
+                parameters:
+                  item: PL3
+                  warnings:
+                    - 'Plan line 1: Built at the request of a reviewer.'
     NotOffered:
       description: >-
         This planner's store saves no moves, adds no issues, saves no workers, saves no priorities, adds no
@@ -4668,7 +4804,10 @@ components:
         confirm:
           type: boolean
           default: false
-          description: Whether the warnings of the move to state are confirmed, as a batch of moves confirms them.
+          description: >-
+            Whether the warnings of the move to state are confirmed, as a batch of moves confirms them, and the lines
+            of the title and mustBeTrue that name who asked for them; without it such a line refuses the issue
+            (TextNeedsConfirm). A dated line is refused either way (TextDated).
         labels:
           description: >-
             The new issue's topic labels; none when left out. On GitHub they are written in the create's single save
@@ -4772,6 +4911,12 @@ components:
           $ref: '#/components/schemas/Idea'
         seen:
           $ref: '#/components/schemas/Seen'
+        confirm:
+          type: boolean
+          default: false
+          description: >-
+            Whether the caller confirms the lines the write adds or changes that name who asked for them; without it
+            such a line refuses the write (TextNeedsConfirm). A dated line is refused either way (TextDated).
     StoryFromIssuesRequest:
       description: >-
         A new story over issues that stand on the board, with the versions seen; its targets are the issues named,
@@ -4792,6 +4937,12 @@ components:
             $ref: '#/components/schemas/IssueId'
         seen:
           $ref: '#/components/schemas/Seen'
+        confirm:
+          type: boolean
+          default: false
+          description: >-
+            Whether the caller confirms the lines the write adds or changes that name who asked for them; without it
+            such a line refuses the write (TextNeedsConfirm). A dated line is refused either way (TextDated).
     StoryAdded:
       description: >-
         The new story's id, its issues' ids - the new ones in the idea's order, or the existing ones in the order
@@ -4972,6 +5123,12 @@ components:
           $ref: '#/components/schemas/TopicLabels'
         seen:
           $ref: '#/components/schemas/Seen'
+        confirm:
+          type: boolean
+          default: false
+          description: >-
+            Whether the caller confirms the lines the write adds or changes that name who asked for them; without it
+            such a line refuses the write (TextNeedsConfirm). A dated line is refused either way (TextDated).
     StoryTextRequest:
       description: >-
         A story's title and parts to write, with the versions seen; its target is the story. A member left out stays
@@ -5024,6 +5181,12 @@ components:
           $ref: '#/components/schemas/TopicLabels'
         seen:
           $ref: '#/components/schemas/Seen'
+        confirm:
+          type: boolean
+          default: false
+          description: >-
+            Whether the caller confirms the lines the write adds or changes that name who asked for them; without it
+            such a line refuses the write (TextNeedsConfirm). A dated line is refused either way (TextDated).
     OwnSectionsEdit:
       type: array
       description: >-
@@ -6027,6 +6190,13 @@ components:
           minLength: 1
           maxLength: 4000
           description: The person's first words of the idea, not blank, counted in Unicode code points.
+        confirm:
+          type: boolean
+          default: false
+          description: >-
+            Whether the caller confirms the lines of the idea that name who asked for them; without it
+            such a line refuses the offer (TextNeedsConfirm). A dated line is refused either way (TextDated); a
+            refused offer is not recorded.
     PlanningStartTask:
       type: object
       additionalProperties: false
@@ -6509,6 +6679,13 @@ components:
           maxLength: 300
           description: >-
             One line why the task left no result: no file, one too large or one unreadable. Length in code points.
+        confirm:
+          type: boolean
+          default: false
+          description: >-
+            Whether the caller confirms the lines the write adds or changes that name who asked for them; without it
+            such a line refuses the hand-in (TextNeedsConfirm). A dated line is refused either way (TextDated). Either
+            refusal records no outcome for the offer, so the hand-in may be sent again.
     StageResultFile:
       description: >-
         The result format porelo-stage-result-1, as the task wrote it to analysis.json, estimate.json or readiness.json,
@@ -6890,6 +7067,19 @@ components:
                 them over loopback to a signed request, unlike a path in a refusal's reason.
             item:
               type: string
+            line:
+              type: integer
+              minimum: 1
+              description: The number of the line a TextDated refusal names in the text sent, counted from 1.
+            text:
+              type: string
+              description: The line a TextDated refusal names, as sent.
+            warnings:
+              type: array
+              description: >-
+                Each line a TextNeedsConfirm refusal names as naming who asked for it, as `<part> line <n>: <line>`.
+              items:
+                type: string
             changed:
               type: array
               description: The targets an ItemChanged refusal names, each once.
@@ -6949,7 +7139,8 @@ components:
               type: string
               description: >-
                 The text part a refused text write is about, by its heading as the text writes it (What must be true,
-                Plan), or `title`; empty when the write names no one part.
+                Plan), or `title`; empty when the write names no one part. For TextDated also a section's own heading,
+                `paragraph` for a loose paragraph, or `idea` for a discussion's words.
                 For an InvalidName refusal of a page's continuation that belongs to another selection, `next`, beside
                 the project.
             fault:
@@ -7322,6 +7513,12 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/ItemUpdate'
+        confirm:
+          type: boolean
+          default: false
+          description: >-
+            Whether the caller confirms the lines the write adds or changes that name who asked for them; without it
+            such a line refuses its item (TextNeedsConfirm). A dated line is refused either way (TextDated).
     ItemKey:
       description: A key of the caller's naming a new issue inside one body.
       type: string

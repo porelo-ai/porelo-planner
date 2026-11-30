@@ -988,6 +988,10 @@ void main() {
     // Harm: the proposing task's name lost on the way, or an empty member the planner refuses.
     await source.createIssue('demo', 'porelo-other', 'An idea', 'It holds.', null, _seen, task: 't-7.2');
     expect(jsonDecode(planner.calls.last.body)['task'], 't-7.2', reason: 'the task that proposed it is named');
+    // Harm: a warned line written unconfirmed, or a confirmation sent the person never gave.
+    expect(jsonDecode(planner.calls.last.body), isNot(contains('confirm')), reason: 'unconfirmed sends no confirm');
+    await source.createIssue('demo', 'porelo-other', 'An idea', 'It holds.', null, _seen, confirm: true);
+    expect(jsonDecode(planner.calls.last.body)['confirm'], isTrue, reason: 'a confirmed issue says so');
     for (final answer in [
       {'revision': 'r2'},
       {'id': 'wrong', 'revision': 'r2'},

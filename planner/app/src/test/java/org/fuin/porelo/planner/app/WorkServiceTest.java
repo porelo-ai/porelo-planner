@@ -360,7 +360,7 @@ class WorkServiceTest {
     void aDiscussionRecordsOnlyItsOfferAndTheCoreRefusesAnEmptyIdea() throws Exception {
         // Harm: reports would be lost if their discussion offer was not followed.
         try (var window = changes.subscribe("project")) {
-            service.discussIdea("project", "Keep the data.");
+            service.discussIdea("project", "Keep the data.", false);
             assertThat(projects.work("project").snapshot().followed())
                     .as("discussion reports will be read")
                     .hasSize(1);
@@ -368,7 +368,7 @@ class WorkServiceTest {
                     .as("a discussion announces no board change")
                     .isEmpty();
         }
-        assertThat(catchThrowable(() -> service.discussIdea("project", "")))
+        assertThat(catchThrowable(() -> service.discussIdea("project", "", false)))
                 .as("core rejects an empty discussion")
                 .isInstanceOf(WorkRefusal.class);
         assertThat(store.saves).as("a discussion writes no planning state").isEqualTo(1);
@@ -402,7 +402,8 @@ class WorkServiceTest {
         final var handIn =
                 new WorkRequests.ResultHandIn(
                         java.util.UUID.randomUUID().toString(),
-                        new HandedResults.HandIn(null, "No result.", List.of()));
+                        new HandedResults.HandIn(null, "No result.", List.of()),
+                        false);
         final WorkRefusal refusal =
                 (WorkRefusal)
                         catchThrowable(() -> service.handStageResult("project", "build", handIn));
@@ -490,7 +491,7 @@ class WorkServiceTest {
                                         "project", "ST1", start(Basis.of(store.board()))),
                         () -> service.taskEvent("project", "build", started(offer)),
                         () -> service.stopStoryWork("project", "ST1", null),
-                        () -> service.discussIdea("project", "Keep the data."),
+                        () -> service.discussIdea("project", "Keep the data.", false),
                         () ->
                                 service.chooseReading(
                                         "project", "AA1", choice(1, Basis.of(store.board()))),
@@ -501,7 +502,8 @@ class WorkServiceTest {
                                         new WorkRequests.ResultHandIn(
                                                 offer,
                                                 new HandedResults.HandIn(
-                                                        null, "No result.", List.of()))));
+                                                        null, "No result.", List.of()),
+                                                false)));
         for (final Runnable writer : writers) {
             final CountDownLatch held = new CountDownLatch(1);
             final CountDownLatch release = new CountDownLatch(1);
@@ -611,7 +613,8 @@ class WorkServiceTest {
                                                 null,
                                                 null))),
                         null,
-                        List.of()));
+                        List.of()),
+                false);
     }
 
     @Test

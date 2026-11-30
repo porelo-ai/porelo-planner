@@ -264,6 +264,22 @@ Every other item a person edited into something the board cannot hold is shown, 
 - **Concurrent change:** GitHub takes no condition on a write, so a change made in the moment between that read and the
   write is not caught.
 
+### Dates and who asked in a text
+
+- **Calls checked:** A new issue, a new story, an issue's or a story's text, a board change's new and changed issues, a
+  stage's result (its plan, findings and, for an analysis, what is to be checked) and the words of an idea's
+  discussion are checked before anything is written or recorded. A title is checked as one line.
+- **Only new lines:** Each part is compared with the part the item holds; a line the part held already is never
+  checked, wherever it now stands. A line inside a code span or a fenced code block is not checked.
+- **Dated line refused:** A line that carries a date, such as `2026-11-26`, `November 26` or `26 Nov`, refuses the
+  write (`TextDated`, HTTP 422), naming the item (`new` for one not yet made), the part, the line's number and the line.
+  A date inside a longer token, such as a file name, a path or `CVE-2026-114938`, is no date.
+- **Who asked warned of:** A line that names who asked for it, such as *at the request of* or *on behalf of Agent* and
+  a name, refuses the write until the body carries `confirm: true` (`TextNeedsConfirm`, HTTP 409), naming the item and
+  each such line as `<part> line <n>: <line>`. The same body sent again with `confirm: true` writes it.
+- **Board change:** In a board change each item is checked on its own: an item with such a line is refused, the others
+  are written.
+
 ### Field values and partial saves
 
 - **Mutation limit:** Field values go to GitHub in mutations of at most 50 values.

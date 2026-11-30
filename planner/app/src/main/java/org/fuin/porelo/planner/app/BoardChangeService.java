@@ -141,6 +141,36 @@ public class BoardChangeService {
         final List<Outcome> outcomes = new ArrayList<>(creates);
         outcomes.addAll(updates);
         BoardChanges.judge(read, asked).forEach((at, refusal) -> outcomes.get(at).fail(refusal));
+        // Each item's texts are judged against the board as read, so a dated line or an
+        // unconfirmed line naming who asked refuses its item before anything is written.
+        for (int index = 0; index < creates.size(); index++) {
+            final BoardChangeRequests.NewItem item = change.creates().get(index);
+            creates.get(index)
+                    .attempt(
+                            () ->
+                                    BoardTextChecks.judge(
+                                            BoardTextChecks.newIssue(item.title(), item.parts()),
+                                            Boolean.TRUE.equals(change.confirm())));
+        }
+        for (int index = 0; index < updates.size(); index++) {
+            final BoardChangeRequests.Update item = change.updates().get(index);
+            final @Nullable TextEdit parts = item.parts();
+            updates.get(index)
+                    .attempt(
+                            () ->
+                                    BoardTextChecks.judge(
+                                            BoardTextChecks.edit(
+                                                    read,
+                                                    item.issue(),
+                                                    new TextEdit(
+                                                            TextEdit.Kind.ISSUE,
+                                                            item.title(),
+                                                            parts == null
+                                                                    ? Map.of()
+                                                                    : parts.written(),
+                                                            Set.of())),
+                                            Boolean.TRUE.equals(change.confirm())));
+        }
         for (int index = 0; index < creates.size(); index++) {
             final BoardChangeRequests.NewItem item = change.creates().get(index);
             final Outcome outcome = creates.get(index);
@@ -267,7 +297,10 @@ public class BoardChangeService {
                                                 story,
                                                 item.state(),
                                                 false,
-                                                List.of())));
+                                                List.of()),
+                                        // Its texts were judged with the body's confirm before
+                                        // any item was written.
+                                        true));
         outcome.item = added.id();
         added.raised().stream()
                 .filter(raised -> !outcome.raised.contains(raised))
@@ -291,7 +324,8 @@ public class BoardChangeService {
                                             TextEdit.Kind.ISSUE,
                                             null,
                                             rest,
-                                            EnumSet.noneOf(TextEdit.Part.class))));
+                                            EnumSet.noneOf(TextEdit.Part.class)),
+                                    true));
         }
         return added.id();
     }
@@ -330,7 +364,8 @@ public class BoardChangeService {
                                             TextEdit.Kind.ISSUE,
                                             item.title(),
                                             parts == null ? Map.of() : parts.written(),
-                                            parts == null ? Set.of() : parts.removed())));
+                                            parts == null ? Set.of() : parts.removed()),
+                                    true));
         }
         // A field equal to the issue's is not named, so a change of nothing writes nothing.
         final BoardChangeRequests.@Nullable Size asked = item.size();

@@ -43,7 +43,7 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.QueryAnswer.class, 7),
                     Map.entry(org.fuin.porelo.planner.app.answers.QueryColumn.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.Problem.class, 5),
-                    Map.entry(org.fuin.porelo.planner.app.answers.ProblemParameters.class, 39),
+                    Map.entry(org.fuin.porelo.planner.app.answers.ProblemParameters.class, 42),
                     Map.entry(org.fuin.porelo.planner.app.answers.Board.class, 15),
                     Map.entry(org.fuin.porelo.planner.app.answers.BoardDelta.class, 22));
 

@@ -7,6 +7,7 @@ import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.github.BodySections;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Splits an issue's text into the parts setIssueText writes, with the one reader that writes them,
@@ -46,6 +47,38 @@ final class IssueTextSplit implements AgentReads.Splitter {
             }
         }
         return AgentReads.Split.of(parts);
+    }
+
+    /**
+     * Answers one named part of a story's or an issue's text as the writer reads it, so a text
+     * check compares a write with what the part holds.
+     *
+     * @param text the item's text
+     * @param part the part
+     * @return the part's text, or null when the text holds none or cannot be read for certain
+     */
+    static @Nullable String part(final String text, final TextEdit.Part part) {
+        try {
+            return BodySections.read(text).part(BodySections.Part.of(part)).orElse(null);
+        } catch (final IllegalArgumentException unreadable) {
+            // A text that cannot be read holds no part, so every line written is a new one.
+            return null;
+        }
+    }
+
+    /**
+     * Answers a section under a heading of the person's own as the writer reads it.
+     *
+     * @param text the item's text
+     * @param heading the section's heading
+     * @return the section's text, or null when the text holds none or cannot be read for certain
+     */
+    static @Nullable String section(final String text, final String heading) {
+        try {
+            return BodySections.read(text).section(heading).orElse(null);
+        } catch (final IllegalArgumentException unreadable) {
+            return null;
+        }
     }
 
     /** Answers editable sections through the same parser used for the named parts. */

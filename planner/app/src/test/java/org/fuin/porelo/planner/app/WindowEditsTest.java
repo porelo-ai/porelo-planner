@@ -347,7 +347,8 @@ class WindowEditsTest {
                                         new NewIdeas.Story(
                                                 "Over AB4", "A gain.", "A test.", "High"),
                                         List.of("AB4"),
-                                        List.of()));
+                                        List.of(),
+                                        false));
 
         assertThat(answered)
                 .isInstanceOf(StoreException.PartlySaved.class)
@@ -376,7 +377,8 @@ class WindowEditsTest {
                 "alpha",
                 "ST1",
                 Basis.of(current),
-                new TextEdit(TextEdit.Kind.STORY, " One more ", Map.of(), Set.of()));
+                new TextEdit(TextEdit.Kind.STORY, " One more ", Map.of(), Set.of()),
+                false);
 
         assertThat(((Command.SetText) only()).edit().title()).isEqualTo("One more");
     }
@@ -431,7 +433,8 @@ class WindowEditsTest {
                                                 "It works.",
                                                 null,
                                                 "Agent"))),
-                        List.of());
+                        List.of(),
+                        false);
 
         assertThat(added.story()).isEqualTo("ST7");
         assertThat(added.issues()).containsExactly("AB8");
@@ -461,7 +464,8 @@ class WindowEditsTest {
                         Basis.of(current),
                         new NewIdeas.Story(" Over AB4 ", "A gain.", "A test.", "High"),
                         List.of("AB4"),
-                        List.of());
+                        List.of(),
+                        false);
 
         assertThat(added.story()).isEqualTo("ST7");
         final Command.CreateStory create = (Command.CreateStory) only();
@@ -491,10 +495,8 @@ class WindowEditsTest {
                                         "AB1",
                                         Basis.of(current),
                                         new TextEdit(
-                                                TextEdit.Kind.ISSUE,
-                                                "A title",
-                                                Map.of(),
-                                                Set.of())));
+                                                TextEdit.Kind.ISSUE, "A title", Map.of(), Set.of()),
+                                        false));
         final Throwable gone =
                 catchThrowable(() -> edits.addUnlistedIssue("alpha", OFFERED, Basis.of(current)));
 
