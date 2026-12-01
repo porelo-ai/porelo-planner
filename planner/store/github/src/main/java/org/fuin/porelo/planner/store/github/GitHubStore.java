@@ -365,6 +365,14 @@ public final class GitHubStore implements PlanningStore {
     private volatile Touched.@Nullable Ids unread;
 
     /**
+     * Whether a save was written that named nothing it wrote while the vault was locked, so the
+     * board kept may not show it: it is served with a fault, and the next judging or writing reads
+     * the board whole first. Cleared by a whole read that began after the save, and by {@link
+     * #drop()}.
+     */
+    private volatile boolean savedUnseen;
+
+    /**
      * When the last save named its writes unread, from {@link OwnSaves#begin()}: a whole read whose
      * list began later read them; one begun earlier did not. Changed under {@code holding}.
      */
@@ -919,6 +927,7 @@ public final class GitHubStore implements PlanningStore {
         RELOAD("a read anew was asked for"),
         RESULT("a stage result names an issue the board does not hold"),
         WRITTEN("a write completed with no board held"),
+        SAVED("a save was written that the board held may not show"),
         ITEM("an item read anew was read under other project files");
 
         private final String words;
@@ -1323,6 +1332,7 @@ public final class GitHubStore implements PlanningStore {
         apart(
                 apart.readLock(),
                 () -> {
+                    readWholeIfUnseen();
                     final Snapshot held = current();
                     group.commands().forEach(command -> judgedViews.remember(held, command));
                     readBefore(held, CommandWrites.union(group), Set.of());
@@ -1850,6 +1860,9 @@ public final class GitHubStore implements PlanningStore {
             if (current == null || !current.config().commit().equals(now.commit())) {
                 return wholeBesideSaves(
                         now, true, current == null ? WholeRead.FIRST : WholeRead.CONFIG);
+            }
+            if (savedUnseen) {
+                return wholeBesideSaves(now, true, WholeRead.SAVED);
             }
             if (fromCopy && listsCutShort(current)) {
                 // The copy holds lists a read before it cut short: no look tells what they lack,
@@ -2539,6 +2552,7 @@ public final class GitHubStore implements PlanningStore {
             if (unreadFailed < listBegan) {
                 // Every save that named its writes unread failed before the list was read.
                 unread = null;
+                savedUnseen = false;
             }
             return fresh;
         }
@@ -2849,6 +2863,12 @@ public final class GitHubStore implements PlanningStore {
         final List<String> faults = new ArrayList<>(labels.faults(board.names()));
         faults.addAll(parts.probe().pace().faults());
         faults.addAll(unreadFaults());
+        if (savedUnseen) {
+            faults.add(
+                    UNREAD_SAVED
+                            + "a save whose read-back was refused; the board is read again at the"
+                            + " next look or save");
+        }
         if (vaultLocked) {
             faults.add(StoreException.VaultLocked.FAULT);
         }
@@ -3101,6 +3121,7 @@ public final class GitHubStore implements PlanningStore {
                     }
                     try {
                         readUnread();
+                        readWholeIfUnseen();
                         return work.get();
                     } catch (final StoreException.StaleRevision e) {
                         final Touched.Ids written = touched.ids();
@@ -3135,6 +3156,13 @@ public final class GitHubStore implements PlanningStore {
                             // Nothing says what was written, so only a whole read shows it; while
                             // the vault is locked the board and its copy are kept instead.
                             drop();
+                        } else if (written.none() && snapshot != null) {
+                            // Kept for reads, but it may not show the save: the next judging or
+                            // writing reads the board whole first.
+                            synchronized (holding) {
+                                savedUnseen = true;
+                                unreadFailed = saves.begin();
+                            }
                         } else if (!written.none() && snapshot != null) {
                             synchronized (holding) {
                                 unread = joined(unread, written);
@@ -3192,6 +3220,17 @@ public final class GitHubStore implements PlanningStore {
                             ? null
                             : new Touched.Ids(
                                     issues, items, pending.numbered(), pending.databaseIds());
+        }
+    }
+
+    /**
+     * Reads the board whole when a save was written that the board kept may not show, so a held
+     * save sent again is never judged on a board without it. Refused while the vault is still
+     * locked, with the board kept.
+     */
+    private void readWholeIfUnseen() {
+        if (savedUnseen) {
+            wholeBesideSaves(configNow(), true, WholeRead.SAVED);
         }
     }
 
@@ -3524,6 +3563,7 @@ public final class GitHubStore implements PlanningStore {
             snapshot = null;
             readAt = null;
             unread = null;
+            savedUnseen = false;
             // GitHub is read whole next: nothing read before is laid over it.
             saves.clear();
             listedAt.clear();
