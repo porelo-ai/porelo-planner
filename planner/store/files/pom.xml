@@ -42,13 +42,4 @@
             <groupId>com.google.jimfs</groupId><artifactId>jimfs</artifactId><scope>test</scope>
         </dependency>
     </dependencies>
-    <profiles>
-        <!-- Its native test reads through Linux's C library; the Windows calls are proven by the app's native start. -->
-        <profile>
-            <id>windows</id>
-            <properties>
-                <planner.native.skip>true</planner.native.skip>
-            </properties>
-        </profile>
-    </profiles>
 </project>
