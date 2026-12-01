@@ -853,7 +853,7 @@ public final class GitHubStore implements PlanningStore {
                                         return onBoard(current(), id);
                                     }
                                     final Snapshot held = current();
-                                    if (!held.config().commit().equals(configNow().commit())) {
+                                    if (!held.config().standsUnder(configNow())) {
                                         return onBoard(
                                                 readWhole(configNow(), WholeRead.CONFIG), id);
                                     }
@@ -1857,7 +1857,7 @@ public final class GitHubStore implements PlanningStore {
         final boolean same;
         try {
             now = configNow();
-            if (current == null || !current.config().commit().equals(now.commit())) {
+            if (current == null || !current.config().standsUnder(now)) {
                 return wholeBesideSaves(
                         now, true, current == null ? WholeRead.FIRST : WholeRead.CONFIG);
             }

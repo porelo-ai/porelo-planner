@@ -1073,6 +1073,50 @@ class GitHubStoreTest {
     }
 
     @Test
+    void workRulesWhoseFaultsChangedAtTheSameCommitHaveTheBoardReadAgain() {
+        // Harm: rules read unchecked while the vault was locked keep refusing every move into a
+        // working state after the unlock, since the project's files stand at the same commit.
+        final ProjectConfig unchecked =
+                new ProjectConfig(
+                        CONFIG.forge(),
+                        CONFIG.project(),
+                        CONFIG.commit(),
+                        CONFIG.workflow(),
+                        new Work(
+                                CONFIG.work().rules(),
+                                List.of("stories/work.yml could not be checked"),
+                                CONFIG.work().roles()),
+                        CONFIG.repositories(),
+                        Map.of(),
+                        Map.of());
+        final java.util.concurrent.atomic.AtomicReference<ProjectConfig> files =
+                new java.util.concurrent.atomic.AtomicReference<>(unchecked);
+        final List<ProjectConfig> read = new java.util.ArrayList<>();
+        final GitHubStore store =
+                new GitHubStore(
+                        unchecked,
+                        files::get,
+                        GitHubStore.Parts.reading(
+                                        config -> {
+                                            read.add(config);
+                                            return new Snapshot(
+                                                    snapshot("one").board(), Map.of(), config);
+                                        },
+                                        states -> null)
+                                .probe(current -> true),
+                        origin -> TOKEN,
+                        Duration.ofMillis(200));
+        store.poll();
+        files.set(CONFIG);
+        store.poll();
+
+        assertThat(read)
+                .as("the board read again under the checked rules")
+                .extracting(config -> config.work().faults())
+                .containsExactly(List.of("stories/work.yml could not be checked"), List.of());
+    }
+
+    @Test
     void projectFilesChangedAtTheOwnHeadAreReadThoughGitHubSawNoChange() {
         // Harm: a workflow or work rule changed in the own repository never reaches the board,
         // as GitHub's items stayed as they were.

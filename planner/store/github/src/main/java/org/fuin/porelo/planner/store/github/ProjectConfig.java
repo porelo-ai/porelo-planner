@@ -45,6 +45,18 @@ public record ProjectConfig(
         List<String> priorities) {
 
     /**
+     * Answers whether the board read under this configuration stands under the other: the same
+     * project files and the same work rules, whose faults can change at the same commit, as when
+     * rules read while the vault was locked are checked once it is open.
+     *
+     * @param other the configuration read now
+     * @return whether a board read under this one needs no read under the other
+     */
+    public boolean standsUnder(final ProjectConfig other) {
+        return commit.equals(other.commit()) && work.equals(other.work());
+    }
+
+    /**
      * Makes the configuration before the organization's issue field Priority is read.
      *
      * @param forge the forge's origin
