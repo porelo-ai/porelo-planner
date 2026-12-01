@@ -12,6 +12,10 @@
     <name>Porelo Planner Local Directory Store</name>
     <description>Planning items in private local Markdown files</description>
     <packaging>jar</packaging>
+    <properties>
+        <planner.native.test>LocalStoreNativeTest</planner.native.test>
+        <planner.native.skip>false</planner.native.skip>
+    </properties>
     <dependencies>
         <dependency>
             <groupId>org.jspecify</groupId>
