@@ -51,6 +51,9 @@ class CommandRunnerTest {
 
     @TempDir Path directory;
 
+    /** Runs a resumed group's write at once, as a project with no other writer would. */
+    private static final CommandRunner.Around NO_LOCK = (items, write) -> write.run();
+
     private static Issue issue(final String id, final String state) {
         return new Issue(
                 id,
@@ -502,7 +505,7 @@ class CommandRunnerTest {
         final CommandOutbox outbox = outbox();
         final CommandRunner runner = new CommandRunner(outbox, store);
         runner.submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
-        runner.resume(outbox.waiting());
+        runner.resume(outbox.waiting(), NO_LOCK);
         assertThat(store.calls.stream().filter(call -> call.equals("write c1")).count())
                 .as("never resumed on its own")
                 .isEqualTo(1);
@@ -547,7 +550,7 @@ class CommandRunnerTest {
                 CompletableFuture.supplyAsync(() -> runner.resend("g1"));
         assertThat(judging.await(5, TimeUnit.SECONDS)).as("queued again, being judged").isTrue();
 
-        runner.resume(outbox.waiting());
+        runner.resume(outbox.waiting(), NO_LOCK);
         assertThatThrownBy(() -> runner.resend("g1"))
                 .as("a second resend leaves the running group alone")
                 .isInstanceOf(IllegalStateException.class);
@@ -561,6 +564,130 @@ class CommandRunnerTest {
     }
 
     @Test
+    void aResumedGroupWritesNothingUntilTheLockOfItsTargetsIsHad() throws Exception {
+        // Harm: a group resumed at open written between the stages of a move that holds the work
+        // record's lock, so the move is saved other than it was judged.
+        final Fake store = new Fake();
+        final CommandOutbox first = outbox();
+        first.enqueue(
+                new CommandGroup(
+                        "g1",
+                        List.of(move("c1", "AA1", "Building"), move("c2", "AB2", "Building"))));
+        first.close();
+        final CommandOutbox again = outbox();
+        final CommandRunner runner = new CommandRunner(again, store);
+        final List<Set<String>> asked = Collections.synchronizedList(new ArrayList<>());
+        final CountDownLatch waiting = new CountDownLatch(1);
+        final CountDownLatch free = new CountDownLatch(1);
+
+        final CompletableFuture<Boolean> resumed =
+                CompletableFuture.supplyAsync(
+                        () ->
+                                runner.resume(
+                                        again.waiting(),
+                                        (items, write) -> {
+                                            asked.add(items);
+                                            waiting.countDown();
+                                            try {
+                                                if (!free.await(10, TimeUnit.SECONDS)) {
+                                                    throw new IllegalStateException("never free");
+                                                }
+                                            } catch (final InterruptedException e) {
+                                                Thread.currentThread().interrupt();
+                                                throw new IllegalStateException(e);
+                                            }
+                                            write.run();
+                                        }));
+        assertThat(waiting.await(5, TimeUnit.SECONDS)).as("the resume waits").isTrue();
+
+        assertThat(store.calls).as("nothing judged or written while it waits").isEmpty();
+        assertThatThrownBy(() -> runner.resend("g1"))
+                .as("a resend meanwhile is told the group runs already")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("runs already");
+        free.countDown();
+
+        assertThat(resumed.get(10, TimeUnit.SECONDS)).as("every group run").isTrue();
+        assertThat(asked)
+                .as("the targets of the group's commands")
+                .containsExactly(Set.of("AA1", "AB2"));
+        assertThat(store.calls)
+                .as("written once the lock is had")
+                .containsExactly("judge g1", "write c1", "write c2", "readAfter");
+        assertThat(again.pending()).isEmpty();
+    }
+
+    @Test
+    void aResumedGroupWhoseLockIsNotHadStaysWaitingAndTheNextIsRun() {
+        // Harm: a group dropped or half written when its wait for a staged move ended busy, or
+        // the groups after it never run.
+        final Fake store = new Fake();
+        final CommandOutbox first = outbox();
+        first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        first.enqueue(new CommandGroup("g2", List.of(move("c2", "AB2", "Building"))));
+        first.close();
+        final CommandOutbox again = outbox();
+        final CommandRunner runner = new CommandRunner(again, store);
+
+        final boolean ended =
+                runner.resume(
+                        again.waiting(),
+                        (items, write) -> {
+                            if (items.contains("AA1")) {
+                                throw new StoreException.Busy("porelo-lib");
+                            }
+                            write.run();
+                        });
+
+        assertThat(ended).isTrue();
+        assertThat(store.calls).containsExactly("judge g2", "write c2", "readAfter");
+        assertThat(state(again, "g1", "c1")).as("waits for the next open").isEqualTo(State.QUEUED);
+    }
+
+    @Test
+    void aDrainBegunWhileAResumedGroupWaitsForItsLockRunsNothingOfIt() throws Exception {
+        // Harm: a group written after the drain began, beside a new outbox of the project.
+        final Fake store = new Fake();
+        final CommandOutbox first = outbox();
+        first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        first.close();
+        final CommandOutbox again = outbox();
+        final CommandRunner runner = new CommandRunner(again, store);
+        final CountDownLatch waiting = new CountDownLatch(1);
+        final CountDownLatch free = new CountDownLatch(1);
+        final CompletableFuture<Boolean> resumed =
+                CompletableFuture.supplyAsync(
+                        () ->
+                                runner.resume(
+                                        again.waiting(),
+                                        (items, write) -> {
+                                            waiting.countDown();
+                                            try {
+                                                free.await(10, TimeUnit.SECONDS);
+                                            } catch (final InterruptedException e) {
+                                                Thread.currentThread().interrupt();
+                                            }
+                                            write.run();
+                                        }));
+        assertThat(waiting.await(5, TimeUnit.SECONDS)).as("the resume waits").isTrue();
+
+        final CompletableFuture<Boolean> drained =
+                CompletableFuture.supplyAsync(() -> runner.drain(Duration.ofSeconds(10)));
+        // A call is answered busy once the drain began.
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!(org.assertj.core.api.Assertions.catchThrowable(() -> runner.forget("none"))
+                instanceof StoreException.Busy)) {
+            assertThat(System.nanoTime()).as("the drain began").isLessThan(until);
+            Thread.onSpinWait();
+        }
+        free.countDown();
+
+        assertThat(resumed.get(10, TimeUnit.SECONDS)).as("not every group run").isFalse();
+        assertThat(drained.get(10, TimeUnit.SECONDS)).as("drained in time").isTrue();
+        assertThat(store.calls).as("nothing of the group written").isEmpty();
+    }
+
+    @Test
     void groupsLeftWaitingAtOpenAreRunByResume() {
         // Harm: a save queued before a restart never sent.
         final Fake store = new Fake();
@@ -570,7 +697,7 @@ class CommandRunnerTest {
         final CommandOutbox again = outbox();
         final CommandRunner runner = new CommandRunner(again, store);
 
-        runner.resume(again.waiting());
+        runner.resume(again.waiting(), NO_LOCK);
 
         assertThat(store.calls).containsExactly("judge g1", "write c1", "readAfter");
         assertThat(again.pending()).isEmpty();
@@ -741,7 +868,7 @@ class CommandRunnerTest {
         final List<String> atOpen = outbox.waiting();
         outbox.enqueue(new CommandGroup("live", List.of(move("c9", "AA1", "Building"))));
 
-        runner.resume(atOpen);
+        runner.resume(atOpen, NO_LOCK);
 
         assertThat(store.calls).as("the live group is not run").doesNotContain("write c9");
         assertThat(state(outbox, "live", "c9")).isEqualTo(State.QUEUED);
@@ -782,7 +909,7 @@ class CommandRunnerTest {
         store.judgeRefusal = new StoreException.Changed(List.of("AA1"));
         final CommandRunner runner = new CommandRunner(again, store);
 
-        runner.resume(again.waiting());
+        runner.resume(again.waiting(), NO_LOCK);
 
         assertThat(state(again, "g1", "c1")).isEqualTo(State.REFUSED);
         assertThat(store.calls).doesNotContain("write c1");
@@ -807,7 +934,7 @@ class CommandRunnerTest {
                 };
         final CommandRunner runner = new CommandRunner(again, store);
 
-        runner.resume(again.waiting());
+        runner.resume(again.waiting(), NO_LOCK);
 
         assertThat(store.calls).contains("judge g1", "judge g3");
     }
@@ -828,7 +955,7 @@ class CommandRunnerTest {
                 };
         final CommandRunner runner = new CommandRunner(again, store);
 
-        runner.resume(again.waiting());
+        runner.resume(again.waiting(), NO_LOCK);
 
         assertThat(again.pending()).as("done, nothing kept").isEmpty();
     }
@@ -1092,7 +1219,7 @@ class CommandRunnerTest {
         outbox.begin("c1");
         outbox.done("c1");
 
-        new CommandRunner(outbox, store).resume(outbox.waiting());
+        new CommandRunner(outbox, store).resume(outbox.waiting(), NO_LOCK);
 
         assertThat(written).extracting(Command::id).containsExactly("c2");
         assertThat(written.getFirst().basis())
@@ -1265,7 +1392,7 @@ class CommandRunnerTest {
         store.onWrite = command -> new Written.Done(null, null);
         final CommandRunner restarted = new CommandRunner(again, store);
 
-        assertThat(restarted.resume(again.waiting())).isTrue();
+        assertThat(restarted.resume(again.waiting(), NO_LOCK)).isTrue();
 
         assertThat(store.calls)
                 .as("only those not standing written, once each")
@@ -1327,7 +1454,7 @@ class CommandRunnerTest {
         lines.start();
         logger.addAppender(lines);
         try {
-            assertThat(new CommandRunner(again, store).resume(again.waiting())).isTrue();
+            assertThat(new CommandRunner(again, store).resume(again.waiting(), NO_LOCK)).isTrue();
         } finally {
             logger.detachAppender(lines);
             logger.setLevel(level);
@@ -1387,7 +1514,7 @@ class CommandRunnerTest {
     /** Opens the outbox again, resumes its runner, and closes it as a stop would. */
     private void restarted(final Fake store) {
         final CommandOutbox again = reopened(store);
-        assertThat(new CommandRunner(again, store).resume(again.waiting())).isTrue();
+        assertThat(new CommandRunner(again, store).resume(again.waiting(), NO_LOCK)).isTrue();
         again.close();
     }
 

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.RefusedEventResave;
+import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandQueue;
 
@@ -58,11 +59,16 @@ interface ProjectQueue extends CommandQueue {
     void hold(String group, Throwable why);
 
     /**
-     * Runs the groups left waiting at open on one thread of their own.
+     * Runs the groups left waiting at open on one thread of their own, each under the work record's
+     * lock once no save in flight writes or owns one of its targets, as {@link WorkRun#aloneAfter}
+     * takes it: a resumed group never writes between the stages of a move that holds the lock, and
+     * waits for a stage result's save. A group whose wait ends busy is logged and stays waiting for
+     * the next open.
      *
+     * @param work the project's work, whose record's lock each group is run under
      * @return the thread
      */
-    Thread resumeAside();
+    Thread resumeAside(WorkRun work);
 
     /**
      * Refuses every new group, waits for the groups under way and the resumed ones to end, then

@@ -341,7 +341,7 @@ public final class Projects {
         }
         projects.put(project, entry);
         if (kept != null) {
-            kept.resumeAside();
+            kept.resumeAside(entry.work());
         }
     }
 

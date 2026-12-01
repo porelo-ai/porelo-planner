@@ -1,0 +1,2 @@
+title: A save left waiting when the planner stopped is written at the next start only after a move through stages on the same issues ended, never between its stages.
+type: fixed

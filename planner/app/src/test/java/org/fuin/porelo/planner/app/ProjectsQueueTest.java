@@ -274,6 +274,196 @@ class ProjectsQueueTest {
                         });
     }
 
+    @Test
+    void aGroupResumedAtOpenIsNeverWrittenBetweenTheStagesOfAMoveOnItsIssue() throws Exception {
+        // Harm: a save queued before a restart written between two stages of a move that holds
+        // the work record's lock, so the move is saved other than it was judged.
+        final String resumed = "00000000-0000-0000-0000-0000000000c1";
+        final String first = "00000000-0000-0000-0000-0000000000c2";
+        final String second = "00000000-0000-0000-0000-0000000000c3";
+        opening = staging();
+        final WorkRecord before = durable();
+        before.open("alpha", A, null);
+        final ProjectQueues.Place place = before.place("alpha");
+        final CommandOutbox outbox =
+                new CommandOutbox(
+                        place.environment(),
+                        place.directory(),
+                        place.project(),
+                        place.repository(),
+                        place.branch(),
+                        place.files(),
+                        place.limits());
+        outbox.open(() -> opening);
+        outbox.enqueue(new CommandGroup(resumed, List.of(stage(resumed, "Finished"))));
+        outbox.close();
+        before.close();
+
+        // The resume begins only once the move holds the work record's lock.
+        final CountDownLatch moving = new CountDownLatch(1);
+        final Projects projects =
+                new Projects(
+                        (project, repository, branch) -> {
+                            final Store store = new Store(tracker);
+                            store.board = opening;
+                            stores.add(store);
+                            return store;
+                        },
+                        durable(),
+                        (at, store, saved) ->
+                                new ResumedAfter(
+                                        new RunnerQueues().queue(at, store, saved), moving));
+        final CountDownLatch told = new CountDownLatch(1);
+        projects.onSaved(project -> told.countDown());
+        projects.put("alpha", A, null);
+        final List<String> order = Collections.synchronizedList(new ArrayList<>());
+        final CountDownLatch firstWritten = new CountDownLatch(1);
+        final CountDownLatch resumedWritten = new CountDownLatch(1);
+        stores.getLast().onWrite =
+                command -> {
+                    try {
+                        if (command.id().startsWith(resumed)) {
+                            // Gated so that, unlocked, it lands right after the first stage.
+                            firstWritten.await(10, TimeUnit.SECONDS);
+                            order.add("resumed");
+                            resumedWritten.countDown();
+                        } else if (command.id().startsWith(first)) {
+                            order.add("stage 1");
+                            firstWritten.countDown();
+                            resumedWritten.await(1, TimeUnit.SECONDS);
+                        } else {
+                            order.add("stage 2");
+                        }
+                    } catch (final InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(e);
+                    }
+                };
+        final WorkRun work = projects.work("alpha");
+        final org.fuin.porelo.planner.store.CommandQueue queue =
+                projects.queue("alpha", projects.store("alpha"));
+
+        work.movingIssues(
+                java.util.Set.of("AA1"),
+                (running, runs) -> {
+                    moving.countDown();
+                    queue.submit(new CommandGroup(first, List.of(stage(first, "Ready"))));
+                    queue.submit(new CommandGroup(second, List.of(stage(second, "Building"))));
+                    return true;
+                });
+
+        assertThat(told.await(10, TimeUnit.SECONDS)).as("the resume ended").isTrue();
+        assertThat(order)
+                .as("the resumed group written after the move's stages, never between them")
+                .containsExactly("stage 1", "stage 2", "resumed");
+    }
+
+    /** A board of one issue, AA1, in the first state of a workflow of stages. */
+    private static Board staging() {
+        return new Board(
+                new Revision("r1"),
+                new Workflow(
+                        List.of("Idea", "Ready", "Building", "Finished"),
+                        List.of(),
+                        List.of("Finished")),
+                List.of(),
+                List.of(
+                        new org.fuin.porelo.planner.store.Issue(
+                                "AA1",
+                                "porelo-store",
+                                "Issue AA1",
+                                "Idea",
+                                null,
+                                List.of(),
+                                null,
+                                null,
+                                "")),
+                new Work(Map.of(), List.of()),
+                ProjectRepository.named(List.of("porelo-store")));
+    }
+
+    /** A group's one command, moving AA1 into the state on the board it opens with. */
+    private Command.Write stage(final String group, final String state) {
+        return new Command.Write(
+                group + "/0",
+                "AA1",
+                new org.fuin.porelo.planner.store.Writes(Map.of("AA1", state), Map.of()),
+                org.fuin.porelo.planner.store.Basis.of(opening),
+                org.fuin.porelo.planner.store.Recheck.none());
+    }
+
+    /** A real queue whose resume begins only once the latch is counted down. */
+    private static final class ResumedAfter implements ProjectQueue {
+
+        private final ProjectQueue queue;
+
+        private final CountDownLatch begin;
+
+        ResumedAfter(final ProjectQueue queue, final CountDownLatch begin) {
+            this.queue = queue;
+            this.begin = begin;
+        }
+
+        @Override
+        public CommandOutcome submit(final CommandGroup group) {
+            return queue.submit(group);
+        }
+
+        @Override
+        public void forget(final String group) {
+            queue.forget(group);
+        }
+
+        @Override
+        public Map<String, CommandOutbox.State> open(final Supplier<Board> board) {
+            return queue.open(board);
+        }
+
+        @Override
+        public List<CommandOutbox.Group> pending() {
+            return queue.pending();
+        }
+
+        @Override
+        public boolean fresh(final String group) {
+            return queue.fresh(group);
+        }
+
+        @Override
+        public void unqueue(final String group) {
+            queue.unqueue(group);
+        }
+
+        @Override
+        public void hold(final String group, final Throwable why) {
+            queue.hold(group, why);
+        }
+
+        @Override
+        public Thread resumeAside(final WorkRun work) {
+            return Thread.ofPlatform()
+                    .start(
+                            () -> {
+                                try {
+                                    begin.await(10, TimeUnit.SECONDS);
+                                    queue.resumeAside(work).join();
+                                } catch (final InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                }
+                            });
+        }
+
+        @Override
+        public boolean drain(final Duration within) {
+            return queue.drain(within);
+        }
+
+        @Override
+        public HeldSaves held(final org.fuin.porelo.planner.core.RefusedEventResave runs) {
+            return queue.held(runs);
+        }
+    }
+
     /** A run's command finishing ST1, as the store already shows it. */
     private Command.Write finish(final String group) {
         return new Command.Write(
@@ -677,7 +867,7 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public Thread resumeAside() {
+        public Thread resumeAside(final WorkRun work) {
             events.add("resume " + repository);
             final Projects given = current;
             resumedGiven = given != null && catchThrowable(() -> given.store("alpha")) == null;
@@ -759,10 +949,14 @@ class ProjectsQueueTest {
             return tracker;
         }
 
+        /** Runs at each write, given the command written. */
+        private volatile java.util.function.Consumer<Command> onWrite = command -> {};
+
         /** Counts each write, held at the store until released. */
         @Override
         public org.fuin.porelo.planner.store.Written writeAlone(final Command command) {
             writes++;
+            onWrite.accept(command);
             final CountDownLatch began = atStore;
             if (began != null) {
                 began.countDown();

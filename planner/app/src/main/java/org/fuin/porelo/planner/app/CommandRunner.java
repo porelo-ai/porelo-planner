@@ -88,16 +88,42 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
+     * Runs the write of one group resumed at open under the lock its items need, such as the work
+     * record's lock after any save in flight on them, so it never lands between the stages of a
+     * move that holds that lock.
+     */
+    @FunctionalInterface
+    interface Around {
+
+        /**
+         * Runs the write once the items are free to write.
+         *
+         * @param items the targets of the group's commands
+         * @param write the group's run
+         * @throws RuntimeException when the lock is not had, such as {@code StoreException.Busy}
+         *     after the wait; the group then stays as it was
+         */
+        void run(Set<String> items, Runnable write);
+    }
+
+    /**
      * Runs the groups left waiting at open, one after another, until the runner drains. A group
      * queued since, by a submit or a resend whose thread handed it back, is its submitter's alone
      * and is never run here. First it names the task on each command of a task's group whose record
      * was due at the open, which a stop cut off before its run named it, and marks each named so no
      * later start names it again.
      *
+     * <p>Each group is taken first, so a resend of it meanwhile answers that it runs already, and
+     * then run inside {@code around} with its commands' targets: it waits there for the lock a
+     * staged move holds across its stages and for a save in flight on the same items. A group whose
+     * wait fails is logged and stays waiting for the next open; one the runner began to drain for
+     * while it waited is not run.
+     *
      * @param atOpen the groups waiting when the outbox opened, taken before the project was given
+     * @param around runs each group's write under the lock its items need
      * @return false when the runner began to drain before every group was run
      */
-    boolean resume(final java.util.Collection<String> atOpen) {
+    boolean resume(final java.util.Collection<String> atOpen, final Around around) {
         enter();
         try {
             // Writes whose record was due at the open were cut off before their run named them.
@@ -122,7 +148,9 @@ final class CommandRunner implements CommandQueue {
                     continue;
                 }
                 try {
-                    run(group, false);
+                    if (!resumed(group, around)) {
+                        return false;
+                    }
                 } catch (final RuntimeException failed) {
                     // One group's failure never keeps the next from its run.
                     LOG.warn(
@@ -137,6 +165,26 @@ final class CommandRunner implements CommandQueue {
         } finally {
             leave();
         }
+    }
+
+    /**
+     * Runs one group taken for the resume inside {@code around}; false when the runner began to
+     * drain while it waited, so nothing of it was run.
+     */
+    private boolean resumed(final String group, final Around around) {
+        final Set<String> items = new LinkedHashSet<>();
+        outbox.told(group).forEach(command -> items.add(command.target()));
+        final java.util.concurrent.atomic.AtomicBoolean ran =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        around.run(
+                Set.copyOf(items),
+                () -> {
+                    if (!closing()) {
+                        run(group, false);
+                        ran.set(true);
+                    }
+                });
+        return ran.get();
     }
 
     /**

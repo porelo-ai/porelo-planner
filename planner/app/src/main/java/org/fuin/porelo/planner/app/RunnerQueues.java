@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.RefusedEventResave;
+import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
@@ -91,9 +92,12 @@ final class RunnerQueues implements ProjectQueues {
             outbox.hold(group, why);
         }
 
-        /** Runs what waits on a thread of its own, then tells the windows what it wrote. */
+        /**
+         * Runs what waits on a thread of its own, each group under the work record's lock after any
+         * save in flight on its targets, then tells the windows what it wrote.
+         */
         @Override
-        public Thread resumeAside() {
+        public Thread resumeAside(final WorkRun work) {
             return Thread.ofPlatform()
                     .name("planner-command-resume")
                     .daemon(true)
@@ -101,7 +105,16 @@ final class RunnerQueues implements ProjectQueues {
                             () -> {
                                 final boolean ended;
                                 try {
-                                    ended = runner.resume(atOpen);
+                                    ended =
+                                            runner.resume(
+                                                    atOpen,
+                                                    (items, write) ->
+                                                            work.aloneAfter(
+                                                                    items,
+                                                                    () -> {
+                                                                        write.run();
+                                                                        return true;
+                                                                    }));
                                 } catch (final RuntimeException closed) {
                                     // Drained before it began, or the outbox closed: the next
                                     // open runs what waits.
