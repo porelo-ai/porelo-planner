@@ -183,6 +183,11 @@ public final class GitRemote implements Remote {
             }
 
             @Override
+            public boolean checksDefault() {
+                return false;
+            }
+
+            @Override
             public Optional<String> read(
                     final String repository, final String commit, final String path) {
                 return clones.read(repository, commit, path);

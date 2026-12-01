@@ -10,6 +10,7 @@ import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.TrackedStores;
+import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.files.ProjectLock;
 import org.jspecify.annotations.Nullable;
 
@@ -162,6 +163,27 @@ public final class ProjectFile {
         return own.branch() == null ? commit : remote.fetchDefault(own.name(), own.url());
     }
 
+    /**
+     * The work rules, with a fault when they count from a default branch that was not checked: a
+     * project on another branch read as last opened takes the rules last fetched, and no work
+     * starts under them.
+     */
+    private static Work uncheckedDefault(
+            final Remote remote, final Repository own, final Work rules) {
+        if (own.branch() == null || remote.checksDefault()) {
+            return rules;
+        }
+        final List<String> faults = new ArrayList<>(rules.faults());
+        faults.add(UNCHECKED_RULES);
+        return new Work(rules.rules(), faults, rules.roles());
+    }
+
+    /** The fault of work rules read from a default branch that could not be checked. */
+    static final String UNCHECKED_RULES =
+            WorkReader.FILE
+                    + " counts from the default branch, which could not be checked while the vault"
+                    + " is locked, so no work can be started yet";
+
     private static TrackedProject tracked(
             final Remote remote,
             final String name,
@@ -214,6 +236,7 @@ public final class ProjectFile {
         } catch (final GitFailure | IllegalArgumentException e) {
             throw refusal(name, e);
         }
+        final Work rules = WorkReader.read(work);
         return new TrackedProject(
                 home == null ? null : URI.create("https://" + home.getHost()),
                 tracker.owner(),
@@ -226,7 +249,7 @@ public final class ProjectFile {
                                                 repository.name(), repository.folder()))
                         .toList(),
                 workflow.board(),
-                WorkReader.read(work),
+                uncheckedDefault(remote, repositories.get(0), rules),
                 commit,
                 new TrackedProject.StoryStates() {
                     @Override

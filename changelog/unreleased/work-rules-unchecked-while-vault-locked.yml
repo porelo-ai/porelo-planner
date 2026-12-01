@@ -1,0 +1,2 @@
+title: After a restart with the vault locked, a project on a branch says that its work rules are those last fetched and starts no work until the default branch is checked.
+type: fixed

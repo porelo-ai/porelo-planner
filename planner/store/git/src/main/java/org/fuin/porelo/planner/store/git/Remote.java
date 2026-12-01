@@ -57,6 +57,16 @@ public interface Remote {
     }
 
     /**
+     * Answers whether {@link #fetchDefault} checks the remote's default branch; a remote read as
+     * last opened answers the branch as it was last fetched and says false.
+     *
+     * @return true when the default branch is checked at each call
+     */
+    default boolean checksDefault() {
+        return true;
+    }
+
+    /**
      * Reads a file of a fetched commit.
      *
      * @param repository the repository's name
