@@ -11,6 +11,12 @@ import 'style.dart';
 /// The most tries the planner sends for one line: a line tried more often names no exact count.
 const _mostTries = 1000;
 
+/// How many of a line's newest tries its details show before Show all.
+const _firstTries = 20;
+
+/// The height of the list of every try once Show all is pressed; the list builds only the tries in view.
+const _allTriesHeight = 320.0;
+
 /// The width below which the section's Resend all and Drop all go under its title.
 const _narrow = 600.0;
 
@@ -299,6 +305,9 @@ class _PlanningHeldSaveLinesState extends State<PlanningHeldSaveLines> {
   /// The open lines, by the oldest save each folds.
   final _open = <String>{};
 
+  /// The lines whose every try shows, by the oldest save each folds.
+  final _allTries = <String>{};
+
   /// What a line is known by: the oldest save it folds, which a newer save folding in leaves as it is.
   static String _line(PlanHeldSave save) => save.saves.isEmpty ? save.id : save.saves.first;
 
@@ -306,7 +315,9 @@ class _PlanningHeldSaveLinesState extends State<PlanningHeldSaveLines> {
   void didUpdateWidget(PlanningHeldSaveLines old) {
     super.didUpdateWidget(old);
     // A line no longer shown is forgotten, so one resent or dropped and held again later opens closed.
-    _open.retainAll(widget.saves.map(_line));
+    final lines = widget.saves.map(_line).toSet();
+    _open.retainAll(lines);
+    _allTries.retainAll(lines);
   }
 
   @override
@@ -323,6 +334,8 @@ class _PlanningHeldSaveLinesState extends State<PlanningHeldSaveLines> {
             final line = _line(save);
             if (!_open.remove(line)) _open.add(line);
           }),
+          allTries: _allTries.contains(_line(save)),
+          onShowAllTries: () => setState(() => _allTries.add(_line(save))),
           actions: widget.actions?.call(save),
           readOnly: widget.actions == null,
           link: _issueLink(save),
@@ -349,6 +362,8 @@ class PlanningHeldSaveLine extends StatelessWidget {
     required this.project,
     required this.open,
     required this.onToggle,
+    this.allTries = false,
+    this.onShowAllTries,
     this.machine,
     this.actions,
     this.readOnly = false,
@@ -371,6 +386,12 @@ class PlanningHeldSaveLine extends StatelessWidget {
 
   /// Opens or closes it.
   final VoidCallback onToggle;
+
+  /// Whether every try shows, not only the newest few.
+  final bool allTries;
+
+  /// Shows every try; null where the line keeps no such choice, so only the newest few show.
+  final VoidCallback? onShowAllTries;
 
   /// Its Resend and Drop, or null when it offers none.
   final Widget? actions;
@@ -659,8 +680,7 @@ class PlanningHeldSaveLine extends StatelessWidget {
           ],
         ]),
         _block(theme, 'tries', 'Tries', [
-          for (final (at, tried) in save.tries.indexed)
-            SelectableText(planningHeldTryLine(save, at, tried), key: Key('held-save-try $id $at')),
+          ..._tries(),
           if (folded > 1)
             Padding(
               padding: const EdgeInsets.only(top: Space.tight),
@@ -683,6 +703,42 @@ class PlanningHeldSaveLine extends StatelessWidget {
         ]),
       ],
     );
+  }
+
+  /// The tries, newest first: the newest few, with a Show all, then every one in a bounded list that builds only the
+  /// tries in view.
+  List<Widget> _tries() {
+    final count = save.tries.length;
+    Widget tried(int newest) {
+      final at = count - 1 - newest;
+      return SelectableText(planningHeldTryLine(save, at, save.tries[at]), key: Key('held-save-try ${save.id} $at'));
+    }
+
+    if (count <= _firstTries) return [for (var newest = 0; newest < count; newest++) tried(newest)];
+    if (allTries) {
+      return [
+        SizedBox(
+          height: _allTriesHeight,
+          child: ListView.builder(
+            key: Key('held-save-tries ${save.id}'),
+            itemCount: count,
+            itemBuilder: (context, newest) => tried(newest),
+          ),
+        ),
+      ];
+    }
+    return [
+      for (var newest = 0; newest < _firstTries; newest++) tried(newest),
+      if (onShowAllTries case final show?)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            key: Key('held-save-tries-all ${save.id}'),
+            onPressed: show,
+            child: Text('Show all ${planningHeldSaveTriesCount(save)}'),
+          ),
+        ),
+    ];
   }
 
   String _help() {
@@ -822,13 +878,18 @@ String planningHeldSaveSource(PlanHeldSave save) {
 /// How often a line was tried, and whether it folds several saves of one change; a line tried as often as the
 /// planner sends tries for names no exact count, since older ones are left out.
 String planningHeldSaveTries(PlanHeldSave save) {
+  final tries = planningHeldSaveTriesCount(save);
+  return save.saves.length > 1 ? '$tries, same change' : tries;
+}
+
+/// How many tries a line has in words; a line tried [_mostTries] times or more names no exact count.
+String planningHeldSaveTriesCount(PlanHeldSave save) {
   final count = save.tries.length;
-  final tries = count >= _mostTries
+  return count >= _mostTries
       ? '$_mostTries or more tries'
       : count == 1
       ? '1 try'
       : '$count tries';
-  return save.saves.length > 1 ? '$tries, same change' : tries;
 }
 
 /// One command: its target, where it stands and why.

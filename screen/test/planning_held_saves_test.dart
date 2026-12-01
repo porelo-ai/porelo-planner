@@ -391,6 +391,65 @@ void main() {
     expect(find.text('1000 or more tries'), findsOneWidget);
   });
 
+  // Harm: a line tried hundreds of times builds a widget per try when opened, so the window stalls, and shows the
+  // oldest tries first, where the person looks for the newest.
+  testWidgets('a line tried hundreds of times opens on its newest tries, shows all on request, and copies all', (
+    tester,
+  ) async {
+    _desktop(tester);
+    final copied = _copies(tester);
+    Finder tried(int at) => find.byKey(Key('held-save-try $_window $at'));
+    await _shown(tester, [
+      {
+        ..._held().first,
+        'tries': [
+          for (var at = 0; at < 300; at++) {'at': '2026-05-06T07:00:00Z', 'result': 'REFUSED', 'reason': 'try $at'},
+        ],
+      },
+    ]);
+    await tester.tap(find.byKey(const Key('held-save-open $_window')));
+    await settle(tester);
+
+    expect(tried(299), findsOneWidget, reason: 'the newest first');
+    expect(tried(280), findsOneWidget, reason: 'the newest twenty');
+    expect(tried(279), findsNothing, reason: 'no more at first');
+    expect(tried(0), findsNothing);
+    expect(tester.getTopLeft(tried(299)).dy, lessThan(tester.getTopLeft(tried(298)).dy), reason: 'newest above older');
+
+    await tester.tap(find.byKey(const Key('held-save-tries-all $_window')));
+    await settle(tester);
+    expect(find.text('Show all 300 tries'), findsNothing, reason: 'the button is spent');
+    expect(tried(299), findsOneWidget, reason: 'the newest still first');
+    expect(tried(0), findsNothing, reason: 'built lazily, not one widget per try');
+    expect(find.byType(SelectableText).evaluate().length, lessThan(100));
+
+    await tester.tap(find.byKey(const Key('held-save-copy $_window')));
+    await settle(tester);
+    expect(
+      copied.last.split('\n').where((line) => line.startsWith('Try: ')).length,
+      300,
+      reason: 'Copy all details carries every try',
+    );
+  });
+
+  // Harm: a short list of tries hides behind a button, or a button names tries that are all shown.
+  testWidgets('a line with few tries shows them all with no Show all', (tester) async {
+    _desktop(tester);
+    await _shown(tester, [
+      {
+        ..._held().first,
+        'tries': [
+          for (var at = 0; at < 20; at++) {'at': '2026-05-06T07:00:00Z', 'result': 'REFUSED', 'reason': 'x'},
+        ],
+      },
+    ]);
+    await tester.tap(find.byKey(const Key('held-save-open $_window')));
+    await settle(tester);
+
+    expect(find.byKey(Key('held-save-try $_window 0')), findsOneWidget);
+    expect(find.byKey(const Key('held-save-tries-all $_window')), findsNothing);
+  });
+
   // Harm: the window's kept row shows held saves with other words than the live view, without their details or Copy,
   // or offers a Resend or Drop that reaches no planner.
   testWidgets('kept held saves show the same lines, details and Copy, without Resend or Drop', (tester) async {
