@@ -20,6 +20,27 @@ public interface Remote {
     String head(String repository, CloneUrl url, @Nullable String branch);
 
     /**
+     * A branch's commit and the remote's default branch's commit, the one its {@code HEAD} names.
+     *
+     * @param branch the branch's commit
+     * @param defaults the default branch's commit
+     */
+    record Heads(String branch, String defaults) {}
+
+    /**
+     * Asks a repository's remote for a branch's commit and its default branch's commit in one call,
+     * without fetching anything, so the person's login is asked for once.
+     *
+     * @param repository the repository's name
+     * @param url its clone URL
+     * @param branch the branch
+     * @return both commit ids
+     */
+    default Heads heads(final String repository, final CloneUrl url, final String branch) {
+        return new Heads(head(repository, url, branch), head(repository, url, null));
+    }
+
+    /**
      * Fetches a repository's branch into the planner's own clone.
      *
      * @param repository the repository's name

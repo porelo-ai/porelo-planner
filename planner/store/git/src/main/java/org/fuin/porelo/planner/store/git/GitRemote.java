@@ -105,6 +105,30 @@ public final class GitRemote implements Remote {
     }
 
     @Override
+    public Heads heads(final String repository, final CloneUrl url, final String branch) {
+        Ids.name(repository);
+        final String ref = "refs/heads/" + branch(branch);
+        final String out =
+                text(reach(null, url, List.of("ls-remote", "--", url.value(), "HEAD", ref)));
+        @Nullable String named = null;
+        @Nullable String defaults = null;
+        for (final String line : out.split("\n")) {
+            final String[] parts = line.split("\t", 2);
+            if (parts.length == 2 && parts[1].equals(ref)) {
+                named = commit(parts[0]);
+            } else if (parts.length == 2 && parts[1].equals("HEAD")) {
+                defaults = commit(parts[0]);
+            }
+        }
+        if (named == null || defaults == null) {
+            throw new GitFailure(
+                    GitFailure.Kind.FAILED,
+                    "the remote of " + repository + " has no " + (named == null ? ref : "HEAD"));
+        }
+        return new Heads(named, defaults);
+    }
+
+    @Override
     public String fetch(
             final String repository, final CloneUrl url, final @Nullable String branch) {
         return fetch(repository, url, branch, FETCHED);

@@ -44,10 +44,21 @@ class ProjectFileTest {
 
         private int fetches;
 
+        /** How often the remote was asked for a head, each a call that asks the login. */
+        private int heads;
+
         @Override
         public String head(
                 final String repository, final CloneUrl url, final @Nullable String branch) {
+            heads++;
             return commit;
+        }
+
+        /** One call for both, as one ls-remote of both refs. */
+        @Override
+        public Heads heads(final String repository, final CloneUrl url, final String branch) {
+            heads++;
+            return new Heads(commit, commit);
         }
 
         @Override
@@ -437,6 +448,24 @@ class ProjectFileTest {
                 .as("the opened project's read once its head names such a key")
                 .isInstanceOf(StoreException.Unreadable.class)
                 .hasMessageContaining("project.yml repositories.Core");
+    }
+
+    @Test
+    void aLookAtAProjectOnANamedBranchAsksTheRemoteOnce() throws Exception {
+        // Harm: every save's settings check waiting for Porelo's helper twice, once for the
+        // branch and once for the default branch the work rules count from.
+        final Files remote = tracked(TRACKED);
+        final org.fuin.porelo.planner.store.TrackedProject first =
+                java.util.Objects.requireNonNull(
+                        ProjectFile.read(remote, HTTPS_OWN, "main", 10).tracked());
+        final ProjectFile.Again again =
+                new ProjectFile.Again(remote, () -> () -> {}, HTTPS_OWN, "main", 10, first);
+        again.current();
+        remote.heads = 0;
+
+        again.current();
+
+        assertThat(remote.heads).as("one call for the branch and the default branch").isEqualTo(1);
     }
 
     @Test

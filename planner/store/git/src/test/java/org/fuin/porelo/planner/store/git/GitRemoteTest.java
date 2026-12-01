@@ -116,6 +116,36 @@ class GitRemoteTest {
     }
 
     @Test
+    void aBranchAndTheDefaultBranchAreAnsweredTogether() throws Exception {
+        // Harm: the work rules read from the branch's commit instead of the default branch's, or
+        // a branch the remote lacks answered by another's commit.
+        final Path work = dir.resolve("work");
+        git(work, "checkout", "--quiet", "-b", "feature");
+        write(work, "project.yml", "project: beta\n");
+        git(
+                work,
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.org",
+                "commit",
+                "--quiet",
+                "-am",
+                "feature");
+        final String feature = git(work, "rev-parse", "HEAD").strip();
+        git(work, "push", "--quiet", served.resolve("store.git").toString(), "feature");
+        final GitRemote remote = remote(null);
+
+        assertThat(remote.heads("store", url(), "feature"))
+                .as("the branch's commit and the default branch's")
+                .isEqualTo(new Remote.Heads(feature, commit));
+        assertThatThrownBy(() -> remote.heads("store", url(), "missing"))
+                .as("a branch the remote lacks")
+                .isInstanceOf(GitFailure.class)
+                .hasMessageContaining("refs/heads/missing");
+    }
+
+    @Test
     void aLinkOrAnOversizedFileIsRefused() throws Exception {
         // A link in the store points at a file of the person's; a huge file fills the planner's
         // memory.

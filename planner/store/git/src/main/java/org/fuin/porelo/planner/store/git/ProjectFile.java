@@ -507,9 +507,16 @@ public final class ProjectFile {
                 final String head;
                 final @Nullable String rules;
                 try {
-                    head = remote.head(name, own, branch);
-                    // The work rules count from the default branch, which may move alone.
-                    rules = branch == null ? null : remote.head(name, own, null);
+                    if (branch == null) {
+                        head = remote.head(name, own, null);
+                        rules = null;
+                    } else {
+                        // The work rules count from the default branch, which may move alone;
+                        // both are asked in one call, so the login is asked for once.
+                        final Remote.Heads both = remote.heads(name, own, branch);
+                        head = both.branch();
+                        rules = both.defaults();
+                    }
                 } catch (final GitFailure | IllegalArgumentException e) {
                     throw refusal(name, e);
                 }
