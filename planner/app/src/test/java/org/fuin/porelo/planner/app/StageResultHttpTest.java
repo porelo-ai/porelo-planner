@@ -13,6 +13,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
@@ -440,6 +441,48 @@ class StageResultHttpTest {
     }
 
     @Test
+    void aFieldEditOfAnIssueWhoseResultIsBeingSavedIsRefusedAndSavedOnceTheResultLanded()
+            throws Exception {
+        // Harm: a field edit overwrites a stage result's fields while its save is in flight.
+        final String offer = started();
+        store.held = new CountDownLatch(1);
+        store.release = new CountDownLatch(1);
+        final CompletableFuture<JsonNode> result =
+                CompletableFuture.supplyAsync(
+                        () -> {
+                            try {
+                                return call("/tasks/analyze/result", handIn(offer, "M"), 200);
+                            } catch (final Exception e) {
+                                throw new IllegalStateException(e);
+                            }
+                        });
+        try {
+            assertThat(store.held.await(10, TimeUnit.SECONDS))
+                    .as("the result's save reached the store")
+                    .isTrue();
+
+            final JsonNode refused = editFields(409);
+
+            assertThat(refused.path("type").asString())
+                    .as("the edit refused as the work's")
+                    .isEqualTo("urn:porelo-planner:WorkRunning");
+            assertThat(refused.at("/parameters/story").asString())
+                    .as("the story named")
+                    .isEqualTo("ST1");
+            assertThat(store.fields).as("no fields written").isEmpty();
+        } finally {
+            store.release.countDown();
+        }
+        assertThat(result.get(10, TimeUnit.SECONDS).path("outcome").asString())
+                .as("the result saved")
+                .isEqualTo("SAVED");
+
+        editFields(200);
+
+        assertThat(store.fields).as("the edit saved once the result landed").hasSize(1);
+    }
+
+    @Test
     void aTextEditBesideAStartedTaskWithNoSaveInFlightIsSaved() throws Exception {
         // Harm: a text edit refused for as long as a task works on its issue, which the contract
         // allows.
@@ -448,6 +491,22 @@ class StageResultHttpTest {
         edit(200);
 
         assertThat(store.texts).as("the edit saved").hasSize(1);
+    }
+
+    /** Sends a size edit of AA1 against the board as it stands now. */
+    private JsonNode editFields(final int status) throws Exception {
+        final String body = "{\"size\":\"S\",\"seen\":" + Seens.of(store.board()) + "}";
+        final var response =
+                mvc.perform(
+                                put("/projects/project/issues/AA1/fields")
+                                        .contentType("application/json")
+                                        .content(body))
+                        .andReturn()
+                        .getResponse();
+        assertThat(response.getStatus())
+                .as("the response to the field edit: %s", response.getContentAsString())
+                .isEqualTo(status);
+        return JSON.readTree(response.getContentAsString());
     }
 
     /** Sends a title edit of AA1 against the board as it stands now. */
@@ -500,6 +559,7 @@ class StageResultHttpTest {
         private final Map<String, String> states = new java.util.LinkedHashMap<>();
         private final List<StageResult> results = new ArrayList<>();
         private final List<TextEdit> texts = new java.util.concurrent.CopyOnWriteArrayList<>();
+        private final List<Fields> fields = new java.util.concurrent.CopyOnWriteArrayList<>();
         private int saves;
 
         /** Counted down once a result's save reaches the store; null to save at once. */
@@ -655,6 +715,13 @@ class StageResultHttpTest {
             result.issues().forEach(issue -> to.put(issue.id(), issue.to()));
             result.verdicts().forEach(verdict -> to.put(verdict.id(), verdict.to()));
             moved(to);
+            return current;
+        }
+
+        @Override
+        public Board setFields(final Revision revision, final String id, final Fields edit) {
+            fields.add(edit);
+            moved(Map.of());
             return current;
         }
 

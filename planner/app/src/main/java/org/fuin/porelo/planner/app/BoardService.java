@@ -463,7 +463,9 @@ public class BoardService {
             final Fields fields) {
         try {
             return given.work()
-                    .alone(
+                    .aloneBeside(
+                            Set.of(issue),
+                            Set.of(),
                             () -> {
                                 final PlanningStore store = given.store();
                                 final Board board = store.board();

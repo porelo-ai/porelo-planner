@@ -1104,7 +1104,8 @@ paths:
         the story to it in the same save, and the answer's versions include the story; a story the planner cannot set,
         such as one the board holds back, refuses the issue's priority instead (MoveNotAllowed). Values equal to the
         issue's save nothing and answer the current revision. The JSON body is at most 65536 bytes. The changes stream announces
-        the new board as it does after any save.
+        the new board as it does after any save. The edit also answers WorkRunning, naming the story and its tasks,
+        while a save of the item is in flight, a stage result's save of the issue among them.
       tags: [board]
       requestBody:
         required: true
