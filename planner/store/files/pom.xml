@@ -12,6 +12,10 @@
     <name>Porelo Planner Private Files</name>
     <description>Private directories, files and project locks shared by local planning stores</description>
     <packaging>jar</packaging>
+    <properties>
+        <planner.native.test>PrivateFilesNativeTest</planner.native.test>
+        <planner.native.skip>false</planner.native.skip>
+    </properties>
     <dependencies>
         <dependency>
             <groupId>org.jspecify</groupId>
@@ -38,4 +42,13 @@
             <groupId>com.google.jimfs</groupId><artifactId>jimfs</artifactId><scope>test</scope>
         </dependency>
     </dependencies>
+    <profiles>
+        <!-- Its native test reads through Linux's C library; the Windows calls are proven by the app's native start. -->
+        <profile>
+            <id>windows</id>
+            <properties>
+                <planner.native.skip>true</planner.native.skip>
+            </properties>
+        </profile>
+    </profiles>
 </project>
