@@ -104,6 +104,9 @@ public final class ChangesRegistry implements AutoCloseable {
 
     private record Followed(Changes changes, Polling polling) {}
 
+    /** The projects followed without a window, guarded by this registry. */
+    private final java.util.Set<String> kept = new java.util.HashSet<>();
+
     /**
      * A read of a followed project that failed, which its streams tell as the read's problem.
      *
@@ -275,27 +278,64 @@ public final class ChangesRegistry implements AutoCloseable {
         if (known != null) {
             return known.changes().subscribe();
         }
-        final Projects.Given given = projects.given(project);
-        final PlanningStore store = given.store();
-        final Changes changes =
-                new Changes(
-                        store,
-                        () -> idle(project),
-                        given.work(),
-                        board ->
-                                HeldSavesController.answers(
-                                        project,
-                                        held.of(project),
-                                        board,
-                                        store.boardReadAt(board)));
+        final Changes changes = changes(project);
         // Subscribed before it is followed, so a board that cannot be read leaves no polling.
         final Changes.Subscription subscription = changes.subscribe();
+        followed(project, changes);
+        return subscription;
+    }
+
+    /**
+     * Follows a project no window has subscribed to, as one the planner opened at its start: its
+     * repositories are polled as a window's would be, and it stays followed when the last window
+     * leaves, until {@link #unkeep} or the planner stops. A project given anew is followed again
+     * once a window subscribes to it.
+     *
+     * @param project the project's checked name
+     * @throws Refusal {@code NoSuchProject} for a project not given, before anything is followed
+     */
+    public synchronized void keep(final String project) {
+        if (closed) {
+            throw new IllegalStateException("The planner is stopping");
+        }
+        projects.store(project);
+        kept.add(project);
+        if (!followed.containsKey(project)) {
+            followed(project, changes(project));
+        }
+    }
+
+    /**
+     * Stops keeping a project followed without a window, as when it is removed; a window that still
+     * subscribes keeps it followed until it leaves.
+     *
+     * @param project the project's checked name
+     */
+    public synchronized void unkeep(final String project) {
+        kept.remove(project);
+        idle(project);
+    }
+
+    /** The changes of a given project, telling its board with the saves its outbox keeps. */
+    private Changes changes(final String project) {
+        final Projects.Given given = projects.given(project);
+        final PlanningStore store = given.store();
+        return new Changes(
+                store,
+                () -> idle(project),
+                given.work(),
+                board ->
+                        HeldSavesController.answers(
+                                project, held.of(project), board, store.boardReadAt(board)));
+    }
+
+    /** Follows the project through these changes and polls it. */
+    private void followed(final String project, final Changes changes) {
         final Polling polling = new Polling(project, changes);
         followed.put(project, new Followed(changes, polling));
         // At once first: the store may answer its clones as an earlier run left them.
         polling.schedule(Duration.ZERO);
         tell(f -> f.followed(project));
-        return subscription;
     }
 
     /**
@@ -469,8 +509,9 @@ public final class ChangesRegistry implements AutoCloseable {
 
     private synchronized void idle(final String project) {
         final Followed known = followed.get(project);
-        // A window that subscribed since the last one left keeps the project followed.
-        if (known != null && known.changes().subscribers() == 0) {
+        // A window that subscribed since the last one left keeps the project followed, as does
+        // the planner's own keeping of it.
+        if (known != null && known.changes().subscribers() == 0 && !kept.contains(project)) {
             known.polling().cancel();
             followed.remove(project);
             tell(f -> f.left(project));

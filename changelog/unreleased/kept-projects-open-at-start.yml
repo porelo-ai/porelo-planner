@@ -1,0 +1,2 @@
+title: The planner keeps the projects the window gave it and opens and polls them again at its next start, and DELETE /projects/{project} removes one.
+type: added

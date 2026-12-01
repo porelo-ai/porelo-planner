@@ -67,6 +67,8 @@ public final class Projects {
 
     private final List<Consumer<String>> saved = new CopyOnWriteArrayList<>();
 
+    private final List<GivenListener> given = new CopyOnWriteArrayList<>();
+
     /**
      * The queues of projects no longer given whose drain did not end in time, drained again before
      * the project's next outbox opens; changed only under the project's lock.
@@ -120,11 +122,49 @@ public final class Projects {
         final Source source = new Source(repository, branch);
         synchronized (locks.computeIfAbsent(project, any -> new Object())) {
             final Entry known = projects.get(project);
-            if (known != null && known.source().equals(source)) {
-                return;
+            if (known == null || !known.source().equals(source)) {
+                replace(project, source, known);
             }
-            replace(project, source, known);
+            // Told also for the same source, so a project given before it was kept is kept now.
+            for (final GivenListener listener : given) {
+                listener.given(project, repository, branch);
+            }
         }
+    }
+
+    /** Told each project given, under the project's lock, once its store is open. */
+    @FunctionalInterface
+    public interface GivenListener {
+
+        /**
+         * A project was given.
+         *
+         * @param project the project's name
+         * @param repository its own repository's clone URL
+         * @param branch its branch, or null for the remote's default
+         * @throws org.fuin.porelo.planner.core.WorkRefusal when what it keeps cannot be written;
+         *     the project stays given and the call answers the refusal
+         */
+        void given(String project, String repository, @Nullable String branch);
+    }
+
+    /**
+     * Tells a listener each project given, the same source again included.
+     *
+     * @param listener the listener
+     */
+    public void onGiven(final GivenListener listener) {
+        given.add(listener);
+    }
+
+    /**
+     * Answers whether the planner was given the project.
+     *
+     * @param project the project's name
+     * @return true when it is given
+     */
+    public boolean known(final String project) {
+        return projects.containsKey(project);
     }
 
     /**
@@ -352,6 +392,48 @@ public final class Projects {
                 }
                 retire(project, known);
             }
+        }
+    }
+
+    /**
+     * Removes one given project under its lock, as a project given anew retires the old one: its
+     * queue drains, its work record closes and its store is retired. A save that does not end in
+     * time leaves the project removed all the same, its record's guard held until the planner ends
+     * since a command of it may still be at the store, and is answered as a refusal.
+     *
+     * @param project the project's name, already checked
+     * @param removed run first under the project's lock, so no give of it comes between; told
+     *     whether the planner has the project open
+     * @return false when the project is neither open nor known to {@code removed}
+     * @throws WorkRefusal {@code WorkRecordUnavailable} when its save did not end in time; the
+     *     project is removed
+     */
+    public boolean remove(
+            final String project, final java.util.function.Predicate<Boolean> removed) {
+        synchronized (locks.computeIfAbsent(project, any -> new Object())) {
+            final Entry known = projects.get(project);
+            final boolean keptElsewhere = removed.test(known != null);
+            if (known == null) {
+                return keptElsewhere;
+            }
+            try {
+                drained(project, known);
+            } catch (final org.fuin.porelo.planner.core.WorkRefusal refused) {
+                records.keep(project);
+                retire(project, known);
+                throw org.fuin.porelo.planner.core.WorkRefusal.recordUnavailable(
+                        project,
+                        "A save of "
+                                + project
+                                + " did not end in time; the project is removed and the save"
+                                + " goes on alone.");
+            }
+            try {
+                records.forget(project);
+            } finally {
+                retire(project, known);
+            }
+            return true;
         }
     }
 

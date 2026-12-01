@@ -747,6 +747,22 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
     return answer['revision'] as String;
   }
 
+  /// Removes [project] from the planner, so it no longer opens or polls it, not even after its next start, and
+  /// forgets what this source told or read of it. A project the planner does not know counts as removed. A save of
+  /// it that did not end in time throws [PlanningRefusal] `WorkRecordUnavailable`; the project is removed all the
+  /// same and the save goes on alone.
+  Future<void> deleteProject(String project) async {
+    _checked('project', project, _name);
+    _given.remove(project);
+    _readSources.remove(project);
+    _proposals.removeWhere((key, _) => key.$1 == project);
+    try {
+      await _call('DELETE', _uri(project, const []), null, revision: false);
+    } on PlanningRefusal catch (refusal) {
+      if (refusal.name != 'NoSuchProject') rethrow;
+    }
+  }
+
   @override
   Future<void> dropSave(String project, String save) async {
     await _write(project, ['saves', _checked('save', save, _saveId)], null, method: 'DELETE', answers: false);

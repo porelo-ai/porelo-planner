@@ -647,6 +647,35 @@ void main() {
     expect((await _refusal(source.refreshProject('../demo'))).name, 'InvalidName', reason: 'checked before it is sent');
   });
 
+  // Harm: a project the window removed is still opened and polled by the planner after its next start, or the
+  // window's next read of it goes out without telling the planner the project again.
+  test('a removal deletes the project at the planner and tells it again on the next read', () async {
+    final (planner, source) = await _started();
+    await source.stories('demo');
+    planner.routes['DELETE /projects/demo'] = () => _Reply(204);
+    await source.deleteProject('demo');
+    expect(planner.targets.last, 'DELETE /projects/demo', reason: 'the contract names this call');
+    await source.stories('demo');
+    expect(
+      planner.targets.where((target) => target == 'PUT /projects/demo'),
+      hasLength(2),
+      reason: 'the project is told again after its removal',
+    );
+    planner.routes['DELETE /projects/demo'] = () =>
+        _Reply.problem('NoSuchProject', {'project': 'demo'}, 'The planner was not given project demo', 404);
+    await source.deleteProject('demo');
+    planner.routes['DELETE /projects/demo'] = () =>
+        _Reply.problem('WorkRecordUnavailable', {'project': 'demo'}, 'A save of demo did not end in time.', 503);
+    expect(
+      (await _refusal(source.deleteProject('demo'))).name,
+      'WorkRecordUnavailable',
+      reason: 'a save that goes on alone is said',
+    );
+    final calls = planner.calls.length;
+    expect((await _refusal(source.deleteProject('../demo'))).name, 'InvalidName', reason: 'checked before sent');
+    expect(planner.calls, hasLength(calls), reason: 'nothing reached the planner');
+  });
+
   // Harm: a Read anew the planner never got is taken as read, or one sent to another path reads nothing anew.
   test('a read anew posts to the item and answers the revision after it', () async {
     final (planner, source) = await _started();

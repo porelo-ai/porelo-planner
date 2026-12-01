@@ -261,6 +261,29 @@ paths:
           $ref: '#/components/responses/RecordUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
+    delete:
+      operationId: deleteProject
+      x-mcp: false the window removes a project it no longer opens
+      summary: Remove a project
+      description: >-
+        Makes the project unknown: its queued saves end first, its work record closes, its store is retired, and the
+        planner no longer opens it when it starts. A project given anew with putProject is known
+        again. When a save of the project does not end in time, the project is removed all the same and the call
+        answers WorkRecordUnavailable, the save going on alone.
+      tags: [projects]
+      responses:
+        '204':
+          description: The project is removed.
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NotForAgents'
+        '404':
+          $ref: '#/components/responses/NoSuchProject'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
 
   /projects/{project}/workflow:
     parameters:

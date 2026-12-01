@@ -95,7 +95,12 @@ What it answers:
   copy on disk, with `vaultLocked` and a fault saying so, and refuses a call that needs the tracker, a save among them,
   with VaultLocked (503, `Retry-After` and `parameters.retryAfter`). It asks the vault again at each poll, about every
   30 s, and reads the board again by itself once it is open, whether it was opened in the window or with
-  `porelo vault unlock`. It has no unlock of its own. A project is served after a boot once a window has given it.
+  `porelo vault unlock`. It has no unlock of its own.
+- **The projects it was given are kept** in the file `projects.json` of its state directory, owner-only and replaced
+  whole on each change: each project's name, its own repository's clone URL and its branch, never a password. At each
+  start the planner opens every kept project and polls it with no window open, trying a project again about every
+  30 s while its vault is locked or its remote unreachable. A file it did not write, a link or one over 256 KiB opens
+  no project, and the log says why. `DELETE /projects/{project}` forgets a project there and in the running planner.
 - **The address file** is `porelo-planner/planner.json` in the account's runtime directory (`XDG_RUNTIME_DIR`),
   written once the planner listens and deleted when it stops:
 
@@ -171,13 +176,14 @@ account's line; a line on the command line comes first, before the mode or work 
 |---|---|---|
 | The address file and its lock | `$XDG_RUNTIME_DIR/porelo-planner/planner.json` | `%LOCALAPPDATA%\porelo-planner\planner.json` |
 | The work record | `$XDG_STATE_HOME/porelo-planner/<project>/` | `%LOCALAPPDATA%\porelo-planner\state\<project>\` |
+| The kept projects | `$XDG_STATE_HOME/porelo-planner/projects.json` | `%LOCALAPPDATA%\porelo-planner\state\projects.json` |
 | The clones | `$XDG_CACHE_HOME/porelo-planner/<project>/` | `%LOCALAPPDATA%\porelo-planner\cache\<project>\` |
 | The copies of tracked boards | `$XDG_CACHE_HOME/porelo-planner/_boards/` | `%LOCALAPPDATA%\porelo-planner\cache\_boards\` |
 | The log, beside the window's | `$XDG_STATE_HOME/porelo/logs/planner.log` | `%LOCALAPPDATA%\porelo\logs\planner.log` |
 
 - Every base is an absolute path read from the environment; a relative path, `..` or, on Windows, a UNC path is
   refused. The property `planner.runtime-directory` overrides the base of the address file, `planner.log.base`
-  the base of the log, and `planner.state.base` the base of the kept log level.
+  the base of the log, and `planner.state.base` the base of the kept log level and the kept projects.
 - **Only the account reads or writes them.**
   - **On Linux** each directory is the account's own, of mode `0700`.
   - **On Windows** each directory the planner makes gets one access entry, full control for the account, inherited
