@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../client.dart' show planningTopicLabelOf, planningTopicLabels;
 import '../models.dart';
 import '../story_work_order.dart' show PlanningEndKind, PlanningRunPlace, PlanningTaskRole, planningJudgment;
@@ -324,6 +326,106 @@ Widget? planningLabels(String item, List<String> labels) => labels.isEmpty
             ),
         ],
       );
+
+/// An item's labels on one line of small chips, in the planner's order, each once; null when it carries none. The
+/// chips that do not fit give way to a `+n` chip counting them, a label wider than the line is cut, and the line's
+/// tooltip names every label, one per line. Each chip's width is measured before layout, so none is drawn cut in half.
+Widget? planningLabelsLine(String item, List<String> labels) {
+  final unique = labels.toSet().toList();
+  if (unique.isEmpty) return null;
+  final names = [for (final label in unique) planningShown(label, multiline: false)];
+  return Tooltip(
+    key: Key('planning-labels-line $item'),
+    message: names.join('\n'),
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final style = Theme.of(context).textTheme.labelLarge;
+        final painter = TextPainter(
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        );
+        double measure(String text) {
+          painter
+            ..text = TextSpan(text: text, style: style)
+            ..layout();
+          return painter.width + _labelChrome;
+        }
+
+        final room = constraints.maxWidth;
+        final widths = [for (final name in names) measure(name)];
+        final mores = [for (var left = 0; left <= names.length; left++) measure('+$left')];
+        final least = measure('${names.first.characters.take(1)}\u2026');
+        painter.dispose();
+        double more(int left) => mores[left];
+        // The width of the first [count] chips and, for the rest, a `+n` chip.
+        double lineWidth(int count) {
+          final chips = widths.take(count).fold<double>(0, (sum, width) => sum + width);
+          final rest = names.length - count;
+          return chips + (rest == 0 ? (count - 1) * Space.tight : count * Space.tight + more(rest));
+        }
+
+        var count = names.length;
+        if (room.isFinite) {
+          while (count > 0 && lineWidth(count) > room) {
+            count--;
+          }
+        }
+        final cut = <int, double>{};
+        if (room.isFinite && count == 0) {
+          // Not even the first label fits whole: it is cut to the room the `+n` chip leaves, if a letter fits there.
+          final left = names.length == 1 ? room : room - Space.tight - more(names.length - 1);
+          if (left >= least) {
+            count = 1;
+            cut[0] = left;
+          }
+        }
+        final rest = names.length - count;
+        return SizedBox(
+          width: room.isFinite ? room : null,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: Space.tight,
+            children: [
+              for (var index = 0; index < count; index++)
+                _labelChip(
+                  Key('planning-label $item ${unique[index]}'),
+                  names[index],
+                  cut[index] ?? (room.isFinite ? math.min(widths[index], room) : widths[index]),
+                  style,
+                ),
+              if (rest > 0)
+                _labelChip(
+                  Key('planning-labels-more $item'),
+                  '+$rest',
+                  room.isFinite ? math.min(more(rest), room) : more(rest),
+                  style,
+                ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
+/// The room a label chip takes beside its text: its padding at both sides, and a pixel of slack for its outline at
+/// each.
+const double _labelChrome = 2 * Space.tight + 2;
+
+/// One small chip of a labels line, [width] wide, its [text] cut short with an ellipsis when it does not fit.
+Widget _labelChip(Key key, String text, double width, TextStyle? style) => SizedBox(
+  key: key,
+  width: width,
+  child: Chip(
+    label: Text(text, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+    labelStyle: style,
+    padding: const EdgeInsets.all(Space.tight),
+    labelPadding: EdgeInsets.zero,
+    visualDensity: VisualDensity.compact,
+    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  ),
+);
 
 /// The button that chooses the topic labels an item carries, in a dialog showing what the save leaves on it; a label
 /// of the person's own stays and is shown as kept.

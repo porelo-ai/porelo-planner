@@ -398,10 +398,10 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
     ];
   }
 
-  static const _columns = ['Issue', 'Title', 'Repository', 'Size', 'Left', 'Who', 'Waits on / next'];
+  static const _columns = ['Issue', 'Labels', 'Title', 'Repository', 'Size', 'Left', 'Who', 'Waits on / next'];
 
-  /// The fixed widths of the columns; the title's, null here, takes what room is left.
-  static const _fixedWidths = <double?>[180, null, 160, 48, 72, 112, 176];
+  /// The fixed widths of the columns, one for each of [_columns]; the title's, null here, takes what room is left.
+  static const _fixedWidths = <double?>[180, 140, null, 160, 48, 72, 112, 176];
 
   static const double _titleWidth = 240;
   static const double _tableMargin = Space.normal;
@@ -445,14 +445,16 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
     ];
     final small = Theme.of(context).textTheme.bodySmall;
     final cells = <Widget>[
-      Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
+      Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          TextButton(
-            key: Key('planning-issue ${issue.id}'),
-            // An id that names another issue too opens no page, since no read by that id finds one.
-            onPressed: issue.id.isEmpty || PlanWarning.namesTwice(issue.warnings) ? null : () => onIssue(issue.id),
-            child: Text(planningValue(issue.id)),
+          Flexible(
+            child: TextButton(
+              key: Key('planning-issue ${issue.id}'),
+              // An id that names another issue too opens no page, since no read by that id finds one.
+              onPressed: issue.id.isEmpty || PlanWarning.namesTwice(issue.warnings) ? null : () => onIssue(issue.id),
+              child: Text(planningValue(issue.id)),
+            ),
           ),
           ?planningWarningMark(issue.warnings, key: Key('planning-warned-issue ${issue.id}')),
           ?planningCorrectionOffer(
@@ -464,9 +466,9 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
             link: issue.link,
             openLink: openLink,
           ),
-          ?planningLabels(issue.id, issue.labels),
         ],
       ),
+      planningLabelsLine(issue.id, issue.labels) ?? const SizedBox.shrink(),
       Text(planningValue(issue.title)),
       Text(planningValue(issue.repository)),
       Text(planningValue(issue.size)),

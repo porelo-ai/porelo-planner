@@ -2187,6 +2187,50 @@ class _BoardViewState extends State<_BoardView> {
           ];
   }
 
+  /// The least room a card's header line leaves its labels.
+  static const double _labelsLeast = 64;
+
+  /// The card's header line: the story's id and marks, its labels on one line in the room they leave, so the header
+  /// stays one line whatever the labels.
+  Widget _header(BuildContext context, PlanStory story) {
+    final theme = Theme.of(context);
+    final marks = Wrap(
+      spacing: Space.small,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(_line(story.id), style: theme.textTheme.labelMedium),
+        _priority(context, story.priority ?? ''),
+        ?planningRuleMark(board.rulesOf(story.id), key: Key('planning-rule ${story.id}')),
+        ?planningWarningMark(story.warnings, key: Key('planning-warned ${story.id}')),
+        ?planningCorrectionOffer(
+          board: board,
+          id: story.id,
+          story: true,
+          state: story.state,
+          warnings: story.warnings,
+          link: story.link,
+          openLink: widget.host.openLink,
+        ),
+        ?_size(context, story.size, key: 'planning-size ${story.id}'),
+      ],
+    );
+    final labels = planningLabelsLine(story.id, story.labels);
+    if (labels == null) return marks;
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        spacing: Space.small,
+        children: [
+          // The marks take what they need, leaving the labels room for a chip at least; the labels take the rest.
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: math.max(0, constraints.maxWidth - _labelsLeast - Space.small)),
+            child: marks,
+          ),
+          Expanded(child: labels),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCard(BuildContext context, PlanStory story) {
     final theme = Theme.of(context);
     final found = _foundIn(story);
@@ -2209,29 +2253,7 @@ class _BoardViewState extends State<_BoardView> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Wrap(
-                        spacing: Space.small,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(_line(story.id), style: theme.textTheme.labelMedium),
-                          _priority(context, story.priority ?? ''),
-                          ?planningRuleMark(board.rulesOf(story.id), key: Key('planning-rule ${story.id}')),
-                          ?planningWarningMark(story.warnings, key: Key('planning-warned ${story.id}')),
-                          ?planningCorrectionOffer(
-                            board: board,
-                            id: story.id,
-                            story: true,
-                            state: story.state,
-                            warnings: story.warnings,
-                            link: story.link,
-                            openLink: widget.host.openLink,
-                          ),
-                          ?_size(context, story.size, key: 'planning-size ${story.id}'),
-                          ?planningLabels(story.id, story.labels),
-                        ],
-                      ),
-                    ),
+                    Expanded(child: _header(context, story)),
                     _menu(story),
                   ],
                 ),

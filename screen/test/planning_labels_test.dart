@@ -65,9 +65,9 @@ Future<(MockPlanningSource, PlanningBoard)> _open(WidgetTester tester, {Map<Stri
   return (source, board);
 }
 
-Future<PlanningDetail> _show(WidgetTester tester, PlanningBoard board, {String? issue}) async {
+Future<PlanningDetail> _show(WidgetTester tester, PlanningBoard board, {String? issue, double width = 1280}) async {
   tester.view
-    ..physicalSize = const Size(1280, 2000)
+    ..physicalSize = Size(width, 2000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final detail = PlanningDetail(board, 'ST1', issue);
@@ -120,6 +120,66 @@ Future<void> _choose(WidgetTester tester, String item, List<String> toggled) asy
 List<String> _labelsOf(Map<String, dynamic>? item) => (item!['labels'] as List).cast<String>();
 
 void main() {
+  // Harm: labels stretch an issue's row or push its columns aside, or hide how many there are and which, so the person
+  // reads a ragged list or misses a label the issue carries.
+  for (final width in [600.0, 1280.0]) {
+    testWidgets('issue labels stand in one column of their own, one line high, at $width px', (tester) async {
+      const five = ['usability', 'tests', 'security', 'documentation', 'needs-design'];
+      final long = List.filled(40, 'x').join();
+      final data = _board();
+      data['stories'][0]['issues'] = [
+        _issue('PL0', []),
+        _issue('PL2', ['a', 'b']),
+        _issue('PL5', five),
+        _issue('PLL', [long]),
+      ];
+      final (_, board) = await _open(tester, data: data);
+      await _show(tester, board, width: width);
+
+      final table = find.byType(DataTable);
+      final rows = tester.widget<Table>(find.descendant(of: table, matching: find.byType(Table))).children.skip(1);
+      double height(TableRow row) =>
+          row.children.map((cell) => tester.getSize(find.byWidget(cell)).height).reduce((a, b) => a > b ? a : b);
+      expect({for (final row in rows) height(row)}, hasLength(1), reason: 'labels never add a line to a row');
+      final heading = tester.getRect(find.descendant(of: table, matching: find.text('Labels')));
+      for (final id in ['PL2', 'PL5', 'PLL']) {
+        final line = tester.getRect(find.byKey(Key('planning-labels-line $id')));
+        expect(line.left, heading.left, reason: '$id\'s labels stand under the Labels heading');
+        expect(line.width, 140, reason: 'the Labels column has its own fixed width');
+        expect(line.right, lessThan(tester.getRect(find.text('Issue $id')).left), reason: 'before the title');
+      }
+      expect(find.byKey(const Key('planning-labels-more PL2')), findsNothing, reason: 'two short labels both fit');
+
+      final shown = [
+        for (final label in five)
+          if (tester.any(find.byKey(Key('planning-label PL5 $label')))) label,
+      ];
+      expect(shown, isNotEmpty, reason: 'at least the first label is shown');
+      expect(shown, five.take(shown.length), reason: 'the first ones, in the planner\'s order');
+      final more = find.byKey(const Key('planning-labels-more PL5'));
+      expect(
+        find.descendant(of: more, matching: find.text('+${five.length - shown.length}')),
+        findsOneWidget,
+        reason: 'the labels left out are counted',
+      );
+      final line = find.byKey(const Key('planning-labels-line PL5'));
+      final room = tester.getRect(line);
+      for (final chip in [for (final label in shown) find.byKey(Key('planning-label PL5 $label')), more]) {
+        final rect = tester.getRect(chip);
+        expect((rect.left >= room.left, rect.right <= room.right), (true, true), reason: 'no chip leaves the line');
+      }
+      await tester.ensureVisible(line);
+      await tester.longPress(line);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.text(five.join('\n')), findsOneWidget, reason: 'the tooltip names even the labels left out');
+
+      final longChip = tester.getRect(find.byKey(Key('planning-label PLL $long')));
+      expect(longChip.width, lessThanOrEqualTo(140), reason: 'a long label is cut inside its column');
+      expect(longChip.height, tester.getSize(find.byKey(const Key('planning-label PL2 a'))).height);
+      expect(tester.takeException(), isNull, reason: 'nothing overflows; the table scrolls at narrow widths');
+    });
+  }
+
   // Harm: a greyed Labels button whose reason only a hover shows, so a person on touch or keyboard never learns why.
   testWidgets('a greyed Labels button says why in text beside it, and nothing overflows at 390 px', (tester) async {
     tester.view
@@ -173,7 +233,10 @@ void main() {
       ..physicalSize = const Size(1280, 1400)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final source = FakePlanningSource(_board());
+    const storyLabels = ['usability', 'tests', 'security', 'documentation', 'needs-design'];
+    final data = _board();
+    data['stories'][0]['labels'] = storyLabels;
+    final source = FakePlanningSource(data);
     final client = FakePlanningClient([provider('local', source)]);
     final boards = PlanningBoards(client);
     final host = TestHost();
@@ -192,7 +255,18 @@ void main() {
     );
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await settle(tester);
-    expect(find.byKey(const Key('planning-label ST1 usability')), findsOneWidget, reason: 'on the story\'s card');
+    final line = find.byKey(const Key('planning-labels-line ST1'));
+    expect(line, findsOneWidget, reason: 'the card keeps labels on one line');
+    final id = find.descendant(of: find.byKey(const Key('planning-story ST1')), matching: find.text('ST1'));
+    final header = tester.getRect(id);
+    final labels = tester.getRect(line);
+    expect(labels.center.dy, closeTo(header.center.dy, 1), reason: 'labels share the card\'s header line');
+    expect(find.byKey(const Key('planning-labels-more ST1')), findsOneWidget);
+    await tester.longPress(line);
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(find.text(storyLabels.join('\n')), findsOneWidget, reason: 'the card\'s tooltip names every label');
+    await tester.tapAt(const Offset(1, 1));
+    await settle(tester);
     await tester.tap(find.byKey(const Key('planning-expand ST1')));
     await settle(tester);
     for (final label in ['documentation', 'needs-design']) {
@@ -202,7 +276,11 @@ void main() {
     final (_, board) = await _open(tester);
     await _show(tester, board);
     expect(find.byKey(const Key('planning-label ST1 usability')), findsOneWidget, reason: 'on the story\'s page');
-    expect(find.byKey(const Key('planning-label PL1 needs-design')), findsOneWidget, reason: 'in its issue list');
+    final issueLabels = find.byKey(const Key('planning-labels-line PL1'));
+    await tester.ensureVisible(issueLabels);
+    await tester.longPress(issueLabels);
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(find.text('documentation\nneeds-design'), findsOneWidget, reason: 'the issue list names every label');
     await tester.pumpWidget(const SizedBox.shrink());
     await _show(tester, board, issue: 'PL1');
     for (final label in ['documentation', 'needs-design']) {

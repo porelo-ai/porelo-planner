@@ -1,0 +1,2 @@
+title: A story's issue list shows each issue's labels on one line in a Labels column of its own, and a story card keeps them on its header line, the labels left out counted as +n and every label named in the tooltip.
+type: changed
