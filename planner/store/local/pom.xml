@@ -62,6 +62,18 @@
         </dependency>
     </dependencies>
     <profiles>
+        <!-- Its native test, set up by the parts' 'native' profile. -->
+        <profile>
+            <id>native</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
         <!-- Its native test makes an owner-only directory as Linux does; the Windows job leaves it out. -->
         <profile>
             <id>windows</id>
