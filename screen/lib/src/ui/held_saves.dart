@@ -15,8 +15,8 @@ const _mostTries = 1000;
 /// How many of a line's newest tries its details show before Show all.
 const _firstTries = 20;
 
-/// The most height the list of every try takes once Show all is pressed; the list builds only the tries in view.
-const _allTriesHeight = 320.0;
+/// The width a selectable line keeps beside its text for the caret, so that a try's line wraps as it is shown.
+const _caretRoom = 3.0;
 
 /// The width below which the section's Resend all and Drop all go under its title.
 const _narrow = 600.0;
@@ -710,18 +710,19 @@ class PlanningHeldSaveLine extends StatelessWidget {
   /// tries in view.
   List<Widget> _tries() {
     final count = save.tries.length;
+    String line(int newest) {
+      final at = count - 1 - newest;
+      return planningHeldTryLine(save, at, save.tries[at]);
+    }
+
     Widget tried(int newest, [FocusNode? focusNode]) {
       final at = count - 1 - newest;
-      return SelectableText(
-        planningHeldTryLine(save, at, save.tries[at]),
-        key: Key('held-save-try ${save.id} $at'),
-        focusNode: focusNode,
-      );
+      return SelectableText(line(newest), key: Key('held-save-try ${save.id} $at'), focusNode: focusNode);
     }
 
     if (count <= _firstTries) return [for (var newest = 0; newest < count; newest++) tried(newest)];
     if (allTries) {
-      return [_AllTries(key: Key('held-save-tries ${save.id}'), count: count, item: tried)];
+      return [_AllTries(key: Key('held-save-tries ${save.id}'), count: count, line: line, item: tried)];
     }
     return [
       for (var newest = 0; newest < _firstTries; newest++) tried(newest),
@@ -752,13 +753,17 @@ class PlanningHeldSaveLine extends StatelessWidget {
   }
 }
 
-/// The list of every try of a line, newest first: as high as half the window up to a fixed height, scrolling on its
-/// own, built lazily, with the keyboard focus on its first try so that a person who pressed Show all lands in it.
+/// The list of every try of a line, newest first: as high as the newest tries shown before Show all, or half the
+/// window where that is lower, scrolling on its own with its scrollbar always shown, built lazily, with the keyboard
+/// focus on its first try so that a person who pressed Show all lands in it.
 class _AllTries extends StatefulWidget {
-  const _AllTries({required this.count, required this.item, super.key});
+  const _AllTries({required this.count, required this.line, required this.item, super.key});
 
   /// How many tries the list holds.
   final int count;
+
+  /// The text of the try [newest] places from the newest.
+  final String Function(int newest) line;
 
   /// The try [newest] places from the newest; the first is given [focusNode] to take the keyboard focus.
   final Widget Function(int newest, FocusNode? focusNode) item;
@@ -769,6 +774,7 @@ class _AllTries extends StatefulWidget {
 
 class _AllTriesState extends State<_AllTries> {
   final _first = FocusNode(debugLabel: 'newest try');
+  final _scroll = ScrollController();
 
   @override
   void initState() {
@@ -781,19 +787,48 @@ class _AllTriesState extends State<_AllTries> {
   @override
   void dispose() {
     _first.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  /// The height the newest tries shown before Show all take at [width], each laid out as its selectable line is.
+  double _firstTriesHeight(BuildContext context, double width) {
+    final style = DefaultTextStyle.of(context).style;
+    var height = 0.0;
+    for (var newest = 0; newest < math.min(_firstTries, widget.count); newest++) {
+      final painter = TextPainter(
+        text: TextSpan(text: widget.line(newest), style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        strutStyle: StrutStyle.fromTextStyle(style),
+      )..layout(maxWidth: math.max(0, width - _caretRoom));
+      height += painter.height;
+      painter.dispose();
+    }
+    return height;
   }
 
   @override
   Widget build(BuildContext context) => Semantics(
     label: 'All ${widget.count} tries',
     container: true,
-    child: SizedBox(
-      height: math.min(_allTriesHeight, MediaQuery.sizeOf(context).height / 2),
-      child: ListView.builder(
-        physics: const ClampingScrollPhysics(),
-        itemCount: widget.count,
-        itemBuilder: (context, newest) => widget.item(newest, newest == 0 ? _first : null),
+    child: LayoutBuilder(
+      builder: (context, constraints) => SizedBox(
+        height: math.min(_firstTriesHeight(context, constraints.maxWidth), MediaQuery.sizeOf(context).height / 2),
+        child: Scrollbar(
+          controller: _scroll,
+          thumbVisibility: true,
+          // The list's one scrollbar is this one, not a second one the desktop's scroll behavior would add.
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+            child: ListView.builder(
+              controller: _scroll,
+              physics: const ClampingScrollPhysics(),
+              itemCount: widget.count,
+              itemBuilder: (context, newest) => widget.item(newest, newest == 0 ? _first : null),
+            ),
+          ),
+        ),
       ),
     ),
   );

@@ -499,6 +499,41 @@ void main() {
     );
   });
 
+  // Harm: after Show all the list shows fewer tries than before the press, and nothing tells that more lie in it.
+  testWidgets('the list of every try shows at least the twenty tries shown before, with its scrollbar shown', (
+    tester,
+  ) async {
+    await _shown(tester, [
+      {
+        ..._held().first,
+        'tries': [
+          for (var at = 0; at < 300; at++) {'at': '2026-05-06T07:00:00Z', 'result': 'REFUSED', 'reason': 'try $at'},
+        ],
+      },
+    ]);
+    tester.view.physicalSize = const Size(1280, 800);
+    await settle(tester);
+    for (final key in [const Key('held-save-open $_window'), const Key('held-save-tries-all $_window')]) {
+      await tester.ensureVisible(find.byKey(key));
+      await tester.tap(find.byKey(key));
+      await settle(tester);
+    }
+
+    final list = find.byKey(const Key('held-save-tries $_window'));
+    final box = tester.getRect(list);
+    final inside = [
+      for (var at = 299; at >= 0; at--)
+        if (find.byKey(Key('held-save-try $_window $at')).evaluate().isNotEmpty)
+          if (tester.getRect(find.byKey(Key('held-save-try $_window $at'))) case final row
+              when row.top >= box.top - 0.5 && row.bottom <= box.bottom + 0.5)
+            at,
+    ];
+    expect(inside.length, greaterThanOrEqualTo(20), reason: 'the twenty tries shown before the press fit the box');
+    final scrollbar = find.descendant(of: list, matching: find.byType(Scrollbar));
+    expect(scrollbar, findsOneWidget, reason: 'the list has a scrollbar');
+    expect(tester.widget<Scrollbar>(scrollbar).thumbVisibility, isTrue, reason: 'its thumb shows more tries lie below');
+  });
+
   // Harm: a person at the keyboard presses Show all and the focus falls to nothing, and a screen reader does not say
   // that all the tries follow.
   testWidgets('Show all by keyboard moves focus to the first try and names the list', (tester) async {

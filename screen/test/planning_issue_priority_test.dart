@@ -5,12 +5,12 @@ import 'package:porelo_planning/porelo_planning.dart';
 
 import 'support/story_work_support.dart';
 
-Map<String, dynamic> _issue(String id, {String? priority}) => {
+Map<String, dynamic> _issue(String id, {String? priority, String size = 'S'}) => {
   'id': id,
   'repository': 'repo',
   'title': 'Issue $id',
   'state': 'Backlog',
-  'size': 'S',
+  'size': size,
   'blockedBy': <String>[],
   'parent': null,
   'link': 'https://example.org/issues/$id',
@@ -22,7 +22,7 @@ Map<String, dynamic> _issue(String id, {String? priority}) => {
   'priority': ?priority,
 };
 
-/// One story at High priority: its issue PL1 at Medium, its issue PL2 at none.
+/// One story at High priority: its issue PL1 at Medium and of size S, its issue PL2 at none and of no size.
 Map<String, dynamic> _board() => {
   'states': [
     {'name': 'Backlog', 'kind': 'WAITING'},
@@ -44,7 +44,7 @@ Map<String, dynamic> _board() => {
       'state': 'Backlog',
       'priority': 'High',
       'link': 'https://example.org/stories/ST1',
-      'issues': [_issue('PL1', priority: 'Medium'), _issue('PL2')],
+      'issues': [_issue('PL1', priority: 'Medium'), _issue('PL2', size: '')],
       'work': null,
     },
   ],
@@ -158,6 +158,21 @@ void main() {
     );
     final titleCell = find.ancestor(of: find.text('Issue PL1'), matching: find.byType(SizedBox)).first;
     expect(tester.getSize(titleCell).width, greaterThanOrEqualTo(240), reason: 'the title keeps its least width');
+  });
+
+  // Harm: an issue without a size breaks the narrow Size column mid-word, so its row reads as a size cut in two.
+  testWidgets('a story\'s issue row shows a dash for an issue without a size', (tester) async {
+    await _show(tester, width: 1280);
+
+    final table = find.byType(DataTable).first;
+    final heading = tester.getRect(find.descendant(of: table, matching: find.text('Size')));
+    final sizes = [
+      for (final element in find.descendant(of: table, matching: find.byType(Text)).evaluate())
+        if ((element.renderObject! as RenderBox).localToGlobal(Offset.zero).dx == heading.left &&
+            (element.widget as Text).data != 'Size')
+          (element.widget as Text).data,
+    ];
+    expect(sizes, ['S', '—'], reason: 'PL1\'s size, and a dash for PL2, which has none');
   });
 
   // Harm: an issue's priority can be set only on the board, so a person reading the story leaves it to reorder its

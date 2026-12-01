@@ -487,7 +487,8 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
         planningShown(issue.priority ?? '—', multiline: false),
         key: Key('planning-issue-priority-text ${issue.id}'),
       ),
-      Text(planningValue(issue.size)),
+      // The narrow Size column shows a missing size as a dash, as Priority does, so no word breaks inside it.
+      Text(issue.size.isEmpty ? '—' : planningValue(issue.size)),
       Text(issue.minutesLeft == null ? '—' : storyMinutesText(issue.minutesLeft!)),
       Text(row.runAgent == null ? planningWorker(issue.worker) : planningShown(row.runAgent!, multiline: false)),
       Column(
