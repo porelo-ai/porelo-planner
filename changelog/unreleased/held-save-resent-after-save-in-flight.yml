@@ -1,0 +1,2 @@
+title: A held save is resent only once no save in flight writes one of its items, and the resend answers busy when that save outlasts the wait.
+type: fixed

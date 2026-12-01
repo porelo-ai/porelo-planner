@@ -85,7 +85,10 @@ public class HeldSavesService {
             } else {
                 final BoardService.Saved saved =
                         given.work()
-                                .alone(
+                                .aloneAfter(
+                                        group.commands().stream()
+                                                .map(CommandOutbox.Told::target)
+                                                .collect(Collectors.toSet()),
                                         () -> {
                                             final Board before = store.board();
                                             final var done =

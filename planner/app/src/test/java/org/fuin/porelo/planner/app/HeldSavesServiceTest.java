@@ -1,15 +1,19 @@
 package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.planner.app.answers.EditSaved;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.core.RefusedEventResave;
@@ -19,9 +23,11 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,6 +57,8 @@ class HeldSavesServiceTest {
     private final List<Boolean> locked = new ArrayList<>();
 
     private final CountDownLatch polls = new CountDownLatch(1);
+
+    private WorkRecord records;
 
     private Projects projects;
 
@@ -141,7 +149,8 @@ class HeldSavesServiceTest {
                         };
                     }
                 };
-        projects = new Projects((project, repository, branch) -> store);
+        records = new WorkRecord(Map.of(), true, Duration.ofSeconds(3));
+        projects = new Projects((project, repository, branch) -> store, records);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         // The polls wait behind a held task, so only the use case itself can tell the windows.
         final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -162,6 +171,39 @@ class HeldSavesServiceTest {
                         Duration.ofHours(1),
                         project -> saves);
         service = new HeldSavesService(projects, changes, project -> saves);
+    }
+
+    /** A run of ST1 whose save in flight writes ST1, or none when the mark is null. */
+    private static WorkRun.Snapshot runWith(
+            final WorkRun.Snapshot record, final WorkRun.@Nullable PendingSave mark) {
+        final Map<String, WorkRun.Run> runs =
+                mark == null
+                        ? Map.of()
+                        : Map.of(
+                                "ST1",
+                                new WorkRun.Run(
+                                        "55555555-5555-4555-8555-555555555555",
+                                        "ST1",
+                                        "Finished",
+                                        "work",
+                                        "",
+                                        "",
+                                        0,
+                                        List.of(),
+                                        List.of(),
+                                        "",
+                                        List.of(),
+                                        Map.of(),
+                                        false,
+                                        false,
+                                        mark));
+        return new WorkRun.Snapshot(
+                record.generation() + 1,
+                runs,
+                record.ideas(),
+                record.results(),
+                record.followed(),
+                record.reports());
     }
 
     @AfterEach
@@ -187,6 +229,45 @@ class HeldSavesServiceTest {
         assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
                 .as("the window is told the board after the resend")
                 .contains("r2");
+    }
+
+    @Test
+    void aHeldSaveBesideASaveInFlightOfItsItemWaitsForItAndIsThenResentOnce() throws Exception {
+        // Harm: a held save resent beside a save in flight that writes the same item, so the two
+        // writes race, or one that never goes out once that save ended.
+        kept.add(group(WINDOW, CommandOutbox.State.REFUSED, false, ""));
+        final WorkRun.Record record =
+                records.open("alpha", "git@example.org:a/porelo-store.git", null);
+        final WorkRun.PendingSave pending = new WorkRun.PendingSave(RUN, List.of("ST1"));
+        final WorkRun.Mark mark = record.mark(RUN, s -> runWith(s, pending));
+
+        final CompletableFuture<EditSaved> resending =
+                CompletableFuture.supplyAsync(() -> service.resend("alpha", WINDOW));
+        assertThatThrownBy(() -> resending.get(800, TimeUnit.MILLISECONDS))
+                .as("the resend is not answered while the save flies")
+                .isInstanceOf(TimeoutException.class);
+        assertThat(resent).as("nothing resent while the save flies").isEmpty();
+        record.outcome(mark, s -> runWith(s, null));
+
+        assertThat(resending.get(5, TimeUnit.SECONDS).revision())
+                .as("the revision after the resend")
+                .isEqualTo("r2");
+        assertThat(resent).as("resent once, after the save ended").containsExactly(WINDOW);
+    }
+
+    @Test
+    void aSaveStillInFlightAfterTheWaitLeavesTheHeldSaveHeldAndAnswersBusy() {
+        // Harm: a held save sent beside a save that outlasts the wait, or dropped for it.
+        kept.add(group(WINDOW, CommandOutbox.State.REFUSED, false, ""));
+        final WorkRun.Record record =
+                records.open("alpha", "git@example.org:a/porelo-store.git", null);
+        record.mark(RUN, s -> runWith(s, new WorkRun.PendingSave(RUN, List.of("ST1"))));
+
+        assertThat(catchThrowable(() -> service.resend("alpha", WINDOW)))
+                .as("the resend after the wait")
+                .isInstanceOf(StoreException.Busy.class);
+        assertThat(resent).as("nothing resent").isEmpty();
+        assertThat(kept).as("the save stays held").hasSize(1);
     }
 
     @Test

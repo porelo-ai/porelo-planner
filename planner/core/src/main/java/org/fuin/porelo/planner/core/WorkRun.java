@@ -1522,6 +1522,14 @@ public final class WorkRun implements RefusedEventResave {
                                 if (inFlight != null) {
                                     return new Waiting(story, inFlight.id());
                                 }
+                                final InFlight beside =
+                                        inFlight(
+                                                read(session),
+                                                run.issues().keySet(),
+                                                Set.of(story));
+                                if (beside != null) {
+                                    return new Waiting(beside.run().story(), beside.save());
+                                }
                                 final KeptEvent kept = kept(run, group);
                                 if (kept == null) {
                                     throw WorkRefusal.runChanged(
@@ -4427,6 +4435,47 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * Serializes a store write of the items named, such as a resent held save, with the runs'
+     * saves, and runs it once no save in flight writes or owns one of them, a stage result's among
+     * them: while one does it waits for that save to end, at most the record's own bound.
+     *
+     * @param items the issues and stories the write writes
+     * @param save the write
+     * @param <T> what the write answers
+     * @return what the write answered
+     * @throws StoreException.Busy when a save of the items still flies after the wait
+     * @throws WorkRefusal {@code WorkRunning} for a save in flight that names no id to wait on
+     */
+    public <T> T aloneAfter(final Set<String> items, final Supplier<T> save) {
+        @Nullable String waited = null;
+        while (true) {
+            final List<T> done = new ArrayList<>(1);
+            final List<String> flying =
+                    record.locked(
+                            session -> {
+                                final Snapshot snapshot = read(session);
+                                final InFlight inFlight = inFlight(snapshot, items, items);
+                                if (inFlight == null) {
+                                    done.add(save.get());
+                                    return List.of();
+                                }
+                                if (inFlight.save().isEmpty()) {
+                                    refuseInFlight(snapshot, items, items, null);
+                                }
+                                return List.of(inFlight.save());
+                            });
+            if (flying.isEmpty()) {
+                return done.getFirst();
+            }
+            final String id = flying.getFirst();
+            if (id.equals(waited) || !record.awaitEnded(id)) {
+                throw new StoreException.Busy("");
+            }
+            waited = id;
+        }
+    }
+
+    /**
      * Serializes a store write that touches no run but must not stand beside one, such as a new
      * issue placed in a working state, with the runs' saves.
      *
@@ -5503,10 +5552,11 @@ public final class WorkRun implements RefusedEventResave {
             final Set<String> issues,
             final Set<String> stories,
             final @Nullable String named) {
-        final Run run = inFlight(snapshot, issues, stories);
-        if (run == null) {
+        final InFlight flying = inFlight(snapshot, issues, stories);
+        if (flying == null) {
             return;
         }
+        final Run run = flying.run();
         final List<String> active =
                 run.offers().stream()
                         .filter(o -> o.status().equals("STARTED"))
@@ -5518,10 +5568,18 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * The run whose save in flight writes one of the issues or stories or owns one, or the run of a
-     * stage whose result's save in flight moves one of the issues; null when none does.
+     * A save in flight and the run it belongs to.
+     *
+     * @param run the run whose save, or whose stage result's save, flies
+     * @param save the save's id; empty for a mark written before saves were named
      */
-    private static @Nullable Run inFlight(
+    private record InFlight(Run run, String save) {}
+
+    /**
+     * The save in flight that writes one of the issues or stories or whose run owns one, or the
+     * save of a stage result that moves one of the issues; null when none does.
+     */
+    private static @Nullable InFlight inFlight(
             final Snapshot snapshot, final Set<String> issues, final Set<String> stories) {
         for (final Run run : snapshot.runs().values()) {
             final PendingSave pending = run.pending();
@@ -5529,7 +5587,7 @@ public final class WorkRun implements RefusedEventResave {
                     && (owns(run, issues, stories)
                             || pending.items().stream()
                                     .anyMatch(i -> issues.contains(i) || stories.contains(i)))) {
-                return run;
+                return new InFlight(run, pending.id());
             }
         }
         for (final Map.Entry<String, HandedResults.Handed> result : snapshot.results().entrySet()) {
@@ -5537,7 +5595,7 @@ public final class WorkRun implements RefusedEventResave {
                     && result.getValue().issues().stream().anyMatch(issues::contains)) {
                 for (final Run run : snapshot.runs().values()) {
                     if (run.offers().stream().anyMatch(o -> o.id().equals(result.getKey()))) {
-                        return run;
+                        return new InFlight(run, result.getValue().save());
                     }
                 }
             }

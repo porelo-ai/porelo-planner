@@ -8355,6 +8355,115 @@ class WorkRunTest {
         assertThat(f.record.value).as("the record unchanged").isEqualTo(before);
     }
 
+    /** The record with an offer's stage result set pending under a save, or taken away. */
+    private static WorkRun.Snapshot withResult(
+            final WorkRun.Snapshot record,
+            final String offer,
+            final HandedResults.@Nullable Handed result) {
+        final Map<String, HandedResults.Handed> results =
+                new java.util.LinkedHashMap<>(record.results());
+        if (result == null) {
+            results.remove(offer);
+        } else {
+            results.put(offer, result);
+        }
+        return new WorkRun.Snapshot(
+                record.generation() + 1,
+                record.runs(),
+                record.ideas(),
+                results,
+                record.followed(),
+                record.reports());
+    }
+
+    private static HandedResults.Handed pendingResult(final String issue, final String save) {
+        return new HandedResults.Handed(
+                HandedResults.PENDING, "task", List.of(issue), List.of(), "", 1, save);
+    }
+
+    @Test
+    void aWriteOfAnIssueWhoseStageResultIsBeingSavedWaitsForThatSaveAndThenRunsOnce()
+            throws Exception {
+        // Harm: a resent save written beside a stage result's save, so the result stands on the
+        // board under a text it was never judged against, or one that never runs at all.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered offer = f.order().tasks().getFirst();
+        f.start(offer);
+        final String issue = offer.task().issues().getFirst();
+        final String save = java.util.UUID.randomUUID().toString();
+        final WorkRun.Mark mark =
+                f.record.mark(save, s -> withResult(s, offer.offer(), pendingResult(issue, save)));
+        final java.util.concurrent.atomic.AtomicInteger ran =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        final CompletableFuture<String> writing =
+                CompletableFuture.supplyAsync(
+                        () ->
+                                f.run.aloneAfter(
+                                        Set.of(issue),
+                                        () -> {
+                                            ran.incrementAndGet();
+                                            return issue;
+                                        }));
+        assertThat(f.record.awaiting.await(5, TimeUnit.SECONDS))
+                .as("the write waits for the result's save")
+                .isTrue();
+        assertThat(ran.get()).as("nothing written while the save flies").isZero();
+        f.record.outcome(mark, s -> withResult(s, offer.offer(), null));
+
+        assertThat(writing.get(5, TimeUnit.SECONDS)).as("the write's answer").isEqualTo(issue);
+        assertThat(ran.get()).as("written once, after the save ended").isEqualTo(1);
+    }
+
+    @Test
+    void aWriteStillBesideASaveAfterTheWaitAnswersBusyAndRunsNothing() {
+        // Harm: a resent save written after the wait ran out, beside the save that still flies,
+        // or one that answers something other than busy and loses the held save.
+        final Fixture f = new Fixture();
+        f.start(f.order().tasks().getFirst());
+        final WorkRun.PendingSave pending = pendingMark();
+        f.record.mark(pending.id(), s -> withRun(s, otherStory(f.run.work("ST1"), "ST9", pending)));
+        final java.util.concurrent.atomic.AtomicBoolean ran =
+                new java.util.concurrent.atomic.AtomicBoolean();
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.aloneAfter(
+                                        Set.of("AA1"),
+                                        () -> {
+                                            ran.set(true);
+                                            return "written";
+                                        }))
+                .as("the write after the wait")
+                .isInstanceOf(StoreException.Busy.class);
+        assertThat(ran).as("the write did not run").isFalse();
+    }
+
+    @Test
+    void aResaveBesideAStageResultsSaveWaitsForItAndWritesTheEndOnce() throws Exception {
+        // Harm: the owner account's resave of a kept end written beside a stage result's save of
+        // the same issue.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered offer = f.order().tasks().getFirst();
+        final String group = keptEnd(f, offer);
+        final String issue = offer.task().issues().getFirst();
+        final String save = java.util.UUID.randomUUID().toString();
+        final WorkRun.Mark mark =
+                f.record.mark(save, s -> withResult(s, offer.offer(), pendingResult(issue, save)));
+        final int saves = f.store.saves;
+
+        final CompletableFuture<Board> resaving =
+                CompletableFuture.supplyAsync(() -> f.run.resave("ST1", group));
+        assertThat(f.record.awaiting.await(5, TimeUnit.SECONDS))
+                .as("the resave waits for the result's save")
+                .isTrue();
+        assertThat(f.store.saves).as("nothing written while the save flies").isEqualTo(saves);
+        f.record.outcome(mark, s -> withResult(s, offer.offer(), null));
+
+        assertThat(resaving.get(5, TimeUnit.SECONDS)).as("the board after the save").isNotNull();
+        assertThat(f.store.saves).as("the end written once").isEqualTo(saves + 1);
+    }
+
     @Test
     void aWriteOfAnIssueBesideAStartedTaskWithNoSaveInFlightRuns() {
         // Harm: a text edit refused for as long as a task works on its issue, which the contract

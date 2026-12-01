@@ -1825,7 +1825,10 @@ paths:
         it wrote and whose run is not halted, is saved again by its run: the run lands the event it kept against
         the board as it stands now, once only however often it is sent, as a repeated report is. Either is
         answered as a move: the revision once the group is written, and the group then leaves `heldSaves`; refused
-        again, it stays there with the new reason, and the refusal is answered. Takes no body. A group that is not
+        again, it stays there with the new reason, and the refusal is answered. While a save in flight, a stage
+        result's among them, writes one of the group's items, the resend waits until that save ends and then sends
+        the group; when that save still flies after the wait, the group stays held and the resend is answered as Busy.
+        Takes no body. A group that is not
         refused or held, because it runs or another window resent it, is refused as SaveNotHeld; a halted run's
         group as SaveOfRun, since the run's own Stop or Start decides it; a group kept from another repository or
         branch as SaveFromElsewhere, naming that source, since it was never judged against this one. Of a line of
