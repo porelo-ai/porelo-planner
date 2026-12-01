@@ -19,6 +19,9 @@ review. Porelo itself knows no stories or issues; the window starts tasks with P
 - **The window's planning screen is a Flutter package in `screen/`**, because the window is Flutter and embeds it by a
   Git ref and the path `screen`. Maven drives Flutter there as the window's build does; the module is listed only
   under the root's profile `all`, so a Java build needs no Flutter, and the Build workflow runs it in a job of its own.
+- **A change that shows something on the planning screen is looked at, not only tested**, before it is handed over:
+  the screen is rendered headless with real fonts and each screenshot is checked by eye for clipping, overlap, wrong
+  order and missing text, since a widget test passes over a glitch the person sees at once.
 - **A mock mode serves the window's mock board**, for the window's planning tests; it reaches no store.
 - **A changelog entry is one YAML file under `changelog/unreleased/`** with a one-sentence `title` and a `type`.
 - **Issues are in the repository's GitHub Issues**, each named by its reference there
