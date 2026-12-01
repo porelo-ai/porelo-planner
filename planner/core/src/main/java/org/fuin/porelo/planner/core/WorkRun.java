@@ -1380,10 +1380,12 @@ public final class WorkRun implements RefusedEventResave {
             }
             if (report.event() == Event.STOPPED
                     && known.status().equals("ENDED")
-                    && known.refusal() == null) {
-                // The stop of a task whose end is saved, as of its container kept after the end,
-                // changes nothing and is answered as the end's resend; while the end's save is
-                // refused, the stop stays a conflict, so the end's own resend still saves it.
+                    && !unsaved(run, known)) {
+                // The stop of a task whose end is recorded, as of its container kept after the
+                // end, changes nothing and is answered as the end's resend is: with what stands,
+                // or with the end's kept refusal. While the end's save waits to be sent again, the
+                // stop stays a conflict, so the end's own resend still saves it.
+                replayFailure(known);
                 return new Answered(answer(run, known.following()));
             }
             throw conflict(

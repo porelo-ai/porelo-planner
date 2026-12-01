@@ -653,10 +653,10 @@ final class CommandRunner implements CommandQueue {
                 try {
                     outbox.done(ended, created);
                 } catch (final RuntimeException unkept) {
-                    // They stand: the next open finds them begun and settles them as done.
-                    if (naming != null) {
-                        naming.wrote(stand, created);
-                    }
+                    // They stand: the next open finds them begun, settles them as done as the
+                    // board shows them, and hands a task's on with its record due. A record
+                    // written now could not be marked written, so it would be written again
+                    // then: the next start alone names them, at least once and never twice.
                     if (index + from == left.size()) {
                         LOG.warn(
                                 "Commands {} of group {} stand, but could not be marked done: {}",

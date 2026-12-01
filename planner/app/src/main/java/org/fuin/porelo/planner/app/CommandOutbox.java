@@ -1158,6 +1158,8 @@ final class CommandOutbox implements AutoCloseable {
      * @param group the group's id
      * @throws IllegalStateException for a group not held, or one kept from another source, which is
      *     named
+     * @throws WorkRefusal when the file would have no room for it, kept free of a reserve, as a
+     *     queued group has none; then the group stays as it was
      */
     synchronized void resend(final String group) {
         running();
@@ -1194,6 +1196,16 @@ final class CommandOutbox implements AutoCloseable {
                             ? entry
                             : entry.to(State.QUEUED, Why.NONE)
                                     .resumed(entry.resumed() || entry.state() == State.HELD));
+        }
+        final List<Entry> next = new ArrayList<>(entries);
+        for (int i = 0; i < again.size(); i++) {
+            next.set(at + i, again.get(i));
+        }
+        // A resend's try grows the file as a queued group's does, so it leaves the same reserve
+        // free; the tries a command keeps bound only how much one command grows it.
+        if (worst(new Document(FORMAT, project, source, next, earlier, recordsDue))
+                > MOST - RESERVE) {
+            throw unavailable("The outbox has no room for this save.");
         }
         replace(at, again, false);
     }

@@ -1608,6 +1608,43 @@ class CommandRunnerTest {
     }
 
     @Test
+    void aTasksWriteTheOutboxCannotMarkDoneIsNamedByTheNextStartAloneAndOnce() {
+        // Harm: a task's change named at once and again by the next start, which finds it begun
+        // and settles it as done, so the tracker reads it as two changes.
+        final AtomicBoolean broken = new AtomicBoolean();
+        final CommandOutbox first = brokenWhen(broken);
+        final Fake store = new Fake();
+        store.onWrite =
+                command -> {
+                    broken.set(true);
+                    store.board =
+                            board(
+                                    issue("AA1", "Building"),
+                                    issue("AB2", "Ready"),
+                                    issue("AC3", "Ready"));
+                    return new Written.Done(null, null);
+                };
+
+        final CommandOutcome outcome =
+                new CommandRunner(first, store)
+                        .submit(
+                                new CommandGroup("g1", List.of(move("c1", "AA1", "Building")))
+                                        .by("task:walk357:coord"));
+        first.close();
+
+        assertThat(outcome).as("the write stands").isInstanceOf(CommandOutcome.Done.class);
+        assertThat(store.named).as("not named while its done is not kept").isEmpty();
+
+        restarted(store);
+        assertThat(store.named)
+                .as("named by the next start")
+                .containsExactly("task:walk357:coord:c1");
+
+        restarted(store);
+        assertThat(store.named).as("never named twice").containsExactly("task:walk357:coord:c1");
+    }
+
+    @Test
     void aCommandStandingBehindOneNotWrittenWaitsBehindItAfterACrash() {
         // Harm: a file the next open refuses because a command stands done behind one that was
         // never written, or a command that stands written again blind.

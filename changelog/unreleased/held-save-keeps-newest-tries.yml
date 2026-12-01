@@ -1,2 +1,2 @@
-title: A held save keeps only its newest hundred tries in the outbox, so resends of one refused save never use up the room a later refusal needs.
+title: A held save keeps only the newest hundred tries of each command in the outbox, and a resend that would use up the room a later refusal needs is refused, so that refusal can always be recorded.
 type: fixed

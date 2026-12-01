@@ -388,6 +388,18 @@ class SerializationCheckTest {
                 .as("every state")
                 .contains(CommandOutbox.State.values());
         assertThat(outbox.earlier()).as("a group kept from another source").isNotEmpty();
+        assertThat(
+                        WorkRecord.JSON
+                                .readValue(
+                                        WorkRecord.JSON.writeValueAsBytes(outbox),
+                                        CommandOutbox.Document.class)
+                                .recordsDue())
+                .as("a record due with what a create made, read back")
+                .anySatisfy(
+                        mark -> {
+                            assertThat(mark.made()).isNotEmpty();
+                            assertThat(mark.issues()).isNotEmpty();
+                        });
         assertThat(BoundTypes.OWN)
                 .as("the outbox has its own check line")
                 .contains(CommandOutbox.Document.class);

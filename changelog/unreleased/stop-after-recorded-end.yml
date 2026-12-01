@@ -1,2 +1,2 @@
-title: The window's stop of a task whose end the planner already recorded is answered with what stands instead of being refused as a conflict.
+title: The window's stop of a task whose end the planner already recorded is answered as that end's resend, with what stands or the end's kept refusal, instead of being refused as a conflict.
 type: fixed

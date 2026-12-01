@@ -1643,4 +1643,178 @@ class CommandOutboxTest {
                     .isInstanceOf(WorkRefusal.class);
         }
     }
+
+    @Test
+    void droppingAHeldTasksGroupWithARecordDueLeavesAFileThatOpensAndHandsNothingOn() {
+        // Harm: a dropped group whose record due stays behind, so the next open refuses the file
+        // and the project can no longer save, or names a change the owner account gave up.
+        final CommandOutbox first = outbox();
+        first.open(() -> BEFORE);
+        first.enqueue(
+                new CommandGroup(
+                                "g1",
+                                List.of(
+                                        move("c1", "AA1", "Building"),
+                                        move("c2", "AB2", "Building")))
+                        .by("task:walk357:coord"));
+        first.begin("c1");
+        first.done(List.of("c1"), Map.of());
+        first.hold("g1", new StoreException.Busy("porelo-lib"));
+        first.drop("g1");
+        first.close();
+
+        final CommandOutbox again = outbox();
+        again.open(() -> BEFORE);
+
+        assertThat(again.unnamed()).as("nothing handed on").isEmpty();
+        assertThat(again.pending()).as("nothing kept").isEmpty();
+    }
+
+    @Test
+    void aFileWithARecordDueOpenedForAnotherBranchOpensWithoutItsMarks() throws IOException {
+        // Harm: a mark of another source's command kept, so this source names a task on an item
+        // it never wrote, or the file is refused at its next open.
+        doneUnrecorded();
+
+        final CommandOutbox other = outbox("feature");
+        other.open(() -> BEFORE);
+        assertThat(other.unnamed()).as("nothing handed on here").isEmpty();
+        other.close();
+
+        assertThat(
+                        WorkRecord.JSON
+                                .readValue(Files.readAllBytes(file()), CommandOutbox.Document.class)
+                                .recordsDue())
+                .as("the marks are gone")
+                .isEmpty();
+        final CommandOutbox reopened = outbox("feature");
+        reopened.open(() -> BEFORE);
+        assertThat(reopened.unnamed()).as("still nothing handed on").isEmpty();
+    }
+
+    @Test
+    void aTasksCommandSettledDoneByTheBoardAfterARefusalIsHandedOnAtTheNextOpen() {
+        // Harm: a task's change that stands in the tracker after a refused call is never named,
+        // because the planner stopped before the record of it.
+        final CommandOutbox first = outbox();
+        first.open(() -> BEFORE);
+        first.enqueue(
+                new CommandGroup("g1", List.of(move("c1", "AA1", "Building")))
+                        .by("task:walk357:coord"));
+        first.begin("c1");
+        final State state =
+                first.refused(
+                        "c1",
+                        new StoreException.Unreachable("porelo-lib", "timed out"),
+                        true,
+                        board(
+                                issue("AA1", "Building", List.of("AB2")),
+                                issue("AB2", "Ready", List.of()),
+                                issue("AC3", "Ready", List.of())));
+        assertThat(state).as("the board shows it").isEqualTo(State.DONE);
+        first.close();
+
+        final CommandOutbox again = outbox();
+        again.open(() -> BEFORE);
+
+        assertThat(again.unnamed())
+                .as("its record handed on")
+                .extracting(found -> found.caller() + ":" + found.command().id())
+                .containsExactly("task:walk357:coord:c1");
+        assertThat(again.pending()).as("no held or waiting save").isEmpty();
+    }
+
+    @Test
+    void aFileOfForm4WithACallerOpensAndIsWrittenInTheNewForm() throws IOException {
+        // Harm: a planner that kept a task's save in the form before the marks cannot open its
+        // outbox after the update, or loses the task's name on it.
+        final CommandOutbox first = outbox();
+        first.open(() -> BEFORE);
+        first.enqueue(
+                new CommandGroup("g1", List.of(move("c1", "AA1", "Building")))
+                        .by("task:walk357:coord"));
+        first.close();
+        final tools.jackson.databind.node.ObjectNode former =
+                (tools.jackson.databind.node.ObjectNode)
+                        WorkRecord.JSON.readTree(Files.readString(file()));
+        assertThat(former.get("format").asInt()).as("written in form 5").isEqualTo(5);
+        former.put("format", 4);
+        former.remove("recordsDue");
+        Files.writeString(file(), WorkRecord.JSON.writeValueAsString(former));
+
+        final CommandOutbox again = outbox();
+        again.open(() -> BEFORE);
+
+        assertThat(again.caller("g1")).as("the task kept").isEqualTo("task:walk357:coord");
+        assertThat(again.waiting()).containsExactly("g1");
+        final CommandOutbox.Document written =
+                WorkRecord.JSON.readValue(Files.readAllBytes(file()), CommandOutbox.Document.class);
+        assertThat(written.format()).as("written in the new form").isEqualTo(5);
+        assertThat(written.recordsDue()).as("with no record due").isEmpty();
+        assertThat(Files.readString(file())).contains("\"recordsDue\":[]");
+    }
+
+    @Test
+    void resendsThatWouldEatTheReserveAreRefusedAndALaterRefusalIsStillRecorded()
+            throws IOException {
+        // Harm: resends of refused saves in a file near its bound grow it into the reserve, so a
+        // later refusal of another save can no longer be recorded.
+        final CommandOutbox outbox = outbox();
+        outbox.open(() -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        outbox.enqueue(new CommandGroup("g2", List.of(move("c2", "AB2", "Building"))));
+        outbox.enqueue(new CommandGroup("g3", List.of(move("c3", "AC3", "Building"))));
+        outbox.enqueue(new CommandGroup("g4", List.of(new Command.Comment("c4", "AA1", "x"))));
+        final int base =
+                CommandOutbox.worst(
+                                WorkRecord.JSON.readValue(
+                                        Files.readAllBytes(file()), CommandOutbox.Document.class))
+                        - 1;
+        outbox.unqueue("g4");
+        // Room for a few tries only, far fewer than a command keeps.
+        final int margin = 10 * 2 * org.fuin.porelo.planner.store.ForgeAnswer.MOST_BYTES;
+        outbox.enqueue(
+                new CommandGroup(
+                        "g4",
+                        List.of(
+                                new Command.Comment(
+                                        "c4",
+                                        "AA1",
+                                        "x"
+                                                .repeat(
+                                                        CommandOutbox.MOST
+                                                                - CommandOutbox.RESERVE
+                                                                - base
+                                                                - margin)))));
+
+        final List<String> refused = new ArrayList<>();
+        for (final String group : List.of("g1", "g3")) {
+            final String command = "c" + group.substring(1);
+            for (int i = 0; i < CommandOutbox.MOST_TRIES && !refused.contains(group); i++) {
+                outbox.begin(command);
+                outbox.refused(command, loud(), false, null);
+                assertThat(Files.size(file()))
+                        .as("the reserve whole after try %d of %s", i, group)
+                        .isLessThanOrEqualTo(CommandOutbox.MOST - CommandOutbox.RESERVE);
+                try {
+                    outbox.resend(group);
+                } catch (final WorkRefusal full) {
+                    refused.add(group);
+                }
+            }
+        }
+
+        assertThat(refused)
+                .as("each group's resend refused at the bound")
+                .containsExactly("g1", "g3");
+        assertThat(outbox.told("g1"))
+                .as("a refused resend leaves the group refused")
+                .extracting(CommandOutbox.Told::state)
+                .containsExactly(State.REFUSED);
+        outbox.hold("g2", loud());
+        assertThat(outbox.tries("g2")).as("a later refusal recorded").hasSize(1);
+        assertThat(Files.size(file()))
+                .as("the reserve whole")
+                .isLessThanOrEqualTo(CommandOutbox.MOST - CommandOutbox.RESERVE);
+    }
 }

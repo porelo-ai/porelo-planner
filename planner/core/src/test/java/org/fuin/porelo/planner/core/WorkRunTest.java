@@ -8271,6 +8271,131 @@ class WorkRunTest {
     }
 
     @Test
+    void aStopAfterAnEndRefusedAfterWritingIsAnsweredAsTheEndsResend() {
+        // Harm: the stop of a task whose end the store may have written part of is refused as a
+        // conflict, so the window is told the stop contradicts the task instead of the end's
+        // kept refusal.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered build = f.order().tasks().getFirst();
+        f.start(build);
+        final WorkRun.Report end =
+                new WorkRun.Report(
+                        build.offer(), WorkRun.Event.ENDED, "box", "workstation", ended("Built"));
+        f.store.failure = new StoreException.PartlySaved("alpha", List.of("beta"), "failed");
+        assertThatThrownBy(() -> f.run.report("task", end))
+                .as("the end's save is refused after writing")
+                .isInstanceOf(StoreException.PartlySaved.class);
+        f.store.failure = null;
+        final Throwable resend = catchThrowable(() -> f.run.report("task", end));
+        final var snapshot = f.record.value;
+        final int saves = f.store.saves;
+
+        final Throwable stopped =
+                catchThrowable(
+                        () ->
+                                f.run.report(
+                                        "task",
+                                        new WorkRun.Report(
+                                                build.offer(),
+                                                WorkRun.Event.STOPPED,
+                                                "box",
+                                                "workstation",
+                                                null)));
+
+        assertThat(resend)
+                .as("the end's resend replays its refusal")
+                .isInstanceOf(StoreException.PartlySaved.class);
+        assertThat(stopped)
+                .as("the stop answers as the end's resend")
+                .isInstanceOf(StoreException.PartlySaved.class)
+                .hasMessage(resend.getMessage());
+        assertThat(f.record.value).as("the record is unchanged").isEqualTo(snapshot);
+        assertThat(f.store.saves).as("nothing saved").isEqualTo(saves);
+    }
+
+    @Test
+    void aStopAfterAnEndRefusedBeforeWritingOnAHaltedRunIsAnsweredAsTheEndsResend() {
+        // Harm: the stop of a halted run's task is refused as a conflict, so the window is not
+        // told the end's kept refusal and offers no token for it.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered build = f.order().tasks().getFirst();
+        f.start(build);
+        final WorkRun.Report end =
+                new WorkRun.Report(
+                        build.offer(), WorkRun.Event.ENDED, "box", "workstation", ended("Built"));
+        f.store.failure = new StoreException.NoForgeAccess("https://github.com", "Projects");
+        assertThatThrownBy(() -> f.run.report("task", end))
+                .isInstanceOf(StoreException.NoForgeAccess.class);
+        final WorkRun.Run kept = f.run.work("ST1");
+        f.record.value =
+                withRun(
+                        f.record.value,
+                        new WorkRun.Run(
+                                kept.id(),
+                                kept.story(),
+                                kept.to(),
+                                kept.mode(),
+                                kept.comment(),
+                                kept.coordinator(),
+                                kept.readingRounds(),
+                                kept.issueReadingRounds(),
+                                kept.repositories(),
+                                kept.since(),
+                                kept.offers(),
+                                kept.issues(),
+                                false,
+                                true,
+                                null));
+        f.store.failure = null;
+        final var snapshot = f.record.value;
+        final int saves = f.store.saves;
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.report(
+                                        "task",
+                                        new WorkRun.Report(
+                                                build.offer(),
+                                                WorkRun.Event.STOPPED,
+                                                "box",
+                                                "workstation",
+                                                null)))
+                .as("the stop sent to the halted run answers as the end's resend")
+                .isInstanceOfSatisfying(
+                        StoreException.NoForgeAccess.class,
+                        again ->
+                                assertThat(again.right())
+                                        .as("the right named")
+                                        .isEqualTo("Projects"));
+        assertThat(f.record.value).as("the record is unchanged").isEqualTo(snapshot);
+        assertThat(f.store.saves).as("nothing saved").isEqualTo(saves);
+    }
+
+    @Test
+    void aStopOfAnOfferNotStartedYetIsAConflict() {
+        // Harm: a stop of a task that never started is answered as an end's resend, so the window
+        // is told the board took a stop of work that was never at work.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered build = f.order().tasks().getFirst();
+        final var snapshot = f.record.value;
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.report(
+                                        "task",
+                                        new WorkRun.Report(
+                                                build.offer(),
+                                                WorkRun.Event.STOPPED,
+                                                "box",
+                                                "workstation",
+                                                null)))
+                .as("a stop of an offer not started")
+                .isInstanceOf(WorkRefusal.class)
+                .satisfies(r -> assertThat(conflictOf(r)).isEqualTo("TaskEventConflict"));
+        assertThat(f.record.value).as("nothing recorded").isEqualTo(snapshot);
+    }
+
+    @Test
     void aStopOfARunStartedByHandEndsThatRun() {
         // Harm: the person's own run in the ended task is stopped, but its stop is answered as the
         // author's end resent, so the issue reads as at work for good.
