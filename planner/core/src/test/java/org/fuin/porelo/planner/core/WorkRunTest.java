@@ -127,7 +127,8 @@ class WorkRunTest {
 
     @Test
     void aStartWithThePersonsChoicesLeavesBehindTheIssueWhoseWaitReopened() {
-        // Harm: the choices the person sent, which name the waiting issue, refuse the Start.
+        // Harm: the choices the person sent, which name the waiting issue, refuse the Start, or the
+        // reading limit the person chose for it is lost once it is offered.
         final Fixture f = twoFree();
         final Board board = f.store.board();
         final WorkProposal seen = WorkProposal.propose(board, "ST1", "Building");
@@ -153,6 +154,15 @@ class WorkRunTest {
                 .flatExtracting(o -> o.task().issues())
                 .containsExactly("AA1");
         assertThat(f.run.work("ST1").heldBack()).as("AA2 held back").containsExactly("AA2");
+        assertThat(f.run.work("ST1").issueReadingRounds())
+                .as("the person's limit for AA2 kept")
+                .contains(new WorkProposal.IssueRounds("AA2", 3));
+
+        f.store.waitsNow = Map.of("AA2", List.of(waitOn(true)));
+        assertThat(f.run.freed()).as("AA2 offered once its wait is done").containsExactly("ST1");
+        assertThat(f.run.work("ST1").issues().get("AA2").rounds().roundsMost())
+                .as("AA2 read at most as often as the person chose")
+                .isEqualTo(3);
     }
 
     @Test
@@ -162,11 +172,144 @@ class WorkRunTest {
         f.store.waitsNow = Map.of("AA1", List.of(waitOn(false)), "AA2", List.of(waitOn(false)));
 
         assertThatThrownBy(f::order)
-                .as("the start")
+                .as("refused with the words of every issue that waits, in one sentence")
                 .isInstanceOf(WorkRefusal.class)
-                .hasMessageContaining("AA1 waits on other-org/elsewhere#7")
-                .hasMessageContaining("AA2 waits on other-org/elsewhere#7");
+                .hasMessageContaining(
+                        "AA1 waits on other-org/elsewhere#7; AA2 waits on other-org/elsewhere#7."
+                                + " Work on it starts once that is done.");
         assertThat(f.run.work("ST1")).as("no run recorded").isNull();
+    }
+
+    @Test
+    void aStartLeavingOutAWaitingIssueThatWouldBringInAnIssueFurtherOnIsRefused() {
+        // Harm: leaving the waiting issue out starts an issue that stands further on, which the
+        // person was never offered.
+        final Fixture f = twoFree();
+        final WorkRule building = NextStepTest.rule("Building");
+        final Board two = f.store.current;
+        final Workflow flow = two.workflow();
+        final List<String> states = new java.util.ArrayList<>(flow.states());
+        states.add(states.indexOf("Backlog") + 1, "Ready");
+        f.store.current =
+                moved(
+                        NextStepTest.withRule(
+                                new Board(
+                                        two.revision(),
+                                        new Workflow(
+                                                states,
+                                                flow.phases(),
+                                                flow.closed(),
+                                                flow.measured()),
+                                        two.stories(),
+                                        two.issues(),
+                                        two.work(),
+                                        two.repositories()),
+                                "Building",
+                                new WorkRule(
+                                        List.of("Backlog", "Ready"),
+                                        building.done(),
+                                        building.then(),
+                                        building.blocked(),
+                                        building.per(),
+                                        building.modes(),
+                                        building.order(),
+                                        building.models(),
+                                        Roles.forRule(building.blocked(), null))),
+                        "AA1",
+                        "Ready");
+        assertThat(WorkProposal.propose(f.store.board(), "ST1", "Building").repositories())
+                .as("AA2 alone offered, AA1 standing further on")
+                .flatExtracting(WorkProposal.Repository::issues)
+                .containsExactly("AA2");
+        f.store.waitsNow = Map.of("AA2", List.of(waitOn(false)));
+
+        assertThatThrownBy(f::order)
+                .as("refused with the waiting words")
+                .isInstanceOf(WorkRefusal.class)
+                .hasMessageContaining("AA2 waits on other-org/elsewhere#7");
+        assertThat(f.run.work("ST1")).as("no run recorded, AA1 not started").isNull();
+    }
+
+    @Test
+    void aStartLeavingOutAWaitingIssueThatRaisedTheRiskIsRefusedRatherThanChangingTheAgent() {
+        // Harm: the agent the person chose for the risk the waiting issue raised is refused with
+        // words about the agent, or silently swapped for one of the lighter risk.
+        final Fixture f = twoFree();
+        final WorkRule building = NextStepTest.rule("Building");
+        f.store.current =
+                changed(
+                        NextStepTest.withRule(
+                                f.store.current,
+                                "Building",
+                                new WorkRule(
+                                        building.from(),
+                                        building.done(),
+                                        building.then(),
+                                        building.blocked(),
+                                        building.per(),
+                                        building.modes(),
+                                        building.order(),
+                                        building.models(),
+                                        Map.of(
+                                                Risk.HARM,
+                                                new WorkRule.ForRisk(
+                                                        Map.of("claude", "careful"), "max")),
+                                        null,
+                                        Roles.forRule(building.blocked(), null))),
+                        "AA2",
+                        i -> i.withWorkerAndRisk(i.worker(), Risk.HARM));
+        final Board board = f.store.board();
+        final WorkProposal seen = WorkProposal.propose(board, "ST1", "Building");
+        assertThat(seen.repositories())
+                .as("the main agent offered for AA2's risk alone")
+                .extracting(r -> r.main().agent())
+                .containsExactly("claude");
+        f.store.waitsNow = Map.of("AA2", List.of(waitOn(false)));
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.order(
+                                        "ST1",
+                                        "Building",
+                                        new WorkOrder.Decision(
+                                                "AGENT",
+                                                Basis.of(board),
+                                                seen.repositories(),
+                                                "",
+                                                1,
+                                                null),
+                                        WorkRun.Start.NONE))
+                .as("refused with the waiting words")
+                .isInstanceOf(WorkRefusal.class)
+                .hasMessageContaining("AA2 waits on other-org/elsewhere#7")
+                .hasMessageNotContaining("Choose");
+        assertThat(f.run.work("ST1")).as("no run recorded").isNull();
+    }
+
+    @Test
+    void aFailedTrackerReadStillTakesBackAFreedOfferNoLongerFree() {
+        // Harm: a tracker that cannot be asked keeps an offer whose issue a person took over, so
+        // its old id still starts the issue.
+        final Fixture f = heldBack();
+        f.store.current = withIssue(f.store.current, blocked("AA3", "AA1"));
+        f.order();
+        f.store.current = moved(f.store.current, "AA1", "Review");
+        f.store.waitsNow = Map.of("AA3", List.of(waitOn(false)));
+        assertThat(f.run.freed()).as("AA2 offered").containsExactly("ST1");
+        assertThat(f.run.work("ST1").heldBack()).as("AA3 waits").containsExactly("AA3");
+        f.store.current =
+                changed(f.store.current, "AA2", i -> i.withWorkerAndRisk(Worker.MANUAL, i.risk()));
+        f.store.waitsFailure = new StoreException.Unreachable("tracker", "timed out");
+
+        assertThat(f.run.freed()).as("the offer taken back").containsExactly("ST1");
+        final WorkRun.Run run = f.run.work("ST1");
+        assertThat(WorkRun.placeStarts(run, f.store.board())).as("nothing served").isEmpty();
+        assertThat(run.heldBack()).as("both held").containsExactlyInAnyOrder("AA2", "AA3");
+        assertThat(f.told)
+                .as("the failed read told once")
+                .filteredOn(line -> line.contains("ST1"))
+                .singleElement()
+                .satisfies(line -> assertThat(line).contains("timed out"));
     }
 
     @Test
@@ -13070,9 +13213,16 @@ class WorkRunTest {
         /** What the tracker answers now of the issues' waits, or null for the board's. */
         java.util.@Nullable Map<String, List<org.fuin.porelo.planner.store.Wait>> waitsNow;
 
+        /** What asking the tracker of the issues' waits throws, or null for an answer. */
+        @Nullable StoreException waitsFailure;
+
         @Override
         public java.util.Map<String, List<org.fuin.porelo.planner.store.Wait>> waitsNow(
                 final java.util.Collection<String> issues) {
+            final var failed = waitsFailure;
+            if (failed != null) {
+                throw failed;
+            }
             final var now = waitsNow;
             return now != null ? now : PlanningStore.super.waitsNow(issues);
         }

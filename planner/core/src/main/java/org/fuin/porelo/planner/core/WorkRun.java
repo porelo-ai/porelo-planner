@@ -979,7 +979,8 @@ public final class WorkRun implements RefusedEventResave {
                             decision.readingRounds() == null
                                     ? 2
                                     : decision.readingRounds().intValue();
-                    final List<WorkOrder.Limit> limits = accepted.decision().issueReadingRounds();
+                    // The person's limits, those of the issues held back by a wait among them.
+                    final List<WorkOrder.Limit> limits = decision.issueReadingRounds();
                     final List<WorkProposal.IssueRounds> overrides =
                             limits == null
                                     ? List.of()
@@ -2720,13 +2721,16 @@ public final class WorkRun implements RefusedEventResave {
      * tracker answers them when it would be offered. It leaves the issues held back once offered,
      * so it is offered once; an offer not started whose issue is no longer free is taken back and
      * its issue held back again, to be offered anew once it is free. An issue whose work cannot be
-     * built is told and stays held back; a run that fails is told and left as it stood.
+     * built is told and stays held back; a run that fails is told and left as it stood. The tracker
+     * is asked outside the record's lock; a run whose tracker read fails is told, offers nothing
+     * new and still takes back what is no longer free.
      *
      * @return the stories whose runs offered work, none when nothing was offered
      */
     public Set<String> freed() {
+        final Snapshot latest = record.latest();
         final List<String> stories =
-                record.latest().runs().values().stream()
+                latest.runs().values().stream()
                         .filter(
                                 r ->
                                         (!r.heldBack().isEmpty() || !freedWaiting(r).isEmpty())
@@ -2737,23 +2741,62 @@ public final class WorkRun implements RefusedEventResave {
                         .toList();
         final Set<String> offered = new LinkedHashSet<>();
         for (final String story : stories) {
+            Asked asked;
             try {
-                if (record.locked(session -> freed(session, story))) {
-                    offered.add(story);
-                }
+                asked = asked(latest, story);
             } catch (final RuntimeException failed) {
                 told.accept(
                         "The issues held back in story "
                                 + story
                                 + " could not be offered: "
                                 + NextStep.said(failed));
+                asked = null;
+            }
+            final Asked answer = asked == null ? new Asked(Set.of(), Map.of()) : asked;
+            try {
+                if (record.locked(session -> freed(session, story, answer))) {
+                    offered.add(story);
+                }
+            } catch (final RuntimeException failed) {
+                if (asked != null) {
+                    told.accept(
+                            "The issues held back in story "
+                                    + story
+                                    + " could not be offered: "
+                                    + NextStep.said(failed));
+                }
             }
         }
         return Set.copyOf(offered);
     }
 
-    /** Offers the freed issues of one story's run, under the record's lock. */
-    private boolean freed(final Session session, final String story) {
+    /** What the tracker answered of the waits of the issues asked about. */
+    private record Asked(Set<String> issues, Map<String, List<Wait>> waits) {}
+
+    /** Asks the tracker the waits of the issues a story's run would offer on the board now. */
+    private Asked asked(final Snapshot snapshot, final String story) {
+        final Run run = snapshot.runs().get(story);
+        if (run == null) {
+            return new Asked(Set.of(), Map.of());
+        }
+        final Board board = store.board();
+        final List<String> free = free(snapshot, board, run);
+        return new Asked(Set.copyOf(free), free.isEmpty() ? Map.of() : store.waitsNow(free));
+    }
+
+    /** The issues a run holds back that are free to be offered on the board, none offered yet. */
+    private static List<String> free(final Snapshot snapshot, final Board board, final Run run) {
+        final WorkRule rule = building(board, run.to());
+        return run.heldBack().stream()
+                .filter(id -> rule != null && freeable(board, run, id) && !offered(snapshot, id))
+                .toList();
+    }
+
+    /**
+     * Offers the freed issues of one story's run, under the record's lock, judging each by the
+     * tracker's answer given; an issue the tracker was not asked about waits for the next round.
+     */
+    private boolean freed(final Session session, final String story, final Asked asked) {
         final Snapshot snapshot = read(session);
         final Run run = snapshot.runs().get(story);
         if (run == null
@@ -2780,18 +2823,10 @@ public final class WorkRun implements RefusedEventResave {
         }
         final WorkRule rule = building(board, run.to());
         final List<String> free =
-                run.heldBack().stream()
-                        .filter(
-                                id ->
-                                        rule != null
-                                                && freeable(board, run, id)
-                                                && !offered(snapshot, id))
-                        .toList();
+                free(snapshot, board, run).stream().filter(asked.issues()::contains).toList();
         // A wait the board holds as done may have opened again; only the tracker tells.
         final Set<String> waiting = new HashSet<>();
-        if (!free.isEmpty()) {
-            waitsNow(board, free).forEach(issue -> waiting.add(issue.id()));
-        }
+        judged(board, free, asked.waits()).forEach(issue -> waiting.add(issue.id()));
         for (final String id : free) {
             if (rule == null || waiting.contains(id)) {
                 continue;
@@ -7003,13 +7038,12 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * What a Start accepts: its order and proposal, the person's choices as they stand for that
-     * order, the issues the run holds back, and what each issue held back by a wait waits on.
+     * What a Start accepts: its order and proposal, the issues the run holds back, and what each
+     * issue held back by a wait waits on.
      */
     private record Accepted(
             WorkOrder order,
             WorkProposal proposal,
-            WorkOrder.Decision decision,
             List<String> heldBack,
             @Nullable String waiting) {}
 
@@ -7019,8 +7053,9 @@ public final class WorkRun implements RefusedEventResave {
      * again since it was read. A Start of the story's own issues leaves behind each issue whose
      * wait holds, holds it back with the issues a blocker holds back, and starts the others; it is
      * refused, naming what they wait on, when every offered issue waits, when the person named the
-     * issues, or when the work left is not the offered work without them. Other work takes a
-     * waiting issue like any other, so it asks the tracker nothing.
+     * issues, when the work left is not the offered work without them, or when the person's choices
+     * do not fit the work left, never changed unasked. Other work takes a waiting issue like any
+     * other, so it asks the tracker nothing.
      */
     private Accepted accepted(
             final Board board,
@@ -7035,7 +7070,7 @@ public final class WorkRun implements RefusedEventResave {
         final List<Issue> waiting =
                 WorkProposal.blockersHold(board, to) ? waitsNow(board, offered) : List.of();
         if (waiting.isEmpty()) {
-            return new Accepted(order, proposal, decision, heldBack(board, to, proposal), null);
+            return new Accepted(order, proposal, heldBack(board, to, proposal), null);
         }
         final String words = WorkProposal.waiting(board, waiting);
         final WorkRefusal refused =
@@ -7047,8 +7082,6 @@ public final class WorkRun implements RefusedEventResave {
             throw refused;
         }
         final Board now = withWaits(board, waiting);
-        final WorkOrder.Decision kept = without(decision, held);
-        final WorkOrder narrowed = WorkOrder.accept(now, story, to, kept, again);
         final WorkProposal rest = WorkProposal.propose(now, story, to, again, null);
         final List<String> heldBack = heldBack(now, to, rest);
         // The person saw the offered work; work that stood behind the waiting issues is not it.
@@ -7056,7 +7089,15 @@ public final class WorkRun implements RefusedEventResave {
                 || !heldBack.containsAll(held)) {
             throw refused;
         }
-        return new Accepted(narrowed, rest, kept, heldBack, words);
+        final WorkOrder narrowed;
+        try {
+            narrowed = WorkOrder.accept(now, story, to, without(decision, held), again);
+        } catch (final WorkRefusal unfit) {
+            // What the person chose for the offered work, such as an agent offered only for the
+            // risk a waiting issue raised, may not fit the work left; it is refused for the wait.
+            throw refused;
+        }
+        return new Accepted(narrowed, rest, heldBack, words);
     }
 
     /** The issues a proposal offers, in its repositories' order. */
@@ -7071,7 +7112,15 @@ public final class WorkRun implements RefusedEventResave {
      * the tracker names no waits for is judged by what the board holds.
      */
     private List<Issue> waitsNow(final Board board, final List<String> issues) {
-        final Map<String, List<Wait>> now = store.waitsNow(issues);
+        return judged(board, issues, store.waitsNow(issues));
+    }
+
+    /**
+     * The issues named whose waits hold as the tracker answered, each with those waits; an issue
+     * the answer names no waits for is judged by what the board holds.
+     */
+    private static List<Issue> judged(
+            final Board board, final List<String> issues, final Map<String, List<Wait>> now) {
         final List<Issue> waiting = new ArrayList<>();
         for (final String id : issues) {
             final Issue issue = board.issue(id).orElseThrow();
@@ -7103,12 +7152,14 @@ public final class WorkRun implements RefusedEventResave {
 
     /**
      * The person's choices without the issues held back: each repository's issues and helpers
-     * without them, a repository left with none dropped, and no reading limit for them.
+     * without them, a repository left with none dropped, no reading limit for them, and the issues
+     * named without them.
      */
     private static WorkOrder.Decision without(
             final WorkOrder.Decision decision, final Set<String> held) {
         final List<WorkProposal.Repository> chosen = decision.repositories();
         final List<WorkOrder.Limit> limits = decision.issueReadingRounds();
+        final List<String> named = decision.issues();
         return new WorkOrder.Decision(
                 decision.mode(),
                 decision.seen(),
@@ -7136,7 +7187,7 @@ public final class WorkRun implements RefusedEventResave {
                 limits == null
                         ? null
                         : limits.stream().filter(l -> !held.contains(l.issue())).toList(),
-                decision.issues());
+                named == null ? null : named.stream().filter(id -> !held.contains(id)).toList());
     }
 
     /**
