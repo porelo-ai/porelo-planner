@@ -483,7 +483,8 @@ final class SerializationCheck {
 
     /**
      * An outbox as the planner writes it: a command held for every refusal kind it keeps, each with
-     * the try that ended there, one in every other state, and a group kept from another source.
+     * the try that ended there, one in every other state, a group kept from another source, and a
+     * task's done command with its record due.
      *
      * @return the outbox
      */
@@ -547,7 +548,11 @@ final class SerializationCheck {
                                                 entries.size(),
                                                 changes,
                                                 CommandOutbox.State.HELD,
-                                                new CommandOutbox.Why("Changed", "AA1", ""))))));
+                                                new CommandOutbox.Why("Changed", "AA1", ""))))),
+                // The done command last, a task's: its record due with what a create made.
+                List.of(
+                        new CommandOutbox.RecordDue(
+                                entries.getLast().id(), "AA2", List.of("AA3"))));
     }
 
     private static CommandOutbox.Entry entry(

@@ -1,0 +1,2 @@
+title: A task's comment naming it on what its save changed is written after a restart when the planner stopped between the save and the comment, and never twice.
+type: fixed

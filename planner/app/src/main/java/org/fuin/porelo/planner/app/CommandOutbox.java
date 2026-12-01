@@ -21,6 +21,7 @@ import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.CommandShown;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.ForgeAnswer;
@@ -71,9 +72,10 @@ final class CommandOutbox implements AutoCloseable {
 
     /**
      * The form of the file this planner writes; a file of form 1 reads with no tries, one of form 2
-     * with no forge's answer on its tries, one of form 3 or earlier with no caller on its commands.
+     * with no forge's answer on its tries, one of form 3 or earlier with no caller on its commands,
+     * one of form 4 or earlier with no record due.
      */
-    static final int FORMAT = 4;
+    static final int FORMAT = 5;
 
     /** The most bytes the file holds. */
     static final int MOST = WorkRecord.MOST_RECORD;
@@ -458,13 +460,46 @@ final class CommandOutbox implements AutoCloseable {
      * @param source where its commands are written
      * @param entries the commands, whole groups in order
      * @param earlier commands kept from other sources
+     * @param recordsDue the commands of this source whose record on the tracker is still due
      */
     record Document(
             int format,
             String project,
             Source source,
             List<Entry> entries,
-            List<Earlier> earlier) {}
+            List<Earlier> earlier,
+            List<RecordDue> recordsDue) {}
+
+    /**
+     * The mark of a command of a task's group that stands written and whose record on the tracker,
+     * naming the task, is not written yet: set in the same write that marks it done, and removed
+     * once its record was written, so a stop between the two leaves the record for the next start
+     * and one written is never written again by the mark. Its group stays in the file while it is
+     * kept.
+     *
+     * @param id the command's id
+     * @param made the item a create made, empty for none
+     * @param issues the issues made with that item
+     */
+    record RecordDue(String id, String made, List<String> issues) {
+
+        /** Copies the issues. */
+        RecordDue {
+            issues = List.copyOf(issues);
+        }
+
+        /** The mark of a command written with what a create made, if anything. */
+        static RecordDue of(final String id, final CommandOutcome.@Nullable Created created) {
+            return created == null
+                    ? new RecordDue(id, "", List.of())
+                    : new RecordDue(id, created.item(), created.issues());
+        }
+
+        /** What a create made, or null for none. */
+        CommandOutcome.@Nullable Created created() {
+            return made.isEmpty() ? null : new CommandOutcome.Created(made, issues);
+        }
+    }
 
     /**
      * A command as the outbox tells it.
@@ -542,20 +577,25 @@ final class CommandOutbox implements AutoCloseable {
     private List<Entry> entries = List.of();
 
     private List<Earlier> earlier = List.of();
+
+    /** The marks of this source's commands whose record is still due, in the file's order. */
+    private List<RecordDue> recordsDue = List.of();
+
     private final Map<String, Command> live = new HashMap<>();
     private boolean opened;
     private boolean closed;
 
-    /** The commands of tasks' groups found standing at the open, not named yet. */
+    /** The commands of tasks' groups whose record was due at the open, not handed on yet. */
     private List<Unnamed> unnamed = List.of();
 
     /**
-     * A command of a task's group found standing at the open, which no run named.
+     * A command of a task's group whose record was due at the open, which no run wrote.
      *
      * @param caller the task's name
      * @param command the command
+     * @param created what it made, for a create whose making was kept; null otherwise
      */
-    record Unnamed(String caller, Command command) {}
+    record Unnamed(String caller, Command command, CommandOutcome.@Nullable Created created) {}
 
     /**
      * The repository and branch this outbox's own groups are written to.
@@ -660,19 +700,32 @@ final class CommandOutbox implements AutoCloseable {
         final Document read = bytes == null ? null : document(bytes);
         List<Entry> now = read == null ? List.of() : read.entries();
         List<Earlier> kept = read == null ? List.of() : read.earlier();
+        List<RecordDue> due = read == null ? List.of() : read.recordsDue();
         if (read != null && !read.source().equals(source)) {
             kept = keptAside(kept, read.source(), now, clock);
             now = List.of();
+            // Its items are another source's, which this one never writes to.
+            due = List.of();
         }
         final Map<String, State> settled = new LinkedHashMap<>();
         now = settledAtOpen(now, board, settled, clock);
+        // Each record due from before the stop, then each of a task's command found standing now.
+        final Map<String, RecordDue> marks = new LinkedHashMap<>();
+        due.forEach(mark -> marks.put(mark.id(), mark));
         final List<Unnamed> found = new ArrayList<>();
         for (final Entry entry : now) {
             if (!entry.caller().isEmpty() && settled.get(entry.id()) == State.DONE) {
-                found.add(new Unnamed(entry.caller(), command(entry)));
+                marks.putIfAbsent(entry.id(), RecordDue.of(entry.id(), null));
+            }
+            final RecordDue mark = marks.get(entry.id());
+            if (mark != null) {
+                found.add(new Unnamed(entry.caller(), command(entry), mark.created()));
             }
         }
-        final Document next = new Document(FORMAT, project, source, pruned(now), prunedKept(kept));
+        final List<RecordDue> nextDue = List.copyOf(marks.values());
+        final Document next =
+                new Document(
+                        FORMAT, project, source, pruned(now, nextDue), prunedKept(kept), nextDue);
         if (read == null
                 ? !next.entries().isEmpty() || !next.earlier().isEmpty()
                 : !next.equals(read)) {
@@ -680,6 +733,7 @@ final class CommandOutbox implements AutoCloseable {
         }
         entries = next.entries();
         earlier = next.earlier();
+        recordsDue = next.recordsDue();
         unnamed = List.copyOf(found);
         opened = true;
         return settled;
@@ -711,7 +765,7 @@ final class CommandOutbox implements AutoCloseable {
             }
             next.add(entry(group.id(), command, group.story(), group.caller()));
         }
-        final Document document = new Document(FORMAT, project, source, next, earlier);
+        final Document document = new Document(FORMAT, project, source, next, earlier, recordsDue);
         if (worst(document) > MOST - RESERVE) {
             throw unavailable("The outbox has no room for this save.");
         }
@@ -783,19 +837,54 @@ final class CommandOutbox implements AutoCloseable {
      * @throws IllegalStateException for a command not begun; then none is marked
      */
     synchronized void done(final List<String> ids) {
+        done(ids, Map.of());
+    }
+
+    /**
+     * Marks several begun commands written in one write of the file, each of a task's group with
+     * its record due, kept with what a create of them made, until {@link #recorded} is told.
+     *
+     * @param ids the commands' ids
+     * @param created what each create of them made, by the command's id
+     * @throws IllegalStateException for a command not begun; then none is marked
+     */
+    synchronized void done(
+            final List<String> ids, final Map<String, CommandOutcome.Created> created) {
         running();
         final Map<Integer, Entry> written = new LinkedHashMap<>();
+        final List<RecordDue> due = new ArrayList<>(recordsDue);
         for (final String id : ids) {
             final int at = inFlight(id);
-            written.put(at, entries.get(at).to(State.DONE, Why.NONE));
+            final Entry entry = entries.get(at);
+            written.put(at, entry.to(State.DONE, Why.NONE));
+            if (!entry.caller().isEmpty()) {
+                due.add(RecordDue.of(id, created.get(id)));
+            }
         }
-        replaceEach(written, true);
+        replaceEach(written, true, due);
+    }
+
+    /**
+     * Removes the marks of commands whose record was written, in one write of the file; a group
+     * written whole then leaves it. A command with no mark is passed over.
+     *
+     * @param ids the commands' ids
+     */
+    synchronized void recorded(final List<String> ids) {
+        running();
+        final Set<String> named = new HashSet<>(ids);
+        final List<RecordDue> due =
+                recordsDue.stream().filter(mark -> !named.contains(mark.id())).toList();
+        if (due.size() == recordsDue.size()) {
+            return;
+        }
+        replaceEach(Map.of(), true, due);
     }
 
     /**
      * Ends a command the store's call failed for. Refused before writing, it is refused; one that
-     * may have written is done when the board shows every part of it, and held otherwise. The
-     * commands after it in its group are held.
+     * may have written is done when the board shows every part of it, a task's with its record due,
+     * and held otherwise. The commands after it in its group are held.
      *
      * @param id the command's id
      * @param cause what the call threw
@@ -815,7 +904,11 @@ final class CommandOutbox implements AutoCloseable {
         // A command begun before this run may stand in part, whatever refuses it now.
         final boolean may = mayHaveWritten || entry.resumed();
         if (may && board != null && shows(command(entry), board)) {
-            replace(at, List.of(entry.to(State.DONE, Why.NONE)), true);
+            final List<RecordDue> due = new ArrayList<>(recordsDue);
+            if (!entry.caller().isEmpty()) {
+                due.add(RecordDue.of(id, null));
+            }
+            replaceEach(Map.of(at, entry.to(State.DONE, Why.NONE)), true, due);
             return State.DONE;
         }
         return ended(at, may ? State.HELD : State.REFUSED, why, Answer.of(cause));
@@ -901,8 +994,10 @@ final class CommandOutbox implements AutoCloseable {
     }
 
     /**
-     * Takes the commands of tasks' groups that were in flight at a stop and found standing at the
-     * open: their writes stand, but no run named them, so the runner names them when it resumes.
+     * Takes the commands of tasks' groups whose record was due at the open: those marked done whose
+     * record a stop cut off, and those in flight at a stop and found standing then. Their writes
+     * stand, but no run named them, so the runner names them when it resumes and marks each with
+     * {@link #recorded}; one not marked is handed on again at the next open.
      *
      * @return each such command with its caller, in the file's order; then none until the next open
      */
@@ -1167,13 +1262,18 @@ final class CommandOutbox implements AutoCloseable {
     private void removed(final String group, final List<Earlier> kept) {
         final List<Entry> left = entries.stream().filter(e -> !e.group().equals(group)).toList();
         final List<Entry> gone = entries.stream().filter(e -> e.group().equals(group)).toList();
+        final Set<String> ids = new HashSet<>();
+        gone.forEach(e -> ids.add(e.id()));
+        final List<RecordDue> due =
+                recordsDue.stream().filter(mark -> !ids.contains(mark.id())).toList();
         write(
-                new Document(FORMAT, project, source, left, kept),
+                new Document(FORMAT, project, source, left, kept, due),
                 MOST,
                 () -> {
                     gone.forEach(e -> live.remove(e.id()));
                     entries = left;
                     earlier = kept;
+                    recordsDue = due;
                 });
     }
 
@@ -1213,7 +1313,13 @@ final class CommandOutbox implements AutoCloseable {
      * @return the groups, each with all of its commands
      */
     synchronized List<Group> pending() {
-        final List<Group> groups = new ArrayList<>(groups(source, entries, false));
+        final List<Group> groups = new ArrayList<>();
+        for (final Group group : groups(source, entries, false)) {
+            // One written whole stays in the file only for its records due: it is not pending.
+            if (group.commands().stream().anyMatch(told -> told.state() != State.DONE)) {
+                groups.add(group);
+            }
+        }
         earlier.forEach(each -> groups.addAll(groups(each.source(), each.entries(), true)));
         return List.copyOf(groups);
     }
@@ -1268,11 +1374,17 @@ final class CommandOutbox implements AutoCloseable {
     /**
      * Reads a file of an earlier form as this form: a command of form 1, which kept no tries, gets
      * an empty list of them; a try of form 2, which kept no forge's answer, gets none; a command of
-     * form 3 or earlier, which kept no caller, is the window's or a run's.
+     * form 3 or earlier, which kept no caller, is the window's or a run's; a file of form 4 or
+     * earlier, which kept no record due, has none.
      *
      * @return false when the file holds what its form did not keep, or is not of its form
      */
     private static boolean upgraded(final JsonNode tree, final int format) {
+        if (!(tree instanceof ObjectNode document) || document.has("recordsDue")) {
+            return false;
+        }
+        // A form before the marks named each task's save in the run that wrote it.
+        document.putArray("recordsDue");
         final List<JsonNode> lists = new ArrayList<>();
         lists.add(tree.get("entries"));
         final JsonNode kept = tree.get("earlier");
@@ -1294,6 +1406,9 @@ final class CommandOutbox implements AutoCloseable {
                     command.putArray("tries");
                 } else if (format == 2 && !answerless(command.get("tries"))) {
                     return false;
+                }
+                if (format >= 4) {
+                    continue;
                 }
                 if (command.has("caller")) {
                     return false;
@@ -1371,6 +1486,38 @@ final class CommandOutbox implements AutoCloseable {
             }
             order(each.entries(), ids, groups, false, each.source().repository());
         }
+        marked(document.recordsDue(), document.entries());
+    }
+
+    /**
+     * Checks the records due: each of a command of this source's own that stands written and was
+     * made by a task, each once, naming what a create made as item ids, or nothing.
+     */
+    private static void marked(final List<RecordDue> due, final List<Entry> entries) {
+        final Set<String> tasks = new HashSet<>();
+        entries.stream()
+                .filter(e -> e.state() == State.DONE && !e.caller().isEmpty())
+                .forEach(e -> tasks.add(e.id()));
+        final Set<String> seen = new HashSet<>();
+        for (final RecordDue mark : due) {
+            if (!tasks.contains(mark.id()) || !seen.add(mark.id())) {
+                throw new IllegalArgumentException("a record due of no task's written command");
+            }
+            if (mark.made().isEmpty() ? !mark.issues().isEmpty() : !item(mark.made())) {
+                throw new IllegalArgumentException("a record due naming no item");
+            }
+            if (!mark.issues().stream().allMatch(CommandOutbox::item)) {
+                throw new IllegalArgumentException("a record due naming no item");
+            }
+        }
+    }
+
+    /** Whether a text is an item's id as a store answers one: short, with no space or control. */
+    private static boolean item(final String id) {
+        return !id.isEmpty()
+                && id.length() <= MOST_SUBJECT
+                && id.codePoints()
+                        .noneMatch(c -> Character.isWhitespace(c) || Character.isISOControl(c));
     }
 
     private static void sound(final Source source) {
@@ -1564,8 +1711,20 @@ final class CommandOutbox implements AutoCloseable {
 
     /** Drops every group written whole, so the file holds only what is not settled. */
     private static List<Entry> pruned(final List<Entry> list) {
+        return pruned(list, List.of());
+    }
+
+    /**
+     * Drops every group written whole that has no record due, so the file holds only what is not
+     * settled and the commands whose record is still to be written.
+     */
+    private static List<Entry> pruned(final List<Entry> list, final List<RecordDue> due) {
+        final Set<String> marked = new HashSet<>();
+        due.forEach(mark -> marked.add(mark.id()));
         final Set<String> open = new HashSet<>();
-        list.stream().filter(e -> e.state() != State.DONE).forEach(e -> open.add(e.group()));
+        list.stream()
+                .filter(e -> e.state() != State.DONE || marked.contains(e.id()))
+                .forEach(e -> open.add(e.group()));
         return list.stream().filter(e -> open.contains(e.group())).toList();
     }
 
@@ -1607,7 +1766,8 @@ final class CommandOutbox implements AutoCloseable {
                                 document.project(),
                                 document.source(),
                                 held,
-                                document.earlier()))
+                                document.earlier(),
+                                document.recordsDue()))
                 .length;
     }
 
@@ -2101,11 +2261,18 @@ final class CommandOutbox implements AutoCloseable {
 
     /** Replaces the entries at the indexes given, in one write of the file. */
     private void replaceEach(final Map<Integer, Entry> with, final boolean prune) {
+        replaceEach(with, prune, recordsDue);
+    }
+
+    /** Replaces the entries at the indexes given and the records due, in one write of the file. */
+    private void replaceEach(
+            final Map<Integer, Entry> with, final boolean prune, final List<RecordDue> due) {
         final List<Entry> next = new ArrayList<>(entries);
         with.forEach(next::set);
-        final List<Entry> kept = prune ? pruned(next) : List.copyOf(next);
+        final List<Entry> kept = prune ? pruned(next, due) : List.copyOf(next);
+        final List<RecordDue> marks = List.copyOf(due);
         write(
-                new Document(FORMAT, project, source, kept, earlier),
+                new Document(FORMAT, project, source, kept, earlier, marks),
                 MOST,
                 () -> {
                     final Set<String> left = new HashSet<>();
@@ -2114,6 +2281,7 @@ final class CommandOutbox implements AutoCloseable {
                             .filter(entry -> !left.contains(entry.id()))
                             .forEach(entry -> live.remove(entry.id()));
                     entries = kept;
+                    recordsDue = marks;
                 });
     }
 

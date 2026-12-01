@@ -149,12 +149,20 @@ class CommandRunnerTest {
         /** The commands each record of a task named, as "caller:id". */
         final List<String> named = Collections.synchronizedList(new ArrayList<>());
 
+        /** Thrown once by the next record before it writes anything, as a planner that dies. */
+        volatile @Nullable Error recordDies;
+
         @Override
         public void recordCaller(
                 final String caller,
                 final Map<String, String> from,
                 final List<Command> written,
                 final Map<String, org.fuin.porelo.planner.store.CommandOutcome.Created> created) {
+            final Error dies = recordDies;
+            if (dies != null) {
+                recordDies = null;
+                throw dies;
+            }
             written.forEach(command -> named.add(caller + ":" + command.id()));
         }
 
@@ -1358,6 +1366,118 @@ class CommandRunnerTest {
                                 .by("task:walk357:coord"));
 
         assertThat(store.named).containsExactly("task:walk357:coord:c1");
+    }
+
+    /** The outbox as the next start opens it, after the one before was closed. */
+    private CommandOutbox reopened(final Fake store) {
+        final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
+        final CommandOutbox again =
+                new CommandOutbox(
+                        environment,
+                        directory,
+                        "planning",
+                        "porelo-lib",
+                        "main",
+                        PrivateFiles.of(environment),
+                        LimitFactors.DEFAULT);
+        again.open(() -> store.board);
+        return again;
+    }
+
+    /** Opens the outbox again, resumes its runner, and closes it as a stop would. */
+    private void restarted(final Fake store) {
+        final CommandOutbox again = reopened(store);
+        assertThat(new CommandRunner(again, store).resume(again.waiting())).isTrue();
+        again.close();
+    }
+
+    @Test
+    void aTasksWriteDoneButNotYetNamedAtAStopIsNamedOnceAfterTheRestart() {
+        // Harm: a task's move that stands in the tracker reads as the person's own, because the
+        // planner stopped after the write and before its record comment.
+        final Fake store = new Fake();
+        store.recordDies = new StackOverflowError();
+        final CommandOutbox first = outbox();
+
+        assertThatThrownBy(
+                        () ->
+                                new CommandRunner(first, store)
+                                        .submit(
+                                                new CommandGroup(
+                                                                "g1",
+                                                                List.of(
+                                                                        move(
+                                                                                "c1",
+                                                                                "AA1",
+                                                                                "Building")))
+                                                        .by("task:walk357:coord")))
+                .as("the planner dies between the write and its record")
+                .isInstanceOf(StackOverflowError.class);
+        first.close();
+        assertThat(store.named).as("no record before the stop").isEmpty();
+
+        restarted(store);
+        assertThat(store.named)
+                .as("named after the restart")
+                .containsExactly("task:walk357:coord:c1");
+
+        restarted(store);
+        assertThat(store.named)
+                .as("never named twice by a later restart")
+                .containsExactly("task:walk357:coord:c1");
+    }
+
+    @Test
+    void aTasksEarlierCommandDoneButNotYetNamedAtAStopIsNamedOnceAfterTheRestart() {
+        // Harm: the first move of a task's group stands unnamed because the planner stopped
+        // before its record, while the group's later command still waited.
+        final Fake store = new Fake();
+        store.recordDies = new StackOverflowError();
+        final CommandOutbox first = outbox();
+
+        assertThatThrownBy(
+                        () ->
+                                new CommandRunner(first, store)
+                                        .submit(
+                                                new CommandGroup(
+                                                                "g1",
+                                                                List.of(
+                                                                        move(
+                                                                                "c1",
+                                                                                "AA1",
+                                                                                "Building"),
+                                                                        move(
+                                                                                "c2", "AA1",
+                                                                                "Review")))
+                                                        .by("task:walk357:coord")))
+                .isInstanceOf(StackOverflowError.class);
+        first.close();
+        assertThat(store.calls).as("the later command never ran").doesNotContain("write c2");
+
+        restarted(store);
+        assertThat(store.named)
+                .as("the stopped record written, then the later command's")
+                .containsExactly("task:walk357:coord:c1", "task:walk357:coord:c2");
+
+        restarted(store);
+        assertThat(store.named).as("never named twice").hasSize(2);
+    }
+
+    @Test
+    void aTasksWriteNamedBeforeAStopIsNeverNamedAgainAfterTheRestart() {
+        // Harm: a task's change named twice in the tracker, read as two changes.
+        final Fake store = new Fake();
+        final CommandOutbox first = outbox();
+        new CommandRunner(first, store)
+                .submit(
+                        new CommandGroup("g1", List.of(move("c1", "AA1", "Building")))
+                                .by("task:walk357:coord"));
+        first.close();
+
+        restarted(store);
+
+        assertThat(store.named).containsExactly("task:walk357:coord:c1");
+        assertThat(reopened(store).pending()).as("nothing left in the outbox").isEmpty();
     }
 
     @Test

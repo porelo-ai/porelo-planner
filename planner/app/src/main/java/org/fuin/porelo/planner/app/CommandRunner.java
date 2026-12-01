@@ -90,8 +90,9 @@ final class CommandRunner implements CommandQueue {
     /**
      * Runs the groups left waiting at open, one after another, until the runner drains. A group
      * queued since, by a submit or a resend whose thread handed it back, is its submitter's alone
-     * and is never run here. First it names the task on each command of a task's group found
-     * standing at the open, which a stop cut off before its run named it.
+     * and is never run here. First it names the task on each command of a task's group whose record
+     * was due at the open, which a stop cut off before its run named it, and marks each named so no
+     * later start names it again.
      *
      * @param atOpen the groups waiting when the outbox opened, taken before the project was given
      * @return false when the runner began to drain before every group was run
@@ -99,9 +100,15 @@ final class CommandRunner implements CommandQueue {
     boolean resume(final java.util.Collection<String> atOpen) {
         enter();
         try {
-            // Writes found standing at the open were cut off before their run named them.
+            // Writes whose record was due at the open were cut off before their run named them.
             for (final CommandOutbox.Unnamed found : outbox.unnamed()) {
-                recorded(found.caller(), Map.of(), List.of(found.command()), Map.of());
+                final CommandOutcome.Created made = found.created();
+                recorded(
+                        found.caller(),
+                        Map.of(),
+                        List.of(found.command()),
+                        made == null ? Map.of() : Map.of(found.command().id(), made));
+                marked(List.of(found.command()));
             }
             for (final String group : outbox.waiting()) {
                 if (closing()) {
@@ -352,13 +359,30 @@ final class CommandRunner implements CommandQueue {
             from = states.of(board, batch);
         }
 
-        /** Names the commands that stand now. */
+        /** Names the commands that stand now, and marks them named in the outbox. */
         void wrote(final List<Command> written, final Map<String, CommandOutcome.Created> created) {
             if (written.isEmpty()) {
                 return;
             }
             recorded(caller, from, written, created);
+            marked(written);
             states.wrote(written);
+        }
+    }
+
+    /**
+     * Marks commands named in the outbox, once their record was written; one the outbox cannot mark
+     * keeps its record due, and the next start names it again.
+     */
+    private void marked(final List<Command> written) {
+        try {
+            outbox.recorded(ids(written));
+        } catch (final RuntimeException unmarked) {
+            LOG.warn(
+                    "The outbox could not mark command {} named, so the next start may name it"
+                            + " again: {}",
+                    LogText.of(written.getFirst().id()),
+                    cause(unmarked));
         }
     }
 
@@ -579,7 +603,7 @@ final class CommandRunner implements CommandQueue {
             if (!ended.isEmpty()) {
                 busy = 0;
                 try {
-                    outbox.done(ended);
+                    outbox.done(ended, created);
                 } catch (final RuntimeException unkept) {
                     // They stand: the next open finds them begun and settles them as done.
                     if (naming != null) {

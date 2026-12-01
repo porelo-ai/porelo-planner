@@ -418,11 +418,11 @@ class CommandOutboxTest {
                 .isInstanceOf(IllegalStateException.class);
         other.close();
 
-        edit("\"format\":4", "\"format\":5");
+        edit("\"format\":5", "\"format\":6");
         assertThatThrownBy(() -> outbox("feature").open(() -> BEFORE))
                 .as("a newer form")
                 .isInstanceOf(WorkRefusal.class);
-        edit("\"format\":5", "\"format\":4");
+        edit("\"format\":6", "\"format\":5");
         edit("\"project\":\"planning\"", "\"project\":\"another\"");
         assertThatThrownBy(() -> outbox("feature").open(() -> BEFORE))
                 .as("another project's")
@@ -493,10 +493,10 @@ class CommandOutboxTest {
         final List<String> forged =
                 List.of(
                         good.substring(0, good.length() / 2),
-                        good.replace("\"format\":4", "\"format\":4,\"extra\":1"),
-                        good.replace("\"format\":4", "\"format\":4,\"format\":4"),
+                        good.replace("\"format\":5", "\"format\":5,\"extra\":1"),
+                        good.replace("\"format\":5", "\"format\":5,\"format\":5"),
                         good.replace("\"tries\":[]", "\"tries\":null"),
-                        good.replace("\"format\":4", "\"format\":1"),
+                        good.replace("\"format\":5", "\"format\":1"),
                         good.replace("\"text\":\"\"", "\"text\":null"),
                         good.replace("\"AA1\":\"Building\"", "\"AA1\":null"),
                         good.replace("\"kind\":\"write\"", "\"kind\":\"comment\""),
@@ -1234,6 +1234,7 @@ class CommandOutboxTest {
         final tools.jackson.databind.node.ObjectNode former =
                 (tools.jackson.databind.node.ObjectNode) WorkRecord.JSON.readTree(text);
         former.put("format", 1);
+        former.remove("recordsDue");
         former.get("entries")
                 .values()
                 .forEach(
@@ -1253,7 +1254,7 @@ class CommandOutboxTest {
                 .containsExactly(State.REFUSED);
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":4", "\"tries\":[]", "\"caller\":\"\"");
+                .contains("\"format\":5", "\"tries\":[]", "\"caller\":\"\"", "\"recordsDue\":[]");
     }
 
     @Test
@@ -1464,6 +1465,7 @@ class CommandOutboxTest {
         final tools.jackson.databind.node.ObjectNode second =
                 (tools.jackson.databind.node.ObjectNode) WorkRecord.JSON.readTree(good);
         second.put("format", 2);
+        second.remove("recordsDue");
         second.get("entries")
                 .values()
                 .forEach(each -> ((tools.jackson.databind.node.ObjectNode) each).remove("caller"));
@@ -1488,10 +1490,10 @@ class CommandOutboxTest {
         again.close();
 
         final String text = Files.readString(file());
-        assertThat(text).as("written in the new form").contains("\"format\":4");
+        assertThat(text).as("written in the new form").contains("\"format\":5");
         for (final String forged :
                 List.of(
-                        text.replace("\"format\":4", "\"format\":2"),
+                        text.replace("\"format\":5", "\"format\":2"),
                         text.replace(
                                 "\"answer\":{\"status\":0,\"text\":\"\"",
                                 "\"answer\":{\"status\":0,\"text\":\"\\u0007\""),
@@ -1507,6 +1509,81 @@ class CommandOutboxTest {
                                         + "\""),
                         text.replace("\"requestId\":\"\"", "\"requestId\":\"a b\""))) {
             assertThat(forged).as("forged").isNotEqualTo(text);
+            Files.writeString(file(), forged);
+            assertThatThrownBy(() -> outbox().open(() -> BEFORE))
+                    .as(forged)
+                    .isInstanceOf(WorkRefusal.class);
+        }
+    }
+
+    /** A task's group whose one command stands written, its record due with what it made. */
+    private void doneUnrecorded() {
+        final CommandOutbox first = outbox();
+        first.open(() -> BEFORE);
+        first.enqueue(
+                new CommandGroup("g1", List.of(move("c1", "AA1", "Building")))
+                        .by("task:walk357:coord"));
+        first.enqueue(new CommandGroup("g2", List.of(move("c2", "AB2", "Building"))));
+        first.begin("c1");
+        first.done(List.of("c1"), Map.of("c1", new CommandOutcome.Created("AD4", List.of("AE5"))));
+        assertThat(first.pending())
+                .as("a group kept only for its record is no held or waiting save")
+                .extracting(CommandOutbox.Group::id)
+                .containsExactly("g2");
+        first.close();
+    }
+
+    @Test
+    void aTasksCommandWrittenButNotRecordedIsHandedOnAtEveryOpenUntilRecordedThenNever()
+            throws IOException {
+        // Harm: a task's change that stands in the tracker with no record naming the task after
+        // a stop, or one named again at every start.
+        doneUnrecorded();
+
+        final CommandOutbox again = outbox();
+        again.open(() -> BEFORE);
+        final List<CommandOutbox.Unnamed> due = again.unnamed();
+        assertThat(due).extracting(found -> found.command().id()).containsExactly("c1");
+        assertThat(due.getFirst().caller()).isEqualTo("task:walk357:coord");
+        assertThat(due.getFirst().created())
+                .as("what the create made, for its record")
+                .isEqualTo(new CommandOutcome.Created("AD4", List.of("AE5")));
+        again.close();
+
+        final CommandOutbox unnamed = outbox();
+        unnamed.open(() -> BEFORE);
+        assertThat(unnamed.unnamed())
+                .as("still due after a start that did not name it")
+                .extracting(found -> found.command().id())
+                .containsExactly("c1");
+        unnamed.recorded(List.of("c1"));
+        unnamed.close();
+
+        final CommandOutbox named = outbox();
+        named.open(() -> BEFORE);
+        assertThat(named.unnamed()).as("never handed on once named").isEmpty();
+        assertThat(named.pending()).extracting(CommandOutbox.Group::id).containsExactly("g2");
+        named.close();
+        assertThat(Files.readString(file()))
+                .as("the written group left the file")
+                .doesNotContain("\"c1\"");
+    }
+
+    @Test
+    void aRecordDueOfNoTasksWrittenCommandIsRefused() throws IOException {
+        // Harm: a forged file that has the tracker name a task on a change it never made.
+        doneUnrecorded();
+        final String good = Files.readString(file());
+        final String mark = "{\"id\":\"c1\",\"made\":\"AD4\",\"issues\":[\"AE5\"]}";
+        assertThat(good).as("the mark kept").contains(mark);
+
+        for (final String forged :
+                List.of(
+                        good.replace(mark, "{\"id\":\"c2\",\"made\":\"AD4\",\"issues\":[]}"),
+                        good.replace(mark, mark + "," + mark),
+                        good.replace(mark, "{\"id\":\"c1\",\"made\":\"\",\"issues\":[\"AE5\"]}"),
+                        good.replace(mark, "{\"id\":\"c1\",\"made\":\"A D4\",\"issues\":[]}"))) {
+            assertThat(forged).as("forged").isNotEqualTo(good);
             Files.writeString(file(), forged);
             assertThatThrownBy(() -> outbox().open(() -> BEFORE))
                     .as(forged)
