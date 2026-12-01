@@ -1378,6 +1378,14 @@ public final class WorkRun implements RefusedEventResave {
                 // A run started by hand ends whatever it pushed; the place reads that push.
                 return runAgain(session, snapshot, run, known, rerun, null);
             }
+            if (report.event() == Event.STOPPED
+                    && known.status().equals("ENDED")
+                    && known.refusal() == null) {
+                // The stop of a task whose end is saved, as of its container kept after the end,
+                // changes nothing and is answered as the end's resend; while the end's save is
+                // refused, the stop stays a conflict, so the end's own resend still saves it.
+                return new Answered(answer(run, known.following()));
+            }
             throw conflict(
                     task, report.event(), "The task has not started or already ended differently.");
         }

@@ -1,0 +1,2 @@
+title: The window's stop of a task whose end the planner already recorded is answered with what stands instead of being refused as a conflict.
+type: fixed

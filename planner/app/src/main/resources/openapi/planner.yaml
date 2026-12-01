@@ -1953,7 +1953,10 @@ paths:
         offer that did not end done, or one that already landed is refused as TaskEventConflict, so a resend
         changes nothing. Unknown, void or foreign offers and contradictory bindings are refused.
         Identical reports replay their disposition after restart, without saving or counting twice, and return only
-        still-valid offers. The report is at most 131072 bytes, its answer at most 65536 UTF-8 bytes. Every save
+        still-valid offers. STOPPED of a task whose end is recorded and saved, its work landed or not, with the task,
+        container and machine of its binding, is answered with what stands, as the end's resend is, and is never
+        TaskEventConflict; while that end's save waits to be sent again, STOPPED is refused as TaskEventConflict and
+        the resent end saves it. The report is at most 131072 bytes, its answer at most 65536 UTF-8 bytes. Every save
         refusal halts the run and voids unstarted work. A late end after cancellation only clears activity. An ENDED
         of a task whose rule hands back a result moves none of its issues, whatever its outcome: a saved result
         moved them already, and without one they stay with NEXT_STEP_UNAVAILABLE and one line why.

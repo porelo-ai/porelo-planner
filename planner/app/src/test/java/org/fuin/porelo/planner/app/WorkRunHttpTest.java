@@ -263,6 +263,29 @@ class WorkRunHttpTest {
     }
 
     @Test
+    void aStopOfATaskWhoseEndIsRecordedAnswersWhatStandsAndSavesNothing() throws Exception {
+        // Harm: the window's stop of an ended task's container is answered 409, which the window
+        // shows in red under the board head although the board is right.
+        final JsonNode order =
+                call(
+                        "/stories/ST1/work",
+                        "{\"project\":\"project\",\"story\":\"ST1\",\"to\":\"Building\",\"mode\":\"AGENT\",\"seen\":"
+                                + Seens.of(store.board())
+                                + ",\"readingRounds\":1}",
+                        200);
+        final String offer = order.at("/tasks/0/offer").asString();
+        call("/tasks/build/events", event(offer, "STARTED", ""), 200);
+        call("/tasks/build/events", event(offer, "ENDED", "Built"), 200);
+        final JsonNode replay = call("/tasks/build/events", event(offer, "ENDED", "Built"), 200);
+        final int saves = store.saves;
+
+        final JsonNode stopped = call("/tasks/build/events", event(offer, "STOPPED", ""), 200);
+
+        assertThat(stopped).as("the stop is answered as the end's resend").isEqualTo(replay);
+        assertThat(store.saves).as("nothing saved").isEqualTo(saves);
+    }
+
+    @Test
     void aConfirmedMoveOverRunningWorkAnswersTheRunItStoppedAndTheTaskToEnd() throws Exception {
         // Harm: a stop the window cannot end because the save does not say which tasks it stopped.
         final JsonNode order =

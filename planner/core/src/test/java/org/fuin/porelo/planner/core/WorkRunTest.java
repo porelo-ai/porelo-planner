@@ -8096,6 +8096,204 @@ class WorkRunTest {
     }
 
     @Test
+    void aStopOfATaskWhoseEndIsRecordedIsAnsweredWithWhatStands() {
+        // Harm: the window's stop of an ended task's container is refused as a conflict, which the
+        // window shows in red under the board head although the board is right.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered build = f.order().tasks().getFirst();
+        f.start(build);
+        final WorkRun.Report end =
+                new WorkRun.Report(
+                        build.offer(),
+                        WorkRun.Event.ENDED,
+                        "box",
+                        "workstation",
+                        unlanded("Built"));
+        f.run.report("task", end);
+        final WorkRun.Answer replay = f.run.report("task", end);
+        final var snapshot = f.record.value;
+        final int writes = f.record.writes;
+        final int saves = f.store.saves;
+
+        final WorkRun.Answer stopped =
+                f.run.report(
+                        "task",
+                        new WorkRun.Report(
+                                build.offer(), WorkRun.Event.STOPPED, "box", "workstation", null));
+
+        assertThat(stopped).as("the stop is answered as the end's resend").isEqualTo(replay);
+        assertThat(f.record.value).as("the record is unchanged").isEqualTo(snapshot);
+        assertThat(List.of(f.record.writes, f.store.saves))
+                .as("nothing written or saved")
+                .containsExactly(writes, saves);
+        assertThat(f.run.work("ST1").offers().stream().filter(o -> o.id().equals(build.offer())))
+                .as("the end stands")
+                .allMatch(o -> o.status().equals("ENDED"));
+    }
+
+    @Test
+    void aStopOfAnotherContainerTaskOrMachineOfAnEndedTaskIsStillAConflict() {
+        // Harm: a stop that is not the ended task's own is taken as a resend, so a report bound
+        // to another task is answered as if it were this one's.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered build = waiting(f);
+        final var snapshot = f.record.value;
+        for (final WorkRun.Report other :
+                List.of(
+                        new WorkRun.Report(
+                                build.offer(), WorkRun.Event.STOPPED, "other", "workstation", null),
+                        new WorkRun.Report(
+                                build.offer(), WorkRun.Event.STOPPED, "box", "elsewhere", null))) {
+            assertThatThrownBy(() -> f.run.report("task", other))
+                    .as("a stop of %s", other)
+                    .isInstanceOf(WorkRefusal.class)
+                    .satisfies(r -> assertThat(conflictOf(r)).isEqualTo("TaskEventConflict"));
+        }
+        assertThatThrownBy(
+                        () ->
+                                f.run.report(
+                                        "another",
+                                        new WorkRun.Report(
+                                                build.offer(),
+                                                WorkRun.Event.STOPPED,
+                                                "box",
+                                                "workstation",
+                                                null)))
+                .as("a stop of another task")
+                .isInstanceOf(WorkRefusal.class)
+                .satisfies(r -> assertThat(conflictOf(r)).isEqualTo("TaskEventConflict"));
+        assertThat(f.record.value).as("nothing recorded").isEqualTo(snapshot);
+    }
+
+    @Test
+    void anEndAfterARecordedStopOrAnotherEndAfterAnEndIsStillAConflict() {
+        // Harm: an end that contradicts the recorded stop or end is taken as a resend, so the
+        // window is told the board took an end it never recorded.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered build = waiting(f);
+        assertThatThrownBy(
+                        () ->
+                                f.run.report(
+                                        "task",
+                                        new WorkRun.Report(
+                                                build.offer(),
+                                                WorkRun.Event.ENDED,
+                                                "box",
+                                                "workstation",
+                                                unlanded("Built otherwise"))))
+                .as("an end of another print after the end")
+                .isInstanceOf(WorkRefusal.class)
+                .satisfies(r -> assertThat(conflictOf(r)).isEqualTo("TaskEventConflict"));
+
+        final Fixture g = new Fixture();
+        final WorkRun.Offered stopped = g.order().tasks().getFirst();
+        g.start(stopped);
+        g.run.report(
+                "task",
+                new WorkRun.Report(
+                        stopped.offer(), WorkRun.Event.STOPPED, "box", "workstation", null));
+        assertThat(g.run.work("ST1").offers().stream().filter(o -> o.id().equals(stopped.offer())))
+                .as("a stop of a started task stops it")
+                .allMatch(o -> o.status().equals("STOPPED"));
+        assertThatThrownBy(
+                        () ->
+                                g.run.report(
+                                        "task",
+                                        new WorkRun.Report(
+                                                stopped.offer(),
+                                                WorkRun.Event.ENDED,
+                                                "box",
+                                                "workstation",
+                                                unlanded("Built"))))
+                .as("an end after the recorded stop")
+                .isInstanceOf(WorkRefusal.class)
+                .satisfies(r -> assertThat(conflictOf(r)).isEqualTo("TaskEventConflict"));
+    }
+
+    @Test
+    void aStopAfterTheEndsWorkLandedIsAnsweredWithWhatStands() {
+        // Harm: once the end's work landed, the task's stop is refused as a conflict again.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered build = waiting(f);
+        final WorkRun.Answer landed = f.run.report("task", landed(build, "feature/landed"));
+        assertThat(landed.work().offers().stream().filter(o -> o.id().equals(build.offer())))
+                .as("the landing keeps the end")
+                .allMatch(o -> o.status().equals("ENDED"));
+        final var snapshot = f.record.value;
+
+        final WorkRun.Answer stopped =
+                f.run.report(
+                        "task",
+                        new WorkRun.Report(
+                                build.offer(), WorkRun.Event.STOPPED, "box", "workstation", null));
+
+        assertThat(stopped.tasks()).as("the landing's reader still offered").hasSize(1);
+        assertThat(f.record.value).as("the record is unchanged").isEqualTo(snapshot);
+    }
+
+    @Test
+    void aStopWhileTheEndsSaveWasRefusedBeforeWritingDoesNotHideTheRetry() {
+        // Harm: the stop is answered as if the end were saved, so the window stops resending the
+        // end whose save is still due, and the board never takes it.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered build = f.order().tasks().getFirst();
+        f.start(build);
+        final WorkRun.Report end =
+                new WorkRun.Report(
+                        build.offer(),
+                        WorkRun.Event.ENDED,
+                        "box",
+                        "workstation",
+                        unlanded("Built"));
+        f.store.failure = new StoreException.NoForgeAccess("https://github.com", "Projects");
+        assertThatThrownBy(() -> f.run.report("task", end))
+                .as("the end's save is refused before writing")
+                .isInstanceOf(StoreException.NoForgeAccess.class);
+        f.store.failure = null;
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.report(
+                                        "task",
+                                        new WorkRun.Report(
+                                                build.offer(),
+                                                WorkRun.Event.STOPPED,
+                                                "box",
+                                                "workstation",
+                                                null)))
+                .as("the stop is no answer while the end waits for its save")
+                .isInstanceOf(WorkRefusal.class)
+                .satisfies(r -> assertThat(conflictOf(r)).isEqualTo("TaskEventConflict"));
+        final int saves = f.store.saves;
+        f.run.report("task", end);
+        assertThat(f.store.saves).as("the end's resend saves it").isGreaterThan(saves);
+    }
+
+    @Test
+    void aStopOfARunStartedByHandEndsThatRun() {
+        // Harm: the person's own run in the ended task is stopped, but its stop is answered as the
+        // author's end resent, so the issue reads as at work for good.
+        final Fixture f = new Fixture();
+        noReading(f);
+        final WorkRun.Offered build = waiting(f);
+        noRework(f);
+        f.run.placeRead("ST1", "AA1", atTask(answer(ReviewOpen.Decision.RETURNED, 1, 0, 0)));
+        f.start(build);
+        assertThat(atWork(f, f.run.work("ST1"), build.offer()))
+                .as("the run started by hand works")
+                .isTrue();
+
+        f.run.report(
+                "task",
+                new WorkRun.Report(
+                        build.offer(), WorkRun.Event.STOPPED, "box", "workstation", null));
+
+        assertThat(atWork(f, f.run.work("ST1"), build.offer()))
+                .as("nobody works once it was stopped")
+                .isFalse();
+    }
+
+    @Test
     void anEndRefusedForAMissingForgeAccessOnAHaltedRunIsToldAgainAsThatRefusal() {
         // Harm: a halted run's kept refusal told again without the right refused, so the window
         // offers no token for it.
