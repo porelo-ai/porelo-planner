@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.fuin.porelo.planner.core.FreedBlockers;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -39,9 +40,12 @@ final class CommandGroups {
      * @param writes what the save writes
      * @param seen the versions the caller saw, by item id
      * @param recheck the rules checked again before the first write
+     * @param board the board the save was judged on, whose blocked-by links a blocker's building
+     *     end removes in the same group
      * @return the group
      */
-    static CommandGroup of(final Writes writes, final Basis seen, final Recheck recheck) {
+    static CommandGroup of(
+            final Writes writes, final Basis seen, final Recheck recheck, final Board board) {
         final Set<String> targets = new LinkedHashSet<>();
         targets.addAll(writes.issues().keySet());
         targets.addAll(writes.workers().keySet());
@@ -69,6 +73,7 @@ final class CommandGroups {
                             version == null ? Basis.none() : new Basis(Map.of(target, version)),
                             commands.isEmpty() ? recheck : Recheck.none()));
         }
+        commands.addAll(FreedBlockers.of(board, writes, group, commands.size()));
         return new CommandGroup(group, commands);
     }
 
@@ -303,7 +308,11 @@ final class CommandGroups {
     }
 
     private static String target(final Command command) {
-        return command instanceof Command.Write write ? write.target() : command.id();
+        return switch (command) {
+            case Command.Write write -> write.target();
+            case Command.SetBlockers set -> set.issue();
+            default -> command.id();
+        };
     }
 
     /** The repository an item stands in: an issue's own, a story's the project's own. */

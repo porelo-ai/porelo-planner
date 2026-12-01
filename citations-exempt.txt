@@ -64,3 +64,4 @@ planner/app/src/test/java/org/fuin/porelo/planner/app/TrackerIdsHttpTest.java
 planner/store/api/src/test/java/org/fuin/porelo/planner/store/TrackedItemsTest.java
 planner/app/src/test/java/org/fuin/porelo/planner/app/CommandGroupsTest.java
 planner/app/src/test/java/org/fuin/porelo/planner/app/WindowCommandsTest.java
+planner/app/src/test/java/org/fuin/porelo/planner/app/FreedBlockersHttpTest.java

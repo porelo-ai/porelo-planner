@@ -1,0 +1,114 @@
+package org.fuin.porelo.planner.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Writes;
+import org.junit.jupiter.api.Test;
+
+class FreedBlockersTest {
+
+    @Test
+    void aBlockerWhoseBuildingEndsFreesEveryIssueItBlocksInTheSameGroup() {
+        // Harm: an issue blocked by one whose building ended waits for the blocker's reading, its
+        // rework and the person's review before its own work may start.
+        for (final String to : List.of("Reading", "Review")) {
+            final List<Command> commands =
+                    FreedBlockers.of(board(), new Writes(Map.of("AA1", to), Map.of()), "g", 1);
+            assertThat(commands)
+                    .as("a move of the blocker from Building into %s", to)
+                    .containsExactly(
+                            new Command.SetBlockers(
+                                    "g/1", "AA2", List.of(), basis("AA2"), Recheck.none()),
+                            new Command.SetBlockers(
+                                    "g/2", "AA3", List.of("AA9"), basis("AA3"), Recheck.none()));
+        }
+    }
+
+    @Test
+    void noOtherMoveChangesALink() {
+        // Harm: a link removed by a move that did not end the blocker's building, or put back by
+        // a blocker sent back to building, frees or holds work against what the person set.
+        final Board building = board();
+        final Board reading = moved(building, "AA1", "Reading");
+        final Map<String, Board> boards =
+                Map.of(
+                        "into Backlog", building,
+                        "into Finished from Building", building,
+                        "out of Reading into Review", reading,
+                        "back into Building", reading);
+        final Map<String, String> targets =
+                Map.of(
+                        "into Backlog", "Backlog",
+                        "into Finished from Building", "Finished",
+                        "out of Reading into Review", "Review",
+                        "back into Building", "Building");
+        for (final String name : boards.keySet()) {
+            assertThat(
+                            FreedBlockers.of(
+                                    boards.get(name),
+                                    new Writes(Map.of("AA1", targets.get(name)), Map.of()),
+                                    "g",
+                                    0))
+                    .as("a move %s", name)
+                    .isEmpty();
+        }
+        assertThat(
+                        FreedBlockers.of(
+                                building, new Writes(Map.of("AA2", "Building"), Map.of()), "g", 0))
+                .as("a move of an issue that blocks nothing")
+                .isEmpty();
+    }
+
+    private static org.fuin.porelo.planner.store.Basis basis(final String id) {
+        return new org.fuin.porelo.planner.store.Basis(
+                Map.of(id, board().issue(id).orElseThrow().version()));
+    }
+
+    /** AA1 in Building blocks AA2 and AA3; AA3 is blocked by AA9 as well. */
+    private static Board board() {
+        final Board source = NextStepTest.board("Backlog", "Finished");
+        return new Board(
+                source.revision(),
+                source.workflow(),
+                List.of(
+                        new Story(
+                                "ST1",
+                                "Story",
+                                "Building",
+                                "High",
+                                null,
+                                List.of("AA1", "AA2", "AA3", "AA9"),
+                                "",
+                                null)),
+                List.of(
+                        issue("AA1", "Building", List.of()),
+                        issue("AA2", "Backlog", List.of("AA1")),
+                        issue("AA3", "Backlog", List.of("AA1", "AA9")),
+                        issue("AA9", "Backlog", List.of())),
+                source.work(),
+                source.repositories());
+    }
+
+    private static Board moved(final Board board, final String id, final String state) {
+        return new Board(
+                board.revision(),
+                board.workflow(),
+                board.stories(),
+                board.issues().stream()
+                        .map(i -> i.id().equals(id) ? i.withState(state) : i)
+                        .toList(),
+                board.work(),
+                board.repositories());
+    }
+
+    private static Issue issue(final String id, final String state, final List<String> blockedBy) {
+        return new Issue(id, "alpha", id, state, null, blockedBy, null, null, "");
+    }
+}

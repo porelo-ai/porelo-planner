@@ -11978,6 +11978,43 @@ class WorkRunTest {
     }
 
     @Test
+    void aRunWhoseBuildEndsRemovesTheLinksOfTheIssuesItsIssueBlocksInTheSameGroup() {
+        // Harm: an issue blocked by one whose building ended waits for that issue's reading, its
+        // rework and the person's review before its own building may start.
+        final Fixture f = heldBack();
+        final WorkRun.Offered build = f.order().tasks().getFirst();
+        assertThat(build.task().issues()).as("the blocker is built").containsExactly("AA1");
+        f.start(build);
+        f.run.report(
+                "task",
+                new WorkRun.Report(
+                        build.offer(),
+                        WorkRun.Event.ENDED,
+                        "box",
+                        "workstation",
+                        unlanded("Built")));
+
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("the blocker's building ended")
+                .isEqualTo("Reading");
+        assertThat(f.store.board().issue("AA2").orElseThrow().blockedBy())
+                .as("the issue it blocked is free")
+                .isEmpty();
+        final org.fuin.porelo.planner.store.CommandGroup group = f.queue.groups.getLast();
+        assertThat(group.commands())
+                .as("the move and the link's removal are one group")
+                .anyMatch(
+                        c ->
+                                c instanceof org.fuin.porelo.planner.store.Command.Write w
+                                        && w.writes().issues().containsKey("AA1"))
+                .anyMatch(
+                        c ->
+                                c instanceof org.fuin.porelo.planner.store.Command.SetBlockers b
+                                        && b.issue().equals("AA2")
+                                        && b.blockedBy().isEmpty());
+    }
+
+    @Test
     void onlyAnIssueTheStartHeldBackIsOfferedNeverOneMovedInByHandOrAPersonsOrWarned() {
         // Harm: a run starts an issue the person never started, one a person works, or one a
         // warning holds.
@@ -13168,6 +13205,47 @@ class WorkRunTest {
         final List<org.fuin.porelo.planner.store.StageResult> results = new java.util.ArrayList<>();
 
         /** Saves a stage's result by moving its issues to the states it names. */
+        /** Blocked-by lists written, by issue, in order. */
+        final java.util.Map<String, List<String>> blockers = new java.util.LinkedHashMap<>();
+
+        @Override
+        public Board setBlockedBy(
+                final Revision revision, final String issue, final List<String> blockedBy) {
+            if (failure != null) {
+                throw failure;
+            }
+            if (!revision.equals(current.revision())) {
+                throw new StoreException.StaleRevision(current.revision().value());
+            }
+            blockers.put(issue, List.copyOf(blockedBy));
+            current =
+                    changed(
+                            current,
+                            issue,
+                            i ->
+                                    new Issue(
+                                            i.id(),
+                                            i.repository(),
+                                            i.title(),
+                                            i.state(),
+                                            i.size(),
+                                            blockedBy,
+                                            i.parent(),
+                                            i.link(),
+                                            i.text(),
+                                            i.worker(),
+                                            i.risk(),
+                                            i.estimate(),
+                                            i.minutes(),
+                                            i.priority(),
+                                            i.warnings(),
+                                            i.waitsOn(),
+                                            i.version(),
+                                            i.labels(),
+                                            i.stateSince()));
+            return current;
+        }
+
         @Override
         public Board saveResult(final org.fuin.porelo.planner.store.StageResult result) {
             if (failure != null) {

@@ -5,6 +5,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.Recheck;
@@ -27,6 +28,8 @@ final class RunCommands {
      * @param writes the writes, not none
      * @param basis the versions the save was judged on
      * @param recheck the rule read again with the first command
+     * @param board the board the save was judged on, whose blocked-by links a blocker's building
+     *     end removes in the same group
      * @return the group
      */
     static CommandGroup group(
@@ -34,7 +37,8 @@ final class RunCommands {
             final String story,
             final Writes writes,
             final Basis basis,
-            final Recheck recheck) {
+            final Recheck recheck,
+            final Board board) {
         final Set<String> order = new LinkedHashSet<>();
         order.addAll(writes.issues().keySet());
         order.addAll(writes.workers().keySet());
@@ -52,6 +56,7 @@ final class RunCommands {
                             basis,
                             commands.isEmpty() ? recheck : Recheck.none()));
         }
+        commands.addAll(FreedBlockers.of(board, writes, id, commands.size()));
         return new CommandGroup(id, commands, story);
     }
 }

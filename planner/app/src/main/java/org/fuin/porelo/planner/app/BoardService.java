@@ -893,9 +893,11 @@ public class BoardService {
             final PlanningStore store,
             final Writes writes,
             final Basis seen,
-            final Recheck recheck) {
+            final Recheck recheck,
+            final Board board) {
         return CommandGroups.saved(
-                queues.queue(name, store).submit(CommandGroups.of(writes, seen, recheck)), store);
+                queues.queue(name, store).submit(CommandGroups.of(writes, seen, recheck, board)),
+                store);
     }
 
     /**
@@ -932,7 +934,7 @@ public class BoardService {
             final Basis named,
             final boolean judgedAgain) {
         final CommandQueue queue = queues.queue(name, store);
-        final CommandGroup group = CommandGroups.of(writes, seen, recheck);
+        final CommandGroup group = CommandGroups.of(writes, seen, recheck, before);
         final CommandOutcome outcome = queue.submit(group);
         if (judgedAgain
                 && outcome instanceof CommandOutcome.Refused refused
@@ -1470,7 +1472,8 @@ public class BoardService {
                             new Recheck(
                                     Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
                                     from,
-                                    dependencies -> Rules.moves(dependencies, moves, runs)));
+                                    dependencies -> Rules.moves(dependencies, moves, runs)),
+                            board);
         } catch (final StoreException.PartlySaved e) {
             // The repositories pushed first hold the save, and every window shows what they hold.
             throw e;

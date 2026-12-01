@@ -5422,7 +5422,8 @@ public final class WorkRun implements RefusedEventResave {
                                             "",
                                             preview.writes(),
                                             basis,
-                                            Recheck.none())));
+                                            Recheck.none(),
+                                            board)));
                 });
     }
 
@@ -5924,7 +5925,8 @@ public final class WorkRun implements RefusedEventResave {
                         draft.story,
                         writes.landed(base),
                         seen,
-                        recheck);
+                        recheck,
+                        base);
         final PendingSave pending = PendingSave.of(group.id(), writes);
         draft.pending = pending;
         final Run marked = draft.freeze();

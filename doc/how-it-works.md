@@ -10,6 +10,9 @@ for, and how to install it, are on the [overview](index.md).
   on the person's computer.
 - **It writes state changes straight to the store**, with the person's own login on GitHub or into the local
   directory.
+- **A blocker frees the issues it blocks when its building ends**: the move out of the building rule's working state
+  into that rule's next state, by a run or by hand, removes the blocked-by link from every issue of the board it
+  blocks, in the same save, so their work can start at once. A blocker sent back to building gets no link back.
 - **It answers the open issues that are no items of a GitHub-tracked project**, as one made by hand on GitHub is, in
   the board's `unlisted`, which the window shows apart from the board; the local directory store and the mock mode
   answer it empty.
