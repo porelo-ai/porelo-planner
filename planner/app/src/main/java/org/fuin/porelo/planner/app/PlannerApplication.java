@@ -219,6 +219,10 @@ public class PlannerApplication {
     static ConfigurableApplicationContext run(final LimitFactors limits, final String... args) {
         final SpringApplication application = new SpringApplication(PlannerApplication.class);
         final boolean mock = Arrays.asList(args).contains(MOCK);
+        // The lock the start takes, so a start that fails before the context can close it lets
+        // the lock go all the same.
+        final java.util.concurrent.atomic.AtomicReference<StartLock> taken =
+                new java.util.concurrent.atomic.AtomicReference<>();
         // Beans only the command line registers, so no profile or environment sets them.
         application.addInitializers(
                 (ApplicationContextInitializer<ConfigurableApplicationContext>)
@@ -227,6 +231,7 @@ public class PlannerApplication {
                             // second start ends with the one line main prints.
                             final StartLock lock =
                                     StartLock.take(context.getEnvironment(), limits, mock);
+                            taken.set(lock);
                             context.getBeanFactory().registerSingleton(StartLock.NAME, lock);
                             if (context.getBeanFactory()
                                     instanceof
@@ -242,7 +247,16 @@ public class PlannerApplication {
                                         .registerSingleton("mockMode", new MockMode());
                             }
                         });
-        return application.run(
-                Arrays.stream(args).filter(arg -> !MOCK.equals(arg)).toArray(String[]::new));
+        try {
+            return application.run(
+                    Arrays.stream(args).filter(arg -> !MOCK.equals(arg)).toArray(String[]::new));
+        } catch (final RuntimeException failed) {
+            final StartLock lock = taken.get();
+            if (lock != null) {
+                // Closed already when the refresh failed; a failure before it leaves it open.
+                lock.destroy();
+            }
+            throw failed;
+        }
     }
 }

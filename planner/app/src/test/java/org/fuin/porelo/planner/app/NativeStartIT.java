@@ -93,9 +93,10 @@ class NativeStartIT {
                                 .redirectError(err.toFile());
                 again.environment().putAll(RuntimeDirectories.environment(runtime));
                 final Process second = again.start();
-                assertThat(second.waitFor(60, java.util.concurrent.TimeUnit.SECONDS))
-                        .as("the second start ended")
-                        .isTrue();
+                if (!second.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)) {
+                    second.destroyForcibly();
+                    throw new AssertionError("the second start did not end within 60 s");
+                }
                 final String said = Files.readString(err);
                 assertThat(second.exitValue())
                         .as("the second start's exit code; it wrote:%n%s", said)

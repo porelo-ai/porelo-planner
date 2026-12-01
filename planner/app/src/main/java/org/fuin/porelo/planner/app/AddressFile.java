@@ -319,6 +319,10 @@ public final class AddressFile implements AutoCloseable {
     @Override
     public void close() {
         synchronized (this) {
+            if (closed) {
+                // The start's lock and the bean close one file; the first close lets it go.
+                return;
+            }
             closed = true;
         }
         try {

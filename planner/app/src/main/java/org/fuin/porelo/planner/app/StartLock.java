@@ -65,7 +65,10 @@ final class StartLock implements DisposableBean {
         return address;
     }
 
-    /** Lets the lock go; the address file bean closes it first on an ordinary stop. */
+    /**
+     * Lets the lock go: on an ordinary stop the address file bean closed it first, and a second
+     * close does nothing.
+     */
     @Override
     public void destroy() {
         address.close();

@@ -74,6 +74,24 @@ class AddressFileTest {
     }
 
     @Test
+    void aSecondCloseLeavesTheNextPlannersFileAndLock() throws Exception {
+        // Harm: the start's lock and the address file bean close one file; a second close after
+        // a new planner took the lock deletes that planner's address and lets its lock go.
+        final AddressFile first = AddressFile.open(runtime.toString());
+        first.publish(4711, AccessToken.random(), null);
+        first.close();
+        try (AddressFile next = AddressFile.open(runtime.toString())) {
+            next.publish(4712, AccessToken.random(), null);
+            first.close();
+            assertThat(next.path()).as("the next planner's address file").exists();
+            assertThatThrownBy(() -> AddressFile.open(runtime.toString()))
+                    .as("a start while the next planner runs")
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("already runs");
+        }
+    }
+
+    @Test
     void aDeadPlannersFileIsReplaced() throws Exception {
         // A dead planner's file would hand the window the wrong port and token.
         final Path directory =
