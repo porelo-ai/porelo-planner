@@ -44,6 +44,18 @@ class PlannerStartsTest {
     }
 
     @Test
+    void aTestPlannerKeepsItsProjectsInTheBuildsOwnDirectory() {
+        // Harm: a test planner started without a state base reads the projects.json of the
+        // account running the tests, opens that person's projects with their token, and a test
+        // that gives a project writes over the file.
+        final String base = context.getEnvironment().getProperty("planner.state.base", "");
+        assertThat(base).as("the test planner's state base").isNotBlank();
+        assertThat(Path.of(base).toAbsolutePath().normalize())
+                .as("the test planner's state base")
+                .startsWith(Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath());
+    }
+
+    @Test
     void thePlannerStartsAndSaysItIsUpOnTheLoopbackAddress() throws Exception {
         // A planner that does not start leaves the window without a board.
         final HttpResponse<String> answer =
