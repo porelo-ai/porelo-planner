@@ -296,11 +296,19 @@ Every other item a person edited into something the board cannot hold is shown, 
 
 - **Requests:** Field values go to GitHub in mutations of at most 10 values; closes, reopens and the comments that
   keep reasons go in requests of at most 5 each, since GitHub applies a request's parts one after another and ends a
-  request after about ten seconds. A save has at most 3 such requests at GitHub at once, and each request takes one
-  turn of the write pace, however many parts it carries. The comments of up to 100 items are read in one request.
+  request after about ten seconds. A save has at most 3 such requests at GitHub at once. A request of closes, reopens
+  or field values takes one turn of the write pace, however many parts it carries; a request of comments takes one
+  turn per comment, since GitHub counts comments one by one, at most 80 in any minute, and the pace keeps the
+  comments of every save sharing a token at most 80 in any 60 seconds. A comment GitHub refuses as "submitted too
+  quickly" was not written: the comments wait until the minute leaves room for it, and only those are sent again.
+  How GitHub counts the parts of a request of closes, reopens or field values is not measured. An item's closing comment and its readiness
+  comment go in one request, in this order. The comments of up to 100 items are read in one request.
 - **A request that fails midway:** GitHub may fail on its side, or not answer, after it applied a part of a request.
-  The planner then reads back the items' open state or comments and sends only the parts not applied, once; a comment
-  is never sent twice. What is still not applied ends the save as partly saved, naming the items.
+  The planner then reads back the items' open state, at once, or their comments, 12 seconds after the request began,
+  since GitHub may still write a comment until it ends the request, and sends only the parts not applied, in at most
+  3 rounds; a comment is never sent twice. A part GitHub refuses for its rate limit holds every write of the save for
+  the wait GitHub asks for, then only those parts are sent again. What is still not applied ends the save as partly
+  saved, naming every item not known to be written.
 - **Partial saves:** GitHub has no transaction: a save of which GitHub took a part, or a call GitHub took without
   answering, is refused as partly saved, naming the repositories a part was saved in, and the board is read anew.
 - **Write order:** An issue's body is written first, a stage's comment next, then its close or its reopen, and its

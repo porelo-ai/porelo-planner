@@ -2,7 +2,10 @@ package org.fuin.porelo.planner.store.github;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -59,5 +62,62 @@ class WritePaceTest {
             answer.countDown();
             saves.shutdownNow();
         }
+    }
+
+    @Test
+    void commentsStayAtMostEightyInAnyMinute() {
+        // Harm: comments sent past GitHub's 80 a minute, which it refuses as sent too quickly.
+        final Instant[] now = {NOW};
+        final List<Instant> sent = new ArrayList<>();
+        final WritePace pace =
+                new WritePace(
+                        () -> now[0],
+                        wait -> now[0] = now[0].plus(wait),
+                        "a-token",
+                        LimitFactors.DEFAULT);
+
+        for (int request = 0; request < 40; request++) {
+            pace.comments(
+                    "five comments",
+                    5,
+                    () -> {
+                        for (int part = 0; part < 5; part++) {
+                            sent.add(now[0]);
+                        }
+                        return null;
+                    });
+        }
+
+        for (final Instant end : sent) {
+            assertThat(
+                            sent.stream()
+                                    .filter(
+                                            at ->
+                                                    at.isAfter(end.minus(WritePace.COMMENT_WINDOW))
+                                                            && !at.isAfter(end)))
+                    .as("the comments in the minute up to " + end)
+                    .hasSizeLessThanOrEqualTo(WritePace.COMMENTS);
+        }
+    }
+
+    @Test
+    void commentsRefusedAsSentTooQuicklyWaitUntilTheWindowLeavesRoomForThem() {
+        // Harm: comments GitHub refused as sent too quickly sent again at once, refused again.
+        final Instant[] now = {NOW};
+        final List<Instant> sent = new ArrayList<>();
+        final WritePace pace =
+                new WritePace(
+                        () -> now[0],
+                        wait -> now[0] = now[0].plus(wait),
+                        "a-token",
+                        LimitFactors.DEFAULT);
+        pace.comments("five comments", 5, () -> sent.add(now[0]));
+
+        pace.tooQuickly(3);
+        pace.comments("three comments again", 3, () -> sent.add(now[0]));
+
+        assertThat(sent)
+                .as("the comments, then the three once the first left the window")
+                .containsExactly(NOW, NOW.plus(Duration.ofSeconds(60)));
     }
 }

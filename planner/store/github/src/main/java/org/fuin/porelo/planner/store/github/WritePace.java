@@ -3,6 +3,8 @@ package org.fuin.porelo.planner.store.github;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Supplier;
 import org.fuin.porelo.forge.github.Delivery;
@@ -22,12 +24,22 @@ import org.slf4j.LoggerFactory;
  * backoff and the longest wait follow the factor {@code retries}. A wait GitHub asks for holds
  * every save's next write. Every failure is logged with GitHub's status and words, scrubbed of the
  * token. Saves on many threads share the pace: each takes its turn in memory and waits for it
- * outside, so no save waits for another save's call to GitHub. A turn is one request, however many
- * parts it carries: requests a save sends side by side take a turn each, in the order they start.
+ * outside, so no save waits for another save's call to GitHub. A request that closes, reopens or
+ * writes field values takes one turn, however many parts it carries; a request that writes comments
+ * takes a turn for each comment, since GitHub counts what creates content by each thing it creates,
+ * and the comments of every save sharing the token stay at most {@link #COMMENTS} in any {@link
+ * #COMMENT_WINDOW}, the limit GitHub keeps on them. Requests a save sends side by side take their
+ * turns in the order they start.
  */
 final class WritePace {
 
     private static final Logger LOG = LoggerFactory.getLogger(WritePace.class);
+
+    /** The most comments GitHub takes in any {@link #COMMENT_WINDOW}, counted by each comment. */
+    static final int COMMENTS = 80;
+
+    /** The sliding time GitHub counts the comments written in. */
+    static final Duration COMMENT_WINDOW = Duration.ofSeconds(60);
 
     /** The writes that go at once after the pace stood idle. */
     static final int BURST = 5;
@@ -88,6 +100,15 @@ final class WritePace {
     private @Nullable Instant held;
 
     /**
+     * When each comment sent within the last {@link #COMMENT_WINDOW} went, or will go, in the order
+     * taken, which is the order of time.
+     */
+    private final List<Instant> comments = new ArrayList<>();
+
+    /** Until when no comment goes, after GitHub refused comments as sent too quickly. */
+    private @Nullable Instant commentsHeld;
+
+    /**
      * Makes the pace of saves with one token.
      *
      * @param clock tells the time
@@ -127,7 +148,7 @@ final class WritePace {
      * @return its answer
      */
     <T> T once(final String what, final Supplier<T> call) {
-        spaced(null);
+        spaced(null, 1);
         try {
             return call.get();
         } catch (final GitHubException e) {
@@ -147,7 +168,7 @@ final class WritePace {
      * @return its answer
      */
     <T> T again(final String what, final Supplier<T> call) {
-        return tried(what, call, true);
+        return tried(what, 0, call, true);
     }
 
     /**
@@ -161,13 +182,109 @@ final class WritePace {
      * @return its answer
      */
     <T> T limited(final String what, final Supplier<T> call) {
-        return tried(what, call, false);
+        return tried(what, 0, call, false);
     }
 
-    private <T> T tried(final String what, final Supplier<T> call, final boolean passingAgain) {
+    /**
+     * Makes a request of comments as {@link #limited} does, taking a turn per comment and going
+     * only once the comments sent within the last {@link #COMMENT_WINDOW} leave room for its own.
+     *
+     * @param what the call, by its kind and the issues it writes
+     * @param count the comments it carries
+     * @param call the call
+     * @param <T> its answer
+     * @return its answer
+     */
+    <T> T comments(final String what, final int count, final Supplier<T> call) {
+        return tried(what, count, call, false);
+    }
+
+    /**
+     * Holds every save's next comments after GitHub refused comments as sent too quickly, which it
+     * did not write: until the comments counted in the window leave room for as many again, or a
+     * whole window when the pace counted fewer, since GitHub counts other writers' comments too.
+     *
+     * @param count the comments refused
+     */
+    synchronized void tooQuickly(final int count) {
+        final Instant now = clock.instant();
+        final List<Instant> counted = inWindow(now);
+        final Instant until =
+                counted.size() >= count
+                        ? counted.get(count - 1).plus(COMMENT_WINDOW)
+                        : now.plus(COMMENT_WINDOW);
+        final Instant before = commentsHeld;
+        if (before == null || until.isAfter(before)) {
+            commentsHeld = until;
+        }
+    }
+
+    /**
+     * Answers how often a write is made in all, after its factor; a caller that sends again what
+     * GitHub did not apply sends it in at most as many rounds.
+     *
+     * @return the tries
+     */
+    int tries() {
+        return tries;
+    }
+
+    /**
+     * Answers the pace's time, which its waits move on.
+     *
+     * @return now
+     */
+    Instant now() {
+        return clock.instant();
+    }
+
+    /**
+     * Holds every save's next write for the wait GitHub asked for when it refused a part of a
+     * request for its rate limit.
+     *
+     * @param asked the wait GitHub asked for
+     * @return whether the pace holds for it; false for a wait longer than a write is made again
+     *     after, so the part is refused
+     */
+    boolean hold(final Duration asked) {
+        if (!asked.isPositive()) {
+            return true;
+        }
+        if (asked.compareTo(mostWait) > 0) {
+            return false;
+        }
+        holdUntil(clock.instant().plus(asked));
+        return true;
+    }
+
+    /**
+     * Waits until a moment, as a caller does before it reads back what GitHub may still apply.
+     *
+     * @param until the moment
+     * @param failure what made the caller wait, thrown when the save is stopped while it waits
+     */
+    void waitUntil(final Instant until, final GitHubException failure) {
+        final Duration wait = Duration.between(clock.instant(), until);
+        if (wait.isPositive()) {
+            sleep(wait, failure);
+        }
+    }
+
+    private <T> T tried(
+            final String what,
+            final int comments,
+            final Supplier<T> call,
+            final boolean passingAgain) {
         @Nullable GitHubException failed = null;
         for (int attempt = 1; ; attempt++) {
-            spaced(failed);
+            spaced(failed, Math.max(1, comments));
+            if (comments > 0) {
+                // Counted when they go, after their turns, as GitHub counts them.
+                final Duration wait = commentTurn(comments);
+                if (wait.isPositive()) {
+                    sleep(wait, failed);
+                }
+            }
             try {
                 return call.get();
             } catch (final GitHubException e) {
@@ -201,14 +318,15 @@ final class WritePace {
                 || asked.compareTo(mostWait) > 0) {
             return false;
         }
-        synchronized (this) {
-            final Instant until = clock.instant().plus(asked);
-            final Instant before = held;
-            if (before == null || until.isAfter(before)) {
-                held = until;
-            }
-        }
+        holdUntil(clock.instant().plus(asked));
         return true;
+    }
+
+    private synchronized void holdUntil(final Instant until) {
+        final Instant before = held;
+        if (before == null || until.isAfter(before)) {
+            held = until;
+        }
     }
 
     /** The wait before the next try, or null when the failure does not pass. */
@@ -244,9 +362,17 @@ final class WritePace {
                 Scrubbed.text(String.valueOf(e.getMessage()), List.of(token)));
     }
 
-    /** Takes the next write's turn and waits for it, outside the pace's own bookkeeping. */
-    private void spaced(final @Nullable GitHubException failed) {
-        final Duration wait = turn();
+    /** Takes the next write's turns and waits for the last, outside the pace's own bookkeeping. */
+    private void spaced(final @Nullable GitHubException failed, final int turns) {
+        Duration wait = Duration.ZERO;
+        synchronized (this) {
+            for (int taken = 0; taken < turns; taken++) {
+                final Duration each = turn();
+                if (each.compareTo(wait) > 0) {
+                    wait = each;
+                }
+            }
+        }
         if (wait.isPositive()) {
             sleep(wait, failed);
         }
@@ -271,6 +397,43 @@ final class WritePace {
         }
         next = (at.isAfter(due) ? at : due).plus(SPACING);
         return Duration.between(now, at);
+    }
+
+    /**
+     * Takes the moment the next comments go: the first at which the comments counted in the window
+     * before it leave room for them, never before a hold after comments sent too quickly ends.
+     *
+     * @return how long the comments wait for it
+     */
+    private synchronized Duration commentTurn(final int count) {
+        final Instant now = clock.instant();
+        final Instant held = commentsHeld;
+        Instant at = held != null && held.isAfter(now) ? held : now;
+        // In the order they are taken, so no later window holds more than the one checked.
+        if (!comments.isEmpty() && comments.getLast().isAfter(at)) {
+            at = comments.getLast();
+        }
+        while (true) {
+            final List<Instant> counted = inWindow(at);
+            final int over = counted.size() + count - COMMENTS;
+            if (over <= 0) {
+                break;
+            }
+            at = counted.get(Math.min(over, counted.size()) - 1).plus(COMMENT_WINDOW);
+        }
+        comments.addAll(Collections.nCopies(count, at));
+        return Duration.between(now, at);
+    }
+
+    /**
+     * The comments counted in the window that ends at a moment, oldest first, after the pace forgot
+     * those older than a window before now.
+     */
+    private List<Instant> inWindow(final Instant end) {
+        final Instant forgotten = clock.instant().minus(COMMENT_WINDOW);
+        comments.removeIf(sent -> !sent.isAfter(forgotten));
+        final Instant from = end.minus(COMMENT_WINDOW);
+        return comments.stream().filter(sent -> sent.isAfter(from) && !sent.isAfter(end)).toList();
     }
 
     private void sleep(final Duration wait, final @Nullable GitHubException failure) {

@@ -392,6 +392,44 @@ class FieldsBoardWriterTest {
         private final Deque<Integer> commentFailsAt =
                 new java.util.concurrent.ConcurrentLinkedDeque<>();
 
+        /**
+         * What a request fails with at the part {@code closeFailsAt} or {@code commentFailsAt}
+         * names.
+         */
+        private java.util.function.Supplier<RuntimeException> partFailure =
+                () -> GitHubExceptions.refused(502, "bad gateway");
+
+        /** The issues of each request that reopens, by node id. */
+        private final List<List<String>> reopenRequests =
+                java.util.Collections.synchronizedList(new ArrayList<>());
+
+        /**
+         * For each next request of closes in turn, the part from which on GitHub refuses the parts
+         * for its rate limit, asking for {@link #LIMIT_WAIT}, and applies none of them.
+         */
+        private final Deque<Integer> closeLimitedFrom =
+                new java.util.concurrent.ConcurrentLinkedDeque<>();
+
+        /**
+         * How long after a request of comments failed GitHub still writes its parts from the one
+         * that failed on; zero when it writes none of them.
+         */
+        private Duration commentsLateBy = Duration.ZERO;
+
+        /**
+         * For each next request of comments in turn, the part from which on GitHub refuses the
+         * parts as sent too quickly, writing none of them.
+         */
+        private final Deque<Integer> commentTooQuicklyFrom =
+                new java.util.concurrent.ConcurrentLinkedDeque<>();
+
+        /** When each request of comments reached GitHub, by the writer's time. */
+        private final List<Instant> commentTimes =
+                java.util.Collections.synchronizedList(new ArrayList<>());
+
+        /** The comments GitHub writes after their request failed, and when. */
+        private final List<Late> late = new ArrayList<>();
+
         /** How long the held close waits on once the field values arrived. */
         private Duration heldCloseLingers = Duration.ZERO;
 
@@ -932,17 +970,23 @@ class FieldsBoardWriterTest {
                                 closes.stream().map(GitHubGraphQl.IssueClose::issueId).toList());
                         final List<Batch.Outcome<String>> outcomes = new ArrayList<>();
                         final Integer failsAt = closeFailsAt.poll();
+                        final Integer limitedFrom = closeLimitedFrom.poll();
                         for (int at = 0; at < closes.size(); at++) {
                             final GitHubGraphQl.IssueClose close = closes.get(at);
                             final IssueOnBoard on = heldIssue(close.issueId());
                             final int number = on.issue().number();
+                            if (limitedFrom != null && at >= limitedFrom) {
+                                outcomes.add(Batch.Outcome.rateLimited("rate limited"));
+                                continue;
+                            }
                             events.add("close PVTI_PL" + number);
                             holdClose(number);
                             if (at == 0) {
                                 failUpdate();
                             }
                             if (failsAt != null && at == failsAt) {
-                                throw GitHubExceptions.refused(502, "bad gateway");
+                                closeFailed.countDown();
+                                throw partFailure.get();
                             }
                             linger(partDelay);
                             final boolean notPlanned =
@@ -958,7 +1002,10 @@ class FieldsBoardWriterTest {
                             }
                             outcomes.add(Batch.Outcome.of(close.issueId()));
                         }
-                        return new Batch<>(outcomes, null, GitHubExceptions.WITHOUT_A_WORD);
+                        return new Batch<>(
+                                outcomes,
+                                null,
+                                limitedFrom != null ? LIMIT_WAIT : GitHubExceptions.WITHOUT_A_WORD);
                     });
         }
 
@@ -970,11 +1017,17 @@ class FieldsBoardWriterTest {
             return mutation(
                     "reopenIssues",
                     () -> {
+                        reopenRequests.add(List.copyOf(issueIds));
                         failUpdate();
                         final List<Batch.Outcome<String>> outcomes = new ArrayList<>();
-                        for (final String issueId : issueIds) {
+                        final Integer failsAt = closeFailsAt.poll();
+                        for (int at = 0; at < issueIds.size(); at++) {
+                            final String issueId = issueIds.get(at);
                             final IssueOnBoard on = heldIssue(issueId);
                             final int number = on.issue().number();
+                            if (failsAt != null && at == failsAt) {
+                                throw partFailure.get();
+                            }
                             events.add("reopen PVTI_PL" + number);
                             linger(partDelay);
                             updates.add(
@@ -1004,13 +1057,40 @@ class FieldsBoardWriterTest {
                     () -> {
                         commentRequests.add(
                                 sent.stream().map(GitHubGraphQl.NewComment::subjectId).toList());
+                        synchronized (this) {
+                            commentTimes.add(now);
+                        }
                         final List<Batch.Outcome<String>> outcomes = new ArrayList<>();
                         final Integer failsAt = commentFailsAt.poll();
+                        final Integer quickFrom = commentTooQuicklyFrom.poll();
                         for (int at = 0; at < sent.size(); at++) {
                             final GitHubGraphQl.NewComment comment = sent.get(at);
                             final int number = heldIssue(comment.subjectId()).issue().number();
+                            if (quickFrom != null && at >= quickFrom) {
+                                outcomes.add(
+                                        Batch.Outcome.refused("Comment was submitted too quickly"));
+                                continue;
+                            }
                             if (failsAt != null && at == failsAt) {
-                                throw GitHubExceptions.refused(502, "bad gateway");
+                                if (commentsLateBy.isPositive()) {
+                                    final Instant due;
+                                    synchronized (this) {
+                                        due = now.plus(commentsLateBy);
+                                    }
+                                    synchronized (late) {
+                                        for (final GitHubGraphQl.NewComment rest :
+                                                sent.subList(at, sent.size())) {
+                                            late.add(
+                                                    new Late(
+                                                            heldIssue(rest.subjectId())
+                                                                    .issue()
+                                                                    .number(),
+                                                            rest.body(),
+                                                            due));
+                                        }
+                                    }
+                                }
+                                throw partFailure.get();
                             }
                             if (++commentsTried == failingComment) {
                                 outcomes.add(Batch.Outcome.refused("refused"));
@@ -1034,6 +1114,7 @@ class FieldsBoardWriterTest {
                 throw new IllegalArgumentException("more issues than one read holds");
             }
             calls.add("commentsOf");
+            lateWritten(false);
             final Map<String, List<GitHubGraphQl.IssueComment>> found = new LinkedHashMap<>();
             for (final String issueId : issueIds) {
                 final IssueOnBoard on = held.get(issueId);
@@ -1051,6 +1132,26 @@ class FieldsBoardWriterTest {
                 found.put(issueId, each);
             }
             return found;
+        }
+
+        /** Writes the comments GitHub writes late whose time came, or all of them. */
+        void lateWritten(final boolean all) {
+            final Instant at;
+            synchronized (this) {
+                at = now;
+            }
+            synchronized (late) {
+                for (final java.util.Iterator<Late> each = late.iterator(); each.hasNext(); ) {
+                    final Late comment = each.next();
+                    if (all || !comment.at().isAfter(at)) {
+                        comments.add(comment.body());
+                        commented
+                                .computeIfAbsent(comment.number(), key -> new ArrayList<>())
+                                .add(comment.body());
+                        each.remove();
+                    }
+                }
+            }
         }
 
         private final List<List<String>> sentLabels = new ArrayList<>();
@@ -1131,6 +1232,18 @@ class FieldsBoardWriterTest {
             commented.computeIfAbsent(number, key -> new ArrayList<>()).add(body);
         }
     }
+
+    /** The wait GitHub asks for when it refuses a part for its rate limit. */
+    private static final Duration LIMIT_WAIT = Duration.ofSeconds(30);
+
+    /**
+     * A comment GitHub writes after its request failed.
+     *
+     * @param number the issue's number
+     * @param body the comment's text
+     * @param at when it stands
+     */
+    private record Late(int number, String body, Instant at) {}
 
     private static Batch<String> saved(final List<FieldValue> values) {
         return new Batch<>(
@@ -1816,13 +1929,14 @@ class FieldsBoardWriterTest {
     }
 
     @Test
-    void aChunkStillNotAppliedAfterItsOneSecondTryIsPartlySavedNamingWhatIsMissing() {
-        // Harm: a chunk failing twice sent a third time, or answered as saved or as nothing
-        // written while some of its closes stand.
+    void aChunkStillNotAppliedAfterItsLastRoundIsPartlySavedNamingWhatIsMissing() {
+        // Harm: a chunk failing in every round sent once more, or answered as saved or as
+        // nothing written while some of its closes stand.
         final ItemView[] moved = backlog(5);
         final GitHub github = new GitHub().holding(moved);
         github.closesShown = true;
         github.closeFailsAt.add(2);
+        github.closeFailsAt.add(0);
         github.closeFailsAt.add(0);
 
         assertThatThrownBy(
@@ -1838,7 +1952,9 @@ class FieldsBoardWriterTest {
                             assertThat(partly.pushed()).contains("example-project");
                             assertThat(partly.getMessage()).contains("PL3", "PL4", "PL5");
                         });
-        assertThat(github.closeRequests).as("sent twice, never a third time").hasSize(2);
+        assertThat(github.closeRequests)
+                .as("sent in as many rounds as a write is tried, never more")
+                .hasSize(WritePace.TRIES);
     }
 
     @Test
@@ -2069,6 +2185,315 @@ class FieldsBoardWriterTest {
         assertThat(took)
                 .as("well under the 25 parts one after another")
                 .isLessThan(Duration.ofMillis(part * 25 * 7 / 10));
+    }
+
+    @Test
+    void aSaveInterruptedWhileItsRequestsAreAtGitHubWaitsForThemAndNamesWhatIsNotWritten()
+            throws InterruptedException {
+        // Harm: a save stopped while its requests are at GitHub answering before they end, so a
+        // thread of it still writes after the answer; or the answer naming no item not written.
+        final ItemView[] moved = backlog(25);
+        final GitHub github = new GitHub().holding(moved);
+        github.partDelay = Duration.ofMillis(200);
+        final AtomicReference<@Nullable Throwable> thrown = new AtomicReference<>();
+        final AtomicBoolean interrupted = new AtomicBoolean();
+        final Thread saver =
+                Thread.ofPlatform()
+                        .start(
+                                () -> {
+                                    try {
+                                        github.writer()
+                                                .save(
+                                                        snapshot(moved),
+                                                        SHOWN,
+                                                        new Writes(
+                                                                into("Rejected", moved), Map.of()));
+                                    } catch (final RuntimeException e) {
+                                        thrown.set(e);
+                                    }
+                                    interrupted.set(Thread.currentThread().isInterrupted());
+                                });
+        assertThat(github.closeStarted.await(5, TimeUnit.SECONDS)).as("a close sent").isTrue();
+        saver.interrupt();
+        saver.join(Duration.ofSeconds(10));
+
+        assertThat(saver.isAlive()).as("the save answered").isFalse();
+        assertThat(interrupted).as("the save's interrupt kept").isTrue();
+        assertThat(github.writers)
+                .as("the threads that wrote")
+                .filteredOn(thread -> thread != saver)
+                .noneMatch(Thread::isAlive);
+        assertThat(github.closeRequests)
+                .as("no request started after the interrupt")
+                .hasSizeLessThanOrEqualTo(FieldsBoardWriter.MOST_AT_ONCE);
+        assertThat(thrown.get())
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        partly ->
+                                assertThat(partly.getMessage())
+                                        .as("the last chunk, never sent")
+                                        .contains(idOf(moved[20]), idOf(moved[24])));
+    }
+
+    @Test
+    void aReopenChunkThatFailsAfterTwoOfItsPartsIsReadBackAndSendsOnlyTheOtherThree() {
+        // Harm: a request of reopens GitHub ended with a 502 after applying a part of it lost, or
+        // the reopens it applied counted as not written.
+        final ItemView[] closed = new ItemView[5];
+        for (int at = 0; at < closed.length; at++) {
+            closed[at] =
+                    closedAs(
+                            item(
+                                    "PL" + (at + 1),
+                                    "example-project",
+                                    at + 1,
+                                    false,
+                                    "",
+                                    state("Rejected")),
+                            "not_planned");
+        }
+        final GitHub github = new GitHub().holding(closed);
+        github.closesShown = true;
+        github.closeFailsAt.add(2);
+
+        github.writer()
+                .save(snapshot(closed), SHOWN, new Writes(into("Backlog", closed), Map.of()));
+
+        assertThat(github.reopenRequests)
+                .as("the reopens, then only the three not applied")
+                .containsExactly(
+                        List.of("I_PL1", "I_PL2", "I_PL3", "I_PL4", "I_PL5"),
+                        List.of("I_PL3", "I_PL4", "I_PL5"));
+        assertThat(github.updates).as("every issue reopened once").hasSize(5);
+    }
+
+    @Test
+    void aChunkGitHubDidNotAnswerIsReadBackAndSendsOnlyWhatIsMissing() {
+        // Harm: a request GitHub took without an answer sent again whole, or the parts it did
+        // not apply lost.
+        final ItemView[] moved = backlog(5);
+        final GitHub github = new GitHub().holding(moved);
+        github.closesShown = true;
+        github.closeFailsAt.add(2);
+        github.partFailure = () -> GitHubExceptions.unanswered("timed out");
+
+        github.writer().save(snapshot(moved), SHOWN, new Writes(into("Rejected", moved), Map.of()));
+
+        assertThat(github.closeRequests)
+                .as("the closes, then only the three not applied")
+                .containsExactly(
+                        List.of("I_PL1", "I_PL2", "I_PL3", "I_PL4", "I_PL5"),
+                        List.of("I_PL3", "I_PL4", "I_PL5"));
+        assertThat(github.updates).as("every issue closed once").hasSize(5);
+    }
+
+    @Test
+    void aReadBackThatFailsLeavesTheSavePartlySavedWithItsOutcomeUnknown() {
+        // Harm: a request whose parts could not be read back sent again, or answered as nothing
+        // written while some of its closes may stand.
+        final ItemView[] moved = backlog(5);
+        final GitHub github = new GitHub().holding(moved);
+        github.closeFailsAt.add(2);
+        github.beforeIssueRead =
+                () -> {
+                    if (!github.closeRequests.isEmpty()) {
+                        throw GitHubExceptions.refused(502, "bad gateway");
+                    }
+                };
+
+        assertThatThrownBy(
+                        () ->
+                                github.writer()
+                                        .save(
+                                                snapshot(moved),
+                                                SHOWN,
+                                                new Writes(into("Rejected", moved), Map.of())))
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        partly ->
+                                assertThat(partly.getMessage())
+                                        .contains(
+                                                "whether they were written is unknown",
+                                                "not known to be written: PL1, PL2, PL3, PL4,"
+                                                        + " PL5."));
+        assertThat(github.closeRequests).as("never sent again").hasSize(1);
+    }
+
+    @Test
+    void aCloseRefusedForTheRateLimitWaitsForGitHubAndSendsOnlyThoseParts() {
+        // Harm: a part GitHub refused for its rate limit, which it did not apply, refused as the
+        // save's end; or sent again before GitHub's wait, or with the parts it applied.
+        final ItemView[] moved = backlog(5);
+        final GitHub github = new GitHub().holding(moved);
+        github.closeLimitedFrom.add(2);
+
+        github.writer().save(snapshot(moved), SHOWN, new Writes(into("Rejected", moved), Map.of()));
+
+        assertThat(github.closeRequests)
+                .as("the closes, then only the three refused for the rate limit")
+                .containsExactly(
+                        List.of("I_PL1", "I_PL2", "I_PL3", "I_PL4", "I_PL5"),
+                        List.of("I_PL3", "I_PL4", "I_PL5"));
+        assertThat(github.updates).as("every issue closed once").hasSize(5);
+        assertThat(github.waits).as("GitHub's wait, before the parts again").contains(LIMIT_WAIT);
+    }
+
+    @Test
+    void aFieldValueRefusedForTheRateLimitIsSentAgainAloneAfterGitHubsWait() {
+        // Harm: a field value GitHub refused for its rate limit ending the save, or sent again
+        // with the values it saved already.
+        final ItemView one = item("PL1", "example-project", 1, true, "", state("Idea"));
+        final ItemView two = item("PL2", "example-project", 2, true, "", state("Idea"));
+        final GitHub github = new GitHub().holding(one, two);
+        github.answering(
+                values ->
+                        new Batch<>(
+                                List.of(
+                                        Batch.Outcome.of(values.get(0).itemId()),
+                                        Batch.Outcome.<String>rateLimited("rate limited")),
+                                null,
+                                LIMIT_WAIT));
+
+        github.writer()
+                .save(
+                        snapshot(one, two),
+                        SHOWN,
+                        new Writes(ordered("PL1", "Backlog", "PL2", "Backlog"), Map.of()));
+
+        assertThat(github.mutations)
+                .as("both values, then only the one refused")
+                .extracting(values -> values.stream().map(FieldValue::itemId).toList())
+                .containsExactly(List.of("PVTI_PL1", "PVTI_PL2"), List.of("PVTI_PL2"));
+        assertThat(github.values).as("both values stand").containsKeys("PVTI_PL1", "PVTI_PL2");
+        assertThat(github.waits).as("GitHub's wait, before the value again").contains(LIMIT_WAIT);
+    }
+
+    @Test
+    void aCommentRequestFailingAgainIsReadBackEachTimeAndWritesEachCommentOnce() {
+        // Harm: a request of comments failing a second time ending the save while a third would
+        // pass, or a comment it applied written again.
+        final ItemView[] moved = backlog(5);
+        final GitHub github = new GitHub().holding(moved);
+        github.closesShown = true;
+        github.commentFailsAt.add(2);
+        github.commentFailsAt.add(0);
+
+        github.writer()
+                .save(
+                        snapshot(moved),
+                        SHOWN,
+                        closing(into("Rejected", moved), rejected(moved), Map.of()));
+
+        assertThat(github.commentRequests)
+                .as("the comments, then twice the three not written")
+                .containsExactly(
+                        List.of("I_PL1", "I_PL2", "I_PL3", "I_PL4", "I_PL5"),
+                        List.of("I_PL3", "I_PL4", "I_PL5"),
+                        List.of("I_PL3", "I_PL4", "I_PL5"));
+        for (int number = 1; number <= 5; number++) {
+            assertThat(github.commented.get(number))
+                    .as("the reason of #%d, written once", number)
+                    .hasSize(1);
+        }
+    }
+
+    @Test
+    void aCommentGitHubWritesAfterItsRequestFailedIsFoundByTheLaterReadAndNotSentTwice() {
+        // Harm: comments read back right after a 502, before GitHub ended the request and wrote
+        // them, sent again, so each stands twice.
+        final ItemView[] moved = backlog(5);
+        final GitHub github = new GitHub().holding(moved);
+        github.closesShown = true;
+        github.commentFailsAt.add(2);
+        github.commentsLateBy = Duration.ofSeconds(10);
+
+        github.writer()
+                .save(
+                        snapshot(moved),
+                        SHOWN,
+                        closing(into("Rejected", moved), rejected(moved), Map.of()));
+        github.lateWritten(true);
+
+        assertThat(github.commentRequests)
+                .as("the comments, sent once")
+                .containsExactly(List.of("I_PL1", "I_PL2", "I_PL3", "I_PL4", "I_PL5"));
+        for (int number = 1; number <= 5; number++) {
+            assertThat(github.commented.get(number))
+                    .as("the reason of #%d, written once", number)
+                    .hasSize(1);
+        }
+    }
+
+    @Test
+    void aCommentRefusedAsSentTooQuicklyWaitsForTheWindowAndIsSentAgainAlone() {
+        // Harm: comments GitHub refused past its 80 a minute ending the save while a later try
+        // would pass, sent again before the minute frees, or sent with the ones it wrote.
+        final ItemView[] moved = backlog(5);
+        final GitHub github = new GitHub().holding(moved);
+        github.commentTooQuicklyFrom.add(2);
+
+        github.writer()
+                .save(
+                        snapshot(moved),
+                        SHOWN,
+                        closing(into("Rejected", moved), rejected(moved), Map.of()));
+
+        assertThat(github.commentRequests)
+                .as("the comments, then only the three refused")
+                .containsExactly(
+                        List.of("I_PL1", "I_PL2", "I_PL3", "I_PL4", "I_PL5"),
+                        List.of("I_PL3", "I_PL4", "I_PL5"));
+        assertThat(Duration.between(github.commentTimes.get(0), github.commentTimes.get(1)))
+                .as("the three sent again once the minute left room")
+                .isGreaterThanOrEqualTo(WritePace.COMMENT_WINDOW);
+        for (int number = 1; number <= 5; number++) {
+            assertThat(github.commented.get(number))
+                    .as("the reason of #%d, written once", number)
+                    .hasSize(1);
+        }
+    }
+
+    @Test
+    void aReadBackThatFindsPartsMissingAfterAnotherThreadEndedTheSaveNamesThem() {
+        // Harm: the closes a read-back found not applied dropped from the refusal because
+        // another part ended the save meanwhile, so the person never learns they are missing.
+        final ItemView[] moved = backlog(5);
+        final ItemView value = item("PL6", "example-lib", 6, true, "", state("Idea"));
+        final ItemView[] all = {moved[0], moved[1], moved[2], moved[3], moved[4], value};
+        final GitHub github = new GitHub().holding(all);
+        github.closesShown = true;
+        github.closeFailsAt.add(2);
+        github.valuesAwaitAFailedClose = true;
+        github.answering(
+                values ->
+                        new Batch<>(
+                                values.stream()
+                                        .map(v -> Batch.Outcome.<String>refused("no"))
+                                        .toList(),
+                                null,
+                                GitHubExceptions.WITHOUT_A_WORD));
+        github.beforeIssueRead =
+                () -> {
+                    if (!github.closeRequests.isEmpty()) {
+                        // The read back ends after the values' refusal ended the save.
+                        GitHub.linger(Duration.ofMillis(600));
+                    }
+                };
+        final Map<String, String> moves = into("Rejected", moved);
+        moves.put("PL6", "Backlog");
+
+        assertThatThrownBy(
+                        () ->
+                                github.writer()
+                                        .save(snapshot(all), SHOWN, new Writes(moves, Map.of())))
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        partly ->
+                                assertThat(partly.getMessage())
+                                        .as("the closes not applied, named")
+                                        .contains("not known to be written")
+                                        .contains("PL3", "PL4", "PL5"));
+        assertThat(github.closeRequests).as("not sent again after the save ended").hasSize(1);
     }
 
     @Test
