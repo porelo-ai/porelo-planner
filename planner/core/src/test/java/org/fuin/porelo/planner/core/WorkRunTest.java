@@ -5682,8 +5682,9 @@ class WorkRunTest {
                                 Roles.ANALYST));
         final int offers = f.run.work("ST1").offers().size();
 
-        f.run.placeRead("ST1", "AA1", atTask(answer(ReviewOpen.Decision.OPEN, 1, 0, 0)));
-
+        assertThat(f.run.placeRead("ST1", "AA1", atTask(answer(ReviewOpen.Decision.OPEN, 1, 0, 0))))
+                .as("the person is asked, since no rule the check kept reworks the points")
+                .isEqualTo(WorkRun.PlaceOutcome.NEEDS_YOU);
         assertThat(f.run.work("ST1").offers().stream().skip(offers))
                 .as("no analyst is offered at the kept push")
                 .noneMatch(o -> o.binding().state().equals("Reworking"))

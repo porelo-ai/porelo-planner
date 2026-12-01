@@ -31,8 +31,8 @@ the planner hands it only the parts.
 
 Roles stand under `roles:`, and each rule offers one role by `role:`; a role no rule offers still loads.
 
-- **A rule whose role reads** (end `findings` or `points`) names `blocked`, a working state whose own role does not
-  read, and no `then`: a clean reading moves its issues to `done`.
+- **A rule whose role reads** (end `findings` or `points`) names `blocked`, a working state whose own role pushes
+  work, and no `then`: a clean reading moves its issues to `done`.
 - **A rule whose role does not read** names no `blocked`; the `then` of a rule whose role pushes work leads to a rule
   whose role reads.
 - **A rule with a `result`** names no `then` and no `blocked`.
@@ -98,8 +98,8 @@ of its faults.
   and reject`.
 - Checked against the workflow, a rule: `the role '<name>' <end>, so the rule names blocked`,
   `the rule names blocked, and the role '<name>' <end>`, `blocked '<state>' is no work on what was found: its role
-  '<name>' <end>` (for a role that does not push work), `the role '<name>' <end>, so the rule names no then`, `then '<state>' reads no work: its role
-  '<name>' <end>`, and `a rule with a result names no then and no blocked`.
+  '<name>' <end>` when the role at `blocked` pushes no work, `the role '<name>' <end>, so the rule names no then`,
+  `then '<state>' reads no work: its role '<name>' <end>`, and `a rule with a result names no then and no blocked`.
 - A rule a role breaks: `breaks <word> (<plain words>)`, naming every rule broken. The first five words are
   [Porelo's own rules](https://porelo-ai.github.io/core/rights/#the-rules-porelo-keeps-itself), which its Start
   would refuse; the planner adds the other ten.

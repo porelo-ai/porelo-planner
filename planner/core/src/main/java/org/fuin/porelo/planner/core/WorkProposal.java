@@ -266,10 +266,19 @@ public record WorkProposal(
                     story.state(), to, "The rule " + to + " reads where the work waits.");
         }
         if (issues.isEmpty() && !agents(open).isEmpty()) {
-            // An issue held back in from is named too, so the person sees what would be worked.
+            // An agents' issue held back in from is named too, so the person sees what would be
+            // worked once it is free; one this rule would not take then is left out.
             final List<String> reasons = new ArrayList<>();
             reasons.add(standing(agents(open), to, rule));
-            held.forEach(h -> reasons.add(h.reason()));
+            held.stream()
+                    .filter(
+                            h ->
+                                    board.issue(h.issue())
+                                            .filter(i -> i.worker() != Worker.MANUAL)
+                                            .filter(i -> rule.from().contains(i.state()))
+                                            .isPresent())
+                    .limit(MOST_NAMED)
+                    .forEach(h -> reasons.add(h.reason()));
             throw WorkRefusal.notAllowed(story.state(), to, String.join(" ", reasons));
         }
         if (issues.isEmpty() && !held.isEmpty()) {

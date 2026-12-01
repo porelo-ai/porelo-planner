@@ -252,6 +252,28 @@ class WorkProposalTest {
         assertThat(offered(WorkProposal.propose(wrongFrom, "ST1", "Building")))
                 .as("the story's own state is no bar: its issues standing in from are worked")
                 .isNotEmpty();
+        final Board noIssues =
+                new Board(
+                        board.revision(),
+                        board.workflow(),
+                        List.of(
+                                new Story(
+                                        "ST1", "Story", "Review", "High", null, List.of(), "",
+                                        null)),
+                        board.issues(),
+                        board.work(),
+                        board.repositories());
+        assertThatThrownBy(() -> WorkProposal.propose(noIssues, "ST1", "Building"))
+                .as("a story without open issues is judged by its own state")
+                .isInstanceOf(WorkRefusal.class)
+                .satisfies(
+                        error ->
+                                assertThat(
+                                                String.valueOf(
+                                                        ((WorkRefusal) error)
+                                                                .parameters()
+                                                                .get("reason")))
+                                        .contains("The rule does not allow work from this state."));
         final WorkRule bad =
                 new WorkRule(
                         List.of("Backlog"),
@@ -721,11 +743,38 @@ class WorkProposalTest {
                                         .contains("AA2"));
     }
 
+    @Test
+    void aHeldIssueTheRuleWouldNotTakeOnceFreeIsNotNamedBesideTheIssuesStandingElsewhere() {
+        // Harm: the refusal promises that the held issue's work starts once its blocker is done,
+        // while the rule would not take it from the state it stands in.
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        building("AA1", "Review"), "ST1", "Implementing"))
+                .isInstanceOf(WorkRefusal.class)
+                .satisfies(
+                        error ->
+                                assertThat(
+                                                String.valueOf(
+                                                        ((WorkRefusal) error)
+                                                                .parameters()
+                                                                .get("reason")))
+                                        .as("the issue standing in Implementing is named")
+                                        .contains("AA1")
+                                        .as("the held issue outside from is not")
+                                        .doesNotContain("AA2"));
+    }
+
     /**
      * A story reading Implementing: AA1 in Implementing, AA0 closed, and AA2 in Backlog blocked by
      * {@code blocker}.
      */
     private static Board building(final String blocker) {
+        return building(blocker, "Backlog");
+    }
+
+    /** As {@link #building(String)}, with AA2 in {@code state}. */
+    private static Board building(final String blocker, final String state) {
         final WorkRule rule =
                 new WorkRule(
                         List.of("Backlog", "Rework"),
@@ -760,7 +809,7 @@ class WorkProposalTest {
                                 "AA2",
                                 "alpha",
                                 "Freed",
-                                "Backlog",
+                                state,
                                 null,
                                 List.of(blocker),
                                 null,
