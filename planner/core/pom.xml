@@ -12,6 +12,10 @@
     <name>Porelo Planner Core</name>
     <description>The planning rules: story states, moves, work and reading rounds, in plain Java</description>
     <packaging>jar</packaging>
+    <properties>
+        <planner.native.test>CoreNativeTest</planner.native.test>
+        <planner.native.skip>false</planner.native.skip>
+    </properties>
     <dependencies>
         <dependency>
             <groupId>org.jspecify</groupId>
