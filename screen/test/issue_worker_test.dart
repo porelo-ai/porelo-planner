@@ -333,6 +333,8 @@ void main() {
         await moving;
       });
       source.moveGate = null;
+      // The watch shows the save, with the version the moved issue stands at now.
+      await tester.pump();
     }
     expect(board.workerUnavailable(issue('PL2')), isNull, reason: 'the saved moves free the switch again');
     source.moveFailure = mockRefusal('TimedOut', const {});

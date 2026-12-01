@@ -182,6 +182,15 @@ void main() {
     final watched = await source.watchStories('demo').first.timeout(const Duration(seconds: 10));
 
     expect(_shown(watched), _shown(await source.stories('demo')), reason: 'the event carries the board the reads do');
+    expect(
+      [for (final issue in watched.noStory) '${issue.id} ${issue.repository} ${issue.state}'],
+      [
+        for (final issue in mockPlanningNoStoryIssues(mockPlanningBoard()))
+          '${issue['id']} ${issue['repository']} ${issue['state']}',
+      ],
+      reason: 'the event names the issues in no story as the window\'s mock board holds them',
+    );
+    expect(watched.noStory, isNotEmpty, reason: 'the mock board holds an issue in no story');
     expect(watched.repositories, isNotEmpty, reason: 'the event names the project\'s repositories');
     expect(mock.unexpected, isEmpty, reason: 'the screen called only what the mock recorded');
   });

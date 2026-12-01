@@ -235,8 +235,8 @@ class MockPlanningSource implements PlanningSource {
     }
     if (moveFailure case final failure?) throw failure;
     final moved = applyPlanningMove(board(project), {'moves': listed, 'confirm': confirm});
-    boards[project] = moved;
-    // A save answers apart from the watch, so the screen must apply its confirmation itself.
+    // Shown on the watch as the planner shows a save; the answer comes apart from it.
+    push(project, moved);
     return PlanningMoveResult.from({'revision': moved['revision'], 'moved': moved['moved']});
   }
 

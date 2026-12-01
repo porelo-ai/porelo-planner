@@ -1322,7 +1322,9 @@ class PlanningSnapshot {
       storiesReported = source.storiesReported,
       // The figures known before the save stay shown until the planner's read after it replaces them.
       open = source.open,
-      stories = [for (final story in source.stories) PlanStory.withMoves(story, moves, destinations[story.id])];
+      stories = [for (final story in source.stories) PlanStory.withMoves(story, moves, destinations[story.id])],
+      noStory = [for (final issue in source.noStory) PlanIssue.withState(issue, moves[issue.id] ?? issue.state)],
+      noStoryReported = source.noStoryReported;
 
   /// Reads a snapshot without deriving story states.
   PlanningSnapshot.from(Map<String, dynamic> map)
@@ -1352,6 +1354,8 @@ class PlanningSnapshot {
       statesReported = _planMapsReported(map['states']),
       phasesReported = _planMapsReported(map['phases']),
       storiesReported = _planMapsReported(map['stories']),
+      noStory = _planList(map['noStory'], PlanIssue.from),
+      noStoryReported = _planMapsReported(map['noStory']),
       open = PlanOpenWork.read(map['open']);
 
   /// Combines the separate workflow and story reads without deriving any states.
@@ -1383,6 +1387,13 @@ class PlanningSnapshot {
       statesReported = workflow.statesReported,
       phasesReported = workflow.phasesReported,
       storiesReported = board.storiesReported,
+      // A whole board names them; a story list leaves those the board before it named at the same revision.
+      noStory = board.noStoryReported
+          ? board.noStory
+          : workflow.noStoryReported && workflow.revision == board.revision
+          ? workflow.noStory
+          : const [],
+      noStoryReported = board.noStoryReported || workflow.noStoryReported && workflow.revision == board.revision,
       open = board.open;
 
   /// [source] with the breaches a whole board named at its revision, since the breaches follow from the board alone.
@@ -1407,6 +1418,33 @@ class PlanningSnapshot {
       statesReported = source.statesReported,
       phasesReported = source.phasesReported,
       storiesReported = source.storiesReported,
+      noStory = source.noStory,
+      noStoryReported = source.noStoryReported,
+      open = source.open;
+
+  /// [source] with [issues] as its issues in no story, read beside it at its revision.
+  PlanningSnapshot.withNoStory(PlanningSnapshot source, this.noStory)
+    : work = source.work,
+      tracker = source.tracker,
+      faults = source.faults,
+      vaultLocked = source.vaultLocked,
+      unlisted = source.unlisted,
+      heldSaves = source.heldSaves,
+      repositories = source.repositories,
+      repositoriesReported = source.repositoriesReported,
+      repositoryWarnings = source.repositoryWarnings,
+      repositoryWarningsReported = source.repositoryWarningsReported,
+      rules = source.rules,
+      rulesReported = source.rulesReported,
+      reasons = source.reasons,
+      states = source.states,
+      phases = source.phases,
+      stories = source.stories,
+      revision = source.revision,
+      statesReported = source.statesReported,
+      phasesReported = source.phasesReported,
+      storiesReported = source.storiesReported,
+      noStoryReported = true,
       open = source.open;
 
   /// The work reported by the daemon.
@@ -1470,14 +1508,21 @@ class PlanningSnapshot {
   /// The complete story list when present.
   final List<PlanStory> stories;
 
+  /// The issues in no story at this revision, as a whole board names them; empty when none were reported.
+  final List<PlanIssue> noStory;
+
+  /// Whether the planner sent the issues in no story, so an issue [noStory] lacks is in none.
+  final bool noStoryReported;
+
   /// The daemon's opaque revision.
   final String revision;
 
   /// What is still open of the whole board, as the planner counted it; null when it did not say.
   final PlanOpenWork? open;
 
-  /// The versions this board shows of [ids], by id: each story, issue of a story and issue made outside the project
-  /// it holds with a version; an id it does not show is left out, so the planner names it as missing.
+  /// The versions this board shows of [ids], by id: each story, issue of a story, issue made outside the project and
+  /// issue in no story it holds with a version; an id it does not show is left out, so the planner names it as
+  /// missing.
   Map<String, String> versionsOf(Iterable<String> ids) {
     final wanted = ids.toSet();
     final versions = <String, String>{};
@@ -1492,6 +1537,9 @@ class PlanningSnapshot {
       }
     }
     for (final issue in unlisted) {
+      add(issue.id, issue.version);
+    }
+    for (final issue in noStory) {
       add(issue.id, issue.version);
     }
     return versions;

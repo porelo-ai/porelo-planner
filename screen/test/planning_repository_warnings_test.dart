@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
@@ -24,6 +26,35 @@ class _Counting extends MockPlanningSource {
   Future<PlanningSnapshot> stories(String project) {
     reads++;
     return super.stories(project);
+  }
+}
+
+/// A source that counts the board's reads and, while [unshown], keeps a save from every watch.
+class _Unshown extends _Counting {
+  bool unshown = false;
+
+  /// Holds back the answer of a correction the planner already saved and showed, while set.
+  Completer<void>? answerGate;
+
+  @override
+  Future<PlanningCorrectionSaved> saveCorrection(
+    String project,
+    PlanningCorrection correction,
+    Map<String, String> seen, {
+    required String digest,
+  }) async {
+    final saved = await super.saveCorrection(project, correction, seen, digest: digest);
+    if (answerGate case final gate?) await gate.future;
+    return saved;
+  }
+
+  @override
+  void push(String project, Map<String, dynamic> board) {
+    if (unshown) {
+      boards[project] = board;
+    } else {
+      super.push(project, board);
+    }
   }
 }
 
@@ -129,6 +160,55 @@ void main() {
       reason: 'the warning it set right is gone',
     );
   });
+
+  // Harm: a repository's labels set right change the board at the revision it stands at, and the planner shows the
+  // change before it answers: a wait for a new revision, or for a board after the answer, holds the moves queued
+  // behind the correction until the deadline and reads the whole board beside the watch that brought the change.
+  for (final shown in [true, false]) {
+    test(
+      'a repository correction ends on '
+      '${shown ? 'the board the watch brought before its answer, with no read' : 'a read of the board after the deadline'}',
+      () async {
+        final backend = _Unshown();
+        backend.boards['demo'] = {
+          'states': [
+            {'name': 'Ready', 'kind': 'WAITING'},
+          ],
+          'phases': [
+            {
+              'name': 'Work',
+              'states': ['Ready'],
+            },
+          ],
+          'stories': <Object>[],
+          'issues': <Object>[],
+          'repositories': ['repo-a'],
+          'repositoryWarnings': [_labels()],
+          'revision': 'r1',
+        };
+        final board = PlanningBoard(backend, 'demo', readWait: const Duration(milliseconds: 40));
+        addTearDown(() async {
+          board.dispose();
+          await backend.end();
+        });
+        await Future<void>.delayed(Duration.zero);
+        await board.correctRepository('repo-a', 'TopicLabels');
+        backend.unshown = !shown;
+        backend.answerGate = Completer<void>();
+        final confirming = board.confirmCorrection();
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(backend.correctionCalls, hasLength(1), reason: 'the correction was saved');
+        if (shown) expect(board.repositoryWarnings, isEmpty, reason: 'the watch brought the board before the answer');
+        backend.answerGate!.complete();
+        await confirming;
+        expect(backend.reads, 0, reason: 'nothing is read at the answer');
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        expect(backend.reads, shown ? 0 : 1, reason: shown ? 'the board before the answer ended it' : 'read once');
+        expect(board.actionProblem, isNull);
+      },
+    );
+  }
 
   // Harm: a repository warning with its offer overflows a narrow window.
   testWidgets('a repository warning and its offer fit a window 390 pixels wide', (tester) async {

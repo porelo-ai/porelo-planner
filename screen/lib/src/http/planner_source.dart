@@ -2311,13 +2311,16 @@ class _Watch {
       } on Object catch (error) {
         throw PlanningRefusal('BadAnswer', const {}, 'the planner streamed a board that cannot be read: $error');
       }
-      if (!snapshot.complete) throw const PlanningRefusal('BadAnswer', {}, 'the planner streamed an incomplete board');
+      if (!snapshot.complete || !snapshot.noStoryReported) {
+        throw const PlanningRefusal('BadAnswer', {}, 'the planner streamed an incomplete board');
+      }
       if (snapshot.tracker == null) {
         throw const PlanningRefusal('BadAnswer', {}, 'the planner streamed a board without a tracker it can name');
       }
       // An issue outside the project is named once, and by no id the board holds otherwise.
       final held = {
         for (final story in snapshot.stories) ...[story.id, for (final issue in story.issues) issue.id],
+        for (final issue in snapshot.noStory) issue.id,
       };
       final named = <String>{};
       if (snapshot.unlisted.any(
@@ -2336,7 +2339,7 @@ class _Watch {
           'the planner streamed an issue outside the project it cannot name',
         );
       }
-      HttpPlanningSource._workersNamed(snapshot.stories.expand((story) => story.issues));
+      HttpPlanningSource._workersNamed([...snapshot.stories.expand((story) => story.issues), ...snapshot.noStory]);
       if (!snapshot.repositoriesReported ||
           snapshot.repositories.any((name) => !HttpPlanningSource._name.hasMatch(name))) {
         throw const PlanningRefusal('BadAnswer', {}, 'the planner streamed a board without its repositories');

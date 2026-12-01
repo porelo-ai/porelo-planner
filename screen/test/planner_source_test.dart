@@ -244,7 +244,7 @@ List<int> _event(
   Object? repositories = const ['porelo-project', 'porelo-other'],
   Map<String, Object?> more = const {},
 }) => utf8.encode(
-  'event:board\nid:$revision\ndata:${jsonEncode({..._workflow(revision), 'stories': _stories(revision)['stories'], 'repositories': ?repositories, ...more})}\n\n',
+  'event:board\nid:$revision\ndata:${jsonEncode({..._workflow(revision), 'stories': _stories(revision)['stories'], 'noStory': const <Object?>[], 'repositories': ?repositories, ...more})}\n\n',
 );
 
 /// The planner's event streams, one per connection the source opened, each fed by the test.
@@ -2566,6 +2566,37 @@ void main() {
     expect((await read).repositories, ['porelo-project', 'porelo-other'], reason: 'read in the planner\'s order');
   });
 
+  // Harm: a board that names no issues in no story is shown as one that has none, so they vanish from the screen; one
+  // naming such an issue's worker unreadably has a run take or leave it wrongly.
+  test('a streamed board without its issues in no story, or with an unreadable one, ends the watch', () async {
+    final (planner, source) = await _started();
+    final streams = _Streams(planner, first: false);
+    final watched = source.watchStories('demo').first;
+    await _until(() => streams.opened.isNotEmpty, 'the stream');
+    streams.opened.last.add(_whole(_boardOf('r1', [_story('ST1', 'Backlog')], [])..remove('noStory')));
+    expect((await _refusal(watched)).name, 'BadAnswer', reason: 'no issues in no story');
+
+    final worked = source.watchStories('demo').first;
+    await _until(() => streams.opened.length > 1, 'the second stream');
+    streams.opened.last.add(
+      _whole(
+        _boardOf(
+          'r1',
+          [_story('ST1', 'Backlog')],
+          [
+            {..._issue('PR9', 'Backlog'), 'worker': 'ROBOT'},
+          ],
+        ),
+      ),
+    );
+    expect((await _refusal(worked)).name, 'BadAnswer', reason: 'a worker the description does not name');
+
+    final read = source.watchStories('demo').first;
+    await _until(() => streams.opened.length > 2, 'the third stream');
+    streams.opened.last.add(_whole(_boardOf('r1', [_story('ST1', 'Backlog')], [_issue('PR9', 'Backlog')])));
+    expect((await read).noStory.map((issue) => issue.id), ['PR9'], reason: 'read with the board');
+  });
+
   // Harm: an issue in a state outside the workflow is dropped from its story, or read in a state it does not hold.
   test('a streamed board\'s issue in a state outside the workflow is read under its story in that state', () async {
     final (planner, source) = await _started();
@@ -3142,6 +3173,7 @@ void main() {
           'event:board\nid:r1\ndata:${jsonEncode({
             ..._workflow('r1'),
             'stories': [story],
+            'noStory': <Object?>[],
             'repositories': ['porelo-project'],
           })}\n\n',
         ),
@@ -3911,6 +3943,7 @@ void main() {
           'work': servedWork()..['tasks'] = [servedRunTask()],
         },
       ],
+      'noStory': <Object?>[],
       'repositories': ['porelo-project'],
     };
     final event = utf8.encode('event:board\nid:r1\ndata:${jsonEncode(board)}\n\n');
@@ -4433,6 +4466,112 @@ void main() {
       await _until(() => watch.readFailed.value != null, 'the second failed read told');
       expect(watch.readFailed.value!.parameters, isNot(contains('directory')), reason: 'outside the rule');
       expect((watch.readFailed.value!.parameters['failure'] as String).length, lessThanOrEqualTo(1003));
+    });
+  });
+
+  group('a board over the planner\'s stream', () {
+    Map<String, dynamic> issue(String id, String state) => {..._issue(id, state), 'version': servedVersion};
+    // The story follows its first issue, as the planner derives a story's state; the screen cannot.
+    Map<String, Object?> boardAt(String revision, {String first = 'Backlog', bool hung = false}) => _boardOf(
+      revision,
+      [
+        {
+          ..._story('ST1', first),
+          'version': servedVersion,
+          'issues': [issue('PR1', first), if (hung) issue('PR9', 'Backlog')],
+        },
+      ],
+      [if (!hung) issue('PR9', 'Backlog')],
+    );
+    late Map<String, Object?> held;
+    // Whether the planner shows a save on its stream, as it does.
+    late bool shows;
+
+    /// A board on a planner that holds one story and one issue in no story, answers every read from what it holds and
+    /// takes a move of PR1 into Finished and a hang of PR9 into ST1.
+    Future<(_Planner, PlanningBoard)> opened(Duration readWait) async {
+      final (planner, source) = await _started();
+      final streams = _Streams(planner, first: false);
+      held = boardAt('r1');
+      shows = true;
+      _Reply saved(Map<String, Object?> next, Map<String, Object?> answer) {
+        held = next;
+        if (shows) streams.opened.last.add(_whole(held));
+        return _Reply(200, {'revision': held['revision'], ...answer});
+      }
+
+      planner.routes['GET /projects/demo/workflow'] = () => _Reply(200, _workflow(held['revision'] as String));
+      planner.routes['GET /projects/demo/stories'] = () =>
+          _Reply(200, {'revision': held['revision'], 'stories': held['stories'], 'next': null});
+      planner.routes['GET /projects/demo/issues'] = () =>
+          _Reply(200, {'revision': held['revision'], 'issues': held['noStory'], 'next': null});
+      planner.routes['POST /projects/demo/moves/preview'] = () => _Reply(200, {
+        'revision': held['revision'],
+        'digest': _digest,
+        'targets': [
+          {'id': 'PR1', 'version': servedVersion},
+        ],
+        'issues': <Object?>[],
+        'stories': <Object?>[],
+        'warnings': <Object?>[],
+      });
+      planner.routes['POST /projects/demo/moves'] = () => saved(boardAt('r2', first: 'Finished'), {
+        'moved': ['PR1'],
+        'stopped': <Object?>[],
+      });
+      planner.routes['PUT /projects/demo/stories/ST1/issues'] = () =>
+          saved(boardAt('r3', first: 'Finished', hung: true), const {});
+      final board = PlanningBoard(source, 'demo', readWait: readWait);
+      addTearDown(board.dispose);
+      await _until(() => streams.opened.isNotEmpty, 'the stream');
+      streams.opened.last.add(_whole(held));
+      await _until(() => board.live && board.snapshot != null, 'the first board');
+      return (planner, board);
+    }
+
+    Iterable<String> reads(_Planner planner) => planner.targets.where((target) => target.startsWith('GET '));
+
+    // Harm: every save costs a read of the whole story list and of the issues in no story beside the stream that
+    // brings both, which on a large board holds the planner and the person's next move for seconds.
+    test('a move and a hang are shown from the stream, with no read beside it', () async {
+      final (planner, board) = await opened(const Duration(milliseconds: 300));
+      expect(board.noStory.map((issue) => issue.id), ['PR9'], reason: 'named by the board itself');
+
+      await board.moveIssue('PR1', 'Finished');
+      await _until(() => board.stories.single.state == 'Finished', 'the moved board');
+      await board.hangIssue('PR9', 'ST1');
+      await _until(() => board.snapshot?.revision == 'r3', 'the board with the issue hung in');
+      // Past the deadline: a save the stream had not ended would have read the board by now.
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+
+      expect(board.moveProblem, isNull);
+      expect(board.noStory, isEmpty);
+      expect(board.stories.single.issues.map((issue) => '${issue.id}:${issue.state}'), [
+        'PR1:Finished',
+        'PR9:Backlog',
+      ], reason: 'the board the planner holds');
+      expect(reads(planner), ['GET /projects/demo/events'], reason: 'the stream alone');
+    });
+
+    // Harm: a save whose board the stream never brings holds every move queued behind it for good, and the board
+    // stays on what the screen put in the planner's place.
+    test('a save whose board does not come is read whole once after the deadline, on the stream it has', () async {
+      final (planner, board) = await opened(const Duration(seconds: 1));
+      shows = false;
+
+      await board.moveIssue('PR1', 'Finished');
+      expect(board.snapshot!.revision, 'r2', reason: 'the destinations the save confirmed stand in');
+      expect(board.stories.single.state, 'Backlog', reason: 'the story\'s state comes only with the planner\'s board');
+      expect(reads(planner), ['GET /projects/demo/events'], reason: 'nothing is read before the deadline');
+
+      await _until(() => board.stories.single.state == 'Finished', 'the board read after the deadline');
+      // A second deadline's time: the board is read once, and the stream is not opened again.
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(board.noStory.map((issue) => issue.id), ['PR9'], reason: 'the board read names them too');
+      expect(board.moveProblem, isNull);
+      expect(reads(planner).where((target) => target.contains('/events')), hasLength(1));
+      expect(reads(planner).where((target) => target.contains('/stories')), hasLength(1));
+      expect(reads(planner).where((target) => target.contains('/issues?story=none')), hasLength(1));
     });
   });
 }

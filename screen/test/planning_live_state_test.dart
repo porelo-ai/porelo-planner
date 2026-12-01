@@ -30,6 +30,15 @@ class _Source extends FakePlanningSource implements PlanningReconnect {
 
   void send(String project) => watches[project]!.add(versioned(board));
 
+  /// Shows a change on every watch that is listened to, as the planner shows a save.
+  @override
+  void replace(Map<String, dynamic> next) {
+    super.replace(next);
+    for (final watch in watches.values) {
+      if (watch.hasListener && !watch.isClosed) watch.add(versioned(next));
+    }
+  }
+
   @override
   bool isReconnecting(String project) => reconnecting.contains(project);
 

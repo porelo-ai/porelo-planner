@@ -1300,8 +1300,6 @@ class _BoardViewState extends State<_BoardView> {
                           padding: const EdgeInsets.symmetric(vertical: Space.small),
                           child: _problem(problem, theme),
                         ),
-                      if (board.noStoryProblem case final problem?)
-                        _failure('Issues in no story: $problem', theme, key: const Key('planning-no-story-error')),
                       if (board.readProblem case final problem?)
                         _failure(problem, theme, key: const Key('planning-read-error')),
                       if (board.snapshot != null && !board.snapshot!.complete)

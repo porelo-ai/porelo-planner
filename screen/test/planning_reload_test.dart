@@ -27,6 +27,10 @@ class _Source extends Fake implements PlanningSource {
 
   @override
   Future<PlanningSnapshot> stories(String project) async => _board(const []);
+
+  @override
+  Future<PlanIssueList> listIssues(String project) async =>
+      PlanIssueList.from({'revision': 'r1', 'issues': <Object>[]});
 }
 
 PlanningSnapshot _board(List<String> faults) => PlanningSnapshot.from({

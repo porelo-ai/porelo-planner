@@ -125,6 +125,10 @@ class _Reread extends _Backend {
 
   @override
   Future<PlanningSnapshot> stories(String project) async => _complete('r2', 'Building');
+
+  @override
+  Future<PlanIssueList> listIssues(String project) async =>
+      PlanIssueList.from({'revision': 'r2', 'issues': <Object>[]});
 }
 
 PlanningSnapshot _snapshot(String id) => PlanningSnapshot.from({

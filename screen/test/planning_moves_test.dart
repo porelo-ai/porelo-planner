@@ -68,6 +68,17 @@ class _Backend extends Fake implements PlanningSource {
   Completer<void>? listingStarted;
   Map<String, dynamic> Function(Map<String, dynamic>)? reply;
   int workflowReads = 0, storyReads = 0, watches = 0;
+
+  /// Whether a save is shown on the watch before it answers, as the planner shows it.
+  bool shows = true;
+
+  /// The revision the last read of the stories answered, at which the issues in no story are read beside it.
+  String? _readAt;
+
+  @override
+  Future<PlanIssueList> listIssues(String project) async =>
+      PlanIssueList.from({'revision': _readAt ?? data['revision'], 'issues': <Object>[]});
+
   @override
   Stream<PlanningSnapshot> watchStories(String project) {
     watches++;
@@ -84,10 +95,13 @@ class _Backend extends Fake implements PlanningSource {
   Future<PlanningSnapshot> stories(String project) async {
     storyReads++;
     if (listing case final waiting?) {
-      listingStarted?.complete();
-      return waiting.future;
+      if (listingStarted case final started? when !started.isCompleted) started.complete();
+      final read = await waiting.future;
+      _readAt = read.revision;
+      return read;
     }
     if (readFailure case final error?) throw error;
+    _readAt = data['revision'] as String?;
     return PlanningSnapshot.from({...data, 'stories': mockVersionedStories(data)});
   }
 
@@ -152,6 +166,7 @@ class _Backend extends Fake implements PlanningSource {
     // This stand-in warns only of what a test sets, so it saves as confirmed: a story that would not fit its issues is
     // the stand-in's preview's to warn of, tested on its own.
     data = applyPlanningMove(data, {...parameters, 'confirm': true});
+    if (shows) changes.add(_versioned(data));
     final answer = {'revision': data['revision'], 'moved': data['moved']};
     return PlanningMoveResult.from(reply?.call(answer) ?? answer);
   }
@@ -493,7 +508,7 @@ void main() {
   });
 
   // Harm: a saved move's issue states stay stale until a watch arrives.
-  test('a saved move applies the confirmed issues and rereads computed story states', () async {
+  test('a saved move shows the confirmed issues and the computed story states with no read', () async {
     await board.move('StoryOne', 'Rejected');
     expect(backend.calls, [
       {
@@ -512,7 +527,7 @@ void main() {
     ], reason: 'a rejected story closes each of its open issues');
     expect(board.snapshot!.revision, 'initial:moved');
     expect(backend.workflowReads, 0);
-    expect(backend.storyReads, 1);
+    expect(backend.storyReads, 0, reason: 'the watch brought the saved board');
   });
 
   // Harm: a refused second story leaves an earlier story committed by an atomic save.
@@ -653,7 +668,7 @@ void main() {
 
   // Harm: a read in flight answers a board older than the one streamed meanwhile and holds the board on it for good,
   // since the stream tells every revision in order and never an older one again.
-  for (final call in ['reload', 'stale save', 'read after a save']) {
+  for (final call in ['reload', 'stale save']) {
     test('a board streamed during a $call wins over the read that was in flight', () async {
       backend.listing = Completer<PlanningSnapshot>();
       backend.listingStarted = Completer<void>();
@@ -673,15 +688,14 @@ void main() {
   }
 
   // Harm: a board streamed before the save reached the planner shows the saved move undone.
-  for (final reread in ['answers', 'fails']) {
-    test('a board streamed while a save waits loses to the saved board when the read after it $reread', () async {
+  for (final shown in [true, false]) {
+    test('a board streamed while a save waits loses to the saved board, which the watch '
+        '${shown ? 'showed' : 'has yet to show'}', () async {
+      backend.shows = shown;
       backend.gate = Completer<void>();
       final operation = board.move('StoryTwo', 'Rejected');
       await pumpEventQueue();
       backend.changes.add(PlanningSnapshot.from(_fixture()..['revision'] = 'before the save'));
-      if (reread == 'fails') {
-        backend.readFailure = const PlanningRefusal('PlannerUnreachable', {}, 'the planner cannot be reached');
-      }
       backend.gate!.complete();
       await operation;
       expect(board.snapshot!.revision, isNot('before the save'));
@@ -1088,39 +1102,42 @@ void main() {
 
   // Harm: the board calls a story's close the machine made unconfirmed.
   test('a story\'s close expects every open issue to move with it, and takes them as its confirmation', () async {
-    backend.readFailure = mockRefusal('org.fuin.porelo.Tasks1.PlanningAdapterRefused', {
-      'adapter': 'board',
-      'detail': 'The store is not reachable',
-    });
+    backend.shows = false;
     await board.move('StoryOne', 'Rejected');
-    // The reread failed, so the board keeps what the save confirmed.
+    // The watch has not shown the save yet, so the board keeps what the save confirmed.
     expect(board.moveProblem ?? '', isNot(contains('did not confirm')));
     expect(board.pending, isEmpty);
     expect(board.stories.first.state, 'Rejected');
     expect(board.stories.first.issues.map((issue) => issue.state), ['Rejected', 'Rejected']);
   });
 
-  // Harm: a story's close shown only after the reread, so the person moves it again.
-  test('a story closed stands in its closed state with its issues closed before the board is read again', () async {
-    backend.listing = Completer<PlanningSnapshot>();
-    backend.listingStarted = Completer<void>();
-    final saving = board.move('StoryOne', 'Rejected');
-    await backend.listingStarted!.future;
+  // Harm: a story's close shown only once the watch brings it, so the person moves it again.
+  test('a story closed stands in its closed state with its issues closed before the watch shows the save', () async {
+    backend.shows = false;
+    await board.move('StoryOne', 'Rejected');
     expect(board.pending, isEmpty);
     expect(board.stories.first.issues.map((issue) => issue.state), ['Rejected', 'Rejected']);
     expect(board.stories.first.state, 'Rejected');
-    backend.listing!.complete(PlanningSnapshot.from(backend.data));
-    await saving;
+    backend.changes.add(_versioned(backend.data));
+    await pumpEventQueue();
     expect(board.stories.first.state, 'Rejected', reason: 'the planner holds the close');
+    expect(backend.storyReads, 0);
   });
 
-  // Harm: a reread failing after a made save goes unsaid, or turns off moving for good.
-  test('a failed reread after a confirmed save says so and leaves moving offered', () async {
+  // Harm: a read failing after a made save the watch did not show goes unsaid, or turns off moving for good.
+  test('a failed read after a confirmed save the watch did not show says so and leaves moving offered', () async {
+    final waiting = PlanningBoard(backend, 'demo', readWait: const Duration(milliseconds: 10));
+    addTearDown(waiting.dispose);
+    backend.changes.add(_versioned(backend.data));
+    await pumpEventQueue();
+    backend.shows = false;
     backend.readFailure = mockRefusal('org.fuin.porelo.Tasks1.NotYetBuilt', {'method': 'ListStories'});
-    await board.move('StoryTwo', 'Rejected');
-    expect(board.pending, isEmpty);
-    expect(board.moveProblem, isNotNull);
-    expect(board.unavailableActions.keys, isNot(contains('SaveMoves')));
+    await waiting.move('StoryTwo', 'Rejected');
+    expect(waiting.pending, isEmpty);
+    expect(waiting.moveProblem, isNull, reason: 'the watch has until the deadline');
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(waiting.moveProblem, isNotNull);
+    expect(waiting.unavailableActions.keys, isNot(contains('SaveMoves')));
   });
 
   // Harm: a story move the machine did not confirm is told as saved.
@@ -1215,15 +1232,13 @@ void main() {
     backend.data = closed();
     backend.changes.add(_versioned(backend.data));
     await Future<void>.delayed(Duration.zero);
-    backend.listing = Completer<PlanningSnapshot>();
-    backend.listingStarted = Completer<void>();
-    final saving = board.move('StoryOne', 'Ready');
-    await backend.listingStarted!.future;
+    backend.shows = false;
+    await board.move('StoryOne', 'Ready');
     expect(board.pending, isEmpty);
     expect(board.stories.first.issues.map((issue) => issue.state), ['Rejected', 'Finished']);
-    backend.listing!.complete(PlanningSnapshot.from(backend.data));
-    await saving;
-    expect(board.stories.first.state, 'Ready', reason: 'the planner\'s read gives where it stands');
+    backend.changes.add(_versioned(backend.data));
+    await pumpEventQueue();
+    expect(board.stories.first.state, 'Ready', reason: 'the planner\'s board gives where it stands');
   });
 
   Map<String, dynamic> finishing(String first, {String done = 'Review', String last = 'Review'}) => {
@@ -1303,20 +1318,16 @@ void main() {
         backend.data = finishing(done, done: done, last: done);
         backend.changes.add(_versioned(backend.data));
         await Future<void>.delayed(Duration.zero);
-        backend.listing = Completer<PlanningSnapshot>();
-        backend.listingStarted = Completer<void>();
-        final saving = board.move('StoryOne', 'Finished');
-        await backend.listingStarted!.future;
+        backend.shows = false;
+        await board.move('StoryOne', 'Finished');
         expect(board.moveProblem, isNull, reason: 'the board took the carried issues as the confirmation');
         final shown = board.stories.first;
         expect(shown.issues.map((issue) => issue.state), [
           'Finished',
           'Finished',
           'Rejected',
-        ], reason: 'before the reread');
-        expect(shown.state, 'Finished', reason: 'the story stands where it was moved before the reread');
-        backend.listing!.complete(PlanningSnapshot.from(backend.data));
-        await saving;
+        ], reason: 'before the watch shows the save');
+        expect(shown.state, 'Finished', reason: 'the story stands where it was moved before the watch shows it');
       },
     );
   }

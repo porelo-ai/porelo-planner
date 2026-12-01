@@ -22,7 +22,6 @@ Map<String, dynamic> _looseIssue() {
 Map<String, dynamic> _stamped(Map<String, dynamic> issue) => {...issue, 'version': mockItemVersion(issue)};
 
 class _Source extends MockPlanningSource {
-  final reads = <Completer<PlanIssueList>>[];
   final lists = <(String, String, List<String>, String)>[];
   Object? editFailure;
   bool previewChangesOnce = false;
@@ -30,8 +29,45 @@ class _Source extends MockPlanningSource {
   bool b902TimesOut = false;
   int previews = 0;
   int boardReads = 0;
+  int listReads = 0;
   Object? boardReadFailure;
-  bool automatic = false;
+
+  /// The revision every read of the issues in no story answers instead of the board's, while set.
+  String? listRevision;
+
+  /// Whether a save reaches no watch, as when the planner's stream loses its change.
+  bool unshown = false;
+
+  /// Whether a change of a story's issues answers the revision the board stands at and writes nothing, as the planner
+  /// answers a list that already stands.
+  bool listStands = false;
+
+  /// Holds back the answer of a save of moves the planner already made and showed, while set.
+  Completer<void>? answerGate;
+
+  /// The title the first story carries on every board shown from now on, which only the planner's board brings.
+  String? retitled;
+
+  bool _muted = false;
+
+  @override
+  void push(String project, Map<String, dynamic> board) {
+    final stories = (board['stories'] as List).cast<Map<String, dynamic>>();
+    final shown = retitled == null
+        ? board
+        : {
+            ...board,
+            'stories': [
+              {...stories.first, 'title': retitled},
+              ...stories.skip(1),
+            ],
+          };
+    if (_muted) {
+      boards[project] = shown;
+    } else {
+      super.push(project, shown);
+    }
+  }
 
   @override
   Future<PlanningSnapshot> stories(String project) {
@@ -86,35 +122,43 @@ class _Source extends MockPlanningSource {
     if (b902TimesOut && moves.any((move) => move.id == 'B902')) {
       throw const PlanningRefusal('TimedOut');
     }
-    return super.saveMoves(project, moves, seen, digest: digest, confirm: confirm);
+    _muted = unshown;
+    final PlanningMoveResult saved;
+    try {
+      saved = await super.saveMoves(project, moves, seen, digest: digest, confirm: confirm);
+    } finally {
+      _muted = false;
+    }
+    if (answerGate case final gate?) await gate.future;
+    return saved;
   }
 
   @override
-  Future<PlanIssueList> listIssues(String project) {
-    final reply = Completer<PlanIssueList>();
-    reads.add(reply);
-    if (automatic) {
-      reply.complete(
-        PlanIssueList.from({
-          'revision': board(project)['revision'],
-          'issues': mockPlanningNoStoryIssues(board(project)),
-        }),
-      );
-    }
-    return reply.future;
+  Future<PlanIssueList> listIssues(String project) async {
+    listReads++;
+    return PlanIssueList.from({
+      'revision': listRevision ?? board(project)['revision'],
+      'issues': mockPlanningNoStoryIssues(board(project)),
+    });
   }
 
   @override
   Future<String> setStoryIssues(String project, String story, List<String> issues, Map<String, String> seen) async {
     lists.add((project, story, List.of(issues), board(project)['revision'] as String));
     if (editFailure case final error?) throw error;
-    return super.setStoryIssues(project, story, issues, seen);
+    if (listStands) return board(project)['revision'] as String;
+    _muted = unshown;
+    try {
+      return await super.setStoryIssues(project, story, issues, seen);
+    } finally {
+      _muted = false;
+    }
   }
 }
 
 Future<void> _turn() => Future<void>.delayed(Duration.zero);
 
-Future<(_Source, PlanningBoard)> _opened({bool automatic = false}) async {
+Future<(_Source, PlanningBoard)> _opened({Duration? readWait}) async {
   final source = _Source();
   final small = smallBoard();
   source.boards['demo'] = {
@@ -126,20 +170,12 @@ Future<(_Source, PlanningBoard)> _opened({bool automatic = false}) async {
     ],
     'issues': [_looseIssue()],
   };
-  final board = PlanningBoard(source, 'demo');
+  final board = PlanningBoard(source, 'demo', readWait: readWait);
   addTearDown(() async {
     board.dispose();
     await source.end();
   });
   await _turn();
-  source.reads.single.complete(
-    PlanIssueList.from({
-      'revision': 'r1',
-      'issues': [_looseIssue()],
-    }),
-  );
-  await _turn();
-  source.automatic = automatic;
   return (source, board);
 }
 
@@ -169,139 +205,106 @@ void main() {
       await source.end();
     });
     await _turn();
-    source.reads.single.complete(
-      PlanIssueList.from({
-        'revision': 'r1',
-        'issues': [_looseIssue(), warned],
-      }),
-    );
-    await _turn();
     expect(board.noStoryIn('Backlog').map((issue) => issue.id), ['B900', 'B901']);
+    expect(source.listReads, 0, reason: 'the watch\'s board names them');
   });
 
   // Harm: an issue in no story in a state outside the workflow cannot be moved into it, or its unanswered move is
-  // released before the list in no story shows where it stands.
-  test('an issue in no story outside the workflow is moved from its own state and waits for the list', () async {
+  // released before the board shows where it stands.
+  test('an issue in no story outside the workflow is moved from its own state and waits for the board', () async {
     final (source, board) = await _opened();
     final data = source.board('demo');
-    source.push('demo', {...data, 'revision': 'unknown-state'});
-    await _turn();
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': 'unknown-state',
-        'issues': [
-          _looseIssue(),
-          _stamped({..._looseIssue(), 'id': 'B902', 'state': 'Accepted'}),
-        ],
-      }),
-    );
+    final strayed = _stamped({..._looseIssue(), 'id': 'B902', 'state': 'Accepted'});
+    source.push('demo', {
+      ...data,
+      'revision': 'unknown-state',
+      'issues': [_looseIssue(), strayed],
+    });
     await _turn();
     source.b902TimesOut = true;
     await board.moveIssue('B902', 'Backlog');
     expect(board.pendingIssues['B902']!.from, 'Accepted', reason: 'moved from the state it stands in');
-    expect(board.pendingIssues['B902']!.inNoStory, isTrue);
-    source.push('demo', {...data, 'revision': 'returned'});
+    expect(board.pendingIssues['B902']!.unanswered, isTrue);
+    source.push('demo', {
+      ...data,
+      'revision': 'still-there',
+      'issues': [_looseIssue(), strayed],
+    });
     await _turn();
-    expect(board.pendingIssues, contains('B902'), reason: 'its place is known only from the list');
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': 'returned',
-        'issues': [
-          _looseIssue(),
-          _stamped({..._looseIssue(), 'id': 'B902'}),
-        ],
-      }),
-    );
+    expect(board.pendingIssues, contains('B902'), reason: 'the board still shows it where it stood');
+    source.push('demo', {
+      ...data,
+      'revision': 'returned',
+      'issues': [
+        _looseIssue(),
+        _stamped({..._looseIssue(), 'id': 'B902'}),
+      ],
+    });
     await _turn();
     expect(board.pendingIssues, isEmpty);
     expect(board.noStoryIn('Backlog').map((issue) => issue.id), ['B900', 'B902']);
   });
 
   // Harm: preview recovery drops a move when the issue left its story while the save was refused.
-  test('preview recovery waits for a story issue that is now in no story', () async {
+  test('preview recovery finds a story issue that is now in no story', () async {
     final (source, board) = await _opened();
     source.previewChangesOnce = true;
     source.takeOutOnPreviewChange = true;
-    final moving = board.moveIssue('I1', 'Finished');
-    await _turn();
-    expect(source.previews, 1);
-    source.reads.last.complete(
-      PlanIssueList.from({'revision': 'changed-preview', 'issues': mockPlanningNoStoryIssues(source.board('demo'))}),
-    );
-    await moving;
+    await board.moveIssue('I1', 'Finished');
     expect(source.previews, 2);
+    expect(source.listReads, 1, reason: 'the board read again names the issues in no story');
+    expect(board.noStory.map((issue) => issue.id), contains('I1'));
     expect(board.question?.again, isTrue);
-    source.automatic = true;
     await board.confirmMove();
+    await _turn();
     expect(board.noStoryIn('Finished').map((issue) => issue.id), ['I1']);
     expect(board.moveProblem, isNull);
   });
 
-  // Harm: persistently mismatched replies cause an endless loop of board reads.
-  test('a mismatch after the catch-up board read reports a problem without reading the board again', () async {
+  // Harm: a list of issues in no story that never stands at the stories' revision is read without end, or a board is
+  // shown with another revision's issues.
+  test('a board read whose issues in no story never match its revision is refused after three reads', () async {
     final (source, board) = await _opened();
-    source.push('demo', {...source.board('demo'), 'revision': 'r2'});
-    await _turn();
-    for (var i = 0; i < 6; i++) {
-      source.reads.last.complete(
-        PlanIssueList.from({
-          'revision': 'ahead',
-          'issues': [_looseIssue()],
-        }),
-      );
-      await _turn();
-    }
-    expect(source.boardReads, 1);
-    expect(board.noStory, isEmpty);
-    expect(board.noStoryProblem, isNotNull);
+    source.boards['demo'] = {...source.board('demo'), 'revision': 'r2'};
+    source.listRevision = 'ahead';
+    await board.reload();
+    expect(source.boardReads, 3);
+    expect(source.listReads, 3);
+    expect(board.moveProblem, contains('changed while it was read'));
+    expect(board.snapshot!.revision, 'r1', reason: 'the board shown stands');
+    expect(board.noStory.map((issue) => issue.id), ['B900']);
   });
 
-  // Harm: a failed read leaves an old standalone list actionable beside its error.
-  test('a failed standalone read clears the earlier list even at the same revision', () async {
+  // Harm: a board read beside the watch, as after a refusal, shows no issue in no story, so they vanish from the
+  // screen and a move of one is refused as gone.
+  test('a board read again names the issues in no story at once', () async {
     final (source, board) = await _opened();
-    source.push('demo', source.board('demo'));
-    await _turn();
-    source.reads.last.completeError(const PlanningRefusal('Unreachable', {}, 'read failed'));
-    await _turn();
-    expect(board.noStory, isEmpty);
-    expect(board.noStoryProblem, contains('read failed'));
-  });
-
-  // Harm: mismatched reads leave issues invisible forever while the board remains behind the store.
-  test('repeated revision mismatches reread the board once and show the matching remaining issue', () async {
-    final (source, board) = await _opened();
-    source.push('demo', {...source.board('demo'), 'revision': 'r2'});
-    await _turn();
-    source.boards['demo'] = {...source.board('demo'), 'revision': 'r3'};
-    for (var i = 0; i < 3; i++) {
-      source.reads.last.complete(
-        PlanIssueList.from({
-          'revision': 'r3',
-          'issues': [_looseIssue()],
-        }),
-      );
-      await _turn();
-    }
-    expect(source.boardReads, 1, reason: 'the board is read once to catch up');
-    expect(board.snapshot!.revision, 'r3');
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': 'r3',
-        'issues': [
-          _stamped({..._looseIssue(), 'id': 'B901'}),
-        ],
-      }),
-    );
-    await _turn();
-    expect(board.noStory.map((issue) => issue.id), ['B901']);
-    expect(board.noStoryProblem, isNull);
+    await board.reload();
+    expect(board.noStory.map((issue) => issue.id), ['B900']);
+    expect(source.listReads, 1, reason: 'read beside the stories, whose answer names none');
+    source.boards['demo'] = {
+      ...source.board('demo'),
+      'revision': 'r2',
+      'issues': [
+        _looseIssue(),
+        _stamped({..._looseIssue(), 'id': 'B901'}),
+      ],
+    };
+    await board.reload();
+    expect(board.snapshot!.revision, 'r2');
+    expect(board.noStory.map((issue) => issue.id), ['B900', 'B901']);
+    expect(source.listReads, 2);
   });
 
   // Harm: a saved assignment is reported as unsaved and the person may repeat it.
-  test('a failed board read after a saved hang reports that the save succeeded', () async {
-    final (source, board) = await _opened(automatic: true);
+  test('a failed board read after a saved hang the watch did not show reports that the save succeeded', () async {
+    final (source, board) = await _opened(readWait: const Duration(milliseconds: 20));
+    source.unshown = true;
     source.boardReadFailure = const PlanningRefusal('Unreachable', {}, 'read failed');
     await board.hangIssue('B900', 'S1');
+    expect(source.boardReads, 0, reason: 'the watch has until the deadline');
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(source.boardReads, 1);
     expect(board.moveProblem, contains('Saved, but planning could not be read again:'));
     expect(board.moveProblem, contains('read failed'));
     expect(board.moveRefusal, isNull, reason: 'the write was accepted');
@@ -310,8 +313,8 @@ void main() {
 
   for (final name in ['ItemChanged', 'PartlySaved']) {
     // Harm: a refused assignment leaves the board showing planning that the store no longer holds.
-    test('a $name hang refusal rereads the board and its standalone list', () async {
-      final (source, board) = await _opened(automatic: true);
+    test('a $name hang refusal rereads the board and its issues in no story', () async {
+      final (source, board) = await _opened();
       source.boards['demo'] = {...source.board('demo'), 'revision': 'new-store', 'issues': <Object>[]};
       source.editFailure = PlanningRefusal(name, {}, 'save refused');
       await board.hangIssue('B900', 'S1');
@@ -325,7 +328,7 @@ void main() {
 
   // Harm: a hang changes a story while that story's unanswered move may still land.
   test('a story with an unanswered move cannot take another issue', () async {
-    final (source, board) = await _opened(automatic: true);
+    final (source, board) = await _opened();
     source.moveFailure = const PlanningRefusal('TimedOut');
     await board.move('S1', 'Rejected');
     await board.confirmMove();
@@ -345,13 +348,6 @@ void main() {
       'issues': [_looseIssue(), child],
     });
     await _turn();
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': 'family',
-        'issues': [_looseIssue(), child],
-      }),
-    );
-    await _turn();
     source.moveFailure = const PlanningRefusal('TimedOut');
     await board.moveIssue('B901', 'Finished');
     await board.setWorker(board.noStory.first, IssueWorker.manual);
@@ -359,29 +355,8 @@ void main() {
     expect(board.actionProblem, contains('sub-issue has a move'));
   });
 
-  // Harm: a page's issue is treated as deleted while its standalone list is still being read.
-  test('an issue page can move its issue while the matching standalone list is unread', () async {
-    final (source, board) = await _opened();
-    final shown = board.noStory.single;
-    source.push('demo', {...source.board('demo'), 'revision': 'r2'});
-    await _turn();
-    source.moveFailure = const PlanningRefusal('TimedOut');
-    final moving = board.moveIssue('B900', 'Finished', reported: shown);
-    await _turn();
-    expect(source.moveCalls, hasLength(1));
-    expect(board.pendingIssues, contains('B900'));
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': 'r2',
-        'issues': [_looseIssue()],
-      }),
-    );
-    await moving;
-    expect(board.pendingIssues, contains('B900'));
-  });
-
   // Harm: removing a story membership releases an unanswered issue move before its destination is known.
-  test('an unanswered story issue waits for the standalone list after it is taken out', () async {
+  test('an unanswered story issue taken out of its story waits where the board shows it', () async {
     final (source, board) = await _opened();
     source.moveFailure = const PlanningRefusal('TimedOut');
     await board.moveIssue('I1', 'Finished');
@@ -394,24 +369,18 @@ void main() {
         {...stories.first, 'issues': <Object>[]},
         stories.last,
       ],
+      'issues': [
+        _stamped({..._looseIssue(), 'id': 'I1'}),
+      ],
     });
     await _turn();
-    expect(board.pendingIssues, contains('I1'));
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': 'taken-out',
-        'issues': [
-          _stamped({..._looseIssue(), 'id': 'I1'}),
-        ],
-      }),
-    );
-    await _turn();
+    expect(board.noStory.map((issue) => issue.id), ['I1']);
     expect(board.pendingIssues, contains('I1'), reason: 'the unanswered move has not landed');
   });
 
   // Harm: one project's expanded cards expose another project's rows or retain an unbounded list after folding.
   test('folding clears show all and changing projects clears standalone card choices', () async {
-    final (source, board) = await _opened(automatic: true);
+    final (source, board) = await _opened();
     board.expandNoStory('Backlog');
     board.showAllNoStory('Backlog');
     board.expandNoStory('Backlog');
@@ -425,89 +394,126 @@ void main() {
     expect(board.preferences.allNoStoryStates, isEmpty);
   });
 
-  // Harm: an issue remains in no story after a save has hung it into a story.
-  test('a save reads issues in no story again and an older reply is read again before it is shown', () async {
-    final (source, board) = await _opened();
+  // Harm: an issue remains in no story after a save has hung it into a story, or every hang costs reads of the whole
+  // board beside the watch that brings it.
+  test('a hang is shown by the watch\'s board, with no read beside it', () async {
+    final (source, board) = await _opened(readWait: const Duration(milliseconds: 20));
     expect(board.noStory.map((issue) => issue.id), ['B900']);
-
-    var finished = false;
-    final hanging = board.hangIssue('B900', 'S1').then((_) => finished = true);
+    await board.hangIssue('B900', 'S1');
     await _turn();
-    expect(finished, isFalse, reason: 'the matching list must finish before the hang returns');
-    expect(source.reads.length, greaterThan(1), reason: 'the changed board needs its own list');
-    expect(board.noStory, isEmpty, reason: 'the earlier list cannot stand over the saved board');
-    final older = source.reads.last;
-    final before = source.reads.length;
-    older.complete(
-      PlanIssueList.from({
-        'revision': 'r1',
-        'issues': [_looseIssue()],
-      }),
-    );
-    await _turn();
-    expect(board.noStory, isEmpty, reason: 'an older reply must never put the issue back');
-    expect(source.reads.length, before + 1, reason: 'the mismatched revision is read again');
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': board.snapshot!.revision,
-        'issues': [
-          _stamped({..._looseIssue(), 'id': 'B901'}),
-        ],
-      }),
-    );
-    await hanging;
-    expect(board.noStory.map((issue) => issue.id), ['B901']);
-    expect(board.noStoryProblem, isNull);
-  });
-
-  // Harm: a delayed list read from an earlier board puts a hung issue back in no story.
-  test('a delayed read cannot replace the list of a newer streamed board', () async {
-    final (source, board) = await _opened();
-    final data = source.board('demo');
-    source.push('demo', {...data, 'revision': 'r2'});
-    await _turn();
-    final delayed = source.reads.last;
-    source.push('demo', {...data, 'revision': 'r3', 'issues': <Object>[]});
-    await _turn();
-    source.reads.last.complete(PlanIssueList.from({'revision': 'r3', 'issues': <Object>[]}));
-    await _turn();
-    delayed.complete(
-      PlanIssueList.from({
-        'revision': 'r2',
-        'issues': [_looseIssue()],
-      }),
-    );
-    await _turn();
-    expect(board.snapshot!.revision, 'r3');
     expect(board.noStory, isEmpty);
-    expect(board.noStoryProblem, isNull);
+    expect(board.stories.firstWhere((story) => story.id == 'S1').issues.map((issue) => issue.id), ['I1', 'B900']);
+    // Past the deadline: a save the watch had not ended would have read the board by now.
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(source.boardReads, 0);
+    expect(source.listReads, 0);
+    expect(board.moveProblem, isNull);
   });
 
   // Harm: an issue in no story cannot move through the same checked save as any other issue.
   test('an issue in no story moves through the existing issue move call', () async {
     final (source, board) = await _opened();
-    var finished = false;
-    final moving = board.moveIssue('B900', 'Finished').then((_) => finished = true);
-    await _turn();
-    expect(finished, isFalse, reason: 'the move waits for its matching issue list');
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': board.snapshot!.revision,
-        'issues': [
-          _stamped({..._looseIssue(), 'state': 'Finished'}),
-        ],
-      }),
-    );
-    await moving;
+    await board.moveIssue('B900', 'Finished');
     expect(board.noStoryIn('Finished').map((issue) => issue.id), ['B900']);
     expect(source.moveCalls.single['moves'], [
       {'issue': 'B900', 'to': 'Finished'},
     ]);
     expect(source.board('demo')['issues'], contains(containsPair('state', 'Finished')));
+    await _turn();
+    expect(board.noStoryIn('Finished').map((issue) => issue.id), ['B900'], reason: 'as the planner\'s board shows it');
+  });
+
+  // Harm: the planner's board of a save, which came before the save's answer, is dropped for the screen's stand-in,
+  // so the story's own state and figures stay stale until some later change, or a read beside the watch fetches them.
+  test('a board the watch brings before the save\'s answer is shown at the save\'s end, with no read', () async {
+    final (source, board) = await _opened(readWait: const Duration(milliseconds: 20));
+    source.answerGate = Completer<void>();
+    source.retitled = 'As the planner holds it';
+    final moving = board.moveIssue('B900', 'Finished');
+    await _turn();
+    await _turn();
+    expect(board.snapshot!.revision, 'r1', reason: 'held back while the save is out');
+    source.answerGate!.complete();
+    await moving;
+    expect(board.snapshot!.revision, source.board('demo')['revision']);
+    expect(
+      board.stories.first.title,
+      'As the planner holds it',
+      reason: 'the planner\'s board, not the screen\'s stand-in for it',
+    );
+    expect(board.noStoryIn('Finished').map((issue) => issue.id), ['B900']);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(source.boardReads, 0, reason: 'the save ended on the board the watch had brought');
+  });
+
+  // Harm: a queued move is judged and saved on a board that does not hold the save before it, because some other
+  // board came meanwhile; revisions are opaque, so only the saved revision itself proves the save is shown.
+  test('a queued move waits for the board of the saved revision, not for any board', () async {
+    final (source, board) = await _opened();
+    final before = source.board('demo');
+    source.unshown = true;
+    source.answerGate = Completer<void>();
+    final moving = board.moveIssue('I1', 'Finished');
+    await _turn();
+    unawaited(board.moveIssue('I2', 'Finished'));
+    await _turn();
+    expect(board.queuedMoves, ['issue I2']);
+    // Another person's change, read before the save was made, reaches the watch while the save is out.
+    final saved = source.board('demo');
+    source.push('demo', {...before, 'revision': 'elsewhere'});
+    source.boards['demo'] = saved;
+    await _turn();
+    source.answerGate!.complete();
+    source.answerGate = null;
+    await moving;
+    await _turn();
+    await _turn();
+    expect(source.moveCalls, hasLength(1), reason: 'the board of the save has not come');
+    expect(board.queuedMoves, ['issue I2']);
+    source.unshown = false;
+    source.push('demo', saved);
+    await _turn();
+    await _turn();
+    expect(source.moveCalls, hasLength(2), reason: 'the queue goes on once the saved revision is shown');
+    expect(source.boardReads, 0);
+  });
+
+  // Harm: a save whose board the watch never brings holds the moves queued behind it for good.
+  test('a save whose board never comes is read whole once after the deadline, and the queue goes on', () async {
+    final (source, board) = await _opened(readWait: const Duration(milliseconds: 40));
+    source.unshown = true;
+    source.answerGate = Completer<void>();
+    final moving = board.moveIssue('I1', 'Finished');
+    await _turn();
+    unawaited(board.moveIssue('I2', 'Finished'));
+    await _turn();
+    source.answerGate!.complete();
+    source.answerGate = null;
+    await moving;
+    source.unshown = false;
+    expect(source.boardReads, 0, reason: 'the watch has until the deadline');
+    expect(source.moveCalls, hasLength(1));
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(source.moveCalls, hasLength(2), reason: 'the queued move was saved on the board read');
+    expect(source.boardReads, 1, reason: 'read once, for the first save');
+    expect(board.noStory.map((issue) => issue.id), ['B900'], reason: 'the board read names them');
+    expect(board.moveProblem, isNull);
+  });
+
+  // Harm: a change the planner answers as already standing, which no watch shows, waits out the deadline and reads
+  // the whole board for nothing, holding the queue meanwhile.
+  test('a save that wrote nothing ends at once, with no read', () async {
+    final (source, board) = await _opened(readWait: const Duration(milliseconds: 20));
+    source.listStands = true;
+    await board.hangIssue('B900', 'S1');
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(source.lists, hasLength(1));
+    expect(source.boardReads, 0);
+    expect(board.moveProblem, isNull);
   });
 
   // Harm: an unanswered move is released before it lands, letting the same issue be moved twice.
-  test('an unanswered standalone move waits for the matching list before it is reconciled', () async {
+  test('an unanswered standalone move waits for the board that shows its destination', () async {
     final (source, board) = await _opened();
     source.moveFailure = const PlanningRefusal('TimedOut');
     await board.moveIssue('B900', 'Finished');
@@ -515,57 +521,28 @@ void main() {
     final data = source.board('demo');
     source.push('demo', {...data, 'revision': 'r2'});
     await _turn();
-    expect(board.pendingIssues, contains('B900'), reason: 'the matching issue list has not arrived');
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': 'r2',
-        'issues': [_looseIssue()],
-      }),
-    );
-    await _turn();
     expect(board.pendingIssues, contains('B900'), reason: 'it is still in its source state');
-    source.push('demo', {...data, 'revision': 'r3'});
+    source.push('demo', {
+      ...data,
+      'revision': 'r3',
+      'issues': [
+        _stamped({..._looseIssue(), 'state': 'Finished'}),
+      ],
+    });
     await _turn();
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': 'r3',
-        'issues': [
-          _stamped({..._looseIssue(), 'state': 'Finished'}),
-        ],
-      }),
-    );
-    await _turn();
-    expect(board.pendingIssues, isEmpty, reason: 'the matching list now proves the destination');
+    expect(board.pendingIssues, isEmpty, reason: 'the board now proves the destination');
     expect(board.moveNotice, 'Issue changes saved.');
   });
 
   // Harm: a changed preview leaves a movable standalone issue stranded as if it had vanished.
-  test('a changed preview rereads the standalone list before previewing the move again', () async {
+  test('a changed preview rereads the issues in no story before previewing the move again', () async {
     final (source, board) = await _opened();
     source.previewChangesOnce = true;
-    final moving = board.moveIssue('B900', 'Finished');
-    await _turn();
-    expect(source.previews, 1, reason: 'recovery must first read the matching issue list');
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': 'changed-preview',
-        'issues': [_looseIssue()],
-      }),
-    );
-    await moving;
+    await board.moveIssue('B900', 'Finished');
     expect(source.previews, 2);
+    expect(source.listReads, 1);
     expect(board.question?.again, isTrue, reason: 'the changed preview needs a fresh confirmation');
-    final confirming = board.confirmMove();
-    await _turn();
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': board.snapshot!.revision,
-        'issues': [
-          _stamped({..._looseIssue(), 'state': 'Finished'}),
-        ],
-      }),
-    );
-    await confirming;
+    await board.confirmMove();
     expect(board.noStoryIn('Finished').map((issue) => issue.id), ['B900']);
     expect(source.moveCalls.single['moves'], [
       {'issue': 'B900', 'to': 'Finished'},
@@ -575,8 +552,9 @@ void main() {
 
   // Harm: hanging an issue drops the other issues from the story's whole list.
   test('hanging an issue appends it to the whole story list at the board revision', () async {
-    final (source, board) = await _opened(automatic: true);
+    final (source, board) = await _opened();
     await board.hangIssue('B900', 'S1');
+    await _turn();
     final call = source.lists.single;
     expect(call.$1, 'demo');
     expect(call.$2, 'S1');
@@ -585,9 +563,9 @@ void main() {
     expect(board.stories.firstWhere((story) => story.id == 'S1').issues.map((issue) => issue.id), ['I1', 'B900']);
   });
 
-  // Harm: a finished hang shows a board whose issues in no story are not yet read, so the hung issue's neighbors
-  // vanish and a following action judges an empty list.
-  test('a hang finishes only once the issues in no story of the saved board are read', () async {
+  // Harm: the board after a hang shows no issue in no story but the one hung in, so its neighbors vanish and a
+  // following action judges an empty list.
+  test('the board a hang brings names the other issues in no story', () async {
     final (source, board) = await _opened();
     source.boards['demo'] = {
       ...source.board('demo'),
@@ -596,18 +574,8 @@ void main() {
         _stamped({..._looseIssue(), 'id': 'B901'}),
       ],
     };
-    var finished = false;
-    final hanging = board.hangIssue('B900', 'S1').then((_) => finished = true);
+    await board.hangIssue('B900', 'S1');
     await _turn();
-    await _turn();
-    expect(finished, isFalse, reason: 'the list of the saved board is still being read');
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': board.snapshot!.revision,
-        'issues': mockPlanningNoStoryIssues(source.board('demo')),
-      }),
-    );
-    await hanging;
     expect(board.noStory.map((issue) => issue.id), ['B901']);
     expect(board.stories.firstWhere((story) => story.id == 'S1').issues.map((issue) => issue.id), ['I1', 'B900']);
   });
@@ -648,13 +616,6 @@ void main() {
     final data = source.board('demo');
     ((data['stories'] as List).first as Map<String, dynamic>).remove('issues');
     source.push('demo', {...data, 'revision': 'r2'});
-    await _turn();
-    source.reads.last.complete(
-      PlanIssueList.from({
-        'revision': 'r2',
-        'issues': [_looseIssue()],
-      }),
-    );
     await _turn();
     await board.hangIssue('B900', 'S1');
     expect(source.lists, isEmpty, reason: 'unreported issues cannot be preserved by this edit');

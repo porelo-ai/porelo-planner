@@ -97,6 +97,7 @@ class FakePlanningSource implements PlanningSource {
 
   PlanningSnapshot _stories() => PlanningSnapshot.from({
     'stories': mockVersionedStories(board),
+    'noStory': _noStory(board),
     'revision': board['revision'],
     'repositories': ?board['repositories'],
     'repositoryWarnings': ?board['repositoryWarnings'],
@@ -396,13 +397,8 @@ class FakePlanningSource implements PlanningSource {
   Future<PlanIssueList> listStoryIssues(String project, String story) async => _notServed('ListStoryIssues');
 
   @override
-  Future<PlanIssueList> listIssues(String project) async => PlanIssueList.from({
-    'revision': board['revision'],
-    'issues': [
-      for (final issue in (board['issues'] as List? ?? const []).cast<Map<String, dynamic>>())
-        {...issue, 'version': mockItemVersion(issue)},
-    ],
-  });
+  Future<PlanIssueList> listIssues(String project) async =>
+      PlanIssueList.from({'revision': board['revision'], 'issues': _noStory(board)});
 
   @override
   Future<String> setStoryIssues(String project, String story, List<String> issues, Map<String, String> seen) async =>
@@ -536,4 +532,10 @@ Map<String, String> seenOn(Map<String, dynamic> board) => mockItemVersions(board
 
 /// [board] as the planner shows it, each story and each of its issues with the version it stands at.
 PlanningSnapshot versioned(Map<String, dynamic> board) =>
-    PlanningSnapshot.from({...board, 'stories': mockVersionedStories(board)});
+    PlanningSnapshot.from({...board, 'stories': mockVersionedStories(board), 'noStory': _noStory(board)});
+
+/// The issues [board] holds in no story, each with the version it stands at, as a whole board names them.
+List<Map<String, dynamic>> _noStory(Map<String, dynamic> board) => [
+  for (final issue in (board['issues'] as List? ?? const []).cast<Map<String, dynamic>>())
+    {...issue, 'version': mockItemVersion(issue)},
+];
