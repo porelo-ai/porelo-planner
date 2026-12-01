@@ -58,6 +58,8 @@ PlanningSnapshot _board({required bool locked}) => PlanningSnapshot.from({
     },
   ],
   'faults': <String>[],
+  // A whole board always names the saves held for the person, and says the vault locked only while it is.
+  'heldSaves': <Object>[],
   if (locked) 'vaultLocked': true,
   'stories': [
     {'id': 'S1', 'state': 'Ready', 'title': 'A story', 'priority': 'High'},

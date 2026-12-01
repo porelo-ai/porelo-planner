@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/porelo_planning.dart';
 import 'package:porelo_planning/src/fake/story_state.dart';
 
 import 'support/fake_planning.dart';
+import 'support/fake_time.dart';
 
 Map<String, dynamic> _fixture() => {
   'states': [
@@ -1125,20 +1127,26 @@ void main() {
   });
 
   // Harm: a read failing after a made save the watch did not show goes unsaid, or turns off moving for good.
-  test('a failed read after a confirmed save the watch did not show says so and leaves moving offered', () async {
-    final waiting = PlanningBoard(backend, 'demo', readWait: const Duration(milliseconds: 10));
-    addTearDown(waiting.dispose);
-    backend.changes.add(_versioned(backend.data));
-    await pumpEventQueue();
-    backend.shows = false;
-    backend.readFailure = mockRefusal('org.fuin.porelo.Tasks1.NotYetBuilt', {'method': 'ListStories'});
-    await waiting.move('StoryTwo', 'Rejected');
-    expect(waiting.pending, isEmpty);
-    expect(waiting.moveProblem, isNull, reason: 'the watch has until the deadline');
-    await Future<void>.delayed(const Duration(milliseconds: 80));
-    expect(waiting.moveProblem, isNotNull);
-    expect(waiting.unavailableActions.keys, isNot(contains('SaveMoves')));
-  });
+  test(
+    'a failed read after a confirmed save the watch did not show says so and leaves moving offered',
+    () => fakeAsync((async) {
+      final waiting = PlanningBoard(backend, 'demo', readWait: const Duration(milliseconds: 10));
+      addTearDown(waiting.dispose);
+      backend.changes.add(_versioned(backend.data));
+      turns(async);
+      backend.shows = false;
+      backend.readFailure = mockRefusal('org.fuin.porelo.Tasks1.NotYetBuilt', {'method': 'ListStories'});
+      unawaited(waiting.move('StoryTwo', 'Rejected'));
+      turns(async);
+      expect(waiting.pending, isEmpty);
+      async.elapse(const Duration(milliseconds: 9));
+      expect(waiting.moveProblem, isNull, reason: 'the watch has until the deadline');
+      async.elapse(const Duration(milliseconds: 2));
+      turns(async);
+      expect(waiting.moveProblem, isNotNull);
+      expect(waiting.unavailableActions.keys, isNot(contains('SaveMoves')));
+    }),
+  );
 
   // Harm: a story move the machine did not confirm is told as saved.
   test('an empty answer confirms no move of a story whose issues are unreported or outside the workflow', () async {

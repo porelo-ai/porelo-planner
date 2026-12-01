@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/porelo_planning.dart';
 
 import 'support/fake_planning.dart';
+import 'support/fake_time.dart';
 
 /// A source whose watches, saves and story reads the test holds and answers one by one.
 class _Source extends FakePlanningSource {
@@ -14,7 +16,16 @@ class _Source extends FakePlanningSource {
   Completer<void>? saveHeld;
   Object? saveFailure;
   Completer<void>? refreshHeld;
+
+  /// While set, the workflow read answers only once the test completes it.
+  Completer<void>? workflowHeld;
+
+  /// While set, cancelling a watch ends only once the test completes it.
+  Completer<void>? cancelHeld;
   Object? watchFailure;
+
+  /// The held saves dropped, in order.
+  final dropped = <String>[];
   int storyReads = 0;
 
   /// Whether a save of moves or of a story's list is shown on the newest watch before it answers, as the planner
@@ -71,7 +82,11 @@ class _Source extends FakePlanningSource {
   @override
   Stream<PlanningSnapshot> watchStories(String project) {
     if (watchFailure case final failure?) throw failure;
-    final watch = StreamController<PlanningSnapshot>(sync: true);
+    final watch = StreamController<PlanningSnapshot>(
+      sync: true,
+      // A future of the running zone, so that cancelling a watch under fake time ends there.
+      onCancel: () => cancelHeld?.future ?? Future<void>.value(),
+    );
     watches.add(watch);
     return watch.stream;
   }
@@ -117,11 +132,27 @@ class _Source extends FakePlanningSource {
   }
 
   @override
-  Future<PlanningSnapshot> planningWorkflow(String project) async => PlanningSnapshot.from({
-    'states': board['states'],
-    'phases': board['phases'],
-    'faults': board['faults'] ?? <Object>[],
-  });
+  Future<void> dropSave(String project, String save) async {
+    dropped.add(save);
+    board = {
+      ...board,
+      'heldSaves': [
+        for (final held in (board['heldSaves'] as List).cast<Map<String, dynamic>>())
+          if (held['id'] != save) held,
+      ],
+    };
+    if (shows) send();
+  }
+
+  @override
+  Future<PlanningSnapshot> planningWorkflow(String project) async {
+    if (workflowHeld case final held?) await held.future;
+    return PlanningSnapshot.from({
+      'states': board['states'],
+      'phases': board['phases'],
+      'faults': board['faults'] ?? <Object>[],
+    });
+  }
 
   @override
   Future<String> setStoryIssues(String project, String story, List<String> issues, Map<String, String> seen) async {
@@ -202,22 +233,56 @@ Map<String, dynamic> _open(int left) => {
   'review': 0,
 };
 
+/// One save the planner holds for the person.
+List<Map<String, dynamic>> _held() => [
+  {
+    'id': 'held-1',
+    'saves': ['held-1'],
+    'reason': 'I2 was changed elsewhere since it was read.',
+    'changes': <Object>[],
+    'tries': <Object>[],
+    'run': false,
+    'earlier': false,
+    'resendable': true,
+    'commands': <Object>[],
+  },
+];
+
 Future<void> _turns() async {
   for (var turn = 0; turn < 10; turn++) {
     await Future<void>.delayed(Duration.zero);
   }
 }
 
-Future<(_Source, PlanningBoard)> _liveBoard({Map<String, dynamic>? data, Duration? readWait}) async {
+/// A source and the board on it, whose watch has not yet been given its first board.
+(_Source, PlanningBoard) _watched({Map<String, dynamic>? data, Duration? readWait}) {
   final source = _Source(data);
   final board = readWait == null ? PlanningBoard(source, 'demo') : PlanningBoard(source, 'demo', readWait: readWait);
   addTearDown(() {
     if (!board.disposed) board.dispose();
   });
-  source.send();
-  await _turns();
+  return (source, board);
+}
+
+void _answered(PlanningBoard board) {
   expect(board.live, isTrue, reason: 'the watch answered');
   expect(board.snapshot?.open, isNotNull, reason: 'the board came with its figures');
+}
+
+Future<(_Source, PlanningBoard)> _liveBoard({Map<String, dynamic>? data, Duration? readWait}) async {
+  final (source, board) = _watched(data: data, readWait: readWait);
+  source.send();
+  await _turns();
+  _answered(board);
+  return (source, board);
+}
+
+/// A live board under fake time, which only [FakeAsync.elapse] and [turns] move on.
+(_Source, PlanningBoard) _liveFake(FakeAsync async, {Map<String, dynamic>? data, Duration? readWait}) {
+  final (source, board) = _watched(data: data, readWait: readWait);
+  source.send();
+  turns(async);
+  _answered(board);
   return (source, board);
 }
 
@@ -227,6 +292,22 @@ Future<(_Source, PlanningBoard)> _downBoard({Map<String, dynamic>? data, Duratio
   source.watches.last.addError(const PlanningRefusal('Unreachable', {}, 'The planner stopped answering.'));
   await _turns();
   expect(board.live, isFalse, reason: 'the watch failed');
+  return (source, board);
+}
+
+/// A failed board under fake time, whose Reload has opened its watch anew and been answered by nothing yet.
+(_Source, PlanningBoard) _reopenedFake(FakeAsync async, {Duration? readWait}) {
+  final (source, board) = _liveFake(async, readWait: readWait);
+  source.watches.last.addError(const PlanningRefusal('Unreachable', {}, 'The planner stopped answering.'));
+  turns(async);
+  expect(board.live, isFalse, reason: 'the watch failed');
+  source.refreshHeld = Completer<void>();
+  unawaited(board.reloadPlanning());
+  turns(async);
+  expect(board.reopening, isTrue, reason: 'the Reload runs');
+  source.refreshHeld!.complete();
+  turns(async);
+  expect(source.watches, hasLength(2), reason: 'the watch opened anew and sent nothing yet');
   return (source, board);
 }
 
@@ -520,35 +601,239 @@ void main() {
   });
 
   // Harm: a watch opened anew sends a board the planner read before a move saved meanwhile, and the move stays
-  // shown taken back: the older board must not end the save's wait for its own revision.
+  // shown taken back: the older board must not end the save's wait for its own revision, so it frees no move queued
+  // behind the save and the deadline's read never runs once the save's own board came.
   for (final follows in [true, false]) {
-    test('a move saved while the watch opens anew is shown again after its older first board, by '
-        '${follows ? 'the change that follows it' : 'the read after the deadline'}', () async {
-      final (source, board) = await _downBoard(readWait: const Duration(milliseconds: 40));
-      await _reloadHeld(source, board);
-      source.refreshHeld!.complete();
-      await _turns();
-      expect(source.watches, hasLength(2), reason: 'the watch opened anew and sent nothing yet');
+    test(
+      'a move saved while the watch opens anew is shown again after its older first board, by '
+      '${follows ? 'the change that follows it' : 'the read after the deadline'}',
+      () => fakeAsync((async) {
+        final (source, board) = _reopenedFake(async, readWait: const Duration(milliseconds: 40));
+        final before = source.shown;
+        source.shows = false;
+        source.saveHeld = Completer<void>();
+        unawaited(board.move('S1', 'Finished'));
+        turns(async);
+        unawaited(board.move('S2', 'Finished'));
+        turns(async);
+        expect(board.queuedMoves, ['S2'], reason: 'the second move waits for the save');
+        source.saveHeld!.complete();
+        turns(async);
+        expect(source.saves, hasLength(1), reason: 'the move was saved while the watch opened');
+        expect(_stateOf(board, 'S1'), 'Finished');
+        source.watches.last.add(before);
+        turns(async);
+        expect(board.live, isTrue, reason: 'the new watch answered');
+        expect(source.saves, hasLength(1), reason: 'an older board frees no queue');
+        expect(source.storyReads, 0, reason: 'an older board ends no wait and starts no read');
+        if (follows) {
+          source.shows = true;
+          source.send();
+          turns(async);
+          expect(source.saves, hasLength(2), reason: 'the board of the save freed the queue');
+          expect(board.snapshot?.revision, 'r3');
+          async.elapse(const Duration(milliseconds: 200));
+          turns(async);
+          expect(source.storyReads, 0, reason: 'the board ended the wait, so its deadline read nothing');
+        } else {
+          async.elapse(const Duration(milliseconds: 39));
+          turns(async);
+          expect(source.storyReads, 0, reason: 'the watch has until the deadline');
+          expect(source.saves, hasLength(1));
+          async.elapse(const Duration(milliseconds: 2));
+          turns(async);
+          expect(source.storyReads, 1, reason: 'read once, after the deadline');
+          expect(source.saves, hasLength(2), reason: 'the read freed the queue');
+        }
+        expect(_stateOf(board, 'S1'), 'Finished', reason: 'the saved move stays');
+      }),
+    );
+  }
+
+  // Harm: a save lands while the watch opens anew, its wait ends on the deadline's read, and the new watch's first
+  // board, which the planner read before the save, then takes the move back for good.
+  test(
+    'the first board of a watch opened anew, read before a save, is read again after it',
+    () => fakeAsync((async) {
+      final (source, board) = _reopenedFake(async, readWait: const Duration(milliseconds: 40));
       final before = source.shown;
       source.shows = false;
-      await board.move('S1', 'Finished');
-      expect(source.saves, hasLength(1), reason: 'the move was saved while the watch opened');
-      expect(_stateOf(board, 'S1'), 'Finished');
+      unawaited(board.move('S1', 'Finished'));
+      turns(async);
+      async.elapse(const Duration(milliseconds: 41));
+      turns(async);
+      expect(source.storyReads, 1, reason: 'the deadline read the board');
+      expect(board.snapshot?.revision, 'r2');
       source.watches.last.add(before);
-      await _turns();
-      expect(board.live, isTrue, reason: 'the new watch answered');
-      expect(source.storyReads, 0, reason: 'an older board ends no wait and starts no read');
-      if (follows) {
-        source.send();
-        await _turns();
-      } else {
-        await Future<void>.delayed(const Duration(milliseconds: 150));
-        expect(source.storyReads, 1, reason: 'read once, after the deadline');
-      }
+      turns(async);
+      expect(source.storyReads, 2, reason: 'the older first board is read again');
       expect(board.snapshot?.revision, 'r2');
       expect(_stateOf(board, 'S1'), 'Finished', reason: 'the saved move stays');
-    });
-  }
+    }),
+  );
+
+  // Harm: the planner's board of a save's revision reads its workflow while the save answers, the save's stand-in is
+  // shown above it, and the planner's board is dropped: the story states, figures and versions the stand-in lacks stay
+  // missing, while the save's wait ends as if the board had been shown.
+  test('a streamed board of the saved revision replaces the stand-in a save made while it read its workflow', () async {
+    final (source, board) = await _liveBoard();
+    source.shows = false;
+    source.saveHeld = Completer<void>();
+    unawaited(board.move('S1', 'Finished'));
+    await _turns();
+    // A state the board shown does not list sends the frame to read the workflow, which the test holds.
+    source.workflowHeld = Completer<void>();
+    final stories = (source.board['stories'] as List).cast<Map<String, dynamic>>();
+    source.watches.last.add(
+      PlanningSnapshot.from({
+        'revision': 'r2',
+        'stories': [
+          {...stories.first, 'state': 'Archived'},
+          stories.last,
+        ],
+      }),
+    );
+    await _turns();
+    source.saveHeld!.complete();
+    await _turns();
+    expect(_stateOf(board, 'S1'), 'Finished', reason: 'the stand-in shows the save until the planner\'s board');
+    source.board = {
+      ...source.board,
+      'states': [
+        ...(source.board['states'] as List),
+        {'name': 'Archived', 'kind': 'WAITING'},
+      ],
+      'phases': [
+        {
+          'name': 'Archive',
+          'states': ['Archived'],
+        },
+        ...(source.board['phases'] as List),
+      ],
+    };
+    source.workflowHeld!.complete();
+    await _turns();
+    expect(board.snapshot?.revision, 'r2');
+    expect(_stateOf(board, 'S1'), 'Archived', reason: 'the planner\'s board replaced the stand-in');
+  });
+
+  // Harm: a board of another revision streams while the read after a save's deadline runs, the read's answer is
+  // dropped as older than it, and the save's wait ends with the board left on the other revision for good.
+  test(
+    'a board of another revision streamed while the deadline\'s read runs is followed by one more read',
+    () => fakeAsync((async) {
+      final (source, board) = _liveFake(async, readWait: const Duration(milliseconds: 40));
+      final other = versioned({...source.board, 'revision': 'r1b'});
+      source.shows = false;
+      unawaited(board.move('S1', 'Finished'));
+      turns(async);
+      expect(_stateOf(board, 'S1'), 'Finished');
+      source.holdReads = true;
+      async.elapse(const Duration(milliseconds: 41));
+      turns(async);
+      expect(source.heldReads, hasLength(1), reason: 'the deadline\'s read waits');
+      source.watches.last.add(other);
+      turns(async);
+      expect(board.snapshot?.revision, 'r1b', reason: 'the watch\'s board is the newest shown');
+      source.heldReads.first.complete();
+      turns(async);
+      expect(source.heldReads, hasLength(2), reason: 'the read the board superseded is made once more');
+      source.heldReads.last.complete();
+      turns(async);
+      expect(board.snapshot?.revision, 'r2', reason: 'the board of the save ends on the revision it saved');
+      expect(_stateOf(board, 'S1'), 'Finished');
+    }),
+  );
+
+  // Harm: two saves in a row, the stream coalesces the first's revision into the second's, and the first save keeps
+  // the queue held until its deadline and then reads the whole board for nothing.
+  test(
+    'a board that coalesces two saves ends both waits at once, with no read',
+    () => fakeAsync((async) {
+      final (source, board) = _liveFake(async, data: _wide(), readWait: const Duration(milliseconds: 40));
+      source.shows = false;
+      unawaited(board.move('S1', 'Finished'));
+      turns(async);
+      source.saveHeld = Completer<void>();
+      unawaited(board.move('S2', 'Finished'));
+      turns(async);
+      unawaited(board.moveIssue('repo#900', 'Finished'));
+      turns(async);
+      expect(board.queuedMoves, ['issue repo#900'], reason: 'queued behind the second save');
+      source.saveHeld!.complete();
+      turns(async);
+      expect(source.saves, hasLength(2), reason: 'the queued move waits for the boards of both saves');
+      source.shows = true;
+      source.send();
+      turns(async);
+      expect(source.saves, hasLength(3), reason: 'the board of the second save shows the first one too');
+      async.elapse(const Duration(milliseconds: 200));
+      turns(async);
+      expect(source.storyReads, 0, reason: 'no wait is left to read for');
+    }),
+  );
+
+  // Harm: a read of the board beside the watch carries no held saves, the lock or the unlisted issues, and wipes the
+  // ones the last whole board named.
+  test('a read of the board beside the watch keeps the held saves the watch named', () async {
+    final (source, board) = await _liveBoard(data: {..._counted(), 'heldSaves': _held()});
+    expect(board.heldSaves.map((held) => held.id), ['held-1']);
+    await board.reload();
+    await _turns();
+    expect(source.storyReads, 1, reason: 'the board was read beside the watch');
+    expect(board.heldSaves.map((held) => held.id), ['held-1'], reason: 'the read names none, so the board\'s stand');
+  });
+
+  // Harm: a held save dropped shows only on the stream's board; a read beside the watch cannot name the held saves, so
+  // the deadline reads the board and the dropped save stays shown.
+  test(
+    'a dropped save the watch did not show opens the watch anew once, and reads nothing',
+    () => fakeAsync((async) {
+      final (source, board) = _liveFake(
+        async,
+        data: {..._counted(), 'heldSaves': _held()},
+        readWait: const Duration(milliseconds: 40),
+      );
+      source.shows = false;
+      unawaited(board.dropSave('held-1'));
+      turns(async);
+      expect(source.dropped, ['held-1']);
+      expect(board.heldSaves, hasLength(1), reason: 'the watch has until the deadline');
+      async.elapse(const Duration(milliseconds: 41));
+      turns(async);
+      expect(source.watches, hasLength(2), reason: 'the watch was opened anew');
+      expect(source.storyReads, 0, reason: 'a read beside the watch cannot name the held saves');
+      source.send();
+      turns(async);
+      expect(board.heldSaves, isEmpty, reason: 'the new watch\'s board names none');
+      async.elapse(const Duration(milliseconds: 200));
+      turns(async);
+      expect(source.watches, hasLength(2), reason: 'opened once');
+      expect(source.storyReads, 0);
+    }),
+  );
+
+  // Harm: a project chosen while the old watch still cancels leaves a save's deadline to read the old project, or its
+  // writes to tell the board of the new project a state of the old.
+  test(
+    'a project chosen while the old watch is cancelled ends the waiting saves before it',
+    () => fakeAsync((async) {
+      final (source, board) = _liveFake(async, readWait: const Duration(milliseconds: 40));
+      source.shows = false;
+      unawaited(board.move('S1', 'Finished'));
+      turns(async);
+      expect(source.saves, hasLength(1));
+      source.cancelHeld = Completer<void>();
+      unawaited(board.changeProject(_Source(), 'other'));
+      turns(async);
+      async.elapse(const Duration(milliseconds: 200));
+      turns(async);
+      expect(source.storyReads, 0, reason: 'no deadline reads the old project once another is chosen');
+      source.cancelHeld!.complete();
+      turns(async);
+      expect(board.project, 'other');
+    }),
+  );
 
   group('a Reload\'s read', () {
     // Harm: a Reload clears the word of a move refused while it read, so the person never learns it was not made.
@@ -610,17 +895,24 @@ void main() {
     });
 
     // Harm: a Reload's read that hangs holds every later Reload for good.
-    test('that hangs ends at the read timeout, and a later Reload reads again', () async {
-      final (source, board) = await _liveBoard(readWait: const Duration(milliseconds: 50));
-      source.holdReads = true;
-      unawaited(board.reloadPlanning());
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      expect(board.moveProblem, contains('did not answer'), reason: 'the hung read is said');
-      source.holdReads = false;
-      unawaited(board.reloadPlanning());
-      await _turns();
-      expect(source.storyReads, 2, reason: 'the later Reload read again');
-    });
+    test(
+      'that hangs ends at the read timeout, and a later Reload reads again',
+      () => fakeAsync((async) {
+        final (source, board) = _liveFake(async, readWait: const Duration(milliseconds: 50));
+        source.holdReads = true;
+        unawaited(board.reloadPlanning());
+        turns(async);
+        async.elapse(const Duration(milliseconds: 49));
+        expect(board.moveProblem, isNull, reason: 'the read has until its timeout');
+        async.elapse(const Duration(milliseconds: 2));
+        turns(async);
+        expect(board.moveProblem, contains('did not answer'), reason: 'the hung read is said');
+        source.holdReads = false;
+        unawaited(board.reloadPlanning());
+        turns(async);
+        expect(source.storyReads, 2, reason: 'the later Reload read again');
+      }),
+    );
   });
 
   group('a stale revision while a Reload runs reads the board again', () {

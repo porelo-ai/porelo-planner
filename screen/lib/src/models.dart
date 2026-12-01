@@ -1326,12 +1326,15 @@ class PlanningSnapshot {
       work = source.work,
       faults = source.faults,
       vaultLocked = source.vaultLocked,
+      vaultLockedReported = source.vaultLockedReported,
       unlisted = source.unlisted,
+      unlistedReported = source.unlistedReported,
       repositories = source.repositories,
       repositoriesReported = source.repositoriesReported,
       repositoryWarnings = source.repositoryWarnings,
       repositoryWarningsReported = source.repositoryWarningsReported,
       heldSaves = source.heldSaves,
+      heldSavesReported = source.heldSavesReported,
       // A save may mend or break a rule; none is shown until the next whole board names them anew.
       rules = const [],
       rulesReported = false,
@@ -1351,11 +1354,15 @@ class PlanningSnapshot {
       tracker = PlanningTracker.from(map['tracker']),
       faults = _planStrings(map['faults']),
       vaultLocked = map['vaultLocked'] == true,
+      // A whole board leaves the lock out while it is open, so its held saves, which it must carry, say it was one.
+      vaultLockedReported = map['vaultLocked'] is bool || map['heldSaves'] is List,
       unlisted = _planList(map['unlisted'], PlanUnlistedIssue.from),
+      unlistedReported = map['unlisted'] is List || map['heldSaves'] is List,
       heldSaves = [
         for (final save in _planList(map['heldSaves'], PlanHeldSave.from))
           if (save.id.isNotEmpty) save,
       ],
+      heldSavesReported = map['heldSaves'] is List,
       rules = [
         for (final breach in _planList(map['rules'], PlanRuleBreach.from))
           if (breach.item.isNotEmpty && breach.words.isNotEmpty) breach,
@@ -1383,12 +1390,15 @@ class PlanningSnapshot {
       // A whole board names it; a story list leaves the workflow's standing.
       tracker = board.tracker ?? workflow.tracker,
       faults = workflow.faults,
-      // A whole board says it; a story list leaves the workflow's standing.
-      vaultLocked = board.statesReported ? board.vaultLocked : workflow.vaultLocked,
-      // A whole board names them; a story list leaves the last whole board's standing.
-      unlisted = board.statesReported ? board.unlisted : workflow.unlisted,
-      // A whole board names them; a story list leaves the last whole board's standing.
-      heldSaves = board.statesReported ? board.heldSaves : workflow.heldSaves,
+      // A whole board says it; a list read leaves the workflow's standing.
+      vaultLocked = board.vaultLockedReported ? board.vaultLocked : workflow.vaultLocked,
+      vaultLockedReported = board.vaultLockedReported || workflow.vaultLockedReported,
+      // A whole board names them; a list read leaves the last whole board's standing.
+      unlisted = board.unlistedReported ? board.unlisted : workflow.unlisted,
+      unlistedReported = board.unlistedReported || workflow.unlistedReported,
+      // A whole board names them; a list read leaves the last whole board's standing.
+      heldSaves = board.heldSavesReported ? board.heldSaves : workflow.heldSaves,
+      heldSavesReported = board.heldSavesReported || workflow.heldSavesReported,
       repositories = board.repositoriesReported ? board.repositories : workflow.repositories,
       repositoriesReported = board.repositoriesReported || workflow.repositoriesReported,
       // Only a whole board names them; a story list leaves the last whole board's standing.
@@ -1421,8 +1431,11 @@ class PlanningSnapshot {
       tracker = source.tracker,
       faults = source.faults,
       vaultLocked = source.vaultLocked,
+      vaultLockedReported = source.vaultLockedReported,
       unlisted = source.unlisted,
+      unlistedReported = source.unlistedReported,
       heldSaves = source.heldSaves,
+      heldSavesReported = source.heldSavesReported,
       repositories = source.repositories,
       repositoriesReported = source.repositoriesReported,
       repositoryWarnings = source.repositoryWarnings,
@@ -1441,14 +1454,47 @@ class PlanningSnapshot {
       noStoryReported = source.noStoryReported,
       open = source.open;
 
+  /// [source] with the lock, the unlisted issues and the held saves of [prior] where [source] reports none of them,
+  /// since a read of the lists leaves what the last whole board named standing.
+  PlanningSnapshot.keeping(PlanningSnapshot source, PlanningSnapshot prior)
+    : work = source.work,
+      tracker = source.tracker,
+      faults = source.faults,
+      vaultLocked = source.vaultLockedReported ? source.vaultLocked : prior.vaultLocked,
+      vaultLockedReported = source.vaultLockedReported || prior.vaultLockedReported,
+      unlisted = source.unlistedReported ? source.unlisted : prior.unlisted,
+      unlistedReported = source.unlistedReported || prior.unlistedReported,
+      heldSaves = source.heldSavesReported ? source.heldSaves : prior.heldSaves,
+      heldSavesReported = source.heldSavesReported || prior.heldSavesReported,
+      repositories = source.repositories,
+      repositoriesReported = source.repositoriesReported,
+      repositoryWarnings = source.repositoryWarnings,
+      repositoryWarningsReported = source.repositoryWarningsReported,
+      rules = source.rules,
+      rulesReported = source.rulesReported,
+      reasons = source.reasons,
+      states = source.states,
+      phases = source.phases,
+      stories = source.stories,
+      revision = source.revision,
+      statesReported = source.statesReported,
+      phasesReported = source.phasesReported,
+      storiesReported = source.storiesReported,
+      noStory = source.noStory,
+      noStoryReported = source.noStoryReported,
+      open = source.open;
+
   /// [source] with [issues] as its issues in no story, read beside it at its revision.
   PlanningSnapshot.withNoStory(PlanningSnapshot source, this.noStory)
     : work = source.work,
       tracker = source.tracker,
       faults = source.faults,
       vaultLocked = source.vaultLocked,
+      vaultLockedReported = source.vaultLockedReported,
       unlisted = source.unlisted,
+      unlistedReported = source.unlistedReported,
       heldSaves = source.heldSaves,
+      heldSavesReported = source.heldSavesReported,
       repositories = source.repositories,
       repositoriesReported = source.repositoriesReported,
       repositoryWarnings = source.repositoryWarnings,
@@ -1479,11 +1525,20 @@ class PlanningSnapshot {
   /// and nothing is saved until the vault is open.
   final bool vaultLocked;
 
+  /// Whether the planner said whether that vault is locked, as a whole board does.
+  final bool vaultLockedReported;
+
   /// The open issues of the project's repositories that are no items of the project; empty when none were reported.
   final List<PlanUnlistedIssue> unlisted;
 
+  /// Whether the planner sent the unlisted issues, as a whole board does.
+  final bool unlistedReported;
+
   /// The saves the planner keeps for the person, its own source's first; empty when none were reported.
   final List<PlanHeldSave> heldSaves;
+
+  /// Whether the planner sent the held saves, as a whole board does.
+  final bool heldSavesReported;
 
   /// The project's repositories, its own first, as a whole board names them; empty when none were reported.
   final List<String> repositories;

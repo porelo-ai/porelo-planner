@@ -4534,15 +4534,15 @@ void main() {
     // Harm: every save costs a read of the whole story list and of the issues in no story beside the stream that
     // brings both, which on a large board holds the planner and the person's next move for seconds.
     test('a move and a hang are shown from the stream, with no read beside it', () async {
-      final (planner, board) = await opened(const Duration(milliseconds: 300));
+      // A deadline long past any socket's scheduling, so no read beside the stream starts while the test runs; that the
+      // end of a wait cancels its deadline is shown under fake time.
+      final (planner, board) = await opened(const Duration(seconds: 5));
       expect(board.noStory.map((issue) => issue.id), ['PR9'], reason: 'named by the board itself');
 
       await board.moveIssue('PR1', 'Finished');
       await _until(() => board.stories.single.state == 'Finished', 'the moved board');
       await board.hangIssue('PR9', 'ST1');
       await _until(() => board.snapshot?.revision == 'r3', 'the board with the issue hung in');
-      // Past the deadline: a save the stream had not ended would have read the board by now.
-      await Future<void>.delayed(const Duration(milliseconds: 700));
 
       expect(board.moveProblem, isNull);
       expect(board.noStory, isEmpty);

@@ -137,6 +137,17 @@ class _SaveWait {
   /// Past it, the board is read whole instead.
   Timer? deadline;
 
+  /// The writes already answered when this one began: the planner keeps a project's writes in a row, so this one
+  /// committed after them, and the board that shows it shows them.
+  final List<_SaveWait> earlier = [];
+
+  /// Whether the change shows only on the stream's board, which no read beside it brings; past its deadline the watch
+  /// is opened anew once.
+  bool streamOnly = false;
+
+  /// Whether that watch was opened for it.
+  bool reopened = false;
+
   /// Whether that read runs.
   bool reading = false;
 }
@@ -363,6 +374,7 @@ class PlanningBoard extends ChangeNotifier {
   /// Begins a write on the board shown; what the watch delivers from now on is recorded for it.
   _SaveWait _beginWrite(PlanningSource source, String name) {
     final write = _SaveWait(source, name, snapshot?.revision);
+    write.earlier.addAll(_writes.where((each) => each.waiting));
     _writes.add(write);
     return write;
   }
@@ -383,13 +395,18 @@ class PlanningBoard extends ChangeNotifier {
   /// [revision] where one is given, ends it at once, as does the revision the board stood at before it, which a
   /// write that saved nothing answers. The end only frees the queue; a board that comes later is shown all the same.
   /// Past [readWait], or where no watch is left to bring it, the board is read whole once instead.
-  void _awaitShown(_SaveWait write, {String? revision}) {
+  ///
+  /// A write whose change only the stream's board carries, [streamOnly], opens the watch anew once past [readWait]
+  /// instead, since a read beside the watch lacks what it changed.
+  void _awaitShown(_SaveWait write, {String? revision, bool streamOnly = false}) {
     if (!_writes.contains(write)) return;
     if (!_sameBoard(write.source, write.name)) return _endWrite(write);
+    if (revision != null) _landed.add(revision);
     if (revision != null && (revision == write.before || write.seen.contains(revision))) return _endWrite(write);
     if (revision == null && write.frames > 0) return _endWrite(write);
     write.awaited = revision;
     write.waiting = true;
+    write.streamOnly = streamOnly;
     if (_watching == null && !reopening) {
       unawaited(_readForSave(write));
     } else {
@@ -402,9 +419,24 @@ class PlanningBoard extends ChangeNotifier {
     for (final write in _writes.toList()) {
       write.seen.add(revision);
       write.frames++;
-      if (write.waiting && (write.awaited == null || write.awaited == revision)) _endWrite(write);
+    }
+    for (final write in _writes.toList()) {
+      if (!write.waiting || !_writes.contains(write)) continue;
+      if (write.awaited == null) {
+        _endWrite(write);
+      } else if (write.awaited == revision) {
+        // The board that shows this write shows every write answered before it began.
+        for (final earlier in write.earlier) {
+          if (earlier.waiting) _endWrite(earlier);
+        }
+        _endWrite(write);
+      }
     }
   }
+
+  /// The revisions the saves answered since the watch opened were saved at, so the first board of a watch opened anew
+  /// is judged against them.
+  final Set<String> _landed = {};
 
   /// Reads the board whole for every answered write once the watch failed or ended, which brings no board any more.
   void _watchLost() {
@@ -419,9 +451,20 @@ class PlanningBoard extends ChangeNotifier {
     write.deadline?.cancel();
     write.deadline = null;
     if (write.reading || !_writes.contains(write)) return;
+    if (write.streamOnly && !write.reopened && _sameBoard(write.source, write.name) && _watching != null) {
+      // A read beside the watch lacks the change; the watch opened anew brings the board with it.
+      write.reopened = true;
+      write.deadline = Timer(readWait, () => unawaited(_readForSave(write)));
+      if (!reopening) unawaited(_reopen());
+      return;
+    }
     write.reading = true;
     try {
-      if (_sameBoard(write.source, write.name)) await _readBeside(write.source, write.name);
+      // A board of another revision streamed while the read ran supersedes it: the read is made once more.
+      for (var attempt = 0; attempt < 2 && _sameBoard(write.source, write.name); attempt++) {
+        final shown = await _readBeside(write.source, write.name);
+        if (shown || saving || !_writes.contains(write) || !_unsatisfied(write)) break;
+      }
     } catch (error) {
       if (_sameBoard(write.source, write.name) && _writes.contains(write)) {
         _addProblem('Saved, but planning could not be read again: ${planningFailureWords(error)}');
@@ -429,6 +472,12 @@ class PlanningBoard extends ChangeNotifier {
     } finally {
       _endWrite(write);
     }
+  }
+
+  /// Whether the board shown is not the one [write] waits for.
+  bool _unsatisfied(_SaveWait write) {
+    final awaited = write.awaited;
+    return awaited != null && !write.seen.contains(awaited) && snapshot?.revision != awaited;
   }
 
   /// The planner's words for the last move of a card it refused, by the card's key, with the state the card stood in
@@ -642,6 +691,9 @@ class PlanningBoard extends ChangeNotifier {
   (PlanningSnapshot, int, VoidCallback)? _deferredSnapshot;
   int _replyOrder = 0;
   int _snapshotOrder = 0;
+
+  /// Whether the board shown was made of a save's answer, not sent by the planner.
+  bool _shownSynthetic = false;
   StreamSubscription<PlanningSnapshot>? _watching;
   bool _disposed = false;
 
@@ -741,6 +793,9 @@ class PlanningBoard extends ChangeNotifier {
     final source = backend;
     final name = project;
     final reconnect = source is PlanningReconnect ? source as PlanningReconnect : null;
+    // The saves answered from here on are what this watch's first board may predate.
+    _landed.clear();
+    var firstBoard = true;
     try {
       final watch = source.watchStories(name);
       // A watch that tells its own reconnect is followed alone; another watch of the project may reconnect meanwhile.
@@ -804,6 +859,8 @@ class PlanningBoard extends ChangeNotifier {
           final receivedVersion = reconnectVersion;
           final recovering = reconnecting();
           final order = ++_replyOrder;
+          final first = firstBoard;
+          firstBoard = false;
           try {
             final prior = snapshot;
             final names = prior?.states.map((state) => state.name).toSet() ?? <String>{};
@@ -831,16 +888,19 @@ class PlanningBoard extends ChangeNotifier {
             if (saving) {
               // Held back, the board is not yet shown, so the watch stays stale until it is.
               // A board that read its workflow first may come after a newer one.
-              if (order > (_deferredSnapshot?.$2 ?? 0)) _deferredSnapshot = (combined, order, settle);
-              _delivered(combined.revision);
+              if (order > (_deferredSnapshot?.$2 ?? 0)) {
+                _deferredSnapshot = (combined, order, settle);
+                _delivered(combined.revision);
+              }
             } else {
-              _accept(combined, order: order);
+              final shown = _accept(combined, order: order);
               settle();
-              // A save whose change this board shows has ended.
-              _delivered(combined.revision);
+              // A save whose change this board shows has ended; a board that was not shown shows none.
+              if (shown) _delivered(combined.revision);
               // Moves queued while the watch was lost go on once it answers.
               _drainQueue();
             }
+            if (first) _checkFirstBoard(combined.revision);
             notifyListeners();
           } catch (error) {
             if (!current()) return;
@@ -891,6 +951,25 @@ class PlanningBoard extends ChangeNotifier {
       live = false;
       reopening = false;
       _watchLost();
+    }
+  }
+
+  /// Reads the board once more, numbered after the first board of a watch opened anew, when a save answered since the
+  /// watch opened is not the board's revision and no write still waits for its own: the planner may have read that
+  /// board before the save, and nothing else would bring the save's.
+  void _checkFirstBoard(String revision) {
+    final waited = _writes.any((write) => write.waiting && write.awaited != null);
+    if (_landed.isEmpty || _landed.contains(revision) || waited) return;
+    unawaited(_readAfterFirstBoard(backend, project));
+  }
+
+  Future<void> _readAfterFirstBoard(PlanningSource source, String name) async {
+    try {
+      await _readBeside(source, name);
+    } catch (error) {
+      if (_sameBoard(source, name)) {
+        _addProblem('Saved, but planning could not be read again: ${planningFailureWords(error)}');
+      }
     }
   }
 
@@ -1620,7 +1699,8 @@ class PlanningBoard extends ChangeNotifier {
     final write = awaitsBoard ? _beginWrite(source, name) : null;
     try {
       await call(source, name);
-      if (write != null) _awaitShown(write);
+      // A save no longer held shows only on the stream's board, which alone names the held saves.
+      if (write != null) _awaitShown(write, streamOnly: true);
       return true;
     } catch (error) {
       if (write != null) _endWrite(write);
@@ -1871,6 +1951,15 @@ class PlanningBoard extends ChangeNotifier {
     live = false;
     reopening = false;
     _reopenQueued = false;
+    if (!sameProject) {
+      // Ended before the old watch is cancelled, so no deadline reads the old project from under the new one.
+      for (final write in _writes) {
+        write.deadline?.cancel();
+        write.deadline = null;
+        write.waiting = false;
+      }
+      _writes.clear();
+    }
     final watching = _watching;
     _watching = null;
     if (watching != null) await watching.cancel();
@@ -1878,10 +1967,8 @@ class PlanningBoard extends ChangeNotifier {
     backend = next;
     project = name;
     if (!sameProject) {
-      for (final write in _writes.toList()) {
-        _endWrite(write);
-      }
       snapshot = null;
+      _shownSynthetic = false;
       _readSince = null;
       _repositories = const [];
       _repositoryWarnings = const [];
@@ -2320,8 +2407,9 @@ class PlanningBoard extends ChangeNotifier {
       if (asked.correction.repository == null) {
         _awaitShown(write, revision: saved.revision);
       } else {
-        // A repository's labels are no item of the board: its warning goes at the revision the board stands at.
-        _awaitShown(write);
+        // A repository's labels are no item of the board: its warning goes at the revision the board stands at, and
+        // only the stream's board names the warnings.
+        _awaitShown(write, streamOnly: true);
       }
     } catch (error) {
       _endWrite(write);
@@ -3029,14 +3117,22 @@ class PlanningBoard extends ChangeNotifier {
     deferred?.$3();
   }
 
-  void _accept(PlanningSnapshot accepted, {required int order, bool reconcile = true}) {
-    if (order <= _snapshotOrder) return;
+  /// Shows [accepted] unless a board numbered later is shown; answers whether it did. A board the planner sent at the
+  /// revision of a [synthetic] one still shown replaces it whatever its number, since it carries what the synthetic
+  /// board lacks. A [synthetic] board is one made of a save's answer.
+  bool _accept(PlanningSnapshot accepted, {required int order, bool reconcile = true, bool synthetic = false}) {
     final prior = snapshot;
+    final completes = _shownSynthetic && !synthetic && prior != null && prior.revision == accepted.revision;
+    if (order <= _snapshotOrder && !completes) return false;
+    // A read of the lists names no lock, unlisted issues or held saves; the last whole board's still stand.
+    final whole = accepted.heldSavesReported && accepted.unlistedReported && accepted.vaultLockedReported;
+    final kept = prior == null || whole ? accepted : PlanningSnapshot.keeping(accepted, prior);
     // A read of the story list names no breaches; at the revision a whole board named them for, they still stand.
-    final reply = !accepted.rulesReported && prior != null && prior.rulesReported && prior.revision == accepted.revision
-        ? PlanningSnapshot.ruledBy(accepted, prior)
-        : accepted;
+    final reply = !kept.rulesReported && prior != null && prior.rulesReported && prior.revision == kept.revision
+        ? PlanningSnapshot.ruledBy(kept, prior)
+        : kept;
     snapshot = reply;
+    _shownSynthetic = synthetic;
     // A correction previewed on the board before is confirmed on none: the person asks again on this one.
     if (prior?.revision != reply.revision) correctionQuestion = null;
     if (reply.repositoriesReported) _repositories = List.unmodifiable(reply.repositories);
@@ -3044,7 +3140,7 @@ class PlanningBoard extends ChangeNotifier {
     for (final story in reply.stories) {
       runOf(story.id).observe(story.work);
     }
-    _snapshotOrder = order;
+    if (order > _snapshotOrder) _snapshotOrder = order;
     storyWork.clear();
     _workSnapshots.clear();
     workProblems.clear();
@@ -3057,6 +3153,7 @@ class PlanningBoard extends ChangeNotifier {
       return now != null && now != refused.state;
     });
     if (reconcile) _reconcileMoves(reply);
+    return true;
   }
 
   void _reconcileMoves(PlanningSnapshot reply) {
@@ -3289,6 +3386,7 @@ class PlanningBoard extends ChangeNotifier {
           PlanningSnapshot.saved(previous, reply.revision, destinations, storyDestinations),
           order: _readStarts(),
           reconcile: false,
+          synthetic: true,
         );
       }
       _changed();

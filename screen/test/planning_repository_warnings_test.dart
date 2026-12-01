@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/porelo_planning.dart';
 
+import 'support/fake_time.dart';
 import 'support/story_work_support.dart';
 
 /// A repository whose labels the store offers to bring to the topic labels: one default to delete, one topic label
@@ -21,6 +23,28 @@ Map<String, dynamic> _labels([String repository = 'repo-a']) => {
 /// A source that counts the board's reads, so a test sees the board read again.
 class _Counting extends MockPlanningSource {
   int reads = 0;
+
+  /// The watches opened on it so far.
+  int opened = 0;
+
+  @override
+  Stream<PlanningSnapshot> watchStories(String project) {
+    opened++;
+    final inner = super.watchStories(project);
+    late final StreamSubscription<PlanningSnapshot> watch;
+    late final StreamController<PlanningSnapshot> replies;
+    replies = StreamController<PlanningSnapshot>(
+      onListen: () {
+        watch = inner.listen(replies.add, onError: replies.addError, onDone: replies.close);
+      },
+      // A future of the running zone, so that cancelling a watch under fake time ends there.
+      onCancel: () {
+        unawaited(watch.cancel());
+        return Future<void>.value();
+      },
+    );
+    return replies.stream;
+  }
 
   @override
   Future<PlanningSnapshot> stories(String project) {
@@ -163,25 +187,36 @@ void main() {
 
   // Harm: a repository's labels set right change the board at the revision it stands at, and the planner shows the
   // change before it answers: a wait for a new revision, or for a board after the answer, holds the moves queued
-  // behind the correction until the deadline and reads the whole board beside the watch that brought the change.
+  // behind the correction until the deadline. A change the watch did not show is brought by the watch opened anew, as
+  // a read beside the watch lacks the repositories' warnings and would leave the corrected one shown.
   for (final shown in [true, false]) {
     test(
       'a repository correction ends on '
-      '${shown ? 'the board the watch brought before its answer, with no read' : 'a read of the board after the deadline'}',
-      () async {
+      '${shown ? 'the board the watch brought before its answer' : 'the watch opened anew after the deadline'}',
+      () => fakeAsync((async) {
         final backend = _Unshown();
         backend.boards['demo'] = {
           'states': [
             {'name': 'Ready', 'kind': 'WAITING'},
+            {'name': 'Finished', 'kind': 'CLOSED'},
           ],
           'phases': [
             {
               'name': 'Work',
-              'states': ['Ready'],
+              'states': ['Ready', 'Finished'],
             },
           ],
           'stories': <Object>[],
-          'issues': <Object>[],
+          'issues': [
+            {
+              'id': 'B1',
+              'repository': 'repo-a',
+              'title': 'Work in no story',
+              'state': 'Ready',
+              'blockedBy': <String>[],
+              'worker': 'AGENT',
+            },
+          ],
           'repositories': ['repo-a'],
           'repositoryWarnings': [_labels()],
           'revision': 'r1',
@@ -191,22 +226,42 @@ void main() {
           board.dispose();
           await backend.end();
         });
-        await Future<void>.delayed(Duration.zero);
-        await board.correctRepository('repo-a', 'TopicLabels');
+        turns(async);
+        unawaited(board.correctRepository('repo-a', 'TopicLabels'));
+        turns(async);
         backend.unshown = !shown;
         backend.answerGate = Completer<void>();
         final confirming = board.confirmCorrection();
-        await Future<void>.delayed(Duration.zero);
-        await Future<void>.delayed(Duration.zero);
+        turns(async);
         expect(backend.correctionCalls, hasLength(1), reason: 'the correction was saved');
         if (shown) expect(board.repositoryWarnings, isEmpty, reason: 'the watch brought the board before the answer');
+        unawaited(board.moveIssue('B1', 'Finished'));
+        turns(async);
+        expect(board.queuedMoves, ['issue B1'], reason: 'the move waits for the correction');
+        // The queued move is shown, so the board it leaves is the one the watch brings.
+        backend.unshown = false;
         backend.answerGate!.complete();
-        await confirming;
+        turns(async);
+        unawaited(confirming);
         expect(backend.reads, 0, reason: 'nothing is read at the answer');
-        await Future<void>.delayed(const Duration(milliseconds: 150));
-        expect(backend.reads, shown ? 0 : 1, reason: shown ? 'the board before the answer ended it' : 'read once');
+        if (shown) {
+          expect(backend.moveCalls, hasLength(1), reason: 'the board before the answer freed the queue');
+        } else {
+          expect(backend.moveCalls, isEmpty, reason: 'the queue waits for the board that shows the correction');
+          expect(board.repositoryWarnings, isNotEmpty, reason: 'the watch has until the deadline');
+          expect(backend.opened, 1);
+          async.elapse(const Duration(milliseconds: 41));
+          turns(async);
+          expect(backend.opened, 2, reason: 'the watch was opened anew once');
+          expect(backend.moveCalls, hasLength(1), reason: 'the new watch\'s board freed the queue');
+        }
+        async.elapse(const Duration(milliseconds: 200));
+        turns(async);
+        expect(backend.reads, 0, reason: 'a read beside the watch cannot bring the warnings');
+        expect(backend.opened, shown ? 1 : 2, reason: 'the watch opened anew only for the board that never came');
+        expect(board.repositoryWarnings, isEmpty, reason: 'the warning it set right is gone');
         expect(board.actionProblem, isNull);
-      },
+      }),
     );
   }
 
