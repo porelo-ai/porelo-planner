@@ -32,6 +32,7 @@ import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
@@ -193,6 +194,25 @@ class WorkRecordTest {
                 issues,
                 new org.fuin.porelo.planner.store.Work(Map.of(), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("alpha", "beta")));
+    }
+
+    @Test
+    void aCallUnderTheWorkRecordAsksPoreloOnceForWhatItUsesAgain() {
+        // Prevents a move of several steps from asking Porelo's helper for the token every write.
+        final var fetches = new AtomicInteger();
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            final var record = records.open("project", "https://example.org/store.git", null);
+            final int within =
+                    record.locked(
+                            session -> {
+                                CallHold.held("token", fetches::incrementAndGet);
+                                return CallHold.held("token", fetches::incrementAndGet);
+                            });
+            assertThat(within).as("the second ask answered from the call").isEqualTo(1);
+            record.locked(session -> CallHold.held("token", fetches::incrementAndGet));
+            assertThat(fetches.get()).as("the next call asks anew").isEqualTo(2);
+        }
     }
 
     @Test

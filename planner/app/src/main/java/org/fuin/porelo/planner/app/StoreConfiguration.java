@@ -14,6 +14,7 @@ import org.fuin.porelo.forge.github.GitHubClient;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.mock.MockStore;
+import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.TrackedStores;
 import org.fuin.porelo.planner.store.cache.BoardCopies;
 import org.fuin.porelo.planner.store.cache.CopyFiles;
@@ -197,7 +198,8 @@ public class StoreConfiguration {
         final GitHubClient rest = new GitHubClient(GITHUB_API, http);
         final TrackedStores github =
                 new GitHubStoreOpener(
-                                origin -> tokens.token(origin, origin.getHost()),
+                                // Asked once per forge within a call, and anew by the next.
+                                CallHold.tokens(origin -> tokens.token(origin, origin.getHost())),
                                 ProjectQueries.over(graphQl),
                                 ProjectWrites.over(graphQl, rest),
                                 ConditionalReads.over(rest),

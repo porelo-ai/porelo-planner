@@ -34,6 +34,7 @@ import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.StoreException;
@@ -514,6 +515,8 @@ public final class WorkRecord implements AutoCloseable {
                                                     .map(StackWalker.StackFrame::getMethodName)
                                                     .orElse("unknown"));
             final CallTimes times = CallTimes.open(caller);
+            // The call's writes ask Porelo's helper once for the token and the project's files.
+            final CallHold hold = CallHold.open();
             try {
                 // A call within a save takes the lock it holds; any other is refused once closing
                 // begins, and a caller already waiting looks again every step, so none waits for a
@@ -546,6 +549,9 @@ public final class WorkRecord implements AutoCloseable {
                     writers.unlock();
                 }
             } finally {
+                if (hold != null) {
+                    hold.close();
+                }
                 told(times);
             }
         }

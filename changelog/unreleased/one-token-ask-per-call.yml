@@ -1,0 +1,2 @@
+title: A save or a move of several steps asks Porelo's vault once for the GitHub token and reads the project's files once, so a one-step move no longer waits about ten seconds for the credential helper.
+type: fixed

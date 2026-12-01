@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.forge.github.GraphQlCost;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Work;
@@ -280,14 +281,29 @@ class GitHubStoreCopyTest {
             final java.util.function.Supplier<ProjectConfig> again,
             final BoardWriter writer,
             final Touched touched) {
-        final StoryStates states = issueStates -> issueStates.isEmpty() ? null : "Idea";
-        final org.fuin.porelo.planner.store.TokenSource tokens =
+        return lockable(github, lockedTokens(locked), again, writer, touched);
+    }
+
+    /** Porelo's tokens as the planner holds them for a call, refused while the vault is locked. */
+    private static org.fuin.porelo.planner.store.TokenSource lockedTokens(
+            final java.util.concurrent.atomic.AtomicBoolean locked) {
+        return CallHold.tokens(
                 origin -> {
                     if (locked.get()) {
                         throw new StoreException.VaultLocked("https://github.com");
                     }
                     return TOKEN;
-                };
+                });
+    }
+
+    /** As above, with the tokens given. */
+    private GitHubStore lockable(
+            final GitHub github,
+            final org.fuin.porelo.planner.store.TokenSource tokens,
+            final java.util.function.Supplier<ProjectConfig> again,
+            final BoardWriter writer,
+            final Touched touched) {
+        final StoryStates states = issueStates -> issueStates.isEmpty() ? null : "Idea";
         final ItemsBoardReader reader =
                 new ItemsBoardReader(
                         github,
@@ -388,6 +404,45 @@ class GitHubStoreCopyTest {
         assertThat(store.poll().faults())
                 .as("the first poll after the unlock")
                 .doesNotContain(StoreException.VaultLocked.FAULT);
+    }
+
+    @Test
+    void aVaultLockedWithinACallThatHeldItsTokenIsToldAsLocked() {
+        // Harm: a vault locked while one call runs told as a refused login, because the call
+        // answered the vault's state from the token it held since before the lock.
+        final Board before = heldBefore();
+        final java.util.concurrent.atomic.AtomicBoolean locked =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final org.fuin.porelo.planner.store.TokenSource tokens = lockedTokens(locked);
+        final GitHubStore store =
+                lockable(
+                        new GitHub(),
+                        tokens,
+                        () -> {
+                            if (locked.get()) {
+                                // Git runs Porelo's helper itself and is refused the login.
+                                throw new StoreException.CredentialRefused("store");
+                            }
+                            return CONFIG;
+                        },
+                        BoardWriter.NONE,
+                        new Touched());
+        final CallHold call = java.util.Objects.requireNonNull(CallHold.open());
+        try {
+            assertThat(tokens.token(URI.create("https://github.com")))
+                    .as("the call's first forge call holds the token")
+                    .isEqualTo(TOKEN);
+            locked.set(true);
+
+            final Board first = store.board();
+
+            assertThat(first.stories()).as("the copy's stories").isEqualTo(before.stories());
+            assertThat(first.faults())
+                    .as("the read within the same call")
+                    .contains(StoreException.VaultLocked.FAULT);
+        } finally {
+            call.close();
+        }
     }
 
     @Test

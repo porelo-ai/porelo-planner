@@ -21,6 +21,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
@@ -288,6 +289,9 @@ public final class GitHubStore implements PlanningStore {
     }
 
     private final Supplier<ProjectConfig> again;
+
+    /** What this store's project's files are held under within a call. */
+    private final Object filesHeld = new Object();
 
     private final Parts parts;
 
@@ -1014,10 +1018,13 @@ public final class GitHubStore implements PlanningStore {
         return false;
     }
 
-    /** The vault's refusal, when Porelo says it is shut; null for any other answer. */
+    /**
+     * The vault's refusal, when Porelo says it is shut; null for any other answer. Porelo is asked
+     * past any token the call holds, so a vault locked since the call began is told as locked.
+     */
     private StoreException.@Nullable VaultLocked shut() {
         try {
-            tokens.token(config.forge());
+            tokens.fresh(config.forge());
             return null;
         } catch (final StoreException.VaultLocked locked) {
             return locked;
@@ -3102,6 +3109,20 @@ public final class GitHubStore implements PlanningStore {
      */
     private Snapshot writing(
             final java.util.concurrent.locks.Lock hold, final Supplier<Snapshot> work) {
+        // A save asks Porelo's helper once for the token and the project's files, unless the call
+        // it runs in holds them already.
+        final CallHold call = CallHold.open();
+        try {
+            return writingHeld(hold, work);
+        } finally {
+            if (call != null) {
+                call.close();
+            }
+        }
+    }
+
+    private Snapshot writingHeld(
+            final java.util.concurrent.locks.Lock hold, final Supplier<Snapshot> work) {
         final CompletableFuture<Snapshot> running;
         synchronized (fold) {
             running = inFlight;
@@ -3390,9 +3411,12 @@ public final class GitHubStore implements PlanningStore {
         }
     }
 
-    /** Asks for the project's files as they stand now; a failure is the read's refusal. */
+    /**
+     * Asks for the project's files as they stand now, once within a call; a failure is the read's
+     * refusal. No save writes the project's files, so what a call read stands for its length.
+     */
     private ProjectConfig configNow() {
-        final ProjectConfig now = again.get();
+        final ProjectConfig now = CallHold.held(filesHeld, again::get);
         config = now;
         return now;
     }
@@ -3457,7 +3481,8 @@ public final class GitHubStore implements PlanningStore {
             return lockSeen(locked);
         }
         if (e instanceof StoreException.CredentialRefused) {
-            // Git runs Porelo's helper itself and tells a shut vault only as a refused login.
+            // Git runs Porelo's helper itself and tells a shut vault only as a refused login. The
+            // vault is asked past the token the call held, which the answer replaces.
             final StoreException.VaultLocked locked = shut();
             if (locked != null) {
                 return lockSeen(locked);
@@ -3468,7 +3493,9 @@ public final class GitHubStore implements PlanningStore {
                         ? known
                         : parts.refusals().refusal(config.own(), e, tokenToScrub());
         if (refusal instanceof StoreException.NoForgeAccess) {
-            // Read again next time, so the window is told the refusal, not the board kept.
+            // Read again next time, so the window is told the refusal, not the board kept; a
+            // token the call held is asked anew by its next forge call.
+            tokens.refused(config.forge());
             drop();
         }
         return refusal;

@@ -21,6 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -41,6 +42,7 @@ import org.fuin.porelo.forge.github.model.IssuesCreateRequestIssueFieldValuesInn
 import org.fuin.porelo.forge.github.model.IssuesUpdateRequestIssueFieldValuesInner;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
@@ -1879,6 +1881,106 @@ class FieldsBoardWriterTest {
         assertThat(github.waits.subList(before, github.waits.size()))
                 .as("the second project's first write waits out GitHub's hold")
                 .containsExactly(asked);
+    }
+
+    @Test
+    void aMoveOfTwoStepsInOneCallAsksForTheTokenAndTheProjectsFilesOnce() {
+        // Harm: every step and every forge call of a move waits almost a second for Porelo's
+        // helper, so a batch of moves outlasts the caller's wait.
+        final List<ItemView> items = closingItems();
+        final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
+        final AtomicInteger tokenAsks = new AtomicInteger();
+        final GitHubStoreOpener opener =
+                projectOpener(
+                        github,
+                        CallHold.tokens(
+                                origin -> {
+                                    tokenAsks.incrementAndGet();
+                                    return TOKEN;
+                                }),
+                        items);
+        final AtomicInteger filesAsks = new AtomicInteger();
+        final TrackedProject project =
+                new TrackedProject(
+                        CONFIG.forge(),
+                        OWNER,
+                        "github",
+                        "7",
+                        CONFIG.repositories(),
+                        WORKFLOW,
+                        CONFIG.work(),
+                        CONFIG.commit(),
+                        states -> null);
+        final PlanningStore store =
+                opener.open(
+                        project,
+                        () -> {
+                            filesAsks.incrementAndGet();
+                            return project;
+                        });
+        store.board();
+        tokenAsks.set(0);
+        filesAsks.set(0);
+
+        final CallHold call = Objects.requireNonNull(CallHold.open());
+        try {
+            store.save(SHOWN, new Writes(ordered("PL1", "Analysis"), Map.of()));
+            store.save(SHOWN, new Writes(ordered("PL1", "Finished"), Map.of()));
+        } finally {
+            call.close();
+        }
+
+        assertThat(github.mutations).as("both steps reached GitHub").hasSize(2);
+        org.assertj.core.api.SoftAssertions.assertSoftly(
+                asks -> {
+                    asks.assertThat(tokenAsks.get())
+                            .as("the token asked once for the whole call")
+                            .isEqualTo(1);
+                    asks.assertThat(filesAsks.get())
+                            .as("the project's files read once for the whole call")
+                            .isEqualTo(1);
+                });
+    }
+
+    @Test
+    void aTokenGitHubRefusedIsAskedAgainWithinTheSameCall() {
+        // Harm: a token GitHub refused, which the person has since replaced in the vault, sent
+        // again by every later save of the same call.
+        final List<ItemView> items = closingItems();
+        final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
+        final AtomicInteger tokenAsks = new AtomicInteger();
+        final PlanningStore store =
+                opened(
+                        projectOpener(
+                                github,
+                                CallHold.tokens(
+                                        origin -> {
+                                            tokenAsks.incrementAndGet();
+                                            return TOKEN;
+                                        }),
+                                items),
+                        7);
+        store.board();
+        tokenAsks.set(0);
+
+        final CallHold call = Objects.requireNonNull(CallHold.open());
+        try {
+            github.updateFailure = GitHubExceptions.refused(401, "Bad credentials");
+            assertThatThrownBy(
+                            () ->
+                                    store.save(
+                                            SHOWN,
+                                            new Writes(ordered("PL1", "Finished"), Map.of())))
+                    .as("GitHub refused the token")
+                    .isInstanceOf(StoreException.NoForgeAccess.class);
+            github.updateFailure = null;
+            store.save(SHOWN, new Writes(ordered("PL2", "Finished"), Map.of()));
+        } finally {
+            call.close();
+        }
+
+        assertThat(github.updates).as("the second save's close reached GitHub").hasSize(1);
+        assertThat(tokenAsks.get()).as("the token asked anew after GitHub refused it").isEqualTo(2);
     }
 
     private static List<ItemView> closingItems() {
