@@ -1263,17 +1263,13 @@ public class BoardService {
             final String name, final String story, final WorkRequests.PriorityRequest body) {
         try {
             final Projects.Given given = projects.given(name);
-            // A stage result's save is matched through its issues, so the story's are named.
-            final Set<String> issues =
-                    given.store()
-                            .board()
-                            .story(story)
-                            .map(s -> Set.copyOf(s.issues()))
-                            .orElse(Set.of());
+            // A stage result's save is matched through its issues, so the story's are named with
+            // their sub-issues, read under the lock.
             return given.work()
                     .aloneBeside(
-                            issues,
-                            Set.of(story),
+                            board ->
+                                    new WorkRun.Items(
+                                            StoryRules.issuesOf(board, story), Set.of(story)),
                             () -> savePriority(name, given.store(), story, body));
         } finally {
             changes.saved(name);
@@ -1567,25 +1563,8 @@ public class BoardService {
         for (final MoveIssues.Ask ask : asks) {
             items.add(ask.issue());
         }
-        items.addAll(holding(board, Set.copyOf(items)));
+        items.addAll(StoryRules.holding(board, Set.copyOf(items)));
         return items;
-    }
-
-    /**
-     * The stories of the board that hold one of the issues, in the board's order.
-     *
-     * @param board the board
-     * @param issues the issues' ids
-     * @return the stories' ids
-     */
-    static Set<String> holding(final Board board, final Set<String> issues) {
-        final Set<String> stories = new LinkedHashSet<>();
-        for (final Story story : board.stories()) {
-            if (story.issues().stream().anyMatch(issues::contains)) {
-                stories.add(story.id());
-            }
-        }
-        return stories;
     }
 
     /**

@@ -9040,8 +9040,7 @@ class WorkRunTest {
         assertThatThrownBy(
                         () ->
                                 f.run.movingIssuesBeside(
-                                        Set.of(issue),
-                                        Set.of("ST1"),
+                                        board -> new WorkRun.Items(Set.of(issue), Set.of("ST1")),
                                         (running, runs) -> {
                                             ran.set(true);
                                             return issue;
@@ -9073,8 +9072,7 @@ class WorkRunTest {
         assertThatThrownBy(
                         () ->
                                 f.run.movingIssuesBeside(
-                                        Set.of(),
-                                        Set.of("ST1"),
+                                        board -> new WorkRun.Items(Set.of(), Set.of("ST1")),
                                         (running, runs) -> {
                                             ran.set(true);
                                             return "written";
@@ -9102,8 +9100,7 @@ class WorkRunTest {
 
         final boolean over =
                 f.run.movingIssuesBeside(
-                        Set.of(issue),
-                        Set.of("ST1"),
+                        board -> new WorkRun.Items(Set.of(issue), Set.of("ST1")),
                         (running, runs) -> {
                             ran.incrementAndGet();
                             return !running.over(Set.of(issue), Set.of()).isEmpty();

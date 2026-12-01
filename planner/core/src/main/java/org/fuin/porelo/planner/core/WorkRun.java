@@ -4467,6 +4467,26 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * Serializes a store write as {@link #aloneBeside(Set, Set, Supplier)} does, with the items
+     * named from the board read under the lock, so a change of membership or parent that landed
+     * before the lock is seen.
+     *
+     * @param items the issues and stories the write writes, named from the board under the lock
+     * @param save the write
+     * @param <T> what the write answers
+     * @return what the write answered
+     * @throws WorkRefusal {@code WorkRunning} while a save in flight writes or owns one of them
+     */
+    public <T> T aloneBeside(final Function<Board, Items> items, final Supplier<T> save) {
+        return record.locked(
+                session -> {
+                    final Items named = items.apply(store.board());
+                    refuseInFlight(read(session), named.issues(), named.stories(), null);
+                    return save.get();
+                });
+    }
+
+    /**
      * Serializes a store write of the items named, such as a resent held save, with the runs'
      * saves, and runs it once no save in flight writes or owns one of them, a stage result's among
      * them: while one does it waits for that save to end, at most the record's own bound.
@@ -5292,24 +5312,39 @@ public final class WorkRun implements RefusedEventResave {
      * refuses it at once while a save in flight writes or owns one of the issues or stories named,
      * a stage result's among them, as {@link #aloneBeside} refuses a single write: a field edit is
      * judged against the board it read, so one written beside a result's save would overwrite the
-     * result or be overwritten by it. A started task with no save in flight does not refuse it.
+     * result or be overwritten by it. A started task with no save in flight does not refuse it. The
+     * items are named from the board read under the lock, so a change of membership or parent that
+     * landed before the lock is seen.
      *
-     * @param issues the issues the batch writes, and the issues of the stories it writes
-     * @param stories the stories the batch writes, and the stories that hold its issues
+     * @param items the issues and stories the batch writes, named from the board under the lock
      * @param save the judging and the save, given the running work and the runs under the lock
      * @param <T> what the save answers
      * @return what the save answered
      * @throws WorkRefusal {@code WorkRunning} while a save in flight writes or owns one of them
      */
     public <T> T movingIssuesBeside(
-            final Set<String> issues,
-            final Set<String> stories,
+            final Function<Board, Items> items,
             final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
         return record.locked(
                 session -> {
-                    refuseInFlight(read(session), issues, stories, null);
+                    final Items named = items.apply(store.board());
+                    refuseInFlight(read(session), named.issues(), named.stories(), null);
                     return moved(session, save);
                 });
+    }
+
+    /**
+     * The items a write names, so that a save in flight of one of them refuses it.
+     *
+     * @param issues the issues the write writes, and the issues of the stories it writes
+     * @param stories the stories the write writes, and the stories that hold its issues
+     */
+    public record Items(Set<String> issues, Set<String> stories) {
+        /** Copies the sets. */
+        public Items {
+            issues = Set.copyOf(issues);
+            stories = Set.copyOf(stories);
+        }
     }
 
     /**

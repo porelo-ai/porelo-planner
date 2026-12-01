@@ -207,6 +207,38 @@ public final class StoryRules {
         return raised;
     }
 
+    /**
+     * Answers the stories that hold one of the issues: each that names the issue or one of its
+     * parents at any depth, as a story's floor counts its sub-issues.
+     *
+     * @param board the board
+     * @param issues the issues' ids
+     * @return the stories' ids, in the board's order
+     */
+    public static Set<String> holding(final Board board, final Set<String> issues) {
+        final Set<String> stories = new LinkedHashSet<>();
+        for (final Story story : board.stories()) {
+            final Set<String> named = new HashSet<>(story.issues());
+            if (issues.stream().anyMatch(id -> under(board, id, named))) {
+                stories.add(story.id());
+            }
+        }
+        return stories;
+    }
+
+    /**
+     * Answers a story's issues with their sub-issues at any depth, open or not.
+     *
+     * @param board the board
+     * @param story the story's id
+     * @return the issues' ids, none for a story the board lacks
+     */
+    public static Set<String> issuesOf(final Board board, final String story) {
+        return board.story(story)
+                .map(held -> withSubIssues(held.issues(), children(board)))
+                .orElse(Set.of());
+    }
+
     /** Whether an issue or one of its parents is among the touched. */
     private static boolean under(final Board board, final String id, final Set<String> touched) {
         @Nullable String at = id;

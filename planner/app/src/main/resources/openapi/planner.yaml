@@ -3406,6 +3406,15 @@ components:
                   item: new
                   warnings:
                     - 'title line 1: Retry asked for by a reviewer'
+            WorkRunning:
+              value:
+                type: urn:porelo-planner:WorkRunning
+                title: WorkRunning
+                status: 409
+                detail: The story already has active work.
+                parameters:
+                  story: ST7
+                  tasks: [porelo-task-1]
     EditConflict:
       description: >-
         A target of the write changed since the version `seen` holds for it, on the tracker too where the store keeps

@@ -11,7 +11,9 @@ import org.fuin.porelo.planner.app.answers.BatchSaved;
 import org.fuin.porelo.planner.app.answers.ItemResult;
 import org.fuin.porelo.planner.core.FieldsOfMany;
 import org.fuin.porelo.planner.core.MovePreview;
+import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.WrittenVersions;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -83,11 +85,12 @@ public class FieldsOfManyService {
             final List<FieldsOfMany.StoryAsk> stories) {
         final Projects.Given given = projects.given(name);
         try {
-            final Board board = given.store().board();
             return given.work()
                     .movingIssuesBeside(
-                            issuesOf(board, issues, stories),
-                            storiesOf(board, issues, stories),
+                            board ->
+                                    new WorkRun.Items(
+                                            issuesOf(board, issues, stories),
+                                            storiesOf(board, issues, stories)),
                             (running, runs) ->
                                     saved(name, given.store(), issues, stories, running));
         } catch (final UnsupportedOperationException e) {
@@ -100,7 +103,8 @@ public class FieldsOfManyService {
 
     /**
      * The issues a save in flight must not write while the call writes: every issue asked and every
-     * issue of a story asked, since a stage result's save is matched through its issues.
+     * issue of a story asked with its sub-issues at any depth, since a stage result's save is
+     * matched through its issues.
      */
     private static Set<String> issuesOf(
             final Board board,
@@ -109,15 +113,15 @@ public class FieldsOfManyService {
         final Set<String> items = new LinkedHashSet<>();
         issues.forEach(ask -> items.add(ask.issue()));
         for (final FieldsOfMany.StoryAsk ask : stories) {
-            board.story(ask.story()).ifPresent(story -> items.addAll(story.issues()));
+            items.addAll(StoryRules.issuesOf(board, ask.story()));
         }
         return items;
     }
 
     /**
      * The stories a save in flight must not write while the call writes: every story asked, each
-     * story an issue joins and the stories that hold the asked issues now, which a raised priority
-     * or a change of membership writes.
+     * story an issue joins and the stories that hold the asked issues now, through a parent at any
+     * depth too, which a raised priority or a change of membership writes.
      */
     private static Set<String> storiesOf(
             final Board board,
@@ -132,7 +136,7 @@ public class FieldsOfManyService {
             }
         }
         items.addAll(
-                BoardService.holding(
+                StoryRules.holding(
                         board,
                         issues.stream()
                                 .map(FieldsOfMany.IssueAsk::issue)

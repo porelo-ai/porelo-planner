@@ -285,6 +285,13 @@ class StageResultHttpTest {
     }
 
     private String started(final String to, final String task) throws Exception {
+        final String offer = ordered(to);
+        call("/tasks/" + task + "/events", startedEvent(offer), 200);
+        return offer;
+    }
+
+    /** Orders ST1's work to the state given and answers its first task's offer. */
+    private String ordered(final String to) throws Exception {
         final JsonNode order =
                 call(
                         "/stories/ST1/work",
@@ -295,14 +302,13 @@ class StageResultHttpTest {
                                 + Seens.of(store.board())
                                 + ",\"readingRounds\":1}",
                         200);
-        final String offer = order.at("/tasks/0/offer").asString();
-        call(
-                "/tasks/" + task + "/events",
-                "{\"offer\":\""
-                        + offer
-                        + "\",\"event\":\"STARTED\",\"container\":\"box\",\"machine\":\"workstation\"}",
-                200);
-        return offer;
+        return order.at("/tasks/0/offer").asString();
+    }
+
+    private static String startedEvent(final String offer) {
+        return "{\"offer\":\""
+                + offer
+                + "\",\"event\":\"STARTED\",\"container\":\"box\",\"machine\":\"workstation\"}";
     }
 
     private static String readinessHandIn(final String offer, final String secondReady) {
@@ -544,6 +550,106 @@ class StageResultHttpTest {
         assertThat(store.priorities).as("both priorities saved").hasSize(2);
     }
 
+    @Test
+    void aFreeIssueJoiningAStoryWhoseRunSavesIsRefusedAndSavedOnceTheSaveLanded() throws Exception {
+        // Harm: an issue taken into a story while the story's run writes it, so the run's save
+        // and the new membership overwrite each other; only the story joined names the run.
+        storyBesideFreeAndSubIssues();
+        final String body = "{\"issues\":[{\"issue\":\"FF1\",\"story\":\"ST1\"}]}";
+
+        refusedWhileTheRunSaves(
+                () -> fieldsOfMany(body, 409),
+                () -> fieldsOfMany(body, 200),
+                () -> store.memberships.size());
+    }
+
+    @Test
+    void aFieldEditOfManyOfAnIssueOfAStoryWhoseRunSavesIsRefusedAndSavedOnceTheSaveLanded()
+            throws Exception {
+        // Harm: a field edit of an issue no save names written while its story's run writes the
+        // story, whose raised priority or membership the edit may write; only the story holding
+        // the issue names the run.
+        storyBesideFreeAndSubIssues();
+        final String body = "{\"issues\":[{\"issue\":\"AA2\",\"size\":\"S\"}]}";
+
+        refusedWhileTheRunSaves(
+                () -> fieldsOfMany(body, 409),
+                () -> fieldsOfMany(body, 200),
+                () -> store.fields.size());
+    }
+
+    @Test
+    void aPriorityOfASubIssueOfAStoryWhoseRunSavesIsRefusedAndSavedOnceTheSaveLanded()
+            throws Exception {
+        // Harm: a sub-issue's priority, which raises the story that holds its parent, written
+        // while that story's run writes it; only the story holding the parent names the run.
+        storyBesideFreeAndSubIssues();
+        final String body = "{\"issues\":[{\"issue\":\"AA2.1\",\"priority\":\"Highest\"}]}";
+
+        refusedWhileTheRunSaves(
+                () -> fieldsOfMany(body, 409),
+                () -> fieldsOfMany(body, 200),
+                () -> store.fields.size() + store.priorities.size());
+    }
+
+    /**
+     * Gives ST1 a second issue AA2 that its analysis does not take, a sub-issue AA2.1 of it that
+     * ST1 does not name, and an issue FF1 in no story.
+     */
+    private void storyBesideFreeAndSubIssues() {
+        store.add("AA2", "Analyzed", null);
+        store.add("AA2.1", "Analyzed", "AA2");
+        store.add("FF1", "Backlog", null);
+        store.setStoryIssues(store.board().revision(), "ST1", List.of("AA1", "AA2"));
+        store.memberships.clear();
+    }
+
+    /**
+     * Orders ST1's analysis, holds the run's save of its task's start at the store, sends the call
+     * that must be refused as the work's and writes nothing, lets the save land and sends the call
+     * that then saves.
+     */
+    private void refusedWhileTheRunSaves(
+            final Call refusedCall,
+            final Call savedCall,
+            final java.util.function.IntSupplier writes)
+            throws Exception {
+        final String offer = ordered("In analysis");
+        store.moveHeld = new CountDownLatch(1);
+        store.moveRelease = new CountDownLatch(1);
+        final CompletableFuture<JsonNode> event =
+                CompletableFuture.supplyAsync(
+                        () -> {
+                            try {
+                                return call("/tasks/analyze/events", startedEvent(offer), 200);
+                            } catch (final Exception e) {
+                                throw new IllegalStateException(e);
+                            }
+                        });
+        try {
+            assertThat(store.moveHeld.await(10, TimeUnit.SECONDS))
+                    .as("the run's save reached the store")
+                    .isTrue();
+
+            final JsonNode refused = refusedCall.call();
+
+            assertThat(refused.path("type").asString())
+                    .as("the call refused as the work's")
+                    .isEqualTo("urn:porelo-planner:WorkRunning");
+            assertThat(refused.at("/parameters/story").asString())
+                    .as("the story named")
+                    .isEqualTo("ST1");
+            assertThat(writes.getAsInt()).as("nothing written").isZero();
+        } finally {
+            store.moveRelease.countDown();
+        }
+        event.get(10, TimeUnit.SECONDS);
+
+        savedCall.call();
+
+        assertThat(writes.getAsInt()).as("the call saved once the save landed").isPositive();
+    }
+
     /** A call to the planner that answers its body. */
     @FunctionalInterface
     private interface Call {
@@ -709,7 +815,16 @@ class StageResultHttpTest {
         private final List<Fields> fields = new java.util.concurrent.CopyOnWriteArrayList<>();
         private final List<Map<String, String>> priorities =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
+        private final List<List<String>> memberships =
+                new java.util.concurrent.CopyOnWriteArrayList<>();
+        private final Map<String, String> parents = new java.util.LinkedHashMap<>();
         private int saves;
+
+        /** Counted down once a save of moves reaches the store; null to save at once. */
+        private volatile @org.jspecify.annotations.Nullable CountDownLatch moveHeld;
+
+        /** Awaited by a save of moves once it reached the store; null to save at once. */
+        private volatile @org.jspecify.annotations.Nullable CountDownLatch moveRelease;
 
         /** Counted down once a result's save reaches the store; null to save at once. */
         private volatile @org.jspecify.annotations.Nullable CountDownLatch held;
@@ -801,7 +916,7 @@ class StageResultHttpTest {
                                             entry.getValue(),
                                             null,
                                             List.of(),
-                                            null,
+                                            parents.get(entry.getKey()),
                                             null,
                                             text,
                                             Worker.AGENT,
@@ -826,6 +941,18 @@ class StageResultHttpTest {
             return states.get(id);
         }
 
+        /** Adds an issue in the state given, under the parent given or none, in no story. */
+        private void add(
+                final String id,
+                final String state,
+                final @org.jspecify.annotations.Nullable String parent) {
+            states.put(id, state);
+            if (parent != null) {
+                parents.put(id, parent);
+            }
+            moved(Map.of());
+        }
+
         @Override
         public Board board() {
             return current;
@@ -838,6 +965,19 @@ class StageResultHttpTest {
 
         @Override
         public Board save(final Revision revision, final Writes writes) {
+            final CountDownLatch reached = moveHeld;
+            final CountDownLatch go = moveRelease;
+            if (reached != null && go != null && !writes.issues().isEmpty()) {
+                reached.countDown();
+                try {
+                    if (!go.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("The test never let the save go.");
+                    }
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+            }
             if (!writes.priorities().isEmpty()) {
                 priorities.add(writes.priorities());
             }
@@ -873,6 +1013,36 @@ class StageResultHttpTest {
         @Override
         public Board setFields(final Revision revision, final String id, final Fields edit) {
             fields.add(edit);
+            moved(Map.of());
+            return current;
+        }
+
+        @Override
+        public Board setStoryIssues(
+                final Revision revision, final String story, final List<String> issues) {
+            memberships.add(List.copyOf(issues));
+            current =
+                    new Board(
+                            current.revision(),
+                            current.workflow(),
+                            current.stories().stream()
+                                    .map(
+                                            s ->
+                                                    s.id().equals(story)
+                                                            ? new Story(
+                                                                    s.id(),
+                                                                    s.title(),
+                                                                    s.state(),
+                                                                    s.priority(),
+                                                                    s.size(),
+                                                                    issues,
+                                                                    s.description(),
+                                                                    s.link())
+                                                            : s)
+                                    .toList(),
+                            current.issues(),
+                            current.work(),
+                            current.repositories());
             moved(Map.of());
             return current;
         }
