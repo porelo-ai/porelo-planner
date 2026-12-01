@@ -310,6 +310,8 @@ final class CommandOutbox implements AutoCloseable {
      * @param calls the label calls
      * @param text a comment's text
      * @param issues the issues created
+     * @param landings where each issue move leaves its tracker's open or closed state, when its new
+     *     state alone does not show it; none in a command written before they were kept
      */
     record Changes(
             Map<String, String> issueStates,
@@ -326,7 +328,44 @@ final class CommandOutbox implements AutoCloseable {
             List<String> ids,
             List<CallData> calls,
             String text,
-            List<IssueData> issues) {
+            List<IssueData> issues,
+            Map<String, Writes.Landing> landings) {
+
+        /** Changes that keep no landing. */
+        Changes(
+                final Map<String, String> issueStates,
+                final Map<String, String> storyStates,
+                final Map<String, String> workers,
+                final Map<String, String> priorities,
+                final Map<String, Writes.Reason> issueReasons,
+                final Map<String, Writes.Reason> storyReasons,
+                final Map<String, String> values,
+                final Map<String, String> parts,
+                final List<String> removed,
+                final List<String> labels,
+                final boolean labelsSet,
+                final List<String> ids,
+                final List<CallData> calls,
+                final String text,
+                final List<IssueData> issues) {
+            this(
+                    issueStates,
+                    storyStates,
+                    workers,
+                    priorities,
+                    issueReasons,
+                    storyReasons,
+                    values,
+                    parts,
+                    removed,
+                    labels,
+                    labelsSet,
+                    ids,
+                    calls,
+                    text,
+                    issues,
+                    Map.of());
+        }
 
         static final Changes NONE =
                 new Changes(
@@ -1207,6 +1246,7 @@ final class CommandOutbox implements AutoCloseable {
         if (format.intValue() < FORMAT && !upgraded(tree, format.intValue())) {
             throw unavailable("The outbox does not have its form.");
         }
+        landed(tree);
         final JsonNode named = tree.get("project");
         if (named == null || !named.isString() || !named.stringValue().equals(project)) {
             throw unavailable("The outbox is another project's.");
@@ -1263,6 +1303,30 @@ final class CommandOutbox implements AutoCloseable {
             }
         }
         return true;
+    }
+
+    /**
+     * Gives each command written before landings were kept none, so it is judged as it was: by the
+     * board alone.
+     */
+    private static void landed(final JsonNode tree) {
+        final List<JsonNode> lists = new ArrayList<>();
+        lists.add(tree.get("entries"));
+        final JsonNode kept = tree.get("earlier");
+        if (kept != null && kept.isArray()) {
+            kept.values().forEach(each -> lists.add(each.get("entries")));
+        }
+        for (final JsonNode list : lists) {
+            if (list == null || !list.isArray()) {
+                continue;
+            }
+            for (final JsonNode entry : list.values()) {
+                if (entry.get("changes") instanceof ObjectNode changes
+                        && !changes.has("landings")) {
+                    changes.putObject("landings");
+                }
+            }
+        }
     }
 
     /** Gives each try of form 2 no forge's answer; false for tries not of that form. */
@@ -1600,7 +1664,8 @@ final class CommandOutbox implements AutoCloseable {
                                 List.of(),
                                 List.of(),
                                 "",
-                                List.of());
+                                List.of(),
+                                writes.landings());
             }
             case Command.SetFields set -> {
                 kind = "fields";
@@ -1846,7 +1911,8 @@ final class CommandOutbox implements AutoCloseable {
                                 workers,
                                 changes.priorities(),
                                 changes.issueReasons(),
-                                changes.storyReasons()),
+                                changes.storyReasons(),
+                                changes.landings()),
                         basis,
                         recheck);
             }

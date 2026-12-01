@@ -472,6 +472,27 @@ class HandedResultsTest {
     }
 
     @Test
+    void aResultForAnIssueItsTrackerClosedWhileItsTaskRanIsSavedAndLeavesItClosed() {
+        // Harm: a finished stage's result dropped because a merge or a person closed its issue on
+        // the tracker meanwhile, though only its work is held and the save leaves it closed.
+        final Stage f = new Stage();
+        final WorkRun.Offered offer = f.started();
+        f.store.change(
+                "AA1",
+                issue ->
+                        issue.withWarnings(
+                                List.of(
+                                        org.fuin.porelo.planner.store.Warning
+                                                .closedUnderOpenState())));
+
+        final HandedResults.Answer answer = f.handIn(offer, valid());
+
+        assertThat(answer.outcome()).as("the outcome").isEqualTo(HandedResults.SAVED);
+        assertThat(f.store.results).as("saved once").hasSize(1);
+        assertThat(f.store.state("AA1")).as("the issue in its done state").isEqualTo(DONE);
+    }
+
+    @Test
     void aStageTaskOverAnIssueHeldBackIsRefusedBeforeItIsGivenItsText() {
         // A task handed the text of an issue the store could not fully read works from it.
         final Stage f = new Stage();

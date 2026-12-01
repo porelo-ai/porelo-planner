@@ -160,6 +160,7 @@ public final class WorkAnswers {
                                         warning.kind(),
                                         warning.text(),
                                         warning.holdsWork(),
+                                        warning.holdsChange(),
                                         correction(warning.correction(), least)))
                 .toList();
     }

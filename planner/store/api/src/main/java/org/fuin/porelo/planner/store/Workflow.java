@@ -62,6 +62,20 @@ public record Workflow(
     }
 
     /**
+     * Whether a move into an open state reopens an issue its tracker has closed: it does out of a
+     * closed state, out of a state this workflow lacks, and into the state the issue shows already;
+     * a move from one open state to another leaves it closed, so a close made there is never undone
+     * unseen. The one rule the writer and the merge of a moved command share.
+     *
+     * @param from the state the issue shows, the first state for one without a {@code Status}
+     * @param to the open state moved into
+     * @return true when the move reopens
+     */
+    public boolean reopens(final String from, final String to) {
+        return closed.contains(from) || !states.contains(from) || from.equals(to);
+    }
+
+    /**
      * Whether a state of this workflow comes before building: before F, the first open measured
      * state in the workflow's order, where a story starts to be built.
      *

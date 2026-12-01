@@ -258,7 +258,12 @@ void main() {
       ...(data['stories'] as List).first as Map<String, dynamic>,
       'size': 'XL',
       'warnings': [
-        {'kind': 'StateOutsideWorkflow', 'text': 'Its state is none of the workflow\'s states.', 'holds': false},
+        {
+          'kind': 'StateOutsideWorkflow',
+          'text': 'Its state is none of the workflow\'s states.',
+          'holds': false,
+          'holdsChange': false,
+        },
       ],
     };
     data['stories'] = [

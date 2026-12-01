@@ -60,4 +60,16 @@ class WorkflowTest {
             assertThat(told).as("given " + given + " told").containsExactly(Warning.noState());
         }
     }
+
+    // Harm: the writer and the merge of a moved command tell a reopen apart, and so leave an issue
+    // closed on the tracker that a move was to reopen, or reopen one a close was to leave.
+    @Test
+    void aMoveIntoAnOpenStateReopensOutOfAClosedOrUnknownStateAndIntoTheStateShown() {
+        assertThat(WORKFLOW.reopens("Finished", "Backlog")).as("out of a closed state").isTrue();
+        assertThat(WORKFLOW.reopens("Parked", "Backlog")).as("out of an unknown state").isTrue();
+        assertThat(WORKFLOW.reopens("Backlog", "Backlog")).as("into the state shown").isTrue();
+        assertThat(WORKFLOW.reopens("Backlog", "Review"))
+                .as("from one open state to another")
+                .isFalse();
+    }
 }

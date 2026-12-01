@@ -2590,7 +2590,7 @@
     {
       "id": "B887",
       "repository": "porelo",
-      "title": "An issue GitHub closed as not planned, whatever its Status reads",
+      "title": "An issue closed on the tracker whose Status Rejected shows it",
       "state": "Rejected",
       "size": "S",
       "blockedBy": [],
@@ -2609,7 +2609,7 @@
     {
       "id": "B888",
       "repository": "porelo",
-      "title": "An issue GitHub closed as completed, whatever its Status reads",
+      "title": "An issue closed on the tracker whose Status Finished shows it",
       "state": "Finished",
       "size": "S",
       "blockedBy": [],

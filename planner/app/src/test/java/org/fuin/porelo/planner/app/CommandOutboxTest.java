@@ -1257,6 +1257,79 @@ class CommandOutboxTest {
     }
 
     @Test
+    void aMoveKeepsWhereItLeavesItsIssueAcrossARestartAndOneWrittenBeforeKeptNone()
+            throws IOException {
+        // Harm: a move that leaves an issue closed under its new state judged by its state alone
+        // after a restart; or a file written before landings were kept refused as unreadable.
+        final Writes.Landing stays = new Writes.Landing(false, false);
+        final CommandOutbox first = outbox();
+        first.open(() -> BEFORE);
+        first.enqueue(
+                new CommandGroup(
+                        "g1",
+                        List.of(
+                                new Command.Write(
+                                        "c1",
+                                        "AA1",
+                                        new Writes(
+                                                Map.of("AA1", "Building"),
+                                                Map.of(),
+                                                Map.of(),
+                                                Map.of(),
+                                                Map.of(),
+                                                Map.of(),
+                                                Map.of("AA1", stays)),
+                                        Basis.of(BEFORE),
+                                        Recheck.none()))));
+        first.close();
+
+        final CommandOutbox again = outbox();
+        again.open(() -> BEFORE);
+
+        assertThat(again.pending().getFirst().commands().getFirst().changes().landings())
+                .as("kept")
+                .containsEntry("AA1", stays);
+        final CommandOutbox.Told told = again.pending().getFirst().commands().getFirst();
+        final CommandOutbox.Entry entry =
+                new CommandOutbox.Entry(
+                        "g1",
+                        "c1",
+                        "write",
+                        "AA1",
+                        Map.of(),
+                        told.changes(),
+                        State.QUEUED,
+                        CommandOutbox.Why.NONE,
+                        false,
+                        "",
+                        "",
+                        List.of());
+        assertThat(((Command.Write) CommandOutbox.command(entry)).writes().landings())
+                .as("given back to the command")
+                .containsEntry("AA1", stays);
+        again.close();
+
+        final tools.jackson.databind.node.ObjectNode former =
+                (tools.jackson.databind.node.ObjectNode)
+                        WorkRecord.JSON.readTree(Files.readString(file()));
+        former.get("entries")
+                .values()
+                .forEach(
+                        each ->
+                                ((tools.jackson.databind.node.ObjectNode) each.get("changes"))
+                                        .remove("landings"));
+        Files.writeString(file(), WorkRecord.JSON.writeValueAsString(former));
+        assertThat(Files.readString(file())).as("the former form").doesNotContain("landings");
+
+        final CommandOutbox older = outbox();
+        older.open(() -> BEFORE);
+
+        assertThat(older.pending().getFirst().commands().getFirst().changes().landings())
+                .as("none kept")
+                .isEmpty();
+    }
+
+    @Test
     void aTryWithoutAnEndOrWithAReasonOutOfPlaceIsRefused() throws IOException {
         // Harm: a forged try shown to the person as one the planner made.
         final CommandOutbox outbox = outbox();

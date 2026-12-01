@@ -13,6 +13,7 @@ Map<String, dynamic> _warning(String kind, String text, {bool holds = false, Obj
   'kind': kind,
   'text': text,
   'holds': holds,
+  'holdsChange': holds,
   'correction': correction,
 };
 

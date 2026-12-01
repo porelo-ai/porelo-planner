@@ -1371,7 +1371,7 @@ class PlanningBoard extends ChangeNotifier {
           ? 'waiting for the planner'
           : story.isEmpty || !snapshot!.stories.any((reported) => reported.id == story)
           ? 'the story is not on the board'
-          : heldBy(snapshot!.stories.firstWhere((reported) => reported.id == story).warnings));
+          : heldBy(snapshot!.stories.firstWhere((reported) => reported.id == story).warnings, change: true));
 
   /// Why [story]'s priority cannot be set to [choice] now, or null when it can: as [priorityUnavailable], and a
   /// choice below the highest priority of the story's open issues, which the planner refuses.
@@ -1499,7 +1499,7 @@ class PlanningBoard extends ChangeNotifier {
           ? 'waiting for the planner'
           : seenOf([issue.id]).isEmpty
           ? 'the issue is not on the board'
-          : heldBy(issue.warnings) ??
+          : heldBy(issue.warnings, change: true) ??
                 ((_issuePriorities[issue.id]?.priority ?? issue.priority) == choice
                     ? 'it is the issue\'s priority'
                     : null));
@@ -1663,7 +1663,7 @@ class PlanningBoard extends ChangeNotifier {
           ? 'waiting for the planner'
           : switch (_labelled(snapshot!, item, story: story)) {
               null => story ? 'the story is not on the board' : 'the issue is not on the board',
-              final found => heldBy(found.warnings),
+              final found => heldBy(found.warnings, change: true),
             });
 
   /// The labels and warnings of [item] on [board], a story's when [story] holds; null when the board does not show it.
@@ -2034,7 +2034,7 @@ class PlanningBoard extends ChangeNotifier {
     if (!{'WAITING', 'CLOSED'}.contains(target.kind)) return;
     if (!storyMayEnter(story, target)) {
       // A move the board offers no drop for is not sent; one a warning holds is said.
-      if (heldBy(story.warnings) case final held?) return refuseMove(id, held);
+      if (heldBy(story.warnings, change: true) case final held?) return refuseMove(id, held);
       return;
     }
     if (snapshot!.revision.isEmpty) {
@@ -2055,10 +2055,11 @@ class PlanningBoard extends ChangeNotifier {
 
   /// Whether a person may move [issue] into [target]: a waiting or closed state, or a working one for an issue a
   /// person works, or for an agent's issue no run of this planner works, which shows work started elsewhere.
-  /// An issue a warning holds may only leave a state the workflow does not have, as [storyMayEnter] says.
+  /// An issue a warning holds may only leave a state the workflow does not have, as [storyMayEnter] says; one whose
+  /// tracker disagrees with its state may enter the state it shows, which sets it right.
   bool issueMayEnter(PlanIssue issue, PlanState? target) =>
       target != null &&
-      (PlanWarning.holding(issue.warnings)
+      (PlanWarning.holdingChange(issue.warnings)
           ? _heldMayEnter(issue.state, issue.warnings, target)
           : {'WAITING', 'CLOSED', if (issue.byHand || !runHolds(issue)) 'WORKING'}.contains(target.kind));
 
@@ -2068,7 +2069,7 @@ class PlanningBoard extends ChangeNotifier {
   /// sets it right; the planner refuses it every other move.
   bool storyMayEnter(PlanStory story, PlanState? target) {
     if (target == null) return false;
-    if (PlanWarning.holding(story.warnings)) {
+    if (PlanWarning.holdingChange(story.warnings)) {
       return _heldMayEnter(story.state, story.warnings, target) && target.kind == 'CLOSED';
     }
     // Judged where the card is shown, so a card whose close is still out is offered its reopen.
@@ -2086,18 +2087,20 @@ class PlanningBoard extends ChangeNotifier {
   /// Whether an item standing in [from] may move out of it although its [warnings] hold it: its state is none of the
   /// workflow's, and only one warning holds it, the one about that state.
   bool _leaves(String from, List<PlanWarning> warnings) =>
-      state(from) == null && warnings.where((warning) => warning.holds).length == 1;
+      state(from) == null && warnings.where((warning) => warning.holdsChange).length == 1;
 
   /// Whether an item standing in [from] is held where it stands: one of its [warnings] holds it, and no move out of a
   /// state the workflow does not have is open to it, so it takes no drag.
   bool heldInPlace(String from, List<PlanWarning> warnings) =>
-      PlanWarning.holding(warnings) && !_leaves(from, warnings);
+      PlanWarning.holdingChange(warnings) && !_leaves(from, warnings);
 
   /// Why the planner holds back an item with [warnings], in the words of those that hold it; null when none does.
-  static String? heldBy(List<PlanWarning> warnings) {
+  /// Work is held by [PlanWarning.holds]; with [change], moves and edits are, by [PlanWarning.holdsChange].
+  static String? heldBy(List<PlanWarning> warnings, {bool change = false}) {
     final words = [
       for (final warning in warnings)
-        if (warning.holds) planningShown(warning.text.isEmpty ? warning.kind : warning.text, multiline: false),
+        if (change ? warning.holdsChange : warning.holds)
+          planningShown(warning.text.isEmpty ? warning.kind : warning.text, multiline: false),
     ];
     return words.isEmpty ? null : 'the planner holds it: ${words.join(' ')}';
   }
@@ -2147,11 +2150,16 @@ class PlanningBoard extends ChangeNotifier {
     final seen = shown ?? (reported?.id == id ? reported!.state : null);
     if (seen != null && seen != issue.state) return refuseMove(id, 'it now stands in ${issue.state}; choose again.');
     final target = state(to);
-    if (to == (_shownMove('issue $id')?.to ?? issue.state)) return;
+    // A move into the state an issue shows is dropped as no change, but for one its tracker disagrees with: that move
+    // closes or reopens it there.
+    final moving = _shownMove('issue $id');
+    if (to == (moving?.to ?? issue.state) && !(moving == null && PlanWarning.repairable(issue.warnings))) return;
     if (!issueMayEnter(issue, target)) {
       return refuseMove(
         id,
-        PlanWarning.holding(issue.warnings) ? heldBy(issue.warnings)! : 'it may not enter $to from ${issue.state}.',
+        PlanWarning.holdingChange(issue.warnings)
+            ? heldBy(issue.warnings, change: true)!
+            : 'it may not enter $to from ${issue.state}.',
       );
     }
     await _moveNow(

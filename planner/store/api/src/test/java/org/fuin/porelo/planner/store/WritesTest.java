@@ -63,4 +63,58 @@ class WritesTest {
         assertThat(only.reasons()).isTrue();
         assertThat(new Writes(Map.of(), Map.of()).none()).isTrue();
     }
+
+    @Test
+    void aMoveOfAnIssueItsTrackerDisagreesWithKeepsWhereItLeavesTheIssue() {
+        // Harm: a move told written by its state alone though the issue stays closed under it, or
+        // one left closed that was to reopen it.
+        final Workflow workflow =
+                new Workflow(
+                        List.of("Idea", "Backlog", "Finished", "Rejected"),
+                        List.of(),
+                        List.of("Finished", "Rejected"));
+        final Issue closedUnder =
+                new Issue("AA1", "porelo", "One", "Backlog", "S", List.of(), null, null, "")
+                        .withWarnings(List.of(Warning.closedUnderOpenState()));
+        final Issue openUnder =
+                new Issue("AA2", "porelo", "Two", "Finished", "S", List.of(), null, null, "")
+                        .withWarnings(List.of(Warning.openUnderClosedState()));
+        final Issue finished =
+                new Issue("AA3", "porelo", "Three", "Finished", "S", List.of(), null, null, "");
+        final Issue plain =
+                new Issue("AA4", "porelo", "Four", "Backlog", "S", List.of(), null, null, "");
+        final Board board =
+                new Board(
+                        new Revision("r"),
+                        workflow,
+                        List.of(),
+                        List.of(closedUnder, openUnder, finished, plain),
+                        new Work(Map.of(), List.of()),
+                        ProjectRepository.named(List.of("porelo")));
+
+        final Writes landed =
+                new Writes(
+                                Map.of(
+                                        "AA1", "Idea",
+                                        "AA2", "Rejected",
+                                        "AA3", "Rejected",
+                                        "AA4", "Idea"),
+                                Map.of())
+                        .landed(board);
+
+        assertThat(landed.landings())
+                .as("only the moves its new state alone does not show")
+                .containsOnlyKeys("AA1", "AA2", "AA3")
+                .containsEntry("AA1", new Writes.Landing(false, false))
+                .containsEntry("AA2", new Writes.Landing(false, true))
+                .containsEntry("AA3", new Writes.Landing(false, true));
+        assertThat(
+                        new Writes(Map.of("AA1", "Backlog"), Map.of())
+                                .landed(board)
+                                .landings()
+                                .get("AA1"))
+                .as("a move into its own state reopens it")
+                .isEqualTo(new Writes.Landing(true, false));
+        assertThat(landed.only("AA1").landings()).as("kept with its item").containsKey("AA1");
+    }
 }

@@ -964,6 +964,11 @@ public final class MockStore implements PlanningStore {
                                 + issue.state()
                                 + "; a new story takes open issues of the workflow only");
             }
+            if (issue.closedOnTracker()) {
+                throw new StoreException.NotSavable(
+                        id,
+                        "the issue is closed on the tracker; a new story takes open issues only");
+            }
             if (issue.parent() != null) {
                 throw new StoreException.NotSavable(
                         id, "the issue is a sub-issue of " + issue.parent());
@@ -1221,7 +1226,9 @@ public final class MockStore implements PlanningStore {
                                     issue.priority(),
                                     settled(
                                             issue.warnings(),
-                                            writes.issues().containsKey(issue.id())),
+                                            issue.state(),
+                                            writes.issues().get(issue.id()),
+                                            board.workflow()),
                                     issue.waitsOn(),
                                     issue.labels())
                             // A moved issue has not stood in its new state before.
@@ -1347,7 +1354,40 @@ public final class MockStore implements PlanningStore {
 
     /**
      * An item's warnings after a save: one that wrote its state sets a state of the workflow, so a
-     * warning about its state goes, as a store reading the item again would find it.
+     * warning about its state goes, as a store reading the item again would find it. The tracker's
+     * disagreement with the state goes as the move leaves it: a close on the tracker under an open
+     * state, when the move closes it or reopens it, and an open issue under a closed state, when
+     * the move writes its state at all.
+     */
+    private static List<org.fuin.porelo.planner.store.Warning> settled(
+            final List<org.fuin.porelo.planner.store.Warning> warnings,
+            final String from,
+            final @Nullable String to,
+            final org.fuin.porelo.planner.store.Workflow workflow) {
+        if (to == null) {
+            return warnings;
+        }
+        final boolean reopened = workflow.closed().contains(to) || workflow.reopens(from, to);
+        return warnings.stream()
+                .filter(
+                        warning ->
+                                !warning.aboutState()
+                                        && !(reopened
+                                                && warning.kind()
+                                                        .equals(
+                                                                org.fuin.porelo.planner.store
+                                                                        .Warning
+                                                                        .CLOSED_UNDER_OPEN_STATE))
+                                        && !warning.kind()
+                                                .equals(
+                                                        org.fuin.porelo.planner.store.Warning
+                                                                .OPEN_UNDER_CLOSED_STATE))
+                .toList();
+    }
+
+    /**
+     * A story's warnings after a save: one that wrote its state sets a state of the workflow, so a
+     * warning about its state goes.
      */
     private static List<org.fuin.porelo.planner.store.Warning> settled(
             final List<org.fuin.porelo.planner.store.Warning> warnings,

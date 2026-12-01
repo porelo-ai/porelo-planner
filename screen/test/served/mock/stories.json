@@ -276,6 +276,7 @@
       "kind" : "IssueBehindStory",
       "text" : "Its issues FC03, FC09, FC10, FC11 and FC13 stand before its state Backlog.",
       "holds" : false,
+      "holdsChange" : false,
       "correction" : null
     } ]
   }, {
@@ -1796,6 +1797,7 @@
       "kind" : "IssueBehindStory",
       "text" : "Its issues B542, B543, B544, B545, B546, B547, B548, B549, B550, B551, B552, HO156, HO157 and B540.1 stand before its state Implementing.",
       "holds" : false,
+      "holdsChange" : false,
       "correction" : null
     } ]
   }, {

@@ -1309,10 +1309,7 @@ public final class FieldsBoardWriter implements BoardWriter {
                     option(id, item, FieldNames.STATUS, state);
                 }
             }
-            final boolean reopens =
-                    workflow.closed().contains(from)
-                            || !workflow.states().contains(from)
-                            || from.equals(state);
+            final boolean reopens = workflow.reopens(from, state);
             final boolean changes =
                     closed
                             ? item.open()

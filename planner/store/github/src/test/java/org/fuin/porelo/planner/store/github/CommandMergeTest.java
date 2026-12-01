@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.store.TextEdit;
+import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,12 @@ class CommandMergeTest {
 
     /** A story's close, which is GitHub's close alone. */
     private static final MergeTargets.State STORY_DONE = new MergeTargets.State(null, false, false);
+
+    private static final Workflow WORKFLOW =
+            new Workflow(
+                    List.of("Ready", "In progress", "Reworking", "Done"),
+                    List.of(),
+                    List.of("Done"));
 
     private static final Writes.Reason REASON = new Writes.Reason("Done", "It landed.");
 
@@ -126,7 +133,7 @@ class CommandMergeTest {
 
     private static CommandMerge.Merged merge(
             final Targets targets, final Item judged, final Item now) {
-        return CommandMerge.merge(targets.of(), judged.view(), now.view(), false);
+        return CommandMerge.merge(targets.of(), judged.view(), now.view(), false, WORKFLOW);
     }
 
     private static MergeTargets written(final CommandMerge.Merged merged, final Item now) {
@@ -224,10 +231,53 @@ class CommandMergeTest {
     }
 
     @Test
+    void aMoveOutOfAClosedStateIntoAnOpenOneIsLeftToReopenTheIssue() {
+        // Harm: the move that reopens an issue standing in a closed state merged away as written,
+        // because its Status stands already, so the issue stays closed on GitHub; it is a conflict
+        // of the state instead, which the owner account settles.
+        final Item judged = new Item().set("Status", "Done");
+        judged.open = false;
+        judged.stateReason = "completed";
+        final Item now = new Item().set("Status", "In progress");
+        now.open = false;
+        now.stateReason = "completed";
+
+        conflicts(merge(move(IN_PROGRESS), judged, now), Place.STATE);
+    }
+
+    @Test
+    void aMoveOutOfAStateTheWorkflowLacksIntoAnOpenOneIsLeftToReopenTheIssue() {
+        // Harm: the same, for an issue whose Status names no state of the workflow.
+        final Item judged = new Item().set("Status", "Parked");
+        judged.open = false;
+        judged.stateReason = "completed";
+        final Item now = new Item().set("Status", "In progress");
+        now.open = false;
+        now.stateReason = "completed";
+
+        conflicts(merge(move(IN_PROGRESS), judged, now), Place.STATE);
+    }
+
+    @Test
+    void aMoveIntoTheFirstStateOfAClosedIssueWithoutStatusIsNeverTakenAsWritten() {
+        // Harm: the same, for a closed issue with no Status, which stands in the first state.
+        final MergeTargets.State ready = new MergeTargets.State("Ready", true, false);
+        final Item judged = new Item();
+        judged.fields.remove("Status");
+        judged.open = false;
+        judged.stateReason = "completed";
+        final Item now = new Item();
+        now.open = false;
+        now.stateReason = "completed";
+
+        conflicts(merge(move(ready), judged, now), Place.STATE);
+    }
+
+    @Test
     void aReasonIsNeverWrittenOntoACloseAnotherMade() {
         final Targets close = move(DONE);
         close.reason = REASON;
-        final Item now = new Item();
+        final Item now = new Item().set("Status", "Done");
         now.open = false;
         now.stateReason = "completed";
 
@@ -250,7 +300,7 @@ class CommandMergeTest {
 
         assertThat(rebased.state()).isEqualTo(DONE);
         assertThat(rebased.reason()).isEqualTo(REASON);
-        assertThat(CommandMerge.merge(close.of(), judged.view(), now.view(), true))
+        assertThat(CommandMerge.merge(close.of(), judged.view(), now.view(), true, WORKFLOW))
                 .isInstanceOf(CommandMerge.Nothing.class);
     }
 

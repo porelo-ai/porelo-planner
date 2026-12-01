@@ -13,6 +13,7 @@ import java.util.TreeSet;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TopicLabels;
+import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
 
@@ -69,13 +70,15 @@ final class CommandMerge {
      * @param now the item as GitHub holds it now
      * @param reasonStands whether the comment keeping the command's reason stands on the item
      *     already, as the read before the write found it
+     * @param workflow the project's workflow, which tells whether a move reopens the item
      * @return the command to write, nothing to write, or the conflict
      */
     static Merged merge(
             final MergeTargets targets,
             final ItemView judged,
             final ItemView now,
-            final boolean reasonStands) {
+            final boolean reasonStands,
+            final Workflow workflow) {
         if (!identity(judged).equals(identity(now)) || judged.archived() || now.archived()) {
             return new Conflict(new TreeSet<>(Set.of(Place.ITEM)));
         }
@@ -97,9 +100,9 @@ final class CommandMerge {
                             value(Place.STATE, story, judged), value(Place.STATE, story, now));
             if (blind(Place.STATE, story, judged) || blind(Place.STATE, story, now)) {
                 conflicts.add(Place.STATE);
-            } else if (stands(state, story, now, judged)) {
+            } else if (stands(state, story, now, judged, workflow)) {
                 // A close another made is never given this command's reason.
-                if (reason != null && !stands(state, story, judged, judged)) {
+                if (reason != null && !stands(state, story, judged, judged, workflow)) {
                     conflicts.add(Place.STATE);
                 }
             } else if (moved) {
@@ -297,19 +300,24 @@ final class CommandMerge {
      * Whether the item stands in the state already, so the command has nothing left to write there:
      * an issue by its {@code Status}, and by GitHub's close and its reason for a closed state.
      * Under an open state an issue GitHub has closed stands too, since a move from another open
-     * state leaves it closed; only a move into the {@code Status} it was judged to hold already is
-     * there to reopen it. A story stands by its open state or its close alone.
+     * state leaves it closed; only a move that reopens it, as {@link Workflow#reopens} tells by the
+     * state the issue was judged in, is there to reopen it. A story stands by its open state or its
+     * close alone.
      */
     private static boolean stands(
             final MergeTargets.State state,
             final boolean story,
             final ItemView item,
-            final ItemView judged) {
+            final ItemView judged,
+            final Workflow workflow) {
         final boolean held =
                 story || Objects.equals(item.fields().get(FieldNames.STATUS), state.status());
         if (state.open()) {
+            final String status = judged.fields().get(FieldNames.STATUS);
+            final String from =
+                    status == null || status.isEmpty() ? workflow.states().get(0) : status;
             final boolean reopens =
-                    story || Objects.equals(judged.fields().get(FieldNames.STATUS), state.status());
+                    story || workflow.reopens(from, Objects.requireNonNull(state.status()));
             return held && (item.open() || !reopens);
         }
         return held

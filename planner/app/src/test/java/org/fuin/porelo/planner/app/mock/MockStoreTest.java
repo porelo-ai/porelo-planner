@@ -1336,6 +1336,58 @@ class MockStoreTest {
     }
 
     @Test
+    void aMoveClearsTheTrackerWarningsAsTheStoresReadingWouldAfterIt() {
+        // Harm: the window's planning tests see an issue still warned after the move that sets
+        // it right, or no longer warned after one that leaves it closed on the tracker.
+        final Writes own = new Writes(Map.of("B891", "Backlog", "B892", "Finished"), Map.of());
+        final Board repaired = store.save(store.board().revision(), own);
+        assertThat(kinds(repaired, "B891")).as("reopened by its own state").isEmpty();
+        assertThat(kinds(repaired, "B892")).as("closed by its own state").isEmpty();
+
+        final MockStore closing = MockStore.fromClassPath().copy();
+        final Board closed =
+                closing.save(
+                        closing.board().revision(),
+                        new Writes(Map.of("B891", "Rejected", "B892", "Backlog"), Map.of()));
+        assertThat(kinds(closed, "B891")).as("closed under a closed state").isEmpty();
+        assertThat(kinds(closed, "B892")).as("open under an open state").isEmpty();
+
+        final MockStore other = MockStore.fromClassPath().copy();
+        final Board stays =
+                other.save(
+                        other.board().revision(), new Writes(Map.of("B891", "Accepted"), Map.of()));
+        assertThat(kinds(stays, "B891"))
+                .as("a move to another open state leaves it closed on the tracker")
+                .containsExactly("ClosedUnderOpenState");
+    }
+
+    @Test
+    void aNewStoryOverAnIssueClosedOnTheTrackerIsRefused() {
+        // Harm: the mock accepts a story over an issue the GitHub store refuses it for.
+        final Board board = store.board();
+
+        assertThatThrownBy(
+                        () ->
+                                store.createStoryFromIssues(
+                                        board.revision(),
+                                        new StoryFromIssues(
+                                                "A story",
+                                                "A gain.",
+                                                "A test.",
+                                                "High",
+                                                List.of("B891"))))
+                .as("an issue closed on the tracker")
+                .isInstanceOf(StoreException.NotSavable.class)
+                .hasMessageContaining("closed on the tracker");
+    }
+
+    private static List<String> kinds(final Board board, final String issue) {
+        return board.issue(issue).orElseThrow().warnings().stream()
+                .map(org.fuin.porelo.planner.store.Warning::kind)
+                .toList();
+    }
+
+    @Test
     void theSameStoryFromIssuesSentAgainTakesItsStoryAndAnIssueOfAnotherStoryMovesIntoTheNewOne() {
         // Harm: the window's planning tests run against a mock that makes a second story over
         // the same issue when a request is sent again, or leaves an issue under two stories,

@@ -6054,7 +6054,7 @@ components:
         and lets each issue under it move too; so does the correction a store offers for it. ClosedUnderOpenState
         holds work alone, on the issue and on every issue under it: an edit and a move may still name them.
       type: object
-      required: [kind, text, holds, correction]
+      required: [kind, text, holds, holdsChange, correction]
       properties:
         kind:
           type: string
@@ -6084,10 +6084,17 @@ components:
         holds:
           type: boolean
           description: >-
-            Whether the planner holds back the item for this warning: no work starts on it, and neither an edit nor
-            a move names it, but for a move out of a state the workflow does not know. Since kinds are open, a window
-            tells by this field which warning holds an item. ClosedUnderOpenState holds too, though only work: an
-            edit and a move of its issue are taken.
+            Whether the planner holds back work on the item for this warning: no work starts on it, nor on any issue
+            under it. Every warning that holds a move and an edit holds work too; ClosedUnderOpenState holds work
+            alone. Since kinds are open, a window tells by this field which warning holds work.
+        holdsChange:
+          type: boolean
+          description: >-
+            Whether the planner holds back the item's moves and edits for this warning: neither an edit nor a move
+            names it, but for a move out of a state the workflow does not know. A warning that holds work but not
+            change, ClosedUnderOpenState, leaves an edit and a move of its issue taken, and a move into the state it
+            shows is the repair; OpenUnderClosedState holds neither. Since kinds are open, a window tells by this
+            field which warning holds a change.
         correction:
           description: >-
             The one change the store offers to set the warning right, or null when it offers none: the store decides

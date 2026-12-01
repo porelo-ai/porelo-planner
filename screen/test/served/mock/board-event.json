@@ -436,6 +436,7 @@
       "kind" : "IssueBehindStory",
       "text" : "Its issues FC03, FC09, FC10, FC11 and FC13 stand before its state Backlog.",
       "holds" : false,
+      "holdsChange" : false,
       "correction" : null
     } ]
   }, {
@@ -1956,6 +1957,7 @@
       "kind" : "IssueBehindStory",
       "text" : "Its issues B542, B543, B544, B545, B546, B547, B548, B549, B550, B551, B552, HO156, HO157 and B540.1 stand before its state Implementing.",
       "holds" : false,
+      "holdsChange" : false,
       "correction" : null
     } ]
   }, {
@@ -4165,6 +4167,7 @@
         "kind" : "StateOutsideWorkflow",
         "text" : "Its state is none of the workflow's states, so no work starts on it.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : {
           "kind" : "Move",
           "choices" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review", "Rework" ]
@@ -4194,6 +4197,7 @@
         "kind" : "UnknownPriority",
         "text" : "Its priority is none the planner knows, so it is sorted as Medium.",
         "holds" : false,
+        "holdsChange" : false,
         "correction" : null
       } ]
     }, {
@@ -4221,6 +4225,7 @@
         "kind" : "IdTwice",
         "text" : "Its id names another item too, so it can be neither worked nor moved until one id is changed by hand; it is kept in issues/B872-An-issue-whose-id-stands-twice.md of porelo and issues/B872-The-other-issue-whose-id-stands-twice.md of porelo-host.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4248,6 +4253,7 @@
         "kind" : "IdTwice",
         "text" : "Its id names another item too, so it can be neither worked nor moved until one id is changed by hand; it is kept in issues/B872-An-issue-whose-id-stands-twice.md of porelo and issues/B872-The-other-issue-whose-id-stands-twice.md of porelo-host.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4275,6 +4281,7 @@
         "kind" : "ParentOutsideProject",
         "text" : "Its parent is outside the project and is not shown.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4302,6 +4309,7 @@
         "kind" : "BlockerOutsideProject",
         "text" : "An issue it waits on is outside the project and is not shown.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4329,6 +4337,7 @@
         "kind" : "WrongParent",
         "text" : "It stands under another parent than its id names.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4356,6 +4365,7 @@
         "kind" : "BodyNotSectioned",
         "text" : "Its text has no sections the planner can read; it is shown as it stands.",
         "holds" : false,
+        "holdsChange" : false,
         "correction" : null
       } ]
     }, {
@@ -4383,6 +4393,7 @@
         "kind" : "StoryOutsideOwnRepository",
         "text" : "It is marked a story outside the repository that holds the stories, so it is shown as an issue and no work starts on it.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4410,6 +4421,7 @@
         "kind" : "ParentInOtherRepository",
         "text" : "Its parent is in another repository, so it is shown without its parent.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4437,6 +4449,7 @@
         "kind" : "BlockedByStory",
         "text" : "It is blocked by a story, which only an issue can block, so it is shown without that blocker.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4464,6 +4477,7 @@
         "kind" : "ParentCircle",
         "text" : "Its parents lead back to it, so it is shown without its parent.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4491,6 +4505,7 @@
         "kind" : "SubIssueOfSubIssue",
         "text" : "Its parent is a sub-issue itself, which the board cannot hold, so it is shown without its parent.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4518,6 +4533,7 @@
         "kind" : "PastOnePage",
         "text" : "It has more sub-issues, blockers, labels or field values than one page carries, so it is shown as far as it was read.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4545,6 +4561,7 @@
         "kind" : "DependsOnUnplaced",
         "text" : "An issue it stands under or waits on is not placed on the board, so it is shown without that link.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4572,6 +4589,7 @@
         "kind" : "BodyTooLong",
         "text" : "Its text is longer than GitHub takes, so it is shown without it.",
         "holds" : false,
+        "holdsChange" : false,
         "correction" : null
       } ]
     }, {
@@ -4599,6 +4617,7 @@
         "kind" : "UnknownSize",
         "text" : "Its size is none the planner knows, so it is shown without one.",
         "holds" : false,
+        "holdsChange" : false,
         "correction" : null
       } ]
     }, {
@@ -4626,13 +4645,14 @@
         "kind" : "UnreadableNumber",
         "text" : "Its field Minutes holds no number in the range the planner reads, so the board counts it as none and saves no stage over it.",
         "holds" : false,
+        "holdsChange" : false,
         "correction" : null
       } ]
     }, {
-      "version" : "f5b14ddb603ec7ce0d7ebdc3df26cd2193088f8f60709be8087e89a6c7f2a56b",
+      "version" : "ea2a35cd31564e6738ec6b96ea596ea1769bf2ff2acfd6806eab421f8edd8a80",
       "id" : "B887",
       "repository" : "porelo",
-      "title" : "An issue GitHub closed as not planned, whatever its Status reads",
+      "title" : "An issue closed on the tracker whose Status Rejected shows it",
       "state" : "Rejected",
       "stateSince" : "2026-10-26T18:00:00Z",
       "size" : "S",
@@ -4651,10 +4671,10 @@
       "attention" : "NONE",
       "warnings" : [ ]
     }, {
-      "version" : "b85ebf659164607dd30ab366004eb678f59fe2610d4e1047e6aa779785c9bbea",
+      "version" : "9026dcc0ff3c19b47d04b62eeaaa3451361530181e591e9238f5d0410b434781",
       "id" : "B888",
       "repository" : "porelo",
-      "title" : "An issue GitHub closed as completed, whatever its Status reads",
+      "title" : "An issue closed on the tracker whose Status Finished shows it",
       "state" : "Finished",
       "stateSince" : "2026-10-27T01:00:00Z",
       "size" : "S",
@@ -4697,6 +4717,7 @@
         "kind" : "UnknownWorker",
         "text" : "Its worker is none the planner knows, so no work starts on it until one it knows is set.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4724,6 +4745,7 @@
         "kind" : "UnknownRisk",
         "text" : "Its risk is none the planner knows, so no work starts on it until one it knows is set.",
         "holds" : true,
+        "holdsChange" : true,
         "correction" : null
       } ]
     }, {
@@ -4773,6 +4795,7 @@
         "kind" : "ClosedUnderOpenState",
         "text" : "It is closed on the tracker while its state is an open one, so no work starts on it; a move into a closed state, or into its own state to reopen it, sets it right.",
         "holds" : true,
+        "holdsChange" : false,
         "correction" : null
       } ]
     }, {
@@ -4800,6 +4823,7 @@
         "kind" : "OpenUnderClosedState",
         "text" : "It is open on the tracker while its state is a closed one, so it counts as done; a move into an open state, or into its own state to close it, sets it right.",
         "holds" : false,
+        "holdsChange" : false,
         "correction" : null
       } ]
     } ],
@@ -4878,6 +4902,7 @@
       "kind" : "NoState",
       "text" : "No state can be told for it: it states none, and its issues give none.",
       "holds" : true,
+      "holdsChange" : true,
       "correction" : null
     } ]
   }, {
@@ -4898,6 +4923,7 @@
       "kind" : "IssueOutsideProject",
       "text" : "It names an issue that is no issue of the project's repositories, which is not shown; it is set right by hand in stories/ST298-A-story-naming-an-issue-outside-the-project.md of porelo-project.",
       "holds" : false,
+      "holdsChange" : false,
       "correction" : null
     } ]
   }, {
@@ -4918,16 +4944,19 @@
       "kind" : "StoryUnderIssue",
       "text" : "It stands under an issue, which a story never does, so it is shown without it.",
       "holds" : false,
+      "holdsChange" : false,
       "correction" : null
     }, {
       "kind" : "AlsoNeedsNotOnBoard",
       "text" : "A line under Also needs names no issue the board shows, so it is shown without it.",
       "holds" : false,
+      "holdsChange" : false,
       "correction" : null
     }, {
       "kind" : "NoPriority",
       "text" : "It has no priority, so it is sorted as Medium.",
       "holds" : false,
+      "holdsChange" : false,
       "correction" : null
     } ]
   } ],

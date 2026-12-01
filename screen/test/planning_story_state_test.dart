@@ -107,6 +107,7 @@ void main() {
       'kind': 'IssueBehindStory',
       'text': 'Its issues A1 and A4 stand before its state Implementing.',
       'holds': false,
+      'holdsChange': false,
     });
   });
 

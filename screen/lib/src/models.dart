@@ -40,7 +40,8 @@ String planningShown(String text, {bool multiline = true}) => text.replaceAll(
 @immutable
 class PlanWarning {
   /// Takes a warning's parts.
-  const PlanWarning(this.kind, this.text, {this.holds = false, this.correction});
+  const PlanWarning(this.kind, this.text, {this.holds = false, bool? holdsChange, this.correction})
+    : holdsChange = holdsChange ?? holds;
 
   /// Reads one warning; a field that is no text reads as empty, a hold that is not true as none, and a correction the
   /// window cannot read as none offered.
@@ -48,6 +49,7 @@ class PlanWarning {
     : kind = _planText(map, 'kind'),
       text = _planText(map, 'text'),
       holds = map['holds'] == true,
+      holdsChange = map['holdsChange'] == true,
       correction = PlanCorrection.read(map['correction']);
 
   /// The kind of an id that names another item too, whose own page no read by that id finds.
@@ -65,12 +67,29 @@ class PlanWarning {
   /// The sentence the person reads, empty when unsaid.
   final String text;
 
-  /// Whether the planner holds work, edits and moves on the item for it, but a move out of a state the workflow does
-  /// not have.
+  /// Whether the planner holds back work on the item for it.
   final bool holds;
 
-  /// Whether one of [warnings] holds its item.
+  /// Whether the planner holds the item's edits and moves for it, but a move out of a state the workflow does not
+  /// have; a warning that holds work alone, such as a close on the tracker under an open state, leaves them.
+  final bool holdsChange;
+
+  /// The kind of an issue its tracker has closed while its state is an open one.
+  static const closedUnderOpenState = 'ClosedUnderOpenState';
+
+  /// The kind of an issue its tracker has open while its state is a closed one.
+  static const openUnderClosedState = 'OpenUnderClosedState';
+
+  /// Whether one of [warnings] holds work on its item.
   static bool holding(List<PlanWarning> warnings) => warnings.any((warning) => warning.holds);
+
+  /// Whether one of [warnings] holds its item's edits and moves.
+  static bool holdingChange(List<PlanWarning> warnings) => warnings.any((warning) => warning.holdsChange);
+
+  /// Whether one of [warnings] says its item's tracker disagrees with the state it shows, which a move into the state
+  /// it shows sets right by closing or reopening it.
+  static bool repairable(List<PlanWarning> warnings) =>
+      warnings.any((warning) => warning.kind == closedUnderOpenState || warning.kind == openUnderClosedState);
 
   /// Whether one of [warnings] says the item's id names another item too.
   static bool namesTwice(List<PlanWarning> warnings) => warnings.any((warning) => warning.kind == idTwice);
@@ -871,7 +890,7 @@ class PlanStory {
     final seen = <String>{};
     PlanIssue? at = issue;
     while (at != null && seen.add(at.id)) {
-      if (PlanWarning.holding(at.warnings)) return true;
+      if (PlanWarning.holdingChange(at.warnings)) return true;
       final parent = at.parent;
       at = parent == null ? null : issues.where((other) => other.id == parent).firstOrNull;
     }

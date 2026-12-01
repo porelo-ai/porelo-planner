@@ -20,6 +20,7 @@ Map<String, dynamic> _warning(String kind, String text, {bool holds = false}) =>
   'kind': kind,
   'text': text,
   'holds': holds,
+  'holdsChange': holds,
 };
 
 const _outside = 'Its state is none of the workflow\'s states, so no work starts on it.';

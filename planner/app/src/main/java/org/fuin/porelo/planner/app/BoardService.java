@@ -1453,7 +1453,7 @@ public class BoardService {
                     submitted(
                             name,
                             store,
-                            planned.writes(),
+                            planned.writes().landed(board),
                             basis,
                             new Recheck(
                                     Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
@@ -1872,7 +1872,7 @@ public class BoardService {
                         submitted(
                                 name,
                                 store,
-                                judged.planned().writes(),
+                                judged.planned().writes().landed(board),
                                 preview.basis(),
                                 holding
                                         ? Recheck.none()
@@ -2147,7 +2147,7 @@ public class BoardService {
                     submitted(
                             name,
                             store,
-                            new Writes(planned.issues(), planned.stories()),
+                            new Writes(planned.issues(), planned.stories()).landed(made),
                             judged,
                             new Recheck(
                                     Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),

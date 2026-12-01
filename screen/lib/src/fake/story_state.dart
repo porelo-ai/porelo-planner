@@ -93,6 +93,7 @@ class PlanningStoryRule {
           '${ids.length == 1 ? 'Its issue' : 'Its issues'} $names ${ids.length == 1 ? 'stands' : 'stand'} '
           'before its state $state.',
       'holds': false,
+      'holdsChange': false,
     };
   }
 

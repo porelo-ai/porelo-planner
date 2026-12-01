@@ -11,6 +11,15 @@ Map<String, dynamic> _warning(String kind, String text, {required bool holds}) =
   'kind': kind,
   'text': text,
   'holds': holds,
+  'holdsChange': holds,
+};
+
+/// A warning that its tracker disagrees with the state shown: it may hold work, never a move or an edit.
+Map<String, dynamic> _trackerWarning(String kind, {required bool holds}) => {
+  'kind': kind,
+  'text': 'The tracker disagrees with its state.',
+  'holds': holds,
+  'holdsChange': false,
 };
 
 Map<String, dynamic> _issue(String id, String state, {List<Object>? warnings}) => {
@@ -35,41 +44,49 @@ Map<String, dynamic> _story(String id, String state, {List<Object>? issues, List
 
 /// A live board in the states Ready, Building and Finished, with the stories S1 named twice, S2 parked by hand, S3
 /// parked by hand and named twice, S4 without a priority and S5 sound; S5 holds the issues I1 to I3.
-Future<PlanningBoard> _board() async {
-  final source = MockPlanningSource()
-    ..boards['demo'] = {
-      'states': [
-        {'name': 'Ready', 'kind': 'WAITING'},
-        {'name': 'Building', 'kind': 'WORKING'},
-        {'name': 'Finished', 'kind': 'CLOSED'},
-      ],
-      'phases': [
-        {
-          'name': 'Work',
-          'states': ['Ready', 'Building', 'Finished'],
-        },
-      ],
-      'stories': [
-        _story('S1', 'Ready', warnings: [_warning('IdTwice', _twice, holds: true)]),
-        _story('S2', 'Parked', warnings: [_warning('StateOutsideWorkflow', _outside, holds: true)]),
-        _story(
-          'S3',
-          'Parked',
-          warnings: [_warning('StateOutsideWorkflow', _outside, holds: true), _warning('IdTwice', _twice, holds: true)],
-        ),
-        _story('S4', 'Ready', warnings: [_warning('NoPriority', _priority, holds: false)]),
-        _story(
-          'S5',
-          'Ready',
-          issues: [
-            _issue('I1', 'Ready', warnings: [_warning('ParentOutsideProject', _parent, holds: true)]),
-            _issue('I2', 'Parked', warnings: [_warning('StateOutsideWorkflow', _outside, holds: true)]),
-            _issue('I3', 'Ready'),
-          ],
-        ),
-      ],
-      'revision': 'r1',
-    };
+Future<PlanningBoard> _board({MockPlanningSource? given}) async {
+  final source = given ?? MockPlanningSource();
+  source.boards['demo'] = {
+    'states': [
+      {'name': 'Ready', 'kind': 'WAITING'},
+      {'name': 'Building', 'kind': 'WORKING'},
+      {'name': 'Finished', 'kind': 'CLOSED'},
+    ],
+    'phases': [
+      {
+        'name': 'Work',
+        'states': ['Ready', 'Building', 'Finished'],
+      },
+    ],
+    'stories': [
+      _story('S1', 'Ready', warnings: [_warning('IdTwice', _twice, holds: true)]),
+      _story('S2', 'Parked', warnings: [_warning('StateOutsideWorkflow', _outside, holds: true)]),
+      _story(
+        'S3',
+        'Parked',
+        warnings: [_warning('StateOutsideWorkflow', _outside, holds: true), _warning('IdTwice', _twice, holds: true)],
+      ),
+      _story('S4', 'Ready', warnings: [_warning('NoPriority', _priority, holds: false)]),
+      _story(
+        'S5',
+        'Ready',
+        issues: [
+          _issue('I1', 'Ready', warnings: [_warning('ParentOutsideProject', _parent, holds: true)]),
+          _issue('I2', 'Parked', warnings: [_warning('StateOutsideWorkflow', _outside, holds: true)]),
+          _issue('I3', 'Ready'),
+        ],
+      ),
+      _story(
+        'S6',
+        'Ready',
+        issues: [
+          _issue('I4', 'Ready', warnings: [_trackerWarning('ClosedUnderOpenState', holds: true)]),
+          _issue('I5', 'Finished', warnings: [_trackerWarning('OpenUnderClosedState', holds: false)]),
+        ],
+      ),
+    ],
+    'revision': 'r1',
+  };
   final board = PlanningBoard(source, 'demo');
   addTearDown(() async {
     board.dispose();
@@ -155,5 +172,38 @@ void main() {
       'Building',
       'Finished',
     ]);
+  });
+
+  // Harm: an issue its tracker closed under an open state is held from every move and edit, though only its work is
+  // held; or one open under a closed state is held for a warning that holds nothing.
+  test('an issue whose tracker disagrees with its state takes moves and edits; only the first holds work', () async {
+    final board = await _board();
+    final closedUnder = _issueOf(board, 'I4');
+    final openUnder = _issueOf(board, 'I5');
+
+    expect(PlanWarning.holding(closedUnder.warnings), isTrue, reason: 'no work starts on it');
+    expect(PlanWarning.holdingChange(closedUnder.warnings), isFalse);
+    expect(PlanWarning.holding(openUnder.warnings), isFalse);
+    expect(_into(board, (state) => board.issueMayEnter(closedUnder, state)), ['Ready', 'Building', 'Finished']);
+    expect(_into(board, (state) => board.issueMayEnter(openUnder, state)), ['Ready', 'Building', 'Finished']);
+    expect(board.issuePriorityUnavailable(closedUnder, 'High'), isNull, reason: 'its priority may be edited');
+    expect(board.labelsUnavailable('I4', story: false), isNull, reason: 'and its labels');
+  });
+
+  // Harm: the one move that sets such an issue right, into the state it shows, is dropped as no change, so the
+  // person can never close or reopen it from the board.
+  test('a move into the state an issue shows is sent while its tracker disagrees and dropped otherwise', () async {
+    final source = MockPlanningSource();
+    final board = await _board(given: source);
+
+    await board.moveIssue('I3', 'Ready');
+    expect(source.previewCalls, isEmpty, reason: 'an issue that agrees stays where it is');
+
+    await board.moveIssue('I4', 'Ready');
+    expect(source.previewCalls, hasLength(1), reason: 'closed on the tracker under Ready: reopened by the move');
+    expect(source.previewCalls.single['moves'], [
+      {'issue': 'I4', 'to': 'Ready'},
+    ]);
+    expect(board.moveProblem, isNull);
   });
 }

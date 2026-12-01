@@ -18,6 +18,9 @@ import org.jspecify.annotations.Nullable;
  *     standing closed already keeps one too, so a comment that failed is written when the same move
  *     is sent again
  * @param storyReasons the person's reasons kept with the stories the save shows closed, by id
+ * @param landings where the tracker's open or closed state of an issue stands once its move is
+ *     written, by id, for each move whose effect on it its new state alone does not show; none for
+ *     a save judged before it was kept
  */
 public record Writes(
         Map<String, String> issues,
@@ -25,7 +28,26 @@ public record Writes(
         Map<String, Worker> workers,
         Map<String, String> priorities,
         Map<String, Reason> issueReasons,
-        Map<String, Reason> storyReasons) {
+        Map<String, Reason> storyReasons,
+        Map<String, Landing> landings) {
+
+    /**
+     * Where an issue's open or closed state on its tracker stands once a move is written, which its
+     * new state alone does not show: a move from one open state to another leaves an issue its
+     * tracker closed as it is, while any other move into an open state reopens it.
+     *
+     * @param open whether the issue is open
+     * @param notPlanned whether a closed issue closed as not planned, never with {@code open}
+     */
+    public record Landing(boolean open, boolean notPlanned) {
+
+        /** Checks that only a closed issue is not planned. */
+        public Landing {
+            if (open && notPlanned) {
+                throw new IllegalArgumentException("An open issue is never not planned.");
+            }
+        }
+    }
 
     /**
      * The person's one sentence why an item is closed, kept with it.
@@ -125,6 +147,66 @@ public record Writes(
         storyReasons.keySet().forEach(Ids::story);
         issueReasons = Collections.unmodifiableMap(new LinkedHashMap<>(issueReasons));
         storyReasons = Collections.unmodifiableMap(new LinkedHashMap<>(storyReasons));
+        landings.keySet().forEach(Ids::issue);
+        landings = Collections.unmodifiableMap(new LinkedHashMap<>(landings));
+    }
+
+    /**
+     * Writes that keep no landing.
+     *
+     * @param issues the issues' new states, by id
+     * @param stories the stories moved, by id
+     * @param workers the issues' new workers, by id
+     * @param priorities the stories' new priorities, by id, each one of {@link Story#PRIORITIES}
+     * @param issueReasons the reasons kept with the issues the save closes, by id
+     * @param storyReasons the reasons kept with the stories the save shows closed, by id
+     */
+    public Writes(
+            final Map<String, String> issues,
+            final Map<String, String> stories,
+            final Map<String, Worker> workers,
+            final Map<String, String> priorities,
+            final Map<String, Reason> issueReasons,
+            final Map<String, Reason> storyReasons) {
+        this(issues, stories, workers, priorities, issueReasons, storyReasons, Map.of());
+    }
+
+    /**
+     * These writes with each issue move's landing on the board they were judged on: where its
+     * tracker's open or closed state stands once the move is written. A move gets one when the
+     * issue's tracker disagrees with its state, or when it moves from one closed state to another,
+     * since the new state alone does not show those.
+     *
+     * @param board the board the writes were judged on
+     * @return the writes with their landings
+     */
+    public Writes landed(final Board board) {
+        final Workflow workflow = board.workflow();
+        final Map<String, Landing> landed = new LinkedHashMap<>(landings);
+        issues.forEach(
+                (id, to) ->
+                        board.issue(id)
+                                .filter(
+                                        issue ->
+                                                issue.disagreesWithTracker()
+                                                        || workflow.closed()
+                                                                .contains(issue.state()))
+                                .ifPresent(
+                                        issue -> {
+                                            final boolean closed = workflow.closed().contains(to);
+                                            final boolean stays =
+                                                    !closed
+                                                            && issue.closedOnTracker()
+                                                            && !workflow.reopens(issue.state(), to);
+                                            landed.put(
+                                                    id,
+                                                    new Landing(
+                                                            !closed && !stays,
+                                                            closed
+                                                                    && workflow.closed().indexOf(to)
+                                                                            > 0));
+                                        }));
+        return new Writes(issues, stories, workers, priorities, issueReasons, storyReasons, landed);
     }
 
     /**
@@ -183,7 +265,8 @@ public record Writes(
                 one(workers, target),
                 one(priorities, target),
                 one(issueReasons, target),
-                one(storyReasons, target));
+                one(storyReasons, target),
+                one(landings, target));
     }
 
     private static <V> Map<String, V> one(final Map<String, V> map, final String target) {

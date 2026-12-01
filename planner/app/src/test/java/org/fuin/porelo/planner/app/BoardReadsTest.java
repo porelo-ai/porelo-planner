@@ -710,8 +710,10 @@ class BoardReadsTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stories[2].warnings[0].kind").value("StateOutsideWorkflow"))
                 .andExpect(jsonPath("$.stories[2].warnings[0].holds").value(true))
+                .andExpect(jsonPath("$.stories[2].warnings[0].holdsChange").value(true))
                 .andExpect(jsonPath("$.stories[2].issues[1].warnings[0].kind").value("IdTwice"))
-                .andExpect(jsonPath("$.stories[2].issues[1].warnings[0].holds").value(true));
+                .andExpect(jsonPath("$.stories[2].issues[1].warnings[0].holds").value(true))
+                .andExpect(jsonPath("$.stories[2].issues[1].warnings[0].holdsChange").value(true));
         final JsonNode none = issuesInNoStory();
         assertThat(none.path("issues").get(0).path("warnings").get(0).path("kind").asString())
                 .as("the issue in no story without a priority")
@@ -728,6 +730,63 @@ class BoardReadsTest {
         mvc.perform(get("/projects/alpha/issues/AB05"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:NoSuchIssue"));
+    }
+
+    @Test
+    void aWarningThatHoldsWorkAloneSaysSoSoAWindowStillOffersItsMovesAndEdits() throws Exception {
+        // Harm: a window that reads one flag for work, moves and edits offers none of the moves
+        // that set an issue its tracker closed under an open state right, or all the work on it.
+        final Board base = board();
+        final List<Issue> issues = new ArrayList<>(base.issues());
+        issues.add(
+                new Issue(
+                                "AB08",
+                                "porelo-store",
+                                "Closed",
+                                "Backlog",
+                                "S",
+                                List.of(),
+                                null,
+                                null,
+                                "")
+                        .withWarnings(List.of(Warning.closedUnderOpenState())));
+        issues.add(
+                new Issue(
+                                "AB09",
+                                "porelo-store",
+                                "Open",
+                                "Finished",
+                                "S",
+                                List.of(),
+                                null,
+                                null,
+                                "")
+                        .withWarnings(List.of(Warning.openUnderClosedState())));
+        supplied =
+                new Board(
+                        base.revision(),
+                        base.workflow(),
+                        base.stories(),
+                        issues,
+                        base.work(),
+                        base.repositories());
+        given();
+
+        final JsonNode none = issuesInNoStory();
+        final java.util.Map<String, JsonNode> byId = new java.util.HashMap<>();
+        none.path("issues")
+                .forEach(
+                        issue ->
+                                byId.put(
+                                        issue.path("id").asString(),
+                                        issue.path("warnings").get(0)));
+        assertThat(byId.get("AB08").path("kind").asString()).isEqualTo("ClosedUnderOpenState");
+        assertThat(byId.get("AB08").path("holds").asBoolean()).as("work is held").isTrue();
+        assertThat(byId.get("AB08").path("holdsChange").asBoolean())
+                .as("moves and edits are not")
+                .isFalse();
+        assertThat(byId.get("AB09").path("holds").asBoolean()).as("nothing is held").isFalse();
+        assertThat(byId.get("AB09").path("holdsChange").asBoolean()).isFalse();
     }
 
     @Test

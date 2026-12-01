@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.store;
 
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Whether a board shows a command written: only the parts a board shows count, so a command with a
@@ -41,7 +42,8 @@ public final class CommandShown {
     /**
      * Tells whether the board shows every part the command writes, as it writes it. An issue whose
      * tracker's open or closed state disagrees with the state it shows does not show a move into
-     * that state written, since its close or its reopen may still be out.
+     * that state written, since its close or its reopen may still be out, unless the move leaves it
+     * as it is, as its landing says.
      *
      * @param command the command
      * @param board the board
@@ -58,7 +60,16 @@ public final class CommandShown {
                                 .allMatch(
                                         e ->
                                                 board.issue(e.getKey())
-                                                        .map(i -> stands(i, e.getValue()))
+                                                        .map(
+                                                                i ->
+                                                                        stands(
+                                                                                i,
+                                                                                e.getValue(),
+                                                                                writes.landings()
+                                                                                        .get(
+                                                                                                e
+                                                                                                        .getKey()),
+                                                                                board))
                                                         .orElse(false))
                         && writes.stories().entrySet().stream()
                                 .allMatch(
@@ -108,8 +119,21 @@ public final class CommandShown {
         };
     }
 
-    /** Whether the issue shows the state with its tracker's open or closed state agreeing. */
-    private static boolean stands(final Issue issue, final String state) {
-        return issue.state().equals(state) && !issue.disagreesWithTracker();
+    /**
+     * Whether the issue shows the state with its tracker's open or closed state where the move
+     * leaves it: agreeing, or, for a move from one open state to another that leaves an issue its
+     * tracker closed, still closed. A move that kept no landing leaves it agreeing.
+     */
+    private static boolean stands(
+            final Issue issue,
+            final String state,
+            final Writes.@Nullable Landing landing,
+            final Board board) {
+        if (!issue.state().equals(state)) {
+            return false;
+        }
+        final boolean staysClosed =
+                landing != null && !landing.open() && !board.workflow().closed().contains(state);
+        return staysClosed ? issue.closedOnTracker() : !issue.disagreesWithTracker();
     }
 }

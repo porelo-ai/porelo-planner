@@ -5010,12 +5010,13 @@ public final class WorkRun implements RefusedEventResave {
 
     /**
      * Why the offer's issues can no longer take its result: no longer its own, out of its working
-     * state, or taken over by a person; null when they all can.
+     * state, or taken over by a person; null when they all can. An issue its tracker has closed
+     * while it was in work still takes it, and the result leaves it closed.
      */
     private static @Nullable String unowned(final Board board, final NextStep.Binding binding) {
         java.util.Optional<String> held = board.holdsWork(binding.story());
         for (final String id : binding.issues()) {
-            held = held.or(() -> board.holdsWork(id));
+            held = held.or(() -> board.holdsEdit(id));
         }
         if (held.isPresent()) {
             return held.get();
@@ -5870,7 +5871,12 @@ public final class WorkRun implements RefusedEventResave {
             return new Written(saved);
         }
         final CommandGroup group =
-                RunCommands.group(UUID.randomUUID().toString(), draft.story, writes, seen, recheck);
+                RunCommands.group(
+                        UUID.randomUUID().toString(),
+                        draft.story,
+                        writes.landed(base),
+                        seen,
+                        recheck);
         final PendingSave pending = PendingSave.of(group.id(), writes);
         draft.pending = pending;
         final Run marked = draft.freeze();

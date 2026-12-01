@@ -88,14 +88,14 @@ final class CommandWrites {
             final ItemView now,
             final Board board,
             final Workflow workflow) {
-        if (CommandShown.shows(write, board)) {
+        if (CommandShown.shows(write, board) && landed(write, now, workflow)) {
             return new Done();
         }
         if (judged == null) {
             return new Conflict(List.of(Place.Kind.ITEM.name()));
         }
         final MergeTargets targets = targets(write, IssueMapping.isStory(now), workflow);
-        return switch (CommandMerge.merge(targets, judged, now, false)) {
+        return switch (CommandMerge.merge(targets, judged, now, false, workflow)) {
             case CommandMerge.Nothing nothing -> new Done();
             case CommandMerge.Conflict conflict -> new Conflict(names(conflict.places()));
             case CommandMerge.Write rebased ->
@@ -103,6 +103,25 @@ final class CommandWrites {
                             writes(rebased.rebased(), write),
                             new Basis(Map.of(write.target(), ItemVersions.of(rebased.on()))));
         };
+    }
+
+    /**
+     * Whether the item as it stands now is where the move's landing says it is left, which the
+     * board does not show: reopened, or closed with the reason of its state. A move that kept no
+     * landing is judged by the board alone.
+     */
+    private static boolean landed(
+            final Command.Write write, final ItemView now, final Workflow workflow) {
+        final String state = write.writes().issues().get(write.target());
+        final Writes.Landing landing = write.writes().landings().get(write.target());
+        if (state == null || landing == null) {
+            return true;
+        }
+        if (landing.open()) {
+            return now.open();
+        }
+        return !workflow.closed().contains(state)
+                || !now.open() && IssueMapping.rejecting(now.stateReason()) == landing.notPlanned();
     }
 
     /** What a window's write writes of its item, in the merge's terms. */
@@ -141,6 +160,7 @@ final class CommandWrites {
         final Map<String, String> stories = new LinkedHashMap<>();
         final Map<String, Worker> workers = new LinkedHashMap<>();
         final Map<String, String> priorities = new LinkedHashMap<>();
+        final Map<String, Writes.Landing> landings = new LinkedHashMap<>();
         final Map<String, Writes.Reason> issueReasons = new LinkedHashMap<>();
         final Map<String, Writes.Reason> storyReasons = new LinkedHashMap<>();
         if (left.state() != null) {
@@ -148,6 +168,10 @@ final class CommandWrites {
                 stories.put(id, writes.stories().get(id));
             } else {
                 issues.put(id, writes.issues().get(id));
+                final Writes.Landing landing = writes.landings().get(id);
+                if (landing != null) {
+                    landings.put(id, landing);
+                }
             }
         }
         final Writes.Reason reason = left.reason();
@@ -160,7 +184,8 @@ final class CommandWrites {
         if (left.priority() != null) {
             priorities.put(id, writes.priorities().get(id));
         }
-        return new Writes(issues, stories, workers, priorities, issueReasons, storyReasons);
+        return new Writes(
+                issues, stories, workers, priorities, issueReasons, storyReasons, landings);
     }
 
     /** The places by their fixed names; a name that is no plain word is left out of it. */

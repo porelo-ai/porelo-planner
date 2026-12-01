@@ -72,7 +72,7 @@ void main() {
           'id': 'PL2',
           'state': 'Backlog',
           'warnings': [
-            {'kind': 'UnknownWorker', 'text': 'Its worker is unknown.', 'holds': true},
+            {'kind': 'UnknownWorker', 'text': 'Its worker is unknown.', 'holds': true, 'holdsChange': true},
           ],
         },
         {'id': 'PL3', 'state': 'Backlog', 'parent': 'PL2'},

@@ -330,7 +330,8 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
         {
           "kind": "IssueBehindStory",
           "text": "Its issues FC03, FC09, FC10, FC11 and FC13 stand before its state Backlog.",
-          "holds": false
+          "holds": false,
+          "holdsChange": false
         }
       ]
     },
@@ -910,7 +911,8 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
         {
           "kind": "IssueBehindStory",
           "text": "Its issues B542, B543, B544, B545, B546, B547, B548, B549, B550, B551, B552, HO156, HO157 and B540.1 stand before its state Implementing.",
-          "holds": false
+          "holds": false,
+          "holdsChange": false
         }
       ]
     },
@@ -2413,6 +2415,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "kind": "StateOutsideWorkflow",
               "text": "Its state is none of the workflow's states, so no work starts on it.",
               "holds": true,
+              "holdsChange": true,
               "correction": {
                 "kind": "Move",
                 "choices": ["New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review", "Rework"]
@@ -2444,7 +2447,8 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
             {
               "kind": "UnknownPriority",
               "text": "Its priority is none the planner knows, so it is sorted as Medium.",
-              "holds": false
+              "holds": false,
+              "holdsChange": false
             }
           ]
         },
@@ -2473,7 +2477,8 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
             {
               "kind": "IdTwice",
               "text": "Its id names another item too, so it can be neither worked nor moved until one id is changed.",
-              "holds": true
+              "holds": true,
+              "holdsChange": true
             }
           ]
         },
@@ -2502,7 +2507,8 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
             {
               "kind": "IdTwice",
               "text": "Its id names another item too, so it can be neither worked nor moved until one id is changed.",
-              "holds": true
+              "holds": true,
+              "holdsChange": true
             }
           ]
         },
@@ -2531,7 +2537,8 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
             {
               "kind": "ParentOutsideProject",
               "text": "Its parent is outside the project and is not shown.",
-              "holds": true
+              "holds": true,
+              "holdsChange": true
             }
           ]
         },
@@ -2560,7 +2567,8 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
             {
               "kind": "BlockerOutsideProject",
               "text": "An issue it waits on is outside the project and is not shown.",
-              "holds": true
+              "holds": true,
+              "holdsChange": true
             }
           ]
         },
@@ -2589,7 +2597,8 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
             {
               "kind": "WrongParent",
               "text": "It stands under another parent than its id names.",
-              "holds": true
+              "holds": true,
+              "holdsChange": true
             }
           ]
         },
@@ -2618,7 +2627,8 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
             {
               "kind": "BodyNotSectioned",
               "text": "Its text has no sections the planner can read; it is shown as it stands.",
-              "holds": false
+              "holds": false,
+              "holdsChange": false
             }
           ]
         },
@@ -2908,7 +2918,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "blockedBy": [],
           "waitsOn": [],
           "link": "https://example.org/issues/B887",
-          "title": "An issue GitHub closed as not planned, whatever its Status reads",
+          "title": "An issue closed on the tracker whose Status Rejected shows it",
           "size": "S",
           "priority": "Medium",
           "rounds": 0,
@@ -2930,7 +2940,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "blockedBy": [],
           "waitsOn": [],
           "link": "https://example.org/issues/B888",
-          "title": "An issue GitHub closed as completed, whatever its Status reads",
+          "title": "An issue closed on the tracker whose Status Finished shows it",
           "size": "S",
           "priority": "Medium",
           "rounds": 0,
@@ -3049,7 +3059,10 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "warnings": [
             {
               "kind": "ClosedUnderOpenState",
-              "text": "It is closed on the tracker while its state is an open one, so no work starts on it; a move into a closed state, or into its own state to reopen it, sets it right."
+              "text": "It is closed on the tracker while its state is an open one, so no work starts on it; a move into a closed state, or into its own state to reopen it, sets it right.",
+              "holds": true,
+              "holdsChange": false,
+              "correction": null
             }
           ]
         },
@@ -3077,7 +3090,10 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "warnings": [
             {
               "kind": "OpenUnderClosedState",
-              "text": "It is open on the tracker while its state is a closed one, so it counts as done; a move into an open state, or into its own state to close it, sets it right."
+              "text": "It is open on the tracker while its state is a closed one, so it counts as done; a move into an open state, or into its own state to close it, sets it right.",
+              "holds": false,
+              "holdsChange": false,
+              "correction": null
             }
           ]
         }
@@ -3099,7 +3115,8 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
         {
           "kind": "NoState",
           "text": "No state can be told for it: it states none, and its issues give none.",
-          "holds": true
+          "holds": true,
+          "holdsChange": true
         }
       ]
     },
@@ -3116,7 +3133,8 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
         {
           "kind": "IssueOutsideProject",
           "text": "It names an issue that is no issue of the project's repositories, which is not shown.",
-          "holds": false
+          "holds": false,
+          "holdsChange": false
         }
       ]
     },

@@ -638,7 +638,7 @@ Map<String, dynamic> previewPlanningCorrection(Map<String, dynamic> source, Map<
   if (warning == null) refused('The warning no longer stands on it.');
   final holding = [
     for (final other in warnings)
-      if (!identical(other, warning) && other['holds'] == true) other['text'] as String,
+      if (!identical(other, warning) && other['holdsChange'] == true) other['text'] as String,
   ];
   if (holding.isNotEmpty) refused(holding.join(' '));
   final offered = warning['correction'];
