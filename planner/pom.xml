@@ -52,6 +52,7 @@
                                     <goal>clean</goal>
                                 </goals>
                                 <configuration>
+                                    <skip>${planner.native.skip}</skip>
                                     <excludeDefaultDirectories>true</excludeDefaultDirectories>
                                     <filesets>
                                         <fileset>
@@ -86,6 +87,9 @@
                                 <configuration>
                                     <skip>${planner.native.skip}</skip>
                                     <test>${planner.native.test}</test>
+                                    <!-- The module's one native test on every system; the Windows job's 'windows' group
+                                         selects only the JVM tests. A test only Linux can run skips its module there. -->
+                                    <groups combine.self="override"></groups>
                                     <properties>
                                         <configurationParameters>junit.platform.listeners.uid.tracking.enabled=true</configurationParameters>
                                     </properties>
