@@ -2,8 +2,10 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.store.Board;
@@ -167,6 +169,84 @@ class BoardReadsServiceTest {
         assertThat(splits.get()).as("another project's index is kept").isZero();
         service.search("alpha", List.of("data"));
         assertThat(splits.get()).as("the retired project's index was removed").isEqualTo(1);
+    }
+
+    @Test
+    void aProjectGivenAnewWhileASearchAsksItsStoreIsNotHeldUpByTheSearch() {
+        // Harm: a search asks its store while it holds the indexes, so a slow read of the store
+        // holds up the project given anew, whose retire removes its index, and every other search.
+        service.search("alpha", List.of("data"));
+        board = board("r2", "Preserve files.");
+        final AtomicBoolean givenAnew = new AtomicBoolean();
+        afterRead =
+                () ->
+                        afterRead =
+                                () -> {
+                                    // The store is asked whether it holds the board searched.
+                                    final Thread anew =
+                                            Thread.ofVirtual()
+                                                    .start(
+                                                            () ->
+                                                                    projects.reopen(
+                                                                            "alpha", () -> {}));
+                                    try {
+                                        givenAnew.set(anew.join(Duration.ofSeconds(5)));
+                                    } catch (final InterruptedException e) {
+                                        Thread.currentThread().interrupt();
+                                    }
+                                };
+
+        final BoardReads.SearchRead late = service.search("alpha", List.of("files"));
+
+        assertThat(givenAnew.get())
+                .as("the project was given anew while the search asked its store")
+                .isTrue();
+        assertThat(late.matches()).as("the search answers from its own board").hasSize(1);
+        splits.set(0);
+        service.search("alpha", List.of("files"));
+        assertThat(splits.get())
+                .as("the search that outlasted the retire kept no index: the board is split anew")
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aSearchThatOutlastsItsProjectsRetireKeepsNoIndex() {
+        // Harm: a search that read its board before the project was given anew puts its index in
+        // after the retire removed the project's, so the retired store's index stays in memory and
+        // answers the searches of the project given anew.
+        afterRead = () -> projects.reopen("alpha", () -> {});
+
+        final BoardReads.SearchRead late = service.search("alpha", List.of("data"));
+
+        assertThat(late.matches()).as("the search answers from its own board").hasSize(1);
+        splits.set(0);
+        service.search("alpha", List.of("data"));
+        assertThat(splits.get())
+                .as("no index of the retired store is held: the board is split anew")
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aStoreThatThrowsWhileAskedWhatItHoldsStillAnswersTheSearchAndKeepsNothing() {
+        // Harm: a store that cannot say what it holds fails a search whose board was read
+        // already, or its board is kept as the newest though nothing says it is.
+        service.search("alpha", List.of("data"));
+        board = board("r2", "Preserve files.");
+        afterRead =
+                () ->
+                        afterRead =
+                                () -> {
+                                    throw new IllegalStateException("the store cannot answer");
+                                };
+
+        final BoardReads.SearchRead read = service.search("alpha", List.of("files"));
+
+        assertThat(read.matches()).as("the search answers from the board it read").hasSize(1);
+        splits.set(0);
+        service.search("alpha", List.of("files"));
+        assertThat(splits.get())
+                .as("the index of the unconfirmed board was not kept: the issue is split again")
+                .isEqualTo(1);
     }
 
     @Test

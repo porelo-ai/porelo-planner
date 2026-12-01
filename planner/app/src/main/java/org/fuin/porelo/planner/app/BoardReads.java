@@ -3,10 +3,8 @@ package org.fuin.porelo.planner.app;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.planner.app.answers.Breach;
 import org.fuin.porelo.planner.app.answers.Breaches;
 import org.fuin.porelo.planner.app.answers.IssueParts;
@@ -121,8 +119,7 @@ public class BoardReads {
 
     /**
      * Searches the board the project's store holds, from the project's index when it is that
-     * board's. The index held is replaced only by the board the store holds now, so it is never an
-     * older board's than one indexed before.
+     * board's. The index held is replaced only by the newest board seen.
      */
     public SearchRead search(final String project, final List<String> words) {
         final PlanningStore store = projects.store(project);
@@ -166,53 +163,46 @@ public class BoardReads {
 
     /**
      * The index of a board: the one held when it is that board's, else one made from it, which is
-     * kept only when the board is the newest.
+     * kept only when the board is the newest. The index is made and the store asked outside the
+     * map, so a search holds the map only to put the index in.
      */
     private SearchIndex index(final String project, final PlanningStore store, final Board board) {
         final @Nullable SearchIndex held = indexes.get(project);
         if (held != null && held.revision().equals(board.revision())) {
             return held;
         }
-        final AtomicReference<@Nullable SearchIndex> answered = new AtomicReference<>();
-        indexes.compute(
-                project,
-                (key, current) -> {
-                    if (current != null && current.revision().equals(board.revision())) {
-                        answered.set(current);
-                        return current;
-                    }
-                    final SearchIndex made =
-                            current == null
-                                    ? SearchIndex.of(board, splitter)
-                                    : current.update(board, splitter);
-                    answered.set(made);
-                    // A board older than the one indexed is answered from an index made for
-                    // this call alone.
-                    return newest(project, store, board, current != null) ? made : current;
-                });
-        return Objects.requireNonNull(answered.get());
+        final SearchIndex made =
+                held == null ? SearchIndex.of(board, splitter) : held.update(board, splitter);
+        // A board older than the one indexed is answered from an index made for this call alone.
+        if (held == null || holds(store, board)) {
+            indexes.compute(
+                    project,
+                    (key, current) -> current == held && given(project, store) ? made : current);
+        }
+        return made;
     }
 
     /**
-     * Whether a board read from a store is the one to keep an index of: the project is still given
-     * with that store, so a search that outlasts a retire leaves no index behind, and, beside an
-     * index of another board, the store holds this board now. Revisions tell no order, so the board
-     * the store holds is the only newest there is. A store that cannot answer keeps nothing.
-     *
-     * @param project the project's name
-     * @param store the store the board was read from
-     * @param board the board
-     * @param beside whether an index of another board is held
+     * Whether a store holds a board now, asked without reading its source. Revisions tell no order,
+     * so the board the store holds is the only newest there is; a store that cannot answer holds
+     * none.
      */
-    private boolean newest(
-            final String project,
-            final PlanningStore store,
-            final Board board,
-            final boolean beside) {
+    private static boolean holds(final PlanningStore store, final Board board) {
         try {
-            return projects.store(project) == store
-                    && (!beside || store.board().revision().equals(board.revision()));
+            return store.held().filter(board.revision()::equals).isPresent();
         } catch (final RuntimeException unanswered) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether a project is still given with a store, so a search that outlasts the project's retire
+     * leaves no index behind; it reads the registry's map alone, never a store or a lock.
+     */
+    private boolean given(final String project, final PlanningStore store) {
+        try {
+            return projects.store(project) == store;
+        } catch (final RuntimeException unknown) {
             return false;
         }
     }
