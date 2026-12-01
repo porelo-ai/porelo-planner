@@ -164,8 +164,9 @@ public final class WorkRules {
                             + next.role().end().words());
         }
         final WorkRule rework = rule.blocked() == null ? null : sound.get(rule.blocked());
-        if (rework != null && rework.role().reads()) {
-            // What a reading finds is worked on, so the rule it leads to never reads again.
+        if (rework != null && !rework.role().pushesWork()) {
+            // What a reading finds is worked on, so the rule it leads to pushes work: it neither
+            // reads again nor hands back a result.
             faults.add(
                     at
                             + "blocked '"

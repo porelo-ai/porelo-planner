@@ -3372,10 +3372,10 @@ public final class WorkRun implements RefusedEventResave {
 
     /**
      * Where the points at an issue's place send its author back to, or null when nowhere: the
-     * blocked work its state's rule names, when that rule takes work from the state; or, when the
-     * state names no blocked work, the rule that built it, in its own working state, while it is
-     * still a rule whose role pushes work. That rule reworks the work it made, so its {@code from}
-     * need not name the state the work waits in.
+     * blocked work its state's rule names, when that rule takes work from the state and its role
+     * pushes work; or, when the state names no blocked work, the rule that built it, in its own
+     * working state, while it is still a rule whose role pushes work. That rule reworks the work it
+     * made, so its {@code from} need not name the state the work waits in.
      */
     private static @Nullable Rework reworkOf(
             final Board board, final Issue issue, final Offer bound) {
@@ -3383,7 +3383,9 @@ public final class WorkRun implements RefusedEventResave {
         final String blocked = blocksTo(board, issue);
         if (blocked != null) {
             final WorkRule rule = rules.get(blocked);
-            return rule == null || !rule.from().contains(issue.state())
+            // Only a rule whose role pushes work takes the points; the rules' check refuses any
+            // other at load, and a board read before that check is held to it here too.
+            return rule == null || !rule.from().contains(issue.state()) || !rule.role().pushesWork()
                     ? null
                     : new Rework(blocked, rule);
         }

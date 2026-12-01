@@ -98,7 +98,7 @@ of its faults.
   and reject`.
 - Checked against the workflow, a rule: `the role '<name>' <end>, so the rule names blocked`,
   `the rule names blocked, and the role '<name>' <end>`, `blocked '<state>' is no work on what was found: its role
-  '<name>' <end>`, `the role '<name>' <end>, so the rule names no then`, `then '<state>' reads no work: its role
+  '<name>' <end>` (for a role that does not push work), `the role '<name>' <end>, so the rule names no then`, `then '<state>' reads no work: its role
   '<name>' <end>`, and `a rule with a result names no then and no blocked`.
 - A rule a role breaks: `breaks <word> (<plain words>)`, naming every rule broken. The first five words are
   [Porelo's own rules](https://porelo-ai.github.io/core/rights/#the-rules-porelo-keeps-itself), which its Start

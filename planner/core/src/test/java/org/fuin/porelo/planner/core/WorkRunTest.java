@@ -5532,6 +5532,42 @@ class WorkRunTest {
     }
 
     @Test
+    void pointsAtAKeptPushNeverOfferARoleThatHandsBackAResultAsTheirRework() {
+        // Harm: the reading's blocked step leads to an analyst, which is then started under the
+        // author's task name at the author's kept place, to work points it cannot push.
+        final Fixture f = new Fixture();
+        waiting(f);
+        final WorkRule reworking = f.store.board().work().rules().get("Reworking");
+        f.store.current =
+                NextStepTest.withRule(
+                        f.store.board(),
+                        "Reworking",
+                        new WorkRule(
+                                reworking.from(),
+                                reworking.done(),
+                                null,
+                                null,
+                                reworking.per(),
+                                reworking.modes(),
+                                reworking.order(),
+                                reworking.models(),
+                                reworking.risks(),
+                                WorkRule.Result.ANALYSIS,
+                                Roles.ANALYST));
+        final int offers = f.run.work("ST1").offers().size();
+
+        f.run.placeRead("ST1", "AA1", atTask(answer(ReviewOpen.Decision.OPEN, 1, 0, 0)));
+
+        assertThat(f.run.work("ST1").offers().stream().skip(offers))
+                .as("no analyst is offered at the kept push")
+                .noneMatch(o -> o.binding().state().equals("Reworking"))
+                .noneMatch(o -> o.binding().rule().role().equals(Roles.ANALYST));
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("the issue is not moved to the analyst's state")
+                .isNotEqualTo("Reworking");
+    }
+
+    @Test
     void anAskThatNoReworkCouldBeOfferedEndsOnceThePlaceAnswersAnew() {
         // Harm: the issue keeps asking the person after the work at its place was reworked and
         // approved there, because nothing takes back the ask that no rework could be offered.
@@ -11212,85 +11248,6 @@ class WorkRunTest {
         assertThat(f.store.refreshes).as("no whole read under the lock").isZero();
     }
 
-    /**
-     * A parent with two sub-issues, built and read, whose blocking findings lead into a rework that
-     * hands back an analysis: the parent read waits for its sub-issues, so its next step is taken
-     * when a later end of the run finds them past it.
-     */
-    private static Board stagedUnderParent() {
-        final org.fuin.porelo.planner.store.Workflow workflow =
-                new org.fuin.porelo.planner.store.Workflow(
-                        List.of(
-                                "Backlog",
-                                "Building",
-                                "Reading",
-                                "Reworking",
-                                "Review",
-                                "Finished"),
-                        List.of(),
-                        List.of("Finished"));
-        final WorkRule reworking =
-                new WorkRule(
-                        List.of("Reading"),
-                        "Review",
-                        null,
-                        null,
-                        WorkRule.Per.REPOSITORY,
-                        List.of("AGENT"),
-                        "Rework {story}: {issues}; {tasks}",
-                        Map.of("codex", "model"),
-                        Map.of(),
-                        WorkRule.Result.ANALYSIS,
-                        Roles.forRule(null, WorkRule.Result.ANALYSIS));
-        return new Board(
-                new Revision("board@1"),
-                workflow,
-                List.of(
-                        new Story(
-                                "ST1",
-                                "Story",
-                                "Backlog",
-                                "High",
-                                null,
-                                List.of("AA1", "AA2"),
-                                "",
-                                null)),
-                List.of(
-                        new Issue(
-                                "AA1",
-                                "alpha",
-                                "Parent",
-                                "Backlog",
-                                null,
-                                List.of(),
-                                null,
-                                null,
-                                "**What must be true.** Preserve work."),
-                        new Issue(
-                                "AA1.1", "alpha", "Child", "Backlog", null, List.of(), "AA1", null,
-                                ""),
-                        new Issue(
-                                "AA2",
-                                "alpha",
-                                "Reworked",
-                                "Backlog",
-                                null,
-                                List.of(),
-                                null,
-                                null,
-                                "")),
-                new Work(
-                        Map.of(
-                                "Building",
-                                NextStepTest.rule("Building"),
-                                "Reading",
-                                NextStepTest.rule("Reading"),
-                                "Reworking",
-                                reworking),
-                        List.of()),
-                org.fuin.porelo.planner.store.ProjectRepository.named(List.of("alpha")));
-    }
-
     /** Ends a task, built or read without findings. */
     private static List<WorkRun.Offered> ran(
             final Fixture f, final WorkRun.Offered offer, final String answer) {
@@ -11308,100 +11265,6 @@ class WorkRunTest {
                                 "workstation",
                                 ended(answer)))
                 .tasks();
-    }
-
-    @Test
-    void aStagedEndRefusedBeforeItWroteLeavesTheResultHandedInLaterTaken() {
-        // Harm: a stage's end refused before anything was written keeps its result recorded as
-        // missing, so the result its task hands in afterwards is dropped.
-        final Fixture f = new Fixture();
-        f.store.current = stagedUnderParent();
-        itemsChecked(f);
-        // Two rounds of reading, so blocking findings lead to a choice of rework, not a stop.
-        final List<WorkRun.Offered> builds =
-                f.run.order(
-                                "ST1",
-                                "Building",
-                                new WorkOrder.Decision(
-                                        "AGENT", Basis.of(f.store.board()), null, "", 2, null),
-                                WorkRun.Start.NONE)
-                        .tasks();
-        final List<WorkRun.Offered> readers = new java.util.ArrayList<>();
-        // The sub-issue is built first, so the parent's build goes on to its reading.
-        for (final WorkRun.Offered build : builds.reversed()) {
-            readers.addAll(ran(f, build, "Built"));
-        }
-        // The parent's reading ends while its sub-issue still reads, so the parent waits.
-        ran(f, readerOf(readers, "AA1"), "Findings:\n");
-        ran(f, readerOf(readers, "AA2"), "Findings:\n1. blocking | - | - | Preserve data");
-        final WorkRun.Offered stage =
-                f.run.choose(
-                                "ST1",
-                                "AA2",
-                                1,
-                                ReadingCycle.Choice.REWORK,
-                                "",
-                                Basis.of(f.store.board()),
-                                null)
-                        .tasks()
-                        .getFirst();
-        f.run.report(
-                "stage",
-                new WorkRun.Report(
-                        stage.offer(), WorkRun.Event.STARTED, "box", "workstation", null));
-        // The sub-issue is closed on the tracker, so the stage's end takes the parent's step.
-        final Board closed = closedOn(java.util.Objects.requireNonNull(f.store.github), "AA1.1");
-        f.store.github = closed;
-        f.store.current = FakeStore.folded(f.store.current, closed, Set.of("AA1.1"));
-        f.store.moves.add(board -> edited(board, "AA1", "First edit", null));
-        f.store.moves.add(board -> edited(board, "AA1", "Second edit", null));
-        final int attempts = f.store.attempts;
-        final int saves = f.store.saves;
-
-        assertThatThrownBy(
-                        () ->
-                                f.run.report(
-                                        "stage",
-                                        new WorkRun.Report(
-                                                stage.offer(),
-                                                WorkRun.Event.ENDED,
-                                                "box",
-                                                "workstation",
-                                                new WorkRun.Ended(
-                                                        "2026-01-01T00:00:00Z",
-                                                        true,
-                                                        "",
-                                                        "Done",
-                                                        0))))
-                .as("the stage's end, refused before it wrote")
-                .isInstanceOf(StoreException.Changed.class);
-        assertThat(f.store.attempts - attempts)
-                .as("the end's step of the parent went to the store, and once more")
-                .isEqualTo(2);
-        assertThat(f.store.saves - saves).as("nothing was written").isZero();
-        assertThat(f.record.value.results())
-                .as("no outcome is recorded for the stage's offer")
-                .doesNotContainKey(stage.offer());
-
-        final HandedResults.Answer answer =
-                f.run.result(
-                        "stage",
-                        stage.offer(),
-                        HandedResultsTest.hand(
-                                HandedResultsTest.file(
-                                        HandedResultsTest.entry(
-                                                "AA2",
-                                                "Read the code.",
-                                                "M",
-                                                "One module.",
-                                                null))));
-
-        assertThat(answer.outcome())
-                .as("the result handed in later")
-                .isEqualTo(HandedResults.SAVED);
-        assertThat(f.store.board().issue("AA2").orElseThrow().state())
-                .as("the result moved its issue to the rule's done")
-                .isEqualTo("Review");
     }
 
     /** The reader offered for one issue. */

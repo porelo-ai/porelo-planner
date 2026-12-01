@@ -1,0 +1,2 @@
+title: A work rule whose blocked step leads to a role that hands back a result is refused at load, so its points are never offered as a rework to that role.
+type: fixed

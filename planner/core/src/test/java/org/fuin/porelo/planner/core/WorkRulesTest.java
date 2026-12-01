@@ -198,6 +198,36 @@ class WorkRulesTest {
                 .hasMessageContaining("reviewer");
     }
 
+    // Prevents a reading's points offered as a rework to a role that hands back a result, which
+    // would start an analyst under the author's task name at the author's kept place.
+    @Test
+    void aBlockedThatLeadsToARoleHandingBackAResultIsNamedAndItsReadingDropped() {
+        final Map<String, WorkRule> rules = sound();
+        final WorkRule reworking = rules.get("Reworking");
+        rules.put(
+                "Reworking",
+                new WorkRule(
+                        reworking.from(),
+                        reworking.done(),
+                        null,
+                        null,
+                        reworking.per(),
+                        reworking.modes(),
+                        reworking.order(),
+                        reworking.models(),
+                        Map.of(),
+                        WorkRule.Result.ANALYSIS,
+                        Roles.ANALYST));
+        final WorkRules.Checked checked = WorkRules.check(WORKFLOW, new Work(rules, List.of()));
+        assertThat(checked.faults())
+                .as("the reading's fault names the state, the role and its end")
+                .contains(
+                        "stories/work.yml: Reading: blocked 'Reworking' is no work on what was"
+                                + " found: its role 'analyst' "
+                                + Roles.ANALYST.end().words());
+        assertThat(checked.rules()).as("the reading dropped").doesNotContainKey("Reading");
+    }
+
     // Prevents work built and built again by itself, with nothing read between, which would start
     // agent tasks that cost money without end; and a reading whose then would never be followed.
     @Test
