@@ -18,4 +18,118 @@
         <module>app</module>
         <module>test-support</module>
     </modules>
+    <properties>
+        <!-- A library module names its one native test class here and sets planner.native.skip to false. -->
+        <planner.native.test>NoNativeTest</planner.native.test>
+        <planner.native.skip>true</planner.native.skip>
+        <!-- The packages whose reflective and resource lookups the native test holds to the shipped metadata. -->
+        <planner.native.exact>org.fuin.porelo,com.fasterxml.jackson</planner.native.exact>
+    </properties>
+    <profiles>
+        <!-- Each library proves its own metadata: '-Pnative' builds the module's native test class into an image
+             holding no metadata but the jars' own and runs it there, after the JVM tests. Only that class goes into
+             the image, since the JVM tests reach what no native caller does. -->
+        <profile>
+            <id>native</id>
+            <dependencies>
+                <dependency>
+                    <groupId>org.junit.platform</groupId>
+                    <artifactId>junit-platform-launcher</artifactId>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <!-- An id left by an earlier run names a test that may be gone, and the image refuses it. -->
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-clean-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>clean-native-test-ids</id>
+                                <phase>process-test-classes</phase>
+                                <goals>
+                                    <goal>clean</goal>
+                                </goals>
+                                <configuration>
+                                    <excludeDefaultDirectories>true</excludeDefaultDirectories>
+                                    <filesets>
+                                        <fileset>
+                                            <directory>${project.build.directory}/maven-surefire-plugin-test-ids</directory>
+                                        </fileset>
+                                    </filesets>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <properties>
+                                <configurationParameters>junit.platform.listeners.uid.tracking.enabled=false</configurationParameters>
+                            </properties>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>native-test-ids</id>
+                                <phase>test</phase>
+                                <goals>
+                                    <goal>test</goal>
+                                </goals>
+                                <configuration>
+                                    <skip>${planner.native.skip}</skip>
+                                    <test>${planner.native.test}</test>
+                                    <properties>
+                                        <configurationParameters>junit.platform.listeners.uid.tracking.enabled=true</configurationParameters>
+                                    </properties>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <extensions>true</extensions>
+                        <executions>
+                            <execution>
+                                <id>test-native</id>
+                                <phase>test</phase>
+                                <goals>
+                                    <goal>test</goal>
+                                </goals>
+                                <configuration>
+                                    <skipNativeTests>${planner.native.skip}</skipNativeTests>
+                                    <!-- Only the jars' own metadata: GraalVM's repository would hide a gap. -->
+                                    <metadataRepository>
+                                        <enabled>false</enabled>
+                                    </metadataRepository>
+                                    <!-- JVM test tools no native test uses; Jimfs's provider breaks the image. -->
+                                    <exclusions>
+                                        <exclusion>
+                                            <groupId>com.google.jimfs</groupId>
+                                            <artifactId>jimfs</artifactId>
+                                        </exclusion>
+                                        <exclusion>
+                                            <groupId>com.tngtech.archunit</groupId>
+                                            <artifactId>archunit</artifactId>
+                                        </exclusion>
+                                    </exclusions>
+                                    <buildArgs>
+                                        <buildArg>-march=x86-64</buildArg>
+                                        <!-- A missing registration is an error, not a silently empty answer, in the code a
+                                             native user runs; the test framework's own lookups are not judged. -->
+                                        <buildArg>--exact-reachability-metadata=${planner.native.exact}</buildArg>
+                                    </buildArgs>
+                                    <runtimeArgs>
+                                        <runtimeArg>-XX:MissingRegistrationReportingMode=Exit</runtimeArg>
+                                    </runtimeArgs>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
