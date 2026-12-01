@@ -105,8 +105,11 @@ final class WritePace {
      */
     private final List<Instant> comments = new ArrayList<>();
 
-    /** Until when no comment goes, after GitHub refused comments as sent too quickly. */
+    /** Until when no comment goes, after GitHub refused comments for its rate limit. */
     private @Nullable Instant commentsHeld;
+
+    /** The least time between two later writes. */
+    private final Duration spacing;
 
     /**
      * Makes the pace of saves with one token.
@@ -121,6 +124,26 @@ final class WritePace {
             final Sleeper sleeper,
             final String token,
             final LimitFactors limits) {
+        this(clock, sleeper, token, limits, SPACING);
+    }
+
+    /**
+     * Makes the pace of saves with one token and a spacing of its own, as a test of the limits the
+     * spacing alone does not keep makes it.
+     *
+     * @param clock tells the time
+     * @param sleeper waits
+     * @param token the person's token, scrubbed from every line logged
+     * @param limits the factors the tries and their waits follow
+     * @param spacing the least time between two later writes
+     */
+    WritePace(
+            final InstantSource clock,
+            final Sleeper sleeper,
+            final String token,
+            final LimitFactors limits,
+            final Duration spacing) {
+        this.spacing = spacing;
         this.clock = clock;
         this.sleeper = sleeper;
         this.token = token;
@@ -186,8 +209,10 @@ final class WritePace {
     }
 
     /**
-     * Makes a request of comments as {@link #limited} does, taking a turn per comment and going
-     * only once the comments sent within the last {@link #COMMENT_WINDOW} leave room for its own.
+     * Makes a request of comments at the pace, taking a turn per comment and going only once the
+     * comments sent within the last {@link #COMMENT_WINDOW} leave room for its own. It is never
+     * made again here, not even after a refusal as rate limited, as GitHub may have written a part
+     * of it: the caller reads back and sends only what is missing.
      *
      * @param what the call, by its kind and the issues it writes
      * @param count the comments it carries
@@ -200,23 +225,24 @@ final class WritePace {
     }
 
     /**
-     * Holds every save's next comments after GitHub refused comments as sent too quickly, which it
-     * did not write: until the comments counted in the window leave room for as many again, or a
-     * whole window when the pace counted fewer, since GitHub counts other writers' comments too.
+     * Holds every save's next comments a whole {@link #COMMENT_WINDOW} from now after GitHub
+     * refused comments for its rate limit, among them as sent too quickly, which it did not write:
+     * GitHub counts the comments of every writer with the token, which the pace never saw, so only
+     * a whole window is sure to leave room.
      *
-     * @param count the comments refused
+     * @return whether the pace holds for it; false when a window is longer than a write waits
+     *     before it is made again, so the comments are refused
      */
-    synchronized void tooQuickly(final int count) {
-        final Instant now = clock.instant();
-        final List<Instant> counted = inWindow(now);
-        final Instant until =
-                counted.size() >= count
-                        ? counted.get(count - 1).plus(COMMENT_WINDOW)
-                        : now.plus(COMMENT_WINDOW);
+    synchronized boolean holdComments() {
+        if (COMMENT_WINDOW.compareTo(mostWait) > 0) {
+            return false;
+        }
+        final Instant until = clock.instant().plus(COMMENT_WINDOW);
         final Instant before = commentsHeld;
         if (before == null || until.isAfter(before)) {
             commentsHeld = until;
         }
+        return true;
     }
 
     /**
@@ -289,8 +315,12 @@ final class WritePace {
                 return call.get();
             } catch (final GitHubException e) {
                 final boolean asked = heard(e);
+                // A request of comments GitHub may have written a part of before it refused it is
+                // never sent whole again; its caller reads back and sends what is missing.
                 final @Nullable Duration wait =
-                        attempt < tries ? waitBefore(e, attempt, passingAgain) : null;
+                        attempt < tries && comments == 0
+                                ? waitBefore(e, attempt, passingAgain)
+                                : null;
                 logged(what, e, attempt, wait != null);
                 if (wait == null) {
                     throw e;
@@ -387,7 +417,7 @@ final class WritePace {
     private synchronized Duration turn() {
         final Instant now = clock.instant();
         final Instant due = next == null || next.isBefore(now) ? now : next;
-        Instant at = due.minus(SPACING.multipliedBy(BURST - 1L));
+        Instant at = due.minus(spacing.multipliedBy(BURST - 1L));
         if (at.isBefore(now)) {
             at = now;
         }
@@ -395,13 +425,14 @@ final class WritePace {
         if (until != null && until.isAfter(at)) {
             at = until;
         }
-        next = (at.isAfter(due) ? at : due).plus(SPACING);
+        next = (at.isAfter(due) ? at : due).plus(spacing);
         return Duration.between(now, at);
     }
 
     /**
      * Takes the moment the next comments go: the first at which the comments counted in the window
-     * before it leave room for them, never before a hold after comments sent too quickly ends.
+     * before it leave room for them, never before a hold after comments refused for the rate limit
+     * ends.
      *
      * @return how long the comments wait for it
      */

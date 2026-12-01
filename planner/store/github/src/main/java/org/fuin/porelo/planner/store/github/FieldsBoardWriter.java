@@ -81,9 +81,6 @@ public final class FieldsBoardWriter implements BoardWriter {
      */
     static final Duration COMMENT_SETTLES = Duration.ofSeconds(12);
 
-    /** GitHub's words for a comment refused past its limit on what creates content. */
-    static final String TOO_QUICKLY = "was submitted too quickly";
-
     /** The number fields a stage's figures are added to. */
     private static final List<String> SUMMED =
             List.of(
@@ -1228,6 +1225,31 @@ public final class FieldsBoardWriter implements BoardWriter {
     }
 
     /** What one write sets, by item, and the calls it makes once every part is checked. */
+    /**
+     * Cuts the comments into requests of at most {@code most}, keeping each item's comments in one
+     * request in their order, so its closing comment goes before its readiness comment.
+     *
+     * @param byItem the comments of each item, in their order
+     * @param most the most comments one request carries
+     * @param <N> a comment
+     * @return the requests, in order
+     */
+    static <N> List<List<N>> chunked(final Map<String, List<N>> byItem, final int most) {
+        final List<List<N>> chunks = new ArrayList<>();
+        List<N> chunk = new ArrayList<>();
+        for (final List<N> each : byItem.values()) {
+            if (!chunk.isEmpty() && chunk.size() + each.size() > most) {
+                chunks.add(chunk);
+                chunk = new ArrayList<>();
+            }
+            chunk.addAll(each);
+        }
+        if (!chunk.isEmpty()) {
+            chunks.add(chunk);
+        }
+        return chunks;
+    }
+
     private final class Plan {
 
         private final Snapshot current;
@@ -1751,33 +1773,15 @@ public final class FieldsBoardWriter implements BoardWriter {
                 throw refusals.refusal(own, e, token);
             }
             final Map<String, List<String>> labels = labels();
+            final List<String> updated = new ArrayList<>();
             for (final Map.Entry<String, ItemView> entry : items.entrySet()) {
                 final String id = entry.getKey();
-                final String title = titles.get(id);
-                final String body = bodies.get(id);
-                if (title == null
-                        && body == null
-                        && !issueFields.containsKey(id)
-                        && !labels.containsKey(id)) {
-                    continue;
+                if (titles.get(id) != null
+                        || bodies.get(id) != null
+                        || issueFields.containsKey(id)
+                        || labels.containsKey(id)) {
+                    updated.add(id);
                 }
-                final ItemView item = entry.getValue();
-                update(token, id, item, title, body, labels.get(id), written);
-            }
-            if (toComment != null) {
-                // Before the figures, so they are never added without the base they were added to.
-                final ItemView item = Objects.requireNonNull(items.get(toComment.id()));
-                try {
-                    github.createIssueComment(
-                            token,
-                            current.config().project().owner(),
-                            item.repository(),
-                            item.number(),
-                            toComment.comment());
-                } catch (final RuntimeException e) {
-                    throw failed(e, item.repository(), written, token);
-                }
-                written.add(item.repository());
             }
             final List<Value> all = new ArrayList<>(values.values());
             if (planned != null && found != null) {
@@ -1787,38 +1791,74 @@ public final class FieldsBoardWriter implements BoardWriter {
                                 value.id().equals(planned.id())
                                         && added(value.value().fieldId(), planned, found));
             }
+            // Every part is owed before the first write, so a save cut off anywhere names what of
+            // it is not known to be written.
+            updated.forEach(this::owe);
+            if (toComment != null) {
+                owe(toComment.id());
+            }
+            for (final String id : items.keySet()) {
+                if (openings.containsKey(id)) {
+                    owe(id);
+                }
+            }
+            all.forEach(value -> owe(value.id()));
+            links.forEach(link -> owe(link.id()));
             notes.values().forEach(each -> each.forEach(note -> owe(note.id())));
-            writeChanges(token, all, written);
-            final String owner = current.config().project().owner();
-            for (final Link link : links) {
-                final ItemView from = link.from();
-                try {
-                    pace.once(
-                            "a link of " + from.repository() + "#" + from.number(),
-                            () -> {
-                                change(token, owner, link);
-                                return null;
-                            });
-                } catch (final RuntimeException e) {
-                    throw refusedCall(e, link.id(), from.repository(), written, token);
+            try {
+                for (final String id : updated) {
+                    update(
+                            token,
+                            id,
+                            Objects.requireNonNull(items.get(id)),
+                            titles.get(id),
+                            bodies.get(id),
+                            labels.get(id),
+                            written);
+                    paid(id);
                 }
-                written.add(from.repository());
-            }
-            final List<Runnable> comments = new ArrayList<>();
-            List<Note> chunk = new ArrayList<>();
-            for (final List<Note> each : notes.values()) {
-                if (!chunk.isEmpty() && chunk.size() + each.size() > GitHubGraphQl.MAX_COMMENTS) {
-                    final List<Note> full = chunk;
-                    comments.add(() -> comment(token, full, written));
-                    chunk = new ArrayList<>();
+                if (toComment != null) {
+                    // Before the figures, so they are never added without the base they were
+                    // added to.
+                    final ItemView item = Objects.requireNonNull(items.get(toComment.id()));
+                    try {
+                        github.createIssueComment(
+                                token,
+                                current.config().project().owner(),
+                                item.repository(),
+                                item.number(),
+                                toComment.comment());
+                    } catch (final RuntimeException e) {
+                        throw failed(e, item.repository(), written, token);
+                    }
+                    written.add(item.repository());
+                    paid(toComment.id());
                 }
-                chunk.addAll(each);
+                writeChanges(token, all, written);
+                final String owner = current.config().project().owner();
+                for (final Link link : links) {
+                    final ItemView from = link.from();
+                    try {
+                        pace.once(
+                                "a link of " + from.repository() + "#" + from.number(),
+                                () -> {
+                                    change(token, owner, link);
+                                    return null;
+                                });
+                    } catch (final RuntimeException e) {
+                        throw refusedCall(e, link.id(), from.repository(), written, token);
+                    }
+                    written.add(from.repository());
+                    paid(link.id());
+                }
+                final List<Runnable> comments = new ArrayList<>();
+                for (final List<Note> chunk : chunked(notes, GitHubGraphQl.MAX_COMMENTS)) {
+                    comments.add(() -> comment(token, chunk, written));
+                }
+                together(comments, written);
+            } catch (final StoreException.PartlySaved partly) {
+                throw named(partly);
             }
-            if (!chunk.isEmpty()) {
-                final List<Note> last = chunk;
-                comments.add(() -> comment(token, last, written));
-            }
-            together(comments, written);
             if (!notKept.isEmpty()) {
                 // Everything else stands; the labels alone were left out.
                 throw notKept.get(0);
@@ -1848,9 +1888,6 @@ public final class FieldsBoardWriter implements BoardWriter {
             }
             final Set<String> opened = new HashSet<>(closes);
             opened.addAll(reopens);
-            closes.forEach(this::owe);
-            reopens.forEach(this::owe);
-            all.forEach(value -> owe(value.id()));
             final List<Value> first = new ArrayList<>();
             for (final Value value : all) {
                 if (!opened.contains(value.id())) {
@@ -1957,7 +1994,7 @@ public final class FieldsBoardWriter implements BoardWriter {
             if (failures.isEmpty()) {
                 return;
             }
-            final Throwable cause = named(settled(failures.get(0), written));
+            final Throwable cause = settled(failures.get(0), written);
             for (final Throwable later : failures.subList(1, failures.size())) {
                 final Throwable each = settled(later, written);
                 if (each != cause) {
@@ -1974,16 +2011,16 @@ public final class FieldsBoardWriter implements BoardWriter {
         }
 
         /**
-         * The refusal of a save partly saved, naming every item not known to be written; any other
-         * as it is.
+         * The refusal of a save partly saved, naming every item not known to be written, from the
+         * parts owed once the save's threads ended.
          */
-        private Throwable named(final Throwable refusal) {
+        private StoreException.PartlySaved named(final StoreException.PartlySaved partly) {
             final List<String> left;
             synchronized (owed) {
                 left = List.copyOf(owed.keySet());
             }
-            if (!(refusal instanceof StoreException.PartlySaved partly) || left.isEmpty()) {
-                return refusal;
+            if (left.isEmpty()) {
+                return partly;
             }
             final StoreException.PartlySaved naming =
                     new StoreException.PartlySaved(
@@ -2184,13 +2221,13 @@ public final class FieldsBoardWriter implements BoardWriter {
         }
 
         /**
-         * Writes a chunk of comments in one request. When GitHub fails on its side or does not
-         * answer, the save waits until {@link FieldsBoardWriter#COMMENT_SETTLES} after the request
-         * began, then reads the items' comments back and sends again only those not standing by
-         * their markers, so no comment is written twice; a part GitHub refused for its rate limit
-         * is sent again once the pace held every thread for the wait GitHub asked for. What is
-         * still not written after {@link WritePace#tries()} rounds ends the save as partly saved,
-         * naming the items.
+         * Writes a chunk of comments in one request. When GitHub fails on its side, does not answer
+         * or refuses the request as rate limited, the save waits until {@link
+         * FieldsBoardWriter#COMMENT_SETTLES} after the request began, then reads the items'
+         * comments back and sends again only those not standing by their markers, so no comment is
+         * written twice; a part GitHub refused for its rate limit is sent again once the pace held
+         * every thread for the wait GitHub asked for. What is still not written after {@link
+         * WritePace#tries()} rounds ends the save as partly saved, naming the items.
          */
         private void comment(
                 final String token, final List<Note> notes, final Set<String> written) {
@@ -2223,8 +2260,13 @@ public final class FieldsBoardWriter implements BoardWriter {
                                                         .toList());
                                     });
                 } catch (final GitHubException e) {
-                    if (!passing(e)) {
+                    // A refusal as rate limited may come after GitHub wrote a part: the pace held
+                    // every thread for it, and the comments are read back as after a 502.
+                    if (!passing(e) && !limitedAnswer(e)) {
                         throw refusedRequest(e, ids, token);
+                    }
+                    if (limitedAnswer(e) && !pace.holdComments()) {
+                        throw unknown(e, "the comment", ids, token);
                     }
                     final @Nullable Instant start = began.get();
                     try {
@@ -2296,11 +2338,11 @@ public final class FieldsBoardWriter implements BoardWriter {
 
         /**
          * Marks each part GitHub saved as written and answers the parts it refused for its rate
-         * limit, to send again once the pace holds every thread for the wait GitHub asked for; a
-         * comment GitHub refused as sent too quickly counts as refused for its rate limit, and the
-         * pace holds the comments until its window leaves room for it. The first part it refused
-         * otherwise ends the save, judged once every part has ended; so does a part refused for the
-         * rate limit in the last round or with a wait longer than a write is made again after.
+         * limit, to send again once the pace holds every thread for the wait GitHub asked for; for
+         * a comment, among them one GitHub refused as sent too quickly, the pace holds every
+         * comment a whole window from now as well. The first part it refused otherwise ends the
+         * save, judged once every part has ended; so does a part refused for the rate limit in the
+         * last round or with a wait longer than a write is made again after.
          */
         private <P> List<P> unsaved(
                 final String what,
@@ -2313,8 +2355,6 @@ public final class FieldsBoardWriter implements BoardWriter {
                 final boolean last,
                 final boolean comments) {
             final List<P> limited = new ArrayList<>();
-            int quick = 0;
-            boolean asked = false;
             @Nullable String limitedError = null;
             @Nullable P refused = null;
             @Nullable String error = null;
@@ -2325,15 +2365,9 @@ public final class FieldsBoardWriter implements BoardWriter {
                 if (outcome != null && outcome.saved()) {
                     written.add(itemOf.apply(part).repository());
                     paid(idOf.apply(part));
-                } else if (outcome != null
-                        && (outcome.rateLimited() || comments && tooQuickly(outcome.error()))) {
+                } else if (outcome != null && outcome.rateLimited()) {
                     if (limited.isEmpty()) {
                         limitedError = outcome.error();
-                    }
-                    if (outcome.rateLimited()) {
-                        asked = true;
-                    } else {
-                        quick++;
                     }
                     limited.add(part);
                 } else if (refused == null) {
@@ -2347,24 +2381,18 @@ public final class FieldsBoardWriter implements BoardWriter {
             if (limited.isEmpty()) {
                 return limited;
             }
-            final @Nullable Duration wait = asked ? batch.delay() : null;
-            if (last || (asked && (wait == null || !pace.hold(wait)))) {
+            final @Nullable Duration wait = batch.delay();
+            if (last || wait == null || !pace.hold(wait) || (comments && !pace.holdComments())) {
                 final P first = limited.get(0);
                 throw refusedPart(
                         what, idOf.apply(first), itemOf.apply(first), limitedError, token);
             }
-            if (quick > 0) {
-                pace.tooQuickly(quick);
-            }
             return limited;
         }
 
-        /**
-         * Whether GitHub refused a comment as sent too quickly, its words for a comment past its
-         * limit on what creates content, which it did not write.
-         */
-        private static boolean tooQuickly(final @Nullable String error) {
-            return error != null && error.contains(TOO_QUICKLY);
+        /** Whether GitHub answered a request refused for its rate limit. */
+        private static boolean limitedAnswer(final GitHubException e) {
+            return e.rateLimited() && e.delivery() == Delivery.ANSWERED;
         }
 
         /** Whether a request may have been applied in part although it failed. */

@@ -67,6 +67,7 @@ class WritePaceTest {
     @Test
     void commentsStayAtMostEightyInAnyMinute() {
         // Harm: comments sent past GitHub's 80 a minute, which it refuses as sent too quickly.
+        // The writes stand no spacing apart here, so only the comments' own window holds them.
         final Instant[] now = {NOW};
         final List<Instant> sent = new ArrayList<>();
         final WritePace pace =
@@ -74,7 +75,8 @@ class WritePaceTest {
                         () -> now[0],
                         wait -> now[0] = now[0].plus(wait),
                         "a-token",
-                        LimitFactors.DEFAULT);
+                        LimitFactors.DEFAULT,
+                        Duration.ZERO);
 
         for (int request = 0; request < 40; request++) {
             pace.comments(
@@ -101,8 +103,9 @@ class WritePaceTest {
     }
 
     @Test
-    void commentsRefusedAsSentTooQuicklyWaitUntilTheWindowLeavesRoomForThem() {
-        // Harm: comments GitHub refused as sent too quickly sent again at once, refused again.
+    void commentsRefusedAsSentTooQuicklyWaitAWholeWindowFromTheRefusal() {
+        // Harm: comments GitHub refused as sent too quickly sent again before a whole minute
+        // passed, refused again, since GitHub counts comments of the token the pace never saw.
         final Instant[] now = {NOW};
         final List<Instant> sent = new ArrayList<>();
         final WritePace pace =
@@ -113,11 +116,13 @@ class WritePaceTest {
                         LimitFactors.DEFAULT);
         pace.comments("five comments", 5, () -> sent.add(now[0]));
 
-        pace.tooQuickly(3);
+        now[0] = NOW.plus(Duration.ofSeconds(10));
+
+        assertThat(pace.holdComments()).as("the pace holds for the window").isTrue();
         pace.comments("three comments again", 3, () -> sent.add(now[0]));
 
         assertThat(sent)
-                .as("the comments, then the three once the first left the window")
-                .containsExactly(NOW, NOW.plus(Duration.ofSeconds(60)));
+                .as("the comments, then the three a whole minute after the refusal")
+                .containsExactly(NOW, NOW.plus(Duration.ofSeconds(70)));
     }
 }

@@ -1630,6 +1630,9 @@ class FieldsBoardWriterEditsTest {
                         () -> second.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE)));
         assertThat(partly).as("the second link refused after the first").isNotNull();
         assertThat(partly.pushed()).as("the repository written").containsExactly("example-lib");
+        assertThat(partly.getMessage())
+                .as("the link not written, named")
+                .endsWith("not known to be written: " + TWO + ".");
     }
 
     @Test

@@ -418,9 +418,17 @@ class FieldsBoardWriterTest {
 
         /**
          * For each next request of comments in turn, the part from which on GitHub refuses the
-         * parts as sent too quickly, writing none of them.
+         * parts as sent too quickly, which the client answers as refused for the rate limit,
+         * writing none of them.
          */
         private final Deque<Integer> commentTooQuicklyFrom =
+                new java.util.concurrent.ConcurrentLinkedDeque<>();
+
+        /**
+         * For each next request of comments in turn, the part from which on GitHub refuses the
+         * parts for its rate limit, asking for {@link #LIMIT_WAIT}, and writes none of them.
+         */
+        private final Deque<Integer> commentLimitedFrom =
                 new java.util.concurrent.ConcurrentLinkedDeque<>();
 
         /** When each request of comments reached GitHub, by the writer's time. */
@@ -1063,12 +1071,19 @@ class FieldsBoardWriterTest {
                         final List<Batch.Outcome<String>> outcomes = new ArrayList<>();
                         final Integer failsAt = commentFailsAt.poll();
                         final Integer quickFrom = commentTooQuicklyFrom.poll();
+                        final Integer limitedFrom = commentLimitedFrom.poll();
                         for (int at = 0; at < sent.size(); at++) {
                             final GitHubGraphQl.NewComment comment = sent.get(at);
                             final int number = heldIssue(comment.subjectId()).issue().number();
+                            if (limitedFrom != null && at >= limitedFrom) {
+                                outcomes.add(Batch.Outcome.rateLimited("rate limited"));
+                                continue;
+                            }
                             if (quickFrom != null && at >= quickFrom) {
+                                // As the client answers GitHub's refusal past its 80 a minute.
                                 outcomes.add(
-                                        Batch.Outcome.refused("Comment was submitted too quickly"));
+                                        Batch.Outcome.rateLimited(
+                                                "Comment was submitted too quickly"));
                                 continue;
                             }
                             if (failsAt != null && at == failsAt) {
@@ -1103,7 +1118,10 @@ class FieldsBoardWriterTest {
                                     .add(comment.body());
                             outcomes.add(Batch.Outcome.of("IC_" + number));
                         }
-                        return new Batch<>(outcomes, null, GitHubExceptions.WITHOUT_A_WORD);
+                        return new Batch<>(
+                                outcomes,
+                                null,
+                                limitedFrom != null ? LIMIT_WAIT : GitHubExceptions.WITHOUT_A_WORD);
                     });
         }
 
@@ -2451,6 +2469,86 @@ class FieldsBoardWriterTest {
                     .as("the reason of #%d, written once", number)
                     .hasSize(1);
         }
+    }
+
+    @Test
+    void aCommentPartRefusedForTheRateLimitHoldsTheCommentsAndIsSentAgainAlone() {
+        // Harm: a comment GitHub refused for its rate limit, which it did not write, ending the
+        // save; or sent again before GitHub's wait, or with the comments it wrote.
+        final ItemView[] moved = backlog(5);
+        final GitHub github = new GitHub().holding(moved);
+        github.commentLimitedFrom.add(2);
+
+        github.writer()
+                .save(
+                        snapshot(moved),
+                        SHOWN,
+                        closing(into("Rejected", moved), rejected(moved), Map.of()));
+
+        assertThat(github.commentRequests)
+                .as("the comments, then only the three refused")
+                .containsExactly(
+                        List.of("I_PL1", "I_PL2", "I_PL3", "I_PL4", "I_PL5"),
+                        List.of("I_PL3", "I_PL4", "I_PL5"));
+        assertThat(Duration.between(github.commentTimes.get(0), github.commentTimes.get(1)))
+                .as("the three sent again a whole window later, past GitHub's wait")
+                .isGreaterThanOrEqualTo(WritePace.COMMENT_WINDOW);
+        for (int number = 1; number <= 5; number++) {
+            assertThat(github.commented.get(number))
+                    .as("the reason of #%d, written once", number)
+                    .hasSize(1);
+        }
+    }
+
+    @Test
+    void aCommentRequestRefusedAsRateLimitedAfterAPartIsReadBackAndNeverSentWhole() {
+        // Harm: a request of comments GitHub refused as rate limited after it wrote a part sent
+        // again whole, so each comment it wrote stands twice.
+        final ItemView[] moved = backlog(5);
+        final GitHub github = new GitHub().holding(moved);
+        github.commentFailsAt.add(2);
+        github.partFailure =
+                () ->
+                        GitHubExceptions.rateLimited(
+                                403, "secondary rate limit", Duration.ofSeconds(3));
+
+        github.writer()
+                .save(
+                        snapshot(moved),
+                        SHOWN,
+                        closing(into("Rejected", moved), rejected(moved), Map.of()));
+
+        assertThat(github.commentRequests)
+                .as("the comments, then only the three not written")
+                .containsExactly(
+                        List.of("I_PL1", "I_PL2", "I_PL3", "I_PL4", "I_PL5"),
+                        List.of("I_PL3", "I_PL4", "I_PL5"));
+        for (int number = 1; number <= 5; number++) {
+            assertThat(github.commented.get(number))
+                    .as("the reason of #%d, written once", number)
+                    .hasSize(1);
+        }
+    }
+
+    @Test
+    void anItemsClosingAndReadinessCommentsGoInOneRequestInThatOrder() {
+        // Harm: an item's readiness comment written in another request than its closing one,
+        // or before it, so the item's comments read out of order.
+        final Map<String, List<String>> byItem = new LinkedHashMap<>();
+        for (int number = 1; number <= 4; number++) {
+            byItem.put("PL" + number, List.of("closing of PL" + number));
+        }
+        byItem.put("PL5", List.of("closing of PL5", "readiness of PL5"));
+
+        assertThat(FieldsBoardWriter.chunked(byItem, GitHubGraphQl.MAX_COMMENTS))
+                .as("the item's two comments together, in their order, in the next request")
+                .containsExactly(
+                        List.of(
+                                "closing of PL1",
+                                "closing of PL2",
+                                "closing of PL3",
+                                "closing of PL4"),
+                        List.of("closing of PL5", "readiness of PL5"));
     }
 
     @Test
