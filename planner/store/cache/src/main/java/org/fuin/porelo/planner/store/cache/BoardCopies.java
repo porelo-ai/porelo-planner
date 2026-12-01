@@ -206,7 +206,7 @@ public final class BoardCopies {
 
     /**
      * Every record a copy is made of, found through the components of {@link BoardCopy}: what its
-     * encoding and a native image's reflection must both know.
+     * encoding must know.
      *
      * @return the records, the copy's own first
      */
