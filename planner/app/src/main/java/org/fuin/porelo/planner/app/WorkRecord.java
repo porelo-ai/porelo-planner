@@ -1654,7 +1654,7 @@ public final class WorkRecord implements AutoCloseable {
                                 .map(WorkRun.Offer::ended)
                                 .orElseThrow();
                 try {
-                    if (startedByHand.isBefore(java.time.Instant.parse(end.at()))) {
+                    if (startedByHand.isBefore(WorkRun.reportedAt(end.at()))) {
                         throw new IllegalArgumentException("a place fails its check");
                     }
                 } catch (final java.time.format.DateTimeParseException noTime) {

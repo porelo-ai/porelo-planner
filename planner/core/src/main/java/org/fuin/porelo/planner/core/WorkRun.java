@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -1466,10 +1467,29 @@ public final class WorkRun implements RefusedEventResave {
             final @Nullable String since) {
         final Draft draft = new Draft(run);
         final IssuePlace kept = Objects.requireNonNull(run.places().get(issue), "a kept place");
-        draft.places.put(issue, kept.runAgain(since));
+        draft.places.put(issue, kept.runAgain(notBeforeAuthorsEnd(run, kept, since)));
         final Run next = draft.freeze();
         session.write(replace(snapshot, next));
         return new Answered(answer(next, known.following()));
+    }
+
+    /**
+     * The time a run started by hand is kept from: the planner's clock, or the end of the place's
+     * last author run when the reporting task's clock stood ahead of it.
+     */
+    private static @Nullable String notBeforeAuthorsEnd(
+            final Run run, final IssuePlace kept, final @Nullable String since) {
+        if (since == null || kept.authorRuns().isEmpty()) {
+            return since;
+        }
+        final String last = kept.authorRuns().getLast();
+        return run.offers().stream()
+                .filter(o -> o.id().equals(last) && o.ended() != null)
+                .map(o -> reportedAt(Objects.requireNonNull(o.ended()).at()))
+                .filter(end -> end.isAfter(Instant.parse(since)))
+                .findFirst()
+                .map(Instant::toString)
+                .orElse(since);
     }
 
     /** The step a planned save leads to. */
@@ -7349,12 +7369,24 @@ public final class WorkRun implements RefusedEventResave {
                                 > WorkEnds.MOST_ANSWER) {
                     throw WorkRefusal.invalidSettings();
                 }
-                OffsetDateTime.parse(ended.at().replaceFirst("(\\.[0-9]{9})[0-9]+", "$1"));
+                reportedAt(ended.at());
                 words(ended.why());
             }
         } catch (final IllegalArgumentException | DateTimeParseException invalid) {
             throw WorkRefusal.invalidSettings();
         }
+    }
+
+    /**
+     * Parses the time a task reported as its end: any offset the report's pattern takes, with
+     * fractional digits beyond nanoseconds dropped.
+     *
+     * @param at the reported time
+     * @return the instant it names
+     * @throws DateTimeParseException when it names no time
+     */
+    public static Instant reportedAt(final String at) {
+        return OffsetDateTime.parse(at.replaceFirst("(\\.[0-9]{9})[0-9]+", "$1")).toInstant();
     }
 
     /**

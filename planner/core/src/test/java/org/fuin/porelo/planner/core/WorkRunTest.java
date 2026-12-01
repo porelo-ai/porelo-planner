@@ -5934,6 +5934,38 @@ class WorkRunTest {
     }
 
     @Test
+    void aRunStartedByHandIsNeverKeptFromBeforeItsAuthorsEnd() {
+        // Harm: an end reported by a task whose clock is ahead of the planner's, then a start by
+        // hand at the planner's clock, writes a record that is refused as it loads, and the run is
+        // lost.
+        final Fixture f = new Fixture();
+        noReading(f);
+        final WorkRun.Offered build = f.order().tasks().getFirst();
+        f.start(build);
+        f.run.report(
+                "task",
+                new WorkRun.Report(
+                        build.offer(),
+                        WorkRun.Event.ENDED,
+                        "box",
+                        "workstation",
+                        new WorkRun.Ended(
+                                "2026-01-01T00:00:30.1234567890Z",
+                                true,
+                                "",
+                                "Built",
+                                0,
+                                List.of())));
+        noRework(f);
+        f.run.placeRead("ST1", "AA1", atTask(answer(ReviewOpen.Decision.RETURNED, 1, 0, 0)));
+
+        f.start(build);
+        assertThat(f.run.work("ST1").places().get("AA1").again())
+                .as("kept from the author's end, not the planner's earlier clock")
+                .isEqualTo("2026-01-01T00:00:30.123456789Z");
+    }
+
+    @Test
     void aRunStartedByHandOfAnEndedOfferWhoseWorkNoLongerWaitsIsNotAtWorkAndItsEndIsRefused() {
         // Harm: a task's start after its work was approved is served as at work, or a second end
         // of an offer with no place to go back to overwrites its first.

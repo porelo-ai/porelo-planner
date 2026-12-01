@@ -1367,6 +1367,69 @@ class WorkRecordTest {
     }
 
     @Test
+    void aPlaceStartedByHandAtItsAuthorsEndLoadsWhateverFractionTheEndCarries() throws Exception {
+        // Harm: an end reported with more than nine fractional digits is written by the planner and
+        // then fails to load, so the run is lost.
+        writePlaceRecord();
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final String sound = Files.readString(file);
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            final var equal = json.readTree(sound);
+            place((ObjectNode) equal.path("runs").iterator().next())
+                    .put("again", "2026-01-01T00:00:00Z");
+            Files.writeString(file, json.writeValueAsString(equal));
+            records.forget("project");
+            assertThat(run(records).places().get("AA1").again())
+                    .as("a start at its author's end loads")
+                    .isEqualTo("2026-01-01T00:00:00Z");
+
+            final var long_ = json.readTree(sound);
+            final ObjectNode run = (ObjectNode) long_.path("runs").iterator().next();
+            ((ObjectNode) run.path("offers").get(0).path("ended"))
+                    .put("at", "2026-01-01T00:00:00.1234567890Z");
+            place(run).put("again", "2026-01-01T00:00:01Z");
+            Files.writeString(file, json.writeValueAsString(long_));
+            records.forget("project");
+            assertThat(run(records).places().get("AA1").again())
+                    .as("an end with ten fractional digits loads")
+                    .isEqualTo("2026-01-01T00:00:01Z");
+        }
+    }
+
+    @Test
+    void aPlaceStartedByHandBeforeItsLastAuthorRunsEndIsRefused() throws Exception {
+        // Harm: a start between the first and the last author run's end reads the issue at work
+        // though a later run of its author ended after it.
+        writePlaceRecord();
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final var document = json.readTree(Files.readString(file));
+        final ObjectNode run = (ObjectNode) document.path("runs").iterator().next();
+        final ObjectNode second = ((ObjectNode) run.path("offers").get(0)).deepCopy();
+        second.put("id", "00000000-0000-0000-0000-000000000003");
+        ((ObjectNode) second.path("ended")).put("at", "2026-01-01T00:00:10Z");
+        ((tools.jackson.databind.node.ArrayNode) run.path("offers")).add(second);
+        ((tools.jackson.databind.node.ArrayNode) place(run).path("authorRuns"))
+                .add("00000000-0000-0000-0000-000000000003");
+        place(run).put("again", "2026-01-01T00:00:05Z");
+        Files.writeString(file, json.writeValueAsString(document));
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            assertThatThrownBy(() -> run(records))
+                    .isInstanceOf(WorkRefusal.class)
+                    .hasMessageContaining("fails its check");
+            place(run).put("again", "2026-01-01T00:00:10Z");
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThat(run(records).places().get("AA1").again())
+                    .as("a start at the last end loads")
+                    .isEqualTo("2026-01-01T00:00:10Z");
+        }
+    }
+
+    @Test
     void aKeptPlaceThatDoesNotFitItsRunIsRefusedAsTheRecordOpens() throws Exception {
         // Harm: a record changed on disk trusted: a place of an issue the run does not hold, an
         // author run that is no ended or void builder's offer of the issue in a container under
