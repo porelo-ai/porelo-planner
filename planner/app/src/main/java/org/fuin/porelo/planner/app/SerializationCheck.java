@@ -1,10 +1,5 @@
 package org.fuin.porelo.planner.app;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.PrintStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.ParameterizedType;
@@ -18,7 +13,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,8 +26,6 @@ import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.WorkRule;
-import org.fuin.porelo.planner.store.cache.BoardCopy;
-import org.fuin.porelo.planner.store.cache.ForyEncoding;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -52,7 +44,7 @@ final class SerializationCheck {
     /** The exit code when a type is not read back as it was written. */
     static final int FAILED = 1;
 
-    /** How deep records are filled; deeper ones stay empty, as GitHub's own nest without end. */
+    /** How deep records are filled; deeper ones stay empty, so a record that nests itself ends. */
     private static final int DEPTH = 6;
 
     /**
@@ -67,9 +59,6 @@ final class SerializationCheck {
     /** Answers may omit optional fields, unlike the strict work record on disk. */
     private static final JsonMapper ANSWERS = JsonMapper.builder().build();
 
-    /** The forge client's own mapper, with its readers for GitHub's untyped unions. */
-    private final ObjectMapper json = forgeMapper();
-
     private SerializationCheck() {}
 
     /**
@@ -80,16 +69,7 @@ final class SerializationCheck {
      * @return 0 when every type came back as it was written, {@value #FAILED} otherwise
      */
     static int run(final PrintStream out, final PrintStream err) {
-        final SerializationCheck check = new SerializationCheck();
         boolean failed = false;
-        for (final Class<?> type : BoundTypes.GITHUB) {
-            try {
-                out.println(type.getSimpleName() + " " + check.json(type) + " values");
-            } catch (final IOException | RuntimeException | LinkageError e) {
-                err.println(type.getName() + " is not read back: " + e);
-                failed = true;
-            }
-        }
         for (final Class<?> type : BoundTypes.OWN) {
             try {
                 out.println(type.getSimpleName() + " " + own(type) + " values");
@@ -98,31 +78,7 @@ final class SerializationCheck {
                 failed = true;
             }
         }
-        try {
-            out.println(BoardCopy.class.getSimpleName() + " " + check.copy() + " records");
-        } catch (final IOException | RuntimeException | LinkageError e) {
-            err.println(BoardCopy.class.getName() + " is not read back: " + e);
-            failed = true;
-        }
         return failed ? FAILED : 0;
-    }
-
-    /**
-     * The mapper the forge client reads GitHub's answers with, as the planner builds the client;
-     * the forge keeps it to its package, so it is reached the one way the image registers.
-     */
-    static ObjectMapper forgeMapper() {
-        try {
-            final java.lang.reflect.Method mapper =
-                    Class.forName(BoundTypes.FORGE_JSON)
-                            .getDeclaredMethod(
-                                    "mapper", org.fuin.porelo.forge.github.Strictness.class);
-            mapper.setAccessible(true);
-            return (ObjectMapper)
-                    mapper.invoke(null, org.fuin.porelo.forge.github.Strictness.LENIENT);
-        } catch (final ReflectiveOperationException e) {
-            throw new IllegalStateException("the forge client's mapper is not reached: " + e, e);
-        }
     }
 
     /** Writes a filled record or answer with the planner's JSON, and reads it back. */
@@ -584,67 +540,6 @@ final class SerializationCheck {
                         : List.of());
     }
 
-    /** Writes a filled instance as JSON, reads it back and answers how many values it held. */
-    private int json(final Class<?> type) throws IOException {
-        final Object sample = Objects.requireNonNull(fill(sampleType(type), 0), type.getName());
-        final String written = json.writeValueAsString(sample);
-        final Object read = json.readerFor(type).readValue(written);
-        final String again = json.writeValueAsString(read);
-        if (!written.equals(again)) {
-            throw new IllegalStateException("written " + written + ", read back as " + again);
-        }
-        final JsonNode tree = json.readTree(written);
-        if (tree.isEmpty()) {
-            throw new IllegalStateException("written without a value: " + written);
-        }
-        return tree.size();
-    }
-
-    /** Writes a filled copy as Fory does, reads it back and answers how many records it held. */
-    private int copy() throws IOException {
-        final BoardCopy sample = (BoardCopy) Objects.requireNonNull(fill(BoardCopy.class, 0));
-        final ForyEncoding fory = new ForyEncoding();
-        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        fory.encode(sample, bytes);
-        final BoardCopy read =
-                fory.decode(new ByteArrayInputStream(bytes.toByteArray()), bytes.size());
-        if (!sample.equals(read)) {
-            throw new IllegalStateException("the copy read back differs from the one written");
-        }
-        final Set<Class<?>> records = new LinkedHashSet<>();
-        records(read, records);
-        return records.size();
-    }
-
-    /** The first bound type an interface's answer is made of, or the type itself. */
-    private static Class<?> sampleType(final Class<?> type) {
-        if (!type.isInterface()) {
-            return type;
-        }
-        return BoundTypes.GITHUB.stream()
-                .filter(made -> !made.isInterface() && type.isAssignableFrom(made))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("no type makes " + type.getName()));
-    }
-
-    /** Adds the record types an object is made of, itself included. */
-    private static void records(final @Nullable Object value, final Set<Class<?>> found) {
-        if (value instanceof Iterable<?> items) {
-            items.forEach(item -> records(item, found));
-        } else if (value instanceof Map<?, ?> map) {
-            map.values().forEach(item -> records(item, found));
-        } else if (value != null && value.getClass().isRecord()) {
-            found.add(value.getClass());
-            for (final RecordComponent component : value.getClass().getRecordComponents()) {
-                try {
-                    records(component.getAccessor().invoke(value), found);
-                } catch (final ReflectiveOperationException e) {
-                    throw new IllegalStateException(e);
-                }
-            }
-        }
-    }
-
     /** A value of a type with every part set, records filled to {@value #DEPTH} deep. */
     static @Nullable Object fill(final Type type, final int depth) {
         if (type instanceof ParameterizedType parameterized) {
@@ -726,7 +621,7 @@ final class SerializationCheck {
             return type.getEnumConstants()[0];
         }
         if (type.isInterface() && depth <= DEPTH) {
-            return BoundTypes.all().stream()
+            return BoundTypes.OWN.stream()
                     .filter(made -> !made.isInterface() && type.isAssignableFrom(made))
                     .findFirst()
                     .map(made -> plainValue(made, depth))

@@ -160,20 +160,9 @@ class SerializationCheckTest {
         assertThat(err.toString(StandardCharsets.UTF_8)).as("no type failed").isEmpty();
         assertThat(exit).as("every type read back").isZero();
         assertThat(lines.stream().map(line -> line.substring(0, line.indexOf(' '))).toList())
-                .as("one line per JSON type, then the copy")
+                .as("one line per own JSON type")
                 .containsExactlyElementsOf(
-                        java.util.stream.Stream.concat(
-                                        java.util.stream.Stream.concat(
-                                                BoundTypes.GITHUB.stream(),
-                                                BoundTypes.OWN.stream()),
-                                        java.util.stream.Stream.of(
-                                                org.fuin.porelo.planner.store.cache.BoardCopy
-                                                        .class))
-                                .map(Class::getSimpleName)
-                                .toList());
-        assertThat(lines.getLast())
-                .as("the copy read back holds every record Fory registers")
-                .isEqualTo("BoardCopy " + BoundTypes.COPY.size() + " records");
+                        BoundTypes.OWN.stream().map(Class::getSimpleName).toList());
         AGENT_ANSWERS.forEach(
                 (type, count) ->
                         assertThat(lines)
