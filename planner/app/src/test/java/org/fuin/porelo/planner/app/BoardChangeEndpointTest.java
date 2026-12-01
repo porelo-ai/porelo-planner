@@ -905,7 +905,7 @@ class BoardChangeEndpointTest {
     }
 
     @Test
-    void anUpdateNamingSizeEstimatePriorityAndWorkerWritesAllFourInOneCall() throws Exception {
+    void anUpdateNamingSizeEstimatePriorityAndWorkerStoresAllFour() throws Exception {
         // Harm: one of an agent's four fields dropped without a word while the item is answered
         // saved, so the board keeps the old value the agent believes it replaced.
         change(
@@ -933,12 +933,14 @@ class BoardChangeEndpointTest {
         // Harm: an estimate the store cannot keep answered as saved or as a server fault, so the
         // agent plans on a figure the board never held or cannot tell why its change failed.
         issues.put("AB2", stored("AB2", "Second", null, List.of()));
+        final @org.jspecify.annotations.Nullable String sizeBefore = issues.get("AB1").size();
         fieldsFailures.put("AB1", new UnsupportedOperationException(PlanningStore.NOT_OFFERED));
         fieldsFailures.put(
                 "AB2", new StoreException.NotSavable("AB2", "the project has no field Estimate"));
 
         change(
-                        "{\"updates\": [{\"issue\": \"AB1\", \"estimateMinutes\": 42},"
+                        "{\"updates\": [{\"issue\": \"AB1\", \"size\": \"L\","
+                                + " \"estimateMinutes\": 42},"
                                 + " {\"issue\": \"AB2\", \"estimateMinutes\": 42}]}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
@@ -952,6 +954,9 @@ class BoardChangeEndpointTest {
                 .andExpect(jsonPath("$.versions.AB2").doesNotExist());
 
         assertThat(fieldsWritten).as("nothing written").isEmpty();
+        assertThat(issues.get("AB1").size())
+                .as("the first issue's size, named beside the estimate, stays")
+                .isEqualTo(sizeBefore);
         assertThat(issues.get("AB1").estimate()).as("the first issue's estimate").isNull();
         assertThat(issues.get("AB2").estimate()).as("the second issue's estimate").isNull();
     }

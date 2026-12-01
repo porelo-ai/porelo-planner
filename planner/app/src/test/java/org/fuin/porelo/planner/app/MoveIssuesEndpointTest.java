@@ -29,6 +29,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Many issues moved to their states in one call, as an agent posts it. */
 class MoveIssuesEndpointTest {
@@ -454,11 +455,12 @@ class MoveIssuesEndpointTest {
                         .getContentAsString();
 
         final Map<String, String> versions = new LinkedHashMap<>();
-        new com.fasterxml.jackson.databind.ObjectMapper()
+        JsonMapper.builder()
+                .build()
                 .readTree(answer)
                 .path("versions")
                 .properties()
-                .forEach(each -> versions.put(each.getKey(), each.getValue().asText()));
+                .forEach(each -> versions.put(each.getKey(), each.getValue().asString()));
         final String after = current.issue("AB1").orElseThrow().version().value();
         assertThat(after).as("the move gave the issue another version").isNotEqualTo(before);
         assertThat(versions)
