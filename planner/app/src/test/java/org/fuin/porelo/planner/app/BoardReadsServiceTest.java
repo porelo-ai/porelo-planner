@@ -24,6 +24,10 @@ class BoardReadsServiceTest {
     private final AtomicInteger splits = new AtomicInteger();
     private final AtomicInteger refreshes = new AtomicInteger();
     private Board board = board("r1", "Keep the data.");
+
+    /** Runs once, after the next read took its board and before that read is answered. */
+    private Runnable afterRead = () -> {};
+
     private Projects projects;
     private BoardReads service;
 
@@ -34,7 +38,11 @@ class BoardReadsServiceTest {
                     @Override
                     public Board board() {
                         reads.incrementAndGet();
-                        return board;
+                        final Board read = board;
+                        final Runnable then = afterRead;
+                        afterRead = () -> {};
+                        then.run();
+                        return read;
                     }
 
                     @Override
@@ -116,6 +124,49 @@ class BoardReadsServiceTest {
                 .as("new words match")
                 .hasSize(1);
         assertThat(splits.get()).as("only the changed issue was split again").isEqualTo(3);
+    }
+
+    @Test
+    void aSearchOfAnOlderBoardIsAnsweredFromItAndLeavesTheNewerBoardsIndexHeld() {
+        // Harm: a search that read its board before a newer one was indexed puts the older index
+        // back, so the next search answers from text no longer held until it indexes anew.
+        service.search("alpha", List.of("data"));
+        board = board("r2", "Preserve files.");
+        afterRead =
+                () -> {
+                    board = board("r3", "Archive logs.");
+                    assertThat(service.search("alpha", List.of("logs")).matches())
+                            .as("the newer board is searched while the older search is under way")
+                            .hasSize(1);
+                };
+
+        final BoardReads.SearchRead late = service.search("alpha", List.of("files"));
+
+        assertThat(late.board().revision().value()).as("the late search's board").isEqualTo("r2");
+        assertThat(late.matches()).as("the late search answers from its own board").hasSize(1);
+        splits.set(0);
+        assertThat(service.search("alpha", List.of("logs")).matches())
+                .as("the newest board's words match")
+                .hasSize(1);
+        assertThat(splits.get())
+                .as("the newest board's index is still held: nothing is split again")
+                .isZero();
+    }
+
+    @Test
+    void aProjectOpenedAnewKeepsNoIndexOfTheStoreRetired() {
+        // Harm: the index of every project ever given stays in memory, and a project given anew
+        // is searched from the index of the store before it.
+        service.search("alpha", List.of("data"));
+        service.search("beta", List.of("data"));
+        splits.set(0);
+
+        projects.reopen("alpha", () -> {});
+
+        service.search("beta", List.of("data"));
+        assertThat(splits.get()).as("another project's index is kept").isZero();
+        service.search("alpha", List.of("data"));
+        assertThat(splits.get()).as("the retired project's index was removed").isEqualTo(1);
     }
 
     @Test
