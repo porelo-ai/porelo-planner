@@ -345,8 +345,10 @@ class FieldsBoardWriterTest {
 
         private final Map<String, IssueOnBoard> held = new LinkedHashMap<>();
         private final Deque<Function<List<FieldValue>, Batch<String>>> batches = new ArrayDeque<>();
-        private final List<List<FieldValue>> mutations = new ArrayList<>();
-        private final List<String> updates = new ArrayList<>();
+        private final List<List<FieldValue>> mutations =
+                java.util.Collections.synchronizedList(new ArrayList<>());
+        private final List<String> updates =
+                java.util.Collections.synchronizedList(new ArrayList<>());
         private final Map<Integer, String> bodies = new LinkedHashMap<>();
         private final List<String> comments = new ArrayList<>();
 
@@ -358,7 +360,19 @@ class FieldsBoardWriterTest {
 
         private int commentsTried;
         private final List<String> standing = new ArrayList<>();
-        private final List<String> calls = new ArrayList<>();
+        private final List<String> calls =
+                java.util.Collections.synchronizedList(new ArrayList<>());
+
+        /** Each close and each Status sent, in the order they arrived, by issue number. */
+        private final List<String> events =
+                java.util.Collections.synchronizedList(new ArrayList<>());
+
+        /** Counted down by the first field-value mutation; a close of {@code heldClose} waits. */
+        private final CountDownLatch valuesSent = new CountDownLatch(1);
+
+        private int heldClose;
+
+        private boolean closeReleasedByValues;
         private final List<String> readIds = new ArrayList<>();
         private final Map<String, List<Found>> made = new LinkedHashMap<>();
         private final Deque<String> creating = new ArrayDeque<>();
@@ -510,6 +524,8 @@ class FieldsBoardWriterTest {
                 throw new IllegalArgumentException("more field values than one mutation holds");
             }
             calls.add("setFieldValues");
+            values.forEach(value -> events.add("status " + value.itemId()));
+            valuesSent.countDown();
             mutations.add(List.copyOf(values));
             final Function<List<FieldValue>, Batch<String>> answer = batches.poll();
             final Batch<String> batch = answer != null ? answer.apply(values) : saved(values);
@@ -698,6 +714,16 @@ class FieldsBoardWriterTest {
                                 .toList());
             }
             calls.add("updateIssue");
+            if (opening != null && !opening.open()) {
+                events.add("close PVTI_PL" + number);
+                if (number == heldClose) {
+                    try {
+                        closeReleasedByValues = valuesSent.await(5, TimeUnit.SECONDS);
+                    } catch (final InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            }
             final RuntimeException failure = updateFailure;
             if (failure != null) {
                 if (failsOnce) {
@@ -1326,6 +1352,70 @@ class FieldsBoardWriterTest {
                                 .toList())
                 .as("the close and the reopen before the field values")
                 .containsExactly("updateIssue", "updateIssue", "setFieldValues");
+    }
+
+    @Test
+    void theFieldValuesOfAChunkOfClosesAreSentWhileTheNextChunksClosesGo() {
+        // Harm: a batch of closes answering after every close and then every Status in turn,
+        // past the time an agent's call waits; or a Status sent before its issue's close.
+        final ItemView[] moved = new ItemView[25];
+        final Map<String, String> moves = new LinkedHashMap<>();
+        for (int at = 0; at < moved.length; at++) {
+            moved[at] =
+                    item("PL" + (at + 1), "example-project", at + 1, true, "", state("Backlog"));
+            moves.put("PL" + (at + 1), "Rejected");
+        }
+        final GitHub github = new GitHub().holding(moved);
+        github.heldClose = 11;
+
+        github.writer().save(snapshot(moved), SHOWN, new Writes(moves, Map.of()));
+
+        assertThat(github.closeReleasedByValues)
+                .as("the 11th close went on only once field values arrived")
+                .isTrue();
+        assertThat(github.updates).hasSize(25);
+        assertThat(github.mutations.stream().mapToInt(List::size).sum()).isEqualTo(25);
+        final List<String> seen = new ArrayList<>();
+        for (final String event : List.copyOf(github.events)) {
+            if (event.startsWith("close ")) {
+                seen.add(event.substring("close ".length()));
+            } else {
+                assertThat(seen)
+                        .as("the close comes before the Status sent for " + event)
+                        .contains(event.substring("status ".length()));
+            }
+        }
+    }
+
+    @Test
+    void aFieldValueChunkRefusedWhileTheNextClosesGoIsPartlySavedAndNoCloseStartsAfterIt() {
+        // Harm: a refusal of the second thread lost, so the save answers saved, or closes made
+        // after it that the same move again must make up.
+        final ItemView[] moved = new ItemView[25];
+        final Map<String, String> moves = new LinkedHashMap<>();
+        for (int at = 0; at < moved.length; at++) {
+            moved[at] =
+                    item("PL" + (at + 1), "example-project", at + 1, true, "", state("Backlog"));
+            moves.put("PL" + (at + 1), "Rejected");
+        }
+        final GitHub github = new GitHub().holding(moved);
+        github.answering(
+                values ->
+                        new Batch<>(
+                                values.stream()
+                                        .map(v -> Batch.Outcome.<String>refused("no"))
+                                        .toList(),
+                                null,
+                                GitHubExceptions.WITHOUT_A_WORD));
+
+        assertThatThrownBy(
+                        () ->
+                                github.writer()
+                                        .save(snapshot(moved), SHOWN, new Writes(moves, Map.of())))
+                .isInstanceOf(StoreException.PartlySaved.class);
+        assertThat(github.updates.size())
+                .as("no chunk of closes starts after the refusal")
+                .isBetween(10, 20);
     }
 
     @Test

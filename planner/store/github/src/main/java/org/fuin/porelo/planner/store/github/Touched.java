@@ -133,6 +133,33 @@ public final class Touched {
         return made;
     }
 
+    /**
+     * Makes a task that another thread runs for the calling thread's save count what it touches as
+     * that save does.
+     *
+     * @param task what the other thread runs
+     * @return the task to run there
+     */
+    Runnable carrying(final Runnable task) {
+        final @Nullable Scope save = current.get();
+        if (save == null) {
+            return task;
+        }
+        return () -> {
+            final @Nullable Scope before = current.get();
+            current.set(save);
+            try {
+                task.run();
+            } finally {
+                if (before == null) {
+                    current.remove();
+                } else {
+                    current.set(before);
+                }
+            }
+        };
+    }
+
     /** The scope of the calling thread's save, or the one of writes outside any save. */
     private Scope here() {
         final Scope scope = current.get();
@@ -213,6 +240,11 @@ public final class Touched {
      */
     public ProjectWrites recording(final ProjectWrites writes) {
         return new ProjectWrites() {
+            @Override
+            public Runnable carrying(final Runnable task) {
+                return Touched.this.carrying(task);
+            }
+
             @Override
             public GitHubGraphQl.IssueBoard issueBoard(
                     final String token, final List<String> issueIds, final String projectId) {

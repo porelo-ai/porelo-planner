@@ -403,6 +403,17 @@ public interface ProjectWrites {
     void createIssueComment(String token, String owner, String repository, int number, String body);
 
     /**
+     * Makes a task that another thread runs for the calling thread's save count what it touches as
+     * the save does.
+     *
+     * @param task what the other thread runs
+     * @return the task to run there
+     */
+    default Runnable carrying(final Runnable task) {
+        return task;
+    }
+
+    /**
      * Writes through the forge client's GraphQL and REST calls.
      *
      * @param graphQl the GraphQL client
