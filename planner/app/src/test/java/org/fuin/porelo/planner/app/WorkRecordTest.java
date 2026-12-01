@@ -1336,6 +1336,37 @@ class WorkRecordTest {
     }
 
     @Test
+    void aPlaceMarkedAtWorkByHandIsCheckedAgainstItsAuthorsRuns() throws Exception {
+        // Harm: a record changed on disk marks a place at work by hand whose start lies before its
+        // author's end, and the issue reads at work with no run that could be there.
+        writePlaceRecord();
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final String sound = Files.readString(file);
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            final String after = "2026-01-01T00:00:01Z";
+            final var started = json.readTree(sound);
+            place((ObjectNode) started.path("runs").iterator().next()).put("again", after);
+            Files.writeString(file, json.writeValueAsString(started));
+            records.forget("project");
+            assertThat(run(records).places().get("AA1").again())
+                    .as("a start after its author's end loads")
+                    .isEqualTo(after);
+
+            final var before = json.readTree(sound);
+            place((ObjectNode) before.path("runs").iterator().next())
+                    .put("again", "2025-12-31T23:59:59Z");
+            Files.writeString(file, json.writeValueAsString(before));
+            records.forget("project");
+            assertThatThrownBy(() -> run(records))
+                    .as("a start before its author's end")
+                    .isInstanceOf(WorkRefusal.class)
+                    .hasMessageContaining("fails its check");
+        }
+    }
+
+    @Test
     void aKeptPlaceThatDoesNotFitItsRunIsRefusedAsTheRecordOpens() throws Exception {
         // Harm: a record changed on disk trusted: a place of an issue the run does not hold, an
         // author run that is no ended or void builder's offer of the issue in a container under

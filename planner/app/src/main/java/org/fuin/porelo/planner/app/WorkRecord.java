@@ -1609,7 +1609,8 @@ public final class WorkRecord implements AutoCloseable {
          * Refuses a kept place of an issue the run does not hold, one whose reviewed head is no
          * commit, one whose run started by hand started at no instant, or one whose author run is
          * no ended or void offer of the run owning the issue whose role pushes work, bound to the
-         * place's task in a container.
+         * place's task in a container; and one marked at work by hand whose start lies before its
+         * last author run's end.
          */
         private static void checkedPlace(
                 final WorkRun.Run run, final String issue, final IssuePlace place) {
@@ -1622,9 +1623,10 @@ public final class WorkRecord implements AutoCloseable {
                 throw new IllegalArgumentException("a place fails its check");
             }
             final String again = place.again();
+            java.time.Instant startedByHand = null;
             if (again != null) {
                 try {
-                    java.time.Instant.parse(again);
+                    startedByHand = java.time.Instant.parse(again);
                 } catch (final java.time.format.DateTimeParseException noTime) {
                     throw new IllegalArgumentException("a place fails its check", noTime);
                 }
@@ -1641,6 +1643,22 @@ public final class WorkRecord implements AutoCloseable {
                                                 && place.task().equals(o.task())
                                                 && o.containerId() != null)) {
                     throw new IllegalArgumentException("a place fails its check");
+                }
+            }
+            if (startedByHand != null) {
+                final String last = place.authorRuns().getLast();
+                final WorkRun.Ended end =
+                        run.offers().stream()
+                                .filter(o -> o.id().equals(last))
+                                .findFirst()
+                                .map(WorkRun.Offer::ended)
+                                .orElseThrow();
+                try {
+                    if (startedByHand.isBefore(java.time.Instant.parse(end.at()))) {
+                        throw new IllegalArgumentException("a place fails its check");
+                    }
+                } catch (final java.time.format.DateTimeParseException noTime) {
+                    throw new IllegalArgumentException("a place fails its check", noTime);
                 }
             }
         }
