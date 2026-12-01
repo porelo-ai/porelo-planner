@@ -771,9 +771,13 @@ paths:
       x-mcp: true
       summary: Set a story's title and text
       description: >-
-        Writes the story's title and its parts What a user gains, The test, Plan, Acceptance, Open questions and To be
-        checked, and the sections under a heading of the person's own, every other byte of its text as it was. A member
-        left out stays as it is; null removes the part with its lead or heading, and the title is never removed. The
+        Writes the story's title and its parts, the first paragraph saying what it covers, What must be true, What a
+        user gains, The test, Plan, Acceptance, Open questions and To be checked, and the sections under a heading of
+        the person's own, every other byte of its text as it was. A member left out stays as it is; null removes the
+        part with its lead or heading, and the title, what the story covers and What must be true are never removed.
+        What the story covers stands first and What must be true of one paragraph after it, before What a user gains
+        and The test; What must be true of several paragraphs stands as the section What must be true above every
+        other section, after The test, and the form not written is taken out. The
         member sections names each section of the person's own by its heading: a text replaces it, null removes it with
         its heading, and a heading the story lacks is added after its last line, in the order named. An optional as
         renames an existing section's heading in place; its new heading must not already stand in the body, conflict
@@ -5477,8 +5481,8 @@ components:
     StoryTextRequest:
       description: >-
         A story's title and parts to write, with the versions seen; its target is the story. A member left out stays
-        as it is, null removes a part, and no other member is taken. Each of plan, acceptance, openQuestions and
-        toBeChecked is the section of that name as setIssueText writes it.
+        as it is, null removes a part where the story may be without it, and no other member is taken. Each of plan,
+        acceptance, openQuestions and toBeChecked is the section of that name as setIssueText writes it.
       type: object
       additionalProperties: false
       required: [seen]
@@ -5490,6 +5494,21 @@ components:
             forge takes an issue's title.
           minLength: 1
           maxLength: 256
+        covers:
+          type: string
+          description: >-
+            The first paragraph, which says what the story covers and stands before every lead; one paragraph, never
+            removed.
+          minLength: 1
+          maxLength: 65536
+        whatMustBeTrue:
+          type: string
+          description: >-
+            What must be true, never removed: one paragraph is written after the lead What must be true, before What a
+            user gains and The test; a text of several paragraphs as the section What must be true, above every other
+            section.
+          minLength: 1
+          maxLength: 65536
         gain:
           type: [string, 'null']
           description: The paragraph after the lead What a user gains; one paragraph; null removes it.

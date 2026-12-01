@@ -68,6 +68,28 @@ class TextEditTest {
     }
 
     @Test
+    void aStoryTakesWhatItCoversAndWhatMustBeTrueAndLosesNeither() {
+        // Harm: a story's opening paragraph and its goal can only be written by hand on the
+        // tracker, or an edit removes the goal the story is judged by.
+        for (final TextEdit.Part part :
+                List.of(TextEdit.Part.COVERS, TextEdit.Part.WHAT_MUST_BE_TRUE)) {
+            assertThat(
+                            new TextEdit(
+                                            TextEdit.Kind.STORY,
+                                            null,
+                                            Map.of(part, "A text."),
+                                            Set.of())
+                                    .written())
+                    .as("%s written on a story", part)
+                    .containsOnlyKeys(part);
+            assertThatThrownBy(
+                            () -> new TextEdit(TextEdit.Kind.STORY, null, Map.of(), Set.of(part)))
+                    .as("the removal of %s on a story", part)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
     void aSectionNeedsAHeadingOfOneBoundedLineAndIsNamedOnce() {
         // Harm: a heading that opens another section, breaks a line or is named twice.
         for (final String heading :

@@ -683,6 +683,58 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
+    void aStorysOpeningParagraphAndWhatMustBeTrueAreSavedInItsFile() throws Exception {
+        // Harm: a story's goal edited in the window is refused or lost on reopening, or written
+        // below the story's test where it is not read as the goal.
+        final LocalDirectoryStore store = store();
+        final NewIssue.Added first = issue(store);
+        final NewIdea.Added story =
+                store.createStoryFromIssues(
+                        store.board().revision(),
+                        new StoryFromIssues(
+                                "A story", "Keep data", "Read it", "High", List.of(first.id())));
+
+        store.setText(
+                store.board().revision(),
+                story.story(),
+                new TextEdit(
+                        TextEdit.Kind.STORY,
+                        null,
+                        Map.of(
+                                TextEdit.Part.COVERS,
+                                "The data of one engine.",
+                                TextEdit.Part.WHAT_MUST_BE_TRUE,
+                                "Every read finds the data."),
+                        Set.of()));
+
+        assertThat(store().board().story(story.story()).orElseThrow().description())
+                .as("the story read again from its file")
+                .containsSubsequence(
+                        "The data of one engine.\n\n**What must be true.** Every read finds the"
+                                + " data.\n\n",
+                        "**What a user gains.** Keep data",
+                        "**The test.** Read it");
+
+        store.setText(
+                store.board().revision(),
+                story.story(),
+                new TextEdit(
+                        TextEdit.Kind.STORY,
+                        null,
+                        Map.of(TextEdit.Part.WHAT_MUST_BE_TRUE, "Every read.\n\nEvery write."),
+                        Set.of()));
+
+        assertThat(store().board().story(story.story()).orElseThrow().description())
+                .as("several paragraphs as a section after the story's test")
+                .containsSubsequence(
+                        "The data of one engine.",
+                        "**What a user gains.** Keep data",
+                        "**The test.** Read it",
+                        "## What must be true\n\nEvery read.\n\nEvery write.")
+                .doesNotContain("**What must be true.**");
+    }
+
+    @Test
     void storiesFieldsLinksAndTextAreSavedTogether() throws Exception {
         // Harm: an edit by hand in the window is lost on reopening, or the stages are edited.
         final LocalDirectoryStore store = store((id, result) -> Optional.of(STAGE));

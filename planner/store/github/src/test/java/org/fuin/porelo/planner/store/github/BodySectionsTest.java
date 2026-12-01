@@ -800,6 +800,64 @@ class BodySectionsTest {
                                 + "**The test.** A test.\n\n## Also needs\n\n- example-lib#3\n");
     }
 
+    private static TextEdit storyEdit(final Map<TextEdit.Part, String> written) {
+        return new TextEdit(TextEdit.Kind.STORY, null, written, Set.of());
+    }
+
+    @Test
+    void aStorysCoversAndWhatMustBeTrueStandBeforeItsGainAndSeveralParagraphsAsASection() {
+        // Harm: a story's goal written over its gain or below the list of its issues, or a goal
+        // of several paragraphs refused or cut to its first one.
+        final String story =
+                "**What a user gains.** A gain.\n\n**The test.** A test.\n\n"
+                        + "<!-- porelo:request 1 -->\n\n## Also needs\n\n- example-lib#3\n";
+
+        final String one =
+                BodySections.edited(
+                        "ST1",
+                        story,
+                        storyEdit(
+                                Map.of(
+                                        TextEdit.Part.COVERS,
+                                        "What it is about.",
+                                        TextEdit.Part.WHAT_MUST_BE_TRUE,
+                                        "It works.")));
+        final String several =
+                BodySections.edited(
+                        "ST1",
+                        one,
+                        storyEdit(
+                                Map.of(
+                                        TextEdit.Part.WHAT_MUST_BE_TRUE,
+                                        "It works.\n\n- Everywhere.")));
+
+        assertThat(one)
+                .as("the opening paragraph, then the lead of what must be true, then the story")
+                .isEqualTo("What it is about.\n\n**What must be true.** It works.\n\n" + story);
+        assertThat(several)
+                .as("several paragraphs as a section at the first heading, the lead taken out")
+                .isEqualTo(
+                        "What it is about.\n\n"
+                                + story.replace(
+                                        "## Also needs",
+                                        "## What must be true\n\nIt works.\n\n- Everywhere.\n\n"
+                                                + "## Also needs"));
+        assertThat(
+                        BodySections.edited(
+                                "ST1",
+                                several,
+                                storyEdit(Map.of(TextEdit.Part.WHAT_MUST_BE_TRUE, "It works."))))
+                .as("one paragraph again as the lead, the section taken out")
+                .isEqualTo(one);
+        assertThat(
+                        BodySections.edited(
+                                "ST1",
+                                story,
+                                storyEdit(Map.of(TextEdit.Part.WHAT_MUST_BE_TRUE, "It works."))))
+                .as("a story without an opening paragraph takes the lead before its gain")
+                .isEqualTo("**What must be true.** It works.\n\n" + story);
+    }
+
     @Test
     void aPartThatWouldOpenAPartOrLeaveABlockOpenIsRefusedWithoutEchoingIt() {
         // Harm: a text injected through an edit splitting the body, so every later read finds a

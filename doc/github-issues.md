@@ -39,7 +39,10 @@ The planner uses 9 fields of its own on the project, which a person adds to it. 
   opens; one of several paragraphs, or one the lead cannot hold, stands as a section `## What must be true` of its own,
   and the planner reads either form.
 - **Stories and issue details:** A story's body opens with *What a user gains* and *The test*, each a paragraph after
-  its lead, and an issue's body holds its task, role, severity and kind where it has them.
+  its lead, and an issue's body holds its task, role, severity and kind where it has them. A story may hold a
+  paragraph of what it covers and *What must be true* too: what it covers stands first, *What must be true* of one
+  paragraph after it, before *What a user gains*, and *What must be true* of several paragraphs as the section
+  `## What must be true` above every other section, after *The test*.
 - **Stage results:** A stage result overwrites the sections its kind writes, and leaves every other byte as it was.
 - **Fenced headings:** A heading inside a fenced block is no section.
 - **Time and history:** No times and no stage history stand in the body.
@@ -393,9 +396,10 @@ type is set, changed or cleared, so the next look sees a story made or unmade by
 
 - **Editable parts:** A story's or an issue's title and named parts are written by hand the same way. The parts an edit
   writes are an issue's line of what it covers, *Why this size*, *What must be true*, *Plan*, *Acceptance*, *Open
-  questions*, *To be checked* and *Findings*, and a story's *What a user gains* and *The test*; a story's *Plan*,
-  *Acceptance*, *Open questions* and *To be checked* are written as an issue's are. A part may be removed with its lead
-  or heading, but for what an issue covers and *What must be true*.
+  questions*, *To be checked* and *Findings*, and a story's *What a user gains* and *The test*; a story's paragraph of
+  what it covers, *What must be true*, *Plan*, *Acceptance*, *Open questions* and *To be checked* are written as an
+  issue's are. A part may be removed with its lead or heading, but for what an issue or a story covers and *What must
+  be true*.
 - **Own sections:** An issue's or a story's second-level section under a heading of the person's own is written through
   `sections`, for example `{"heading":"Decided by the operator","text":"Chosen.","as":"Decided"}`. The optional `as`
   renames an existing heading where it stands. The new heading follows the same one-line rules as `heading`, must not

@@ -110,12 +110,12 @@ public record TextEdit(
 
     /** The named parts of a text, each of one or both kinds of item. */
     public enum Part {
-        /** The first paragraph, which says what the issue covers. */
-        COVERS(false, Kind.ISSUE),
+        /** The first paragraph, which says what the issue or the story covers. */
+        COVERS(false, Kind.ISSUE, Kind.STORY),
         /** One line on why the issue has its size. */
         WHY_THIS_SIZE(true, Kind.ISSUE),
-        /** What must be true once the issue is done. */
-        WHAT_MUST_BE_TRUE(false, Kind.ISSUE),
+        /** What must be true once the issue or the story is done. */
+        WHAT_MUST_BE_TRUE(false, Kind.ISSUE, Kind.STORY),
         /** The plan. */
         PLAN(true, Kind.ISSUE, Kind.STORY),
         /** How the issue is judged done. */
@@ -151,8 +151,8 @@ public record TextEdit(
         }
 
         /**
-         * Answers whether the part may be removed; what an issue covers and what must be true of it
-         * may not.
+         * Answers whether the part may be removed; what an issue or a story covers and what must be
+         * true of it may not.
          *
          * @return whether a removal is taken
          */

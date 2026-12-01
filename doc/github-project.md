@@ -54,6 +54,9 @@ Edit its title or one of its parts in the window: what an issue covers, *Why thi
 *Plan*, *Acceptance*, *Open questions*, *To be checked* and *Findings*, or a story's *What a user gains* and
 *The test*. Every other part of the text, your own headings included, stays as it was.
 
+Your agent can also write a story's first paragraph, which says what the story covers, and its *What must be true*,
+with `setStoryText`. Neither can be removed again.
+
 To change a section under your own heading or a loose paragraph between the issue's leading parts, ask your agent to
 read `getIssueParts` and send `setIssueText` with the issue's version read. For example, the following edit renames a
 decision heading where it stands and removes a filed note:

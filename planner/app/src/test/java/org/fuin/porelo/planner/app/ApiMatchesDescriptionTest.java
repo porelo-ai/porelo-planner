@@ -523,6 +523,40 @@ class ApiMatchesDescriptionTest {
     }
 
     @Test
+    void aTextEditsMemberTakesNullExactlyWhereItsPartMayBeRemoved() {
+        // Harm: a description that offers null for a part never removed has a caller send a
+        // removal the planner refuses, and one that hides it leaves a part nobody can remove.
+        final JsonNode schemas = description.get("components").get("schemas");
+        Map.of(
+                        "IssueTextRequest", EditRequests.ISSUE_PARTS,
+                        "StoryTextRequest", EditRequests.STORY_PARTS)
+                .forEach(
+                        (schema, parts) -> {
+                            assertThat(parts).as("the parts of %s", schema).isNotEmpty();
+                            parts.forEach(
+                                    (member, part) -> {
+                                        final JsonNode type =
+                                                schemas.get(schema)
+                                                        .get("properties")
+                                                        .path(member)
+                                                        .path("type");
+                                        final Set<String> types = new TreeSet<>();
+                                        if (type.isArray()) {
+                                            type.forEach(each -> types.add(each.asText()));
+                                        } else {
+                                            types.add(type.asText());
+                                        }
+                                        assertThat(types)
+                                                .as("the types %s.%s takes", schema, member)
+                                                .isEqualTo(
+                                                        part.removable()
+                                                                ? Set.of("null", "string")
+                                                                : Set.of("string"));
+                                    });
+                        });
+    }
+
+    @Test
     void everySchemaAnOperationAnswersIsAGeneratedRecord() {
         // A hand-written answer record slipping back in drifts from the description unseen.
         final JsonNode schemas = description.get("components").get("schemas");

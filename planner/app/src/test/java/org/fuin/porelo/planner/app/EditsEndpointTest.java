@@ -838,6 +838,79 @@ class EditsEndpointTest {
     }
 
     @Test
+    void aStorysTextTakesWhatItCoversAndWhatMustBeTrueAndRemovesNeither() throws Exception {
+        // Harm: a story's opening paragraph and its goal can only be written by hand on the
+        // tracker, or a null sent for either removes the goal the story is judged by.
+        send(
+                        "PUT",
+                        "/stories/ST1/text",
+                        "{\"covers\": \"What it is about.\", \"whatMustBeTrue\": \"It works.\","
+                                + " \"seen\": "
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$.versions.ST1")
+                                .value(current.story("ST1").orElseThrow().version().value()));
+
+        assertThat(written)
+                .as("the story's edit as the store receives it")
+                .containsExactly(
+                        new TextEdit(
+                                TextEdit.Kind.STORY,
+                                null,
+                                Map.of(
+                                        TextEdit.Part.COVERS,
+                                        "What it is about.",
+                                        TextEdit.Part.WHAT_MUST_BE_TRUE,
+                                        "It works."),
+                                java.util.Set.of()));
+        written.clear();
+
+        for (final String member : List.of("covers", "whatMustBeTrue")) {
+            send(
+                            "PUT",
+                            "/stories/ST1/text",
+                            "{\"" + member + "\": null, \"seen\": " + Seens.of(current) + "}")
+                    .andExpect(status().isUnprocessableContent())
+                    .andExpect(jsonPath("$.title").value("EditNotAllowed"))
+                    .andExpect(jsonPath("$.parameters.field").value(member));
+        }
+        assertThat(written).as("nothing written by a removal").isEmpty();
+    }
+
+    @Test
+    void aStorysCoversAndWhatMustBeTrueAreCheckedForDatesAndForWhoAsked() throws Exception {
+        // Harm: a story's goal carries history or who asked, which no write checked.
+        send(
+                        "PUT",
+                        "/stories/ST1/text",
+                        "{\"whatMustBeTrue\": \"It works since 2026-11-26.\", \"seen\": "
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("TextDated"))
+                .andExpect(jsonPath("$.parameters.item").value("ST1"))
+                .andExpect(jsonPath("$.parameters.part").value("What must be true"))
+                .andExpect(jsonPath("$.parameters.line").value(1));
+        assertThat(written).as("nothing written with a dated line").isEmpty();
+
+        final String body =
+                "{\"covers\": \"The export, at the request of a reviewer.\", \"seen\": "
+                        + Seens.of(current);
+        send("PUT", "/stories/ST1/text", body + "}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("TextNeedsConfirm"))
+                .andExpect(jsonPath("$.parameters.item").value("ST1"))
+                .andExpect(
+                        jsonPath("$.parameters.warnings[0]")
+                                .value("covers line 1: The export, at the request of a reviewer."));
+        assertThat(written).as("nothing written unconfirmed").isEmpty();
+        send("PUT", "/stories/ST1/text", body + ", \"confirm\": true}").andExpect(status().isOk());
+        assertThat(written).as("the confirmed text written").hasSize(1);
+    }
+
+    @Test
     void anIssueSetAboveItsStoryRaisesTheStoryInTheSameEditAndAnswersItsVersion() throws Exception {
         // Harm: a story left below an issue raised through the planner, shown as a breach.
         send(
