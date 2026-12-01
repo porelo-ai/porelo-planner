@@ -604,6 +604,12 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
 
   final Map<String, _Given> _given = {};
 
+  /// How often each project was removed, so a call begun before a removal gives the planner the project no more.
+  final Map<String, int> _removals = {};
+
+  /// The removals under way, by project; a give of the project waits for its removal to end.
+  final Map<String, Future<void>> _removing = {};
+
   /// The watches open now, by project, so a board read answered BoardLoading tells them how far the read is.
   final Map<String, Set<_Watch>> _watches = {};
   final Map<String, PlannerProject> _readSources = {};
@@ -750,16 +756,35 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
   /// Removes [project] from the planner, so it no longer opens or polls it, not even after its next start, and
   /// forgets what this source told or read of it. A project the planner does not know counts as removed. A save of
   /// it that did not end in time throws [PlanningRefusal] `WorkRecordUnavailable`; the project is removed all the
-  /// same and the save goes on alone.
+  /// same and the save goes on alone. The same refusal for a planner that cannot write its kept projects leaves the
+  /// project at the planner as it was.
+  ///
+  /// The planner ends the project's queued saves first, so the call waits as long as a write. A give of the project
+  /// under way is awaited first, the project's watches end with `NoSuchProject`, and a call begun before the removal
+  /// is refused as `ProjectChanged` where it would give the planner the project again.
   Future<void> deleteProject(String project) async {
     _checked('project', project, _name);
-    _given.remove(project);
+    final removed = Completer<void>();
+    _removals[project] = (_removals[project] ?? 0) + 1;
+    _removing[project] = removed.future;
+    final given = _given.remove(project);
     _readSources.remove(project);
     _proposals.removeWhere((key, _) => key.$1 == project);
+    for (final watch in [...?_watches[project]]) {
+      watch._removed();
+    }
     try {
-      await _call('DELETE', _uri(project, const []), null, revision: false);
+      try {
+        await given?.done;
+      } on Object {
+        // Told to the call that gave the project; the removal follows it either way.
+      }
+      await _call('DELETE', _uri(project, const []), null, revision: false, wait: writeTimeout);
     } on PlanningRefusal catch (refusal) {
       if (refusal.name != 'NoSuchProject') rethrow;
+    } finally {
+      if (identical(_removing[project], removed.future)) _removing.remove(project);
+      removed.complete();
     }
   }
 
@@ -1533,7 +1558,12 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
   /// Tells the planner the project unless it was told where the window keeps it now; answers what it was told.
   Future<_Given> _told(String project) async {
     _checked('project', project, _name);
+    for (var removing = _removing[project]; removing != null; removing = _removing[project]) {
+      await removing;
+    }
+    final removal = _removals[project] ?? 0;
     final wanted = await projects(project);
+    _notRemovedSince(project, removal);
     var given = _given[project];
     if (given == null || given.source != wanted) given = _tell(project, wanted);
     await given.done;
@@ -1543,13 +1573,26 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
   /// Tells the planner the project again after `NoSuchProject`; calls refused at the same time share one new PUT, as
   /// only the first to see the old one makes it.
   Future<void> _retell(String project, _Given given) async {
+    _notRemovedSince(project, given.removal);
     final now = _given[project];
     await (now != null && !identical(now, given) ? now : _tell(project, given.source)).done;
   }
 
+  /// Refuses a call begun when [project] had been removed [removal] times once it was removed again, so the call
+  /// gives the planner no project the window removed.
+  void _notRemovedSince(String project, int removal) {
+    if ((_removals[project] ?? 0) != removal) {
+      throw const PlanningRefusal('ProjectChanged', {}, 'The project was removed while the call waited.');
+    }
+  }
+
   /// Tells the planner where [project] is kept; reads at the same time wait on the same call.
   _Given _tell(String project, PlannerProject source) {
-    final told = (source: source, done: _call('PUT', _uri(project, const []), source._toJson()));
+    final told = (
+      source: source,
+      done: _call('PUT', _uri(project, const []), source._toJson()),
+      removal: _removals[project] ?? 0,
+    );
     _given[project] = told;
     told.done.then<void>(
       (_) {},
@@ -1750,8 +1793,8 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
   static String _bounded(String text) => text.length <= 1000 ? text : '${text.substring(0, 1000)}...';
 }
 
-/// What the planner was told of a project, and the call that told it.
-typedef _Given = ({PlannerProject source, Future<void> done});
+/// What the planner was told of a project, the call that told it, and how often the project had been removed then.
+typedef _Given = ({PlannerProject source, Future<void> done, int removal});
 
 /// A connection lost in a way that opening it again may mend: the failure, kept for when it is not mended.
 class _Lost implements Exception {
@@ -1827,6 +1870,17 @@ class _Watch {
     source._watches[project]?.remove(this);
     _reconnect(false);
     _setLoad(null);
+    _close();
+  }
+
+  /// Ends the watch as its project was removed: it says so, and its stream is opened no more.
+  void _removed() {
+    _end(PlanningRefusal('NoSuchProject', {'project': project}, 'the project was removed'));
+    _close();
+  }
+
+  /// Ends the connection and the wait under way.
+  void _close() {
     _request?.abort();
     unawaited(_reading?.cancel());
     _stop?.call();

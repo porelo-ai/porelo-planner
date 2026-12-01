@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
+import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.MediaType;
@@ -47,7 +48,10 @@ class GivenProjectsRestartTest {
                             Executors.newSingleThreadScheduledExecutor());
             kept =
                     GivenProjects.kept(
-                            PrivateFiles.of(project.environment()), project.environment(), "");
+                            PrivateFiles.of(project.environment()),
+                            project.environment(),
+                            "",
+                            LimitFactors.DEFAULT);
             kept.keepEachGiven(projects);
             mvc =
                     MockMvcBuilders.standaloneSetup(
@@ -60,7 +64,12 @@ class GivenProjectsRestartTest {
         /** Opens the kept projects as the planner's start does, and waits until they are. */
         void started() throws InterruptedException {
             for (final Thread thread :
-                    new GivenProjectsStart(kept, projects, changes, Duration.ofMillis(50))
+                    new GivenProjectsStart(
+                                    kept,
+                                    projects,
+                                    changes,
+                                    Duration.ofMillis(50),
+                                    Duration.ofSeconds(5))
                             .start()) {
                 thread.join(Duration.ofSeconds(30));
             }
@@ -105,6 +114,9 @@ class GivenProjectsRestartTest {
 
             try (Planner second = new Planner(project)) {
                 second.started();
+                assertThat(second.changes.followedNames())
+                        .as("the projects polled after a restart, before any window asks")
+                        .containsExactly("alpha");
                 final MockHttpServletResponse stories = second.call(get("/projects/alpha/stories"));
                 assertThat(stories.getStatus())
                         .as(
@@ -124,6 +136,27 @@ class GivenProjectsRestartTest {
                 final MockHttpServletResponse again = second.call(delete("/projects/alpha"));
                 assertThat(again.getStatus()).as("a second removal").isEqualTo(404);
                 assertThat(again.getContentAsString()).contains("NoSuchProject");
+                assertThat(second.changes.followedNames())
+                        .as("the projects polled after the removal")
+                        .isEmpty();
+
+                // Given again by a window that then leaves: the removal ended the planner's own
+                // following, so nothing polls the project for no one.
+                assertThat(
+                                second.call(
+                                                put("/projects/alpha")
+                                                        .contentType(MediaType.APPLICATION_JSON)
+                                                        .content(project.source()))
+                                        .getStatus())
+                        .as("the project given again")
+                        .isEqualTo(204);
+                second.changes.subscribe("alpha").close();
+                assertThat(second.changes.followedNames())
+                        .as("the projects polled once the window left")
+                        .isEmpty();
+                assertThat(second.call(delete("/projects/alpha")).getStatus())
+                        .as("the project removed again")
+                        .isEqualTo(204);
             }
             assertThat(Files.readString(file))
                     .as("the kept file after the removal")

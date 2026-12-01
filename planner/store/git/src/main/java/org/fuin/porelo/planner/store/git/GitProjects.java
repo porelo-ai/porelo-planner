@@ -224,6 +224,21 @@ public final class GitProjects {
     }
 
     /**
+     * Answers whether a clone URL's last part is a repository name, as {@link #open} demands.
+     *
+     * @param own the own repository's clone URL
+     * @return whether a project is opened from it
+     */
+    public static boolean isRepository(final CloneUrl own) {
+        try {
+            ProjectFile.checkedName(own);
+            return true;
+        } catch (final IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
      * Answers whether a text is a branch name the planner takes.
      *
      * @param branch the text

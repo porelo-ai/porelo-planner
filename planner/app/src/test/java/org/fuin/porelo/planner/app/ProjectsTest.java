@@ -108,6 +108,26 @@ class ProjectsTest {
     }
 
     @Test
+    void aProjectThatCannotBeKeptIsUnknownAfterTheFailedGive() {
+        // A give answered as failed would leave the planner serving and writing a project it
+        // does not open again after a restart, while the window takes it for not given.
+        final Projects projects = projects();
+        projects.onGiven(
+                (project, repository, branch) -> {
+                    throw WorkRefusal.recordUnavailable(
+                            project, "the kept projects cannot be written");
+                });
+
+        assertThatThrownBy(() -> projects.put("alpha", "git@example.org:a/p.git", null))
+                .as("the give of a project that cannot be kept")
+                .isInstanceOf(WorkRefusal.class);
+        assertThat(projects.known("alpha")).as("known after the failed give").isFalse();
+        assertThat(retired)
+                .as("the stores retired")
+                .containsExactly("alpha git@example.org:a/p.git");
+    }
+
+    @Test
     void aProjectGivenAnewStaysGivenUntilItsSaveEndsAndHoldsUpNoOther() throws Exception {
         // Prevents a save in flight failing on its own project, gone before the save ended; the
         // old store retired under a save still using it; and one slow save holding up the

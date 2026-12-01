@@ -676,6 +676,88 @@ void main() {
     expect(planner.calls, hasLength(calls), reason: 'nothing reached the planner');
   });
 
+  // Harm: a removal whose saves take longer than a read to end is told as failed while the planner removes the
+  // project, so the window shows a project as kept that is gone.
+  test('a removal waits as long as a write, for the saves the planner ends first', () async {
+    final (planner, source) = await _started(
+      timeout: const Duration(milliseconds: 200),
+      writeTimeout: const Duration(seconds: 10),
+    );
+    await source.stories('demo');
+    planner.routes['DELETE /projects/demo'] = () async {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      return _Reply(204);
+    };
+    await source.deleteProject('demo');
+    expect(planner.targets.last, 'DELETE /projects/demo', reason: 'the removal was answered, not given up');
+  });
+
+  // Harm: a removal overtakes the PUT that gives the project, which then makes the planner keep and poll a project the
+  // person removed.
+  test('a removal waits for the give of the project under way, whatever it answers', () async {
+    final (planner, source) = await _started();
+    final given = Completer<_Reply>();
+    planner.routes['PUT /projects/demo'] = () => given.future;
+    planner.routes['DELETE /projects/demo'] = () => _Reply(204);
+    final reading = _refusal(source.stories('demo'));
+    await _until(() => planner.targets.contains('PUT /projects/demo'), 'the give');
+
+    final removing = source.deleteProject('demo');
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(planner.targets, ['PUT /projects/demo'], reason: 'nothing is sent while the give is under way');
+    given.complete(_Reply.problem('Unreachable', {}, 'The remote cannot be reached.', 504));
+    await removing;
+    expect((await reading).name, 'Unreachable', reason: 'the read is told its own failure');
+    expect(planner.targets, ['PUT /projects/demo', 'DELETE /projects/demo'], reason: 'the removal comes last');
+  });
+
+  // Harm: a read begun before a removal gives the planner the project again once it learns it is gone, so the planner
+  // keeps and polls a project the person removed.
+  test('a read begun before a removal does not give the project again', () async {
+    final (planner, source) = await _started();
+    await source.stories('demo');
+    final asked = Completer<void>();
+    final answer = Completer<_Reply>();
+    planner.routes['GET /projects/demo/stories/ST1'] = () {
+      if (!asked.isCompleted) asked.complete();
+      return answer.future;
+    };
+    planner.routes['DELETE /projects/demo'] = () => _Reply(204);
+    final reading = _refusal(source.getStory('demo', 'ST1'));
+    await asked.future;
+
+    await source.deleteProject('demo');
+    answer.complete(_Reply.problem('NoSuchProject', {'project': 'demo'}, 'The project was not given', 404));
+    expect((await reading).name, 'ProjectChanged', reason: 'the read ends, the project being removed');
+    expect(
+      planner.targets.where((target) => target == 'PUT /projects/demo'),
+      hasLength(1),
+      reason: 'the project is not given again',
+    );
+  });
+
+  // Harm: a board still watched opens its stream again after a removal and gives the planner the project anew, so the
+  // planner keeps and polls a project the person removed.
+  test('a removal ends the watches of the project, which give it no more', () async {
+    final (planner, source) = await _started(backoff: Duration.zero);
+    final streams = _Streams(planner);
+    planner.routes['DELETE /projects/demo'] = () => _Reply(204);
+    final errors = <Object>[];
+    final ended = Completer<void>();
+    source.watchStories('demo').listen((_) {}, onError: errors.add, onDone: ended.complete);
+    await _until(() => streams.opened.isNotEmpty, 'the stream');
+
+    await source.deleteProject('demo');
+    await ended.future.timeout(const Duration(seconds: 5));
+    expect((errors.single as PlanningRefusal).name, 'NoSuchProject', reason: 'the watch says the project is gone');
+    await streams.end();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(planner.targets.where((target) => target != 'DELETE /projects/demo'), [
+      'PUT /projects/demo',
+      'GET /projects/demo/events',
+    ], reason: 'nothing gives or watches the project after its removal');
+  });
+
   // Harm: a Read anew the planner never got is taken as read, or one sent to another path reads nothing anew.
   test('a read anew posts to the item and answers the revision after it', () async {
     final (planner, source) = await _started();

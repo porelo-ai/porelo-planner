@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -112,7 +113,8 @@ public final class Projects {
     /**
      * Gives the planner a project; the same source again changes nothing, another replaces it,
      * retiring the old one first once its save in flight ended, so a failure leaves the project
-     * unknown. Projects are given one at a time each, never waiting on another.
+     * unknown, a listener's failure to keep it included. Projects are given one at a time each,
+     * never waiting on another.
      *
      * @param project the project's name, already checked
      * @param repository its own repository's clone URL
@@ -126,9 +128,70 @@ public final class Projects {
                 replace(project, source, known);
             }
             // Told also for the same source, so a project given before it was kept is kept now.
-            for (final GivenListener listener : given) {
-                listener.given(project, repository, branch);
+            try {
+                for (final GivenListener listener : given) {
+                    listener.given(project, repository, branch);
+                }
+            } catch (final RuntimeException | Error notKept) {
+                unknownAfter(project, notKept);
+                throw notKept;
             }
+        }
+    }
+
+    /**
+     * Opens a project the planner kept, unless it is no longer wanted once the project's lock is
+     * held: a removal or a give of another source that ended before wins, and none comes between
+     * the check and the open. A project a window gave from the same source meanwhile stays as it
+     * is. No listener is told, since the project is kept already.
+     *
+     * @param project the project's name, already checked
+     * @param repository its own repository's clone URL
+     * @param branch the own repository's branch, or null
+     * @param wanted asked under the project's lock whether the project is still to be opened
+     * @param opened run under the same lock once the project is open; when it fails, a project
+     *     opened here is made unknown again
+     * @return false when the project was not wanted or is given from another source
+     */
+    public boolean openKept(
+            final String project,
+            final String repository,
+            final @Nullable String branch,
+            final BooleanSupplier wanted,
+            final Runnable opened) {
+        final Source source = new Source(repository, branch);
+        synchronized (locks.computeIfAbsent(project, any -> new Object())) {
+            if (!wanted.getAsBoolean()) {
+                return false;
+            }
+            final Entry known = projects.get(project);
+            if (known == null) {
+                replace(project, source, null);
+            } else if (!known.source().equals(source)) {
+                return false;
+            }
+            try {
+                opened.run();
+            } catch (final RuntimeException | Error failed) {
+                if (known == null) {
+                    unknownAfter(project, failed);
+                }
+                throw failed;
+            }
+            return true;
+        }
+    }
+
+    /** Makes a project unknown after a failure, which keeps whatever closing it refuses. */
+    private void unknownAfter(final String project, final Throwable failure) {
+        final Entry open = projects.get(project);
+        if (open == null) {
+            return;
+        }
+        try {
+            closed(project, open);
+        } catch (final RuntimeException notClosed) {
+            failure.addSuppressed(notClosed);
         }
     }
 
@@ -143,7 +206,7 @@ public final class Projects {
          * @param repository its own repository's clone URL
          * @param branch its branch, or null for the remote's default
          * @throws org.fuin.porelo.planner.core.WorkRefusal when what it keeps cannot be written;
-         *     the project stays given and the call answers the refusal
+         *     the project is made unknown and the call answers the refusal
          */
         void given(String project, String repository, @Nullable String branch);
     }
@@ -403,7 +466,7 @@ public final class Projects {
      *
      * @param project the project's name, already checked
      * @param removed run first under the project's lock, so no give of it comes between; told
-     *     whether the planner has the project open
+     *     whether the planner has the project open; when it fails, the project stays as it is
      * @return false when the project is neither open nor known to {@code removed}
      * @throws WorkRefusal {@code WorkRecordUnavailable} when its save did not end in time; the
      *     project is removed
@@ -416,25 +479,45 @@ public final class Projects {
             if (known == null) {
                 return keptElsewhere;
             }
-            try {
-                drained(project, known);
-            } catch (final org.fuin.porelo.planner.core.WorkRefusal refused) {
-                records.keep(project);
-                retire(project, known);
-                throw org.fuin.porelo.planner.core.WorkRefusal.recordUnavailable(
+            closed(project, known);
+            return true;
+        }
+    }
+
+    /**
+     * Drains a given project's queue, closes its work record and retires its store; held under the
+     * project's lock. The project is unknown afterwards also when it throws.
+     *
+     * @throws WorkRefusal {@code WorkRecordUnavailable}, in the removal's words, when a save of the
+     *     project did not end in time
+     */
+    private void closed(final String project, final Entry known) {
+        try {
+            drained(project, known);
+        } catch (final WorkRefusal refused) {
+            records.keep(project);
+            retire(project, known);
+            throw removedWhileSaving(project, refused);
+        }
+        try {
+            records.forget(project);
+        } catch (final WorkRefusal refused) {
+            throw removedWhileSaving(project, refused);
+        } finally {
+            retire(project, known);
+        }
+    }
+
+    private static WorkRefusal removedWhileSaving(final String project, final WorkRefusal cause) {
+        final WorkRefusal removed =
+                WorkRefusal.recordUnavailable(
                         project,
                         "A save of "
                                 + project
                                 + " did not end in time; the project is removed and the save"
                                 + " goes on alone.");
-            }
-            try {
-                records.forget(project);
-            } finally {
-                retire(project, known);
-            }
-            return true;
-        }
+        removed.addSuppressed(cause);
+        return removed;
     }
 
     /**

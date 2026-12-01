@@ -298,11 +298,11 @@ public final class ChangesRegistry implements AutoCloseable {
         if (closed) {
             throw new IllegalStateException("The planner is stopping");
         }
-        projects.store(project);
-        kept.add(project);
         if (!followed.containsKey(project)) {
             followed(project, changes(project));
         }
+        // Only once it is followed, so a project retired meanwhile is not kept.
+        kept.add(project);
     }
 
     /**
@@ -463,6 +463,7 @@ public final class ChangesRegistry implements AutoCloseable {
             closed = true;
             all = Map.copyOf(followed);
             followed.clear();
+            kept.clear();
         }
         all.forEach(
                 (project, each) -> {

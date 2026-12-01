@@ -606,7 +606,9 @@ class MockModeTest {
                         List.of(
                                 "--planner.runtime-directory=" + runtime,
                                 // A start without --mock keeps a log, never in the person's folder.
-                                "--planner.log.base=" + runtime));
+                                "--planner.log.base=" + runtime,
+                                // Nor does it open the projects the person's own planner keeps.
+                                "--planner.state.base=" + runtime.resolve("state")));
         args.addAll(List.of(more));
         return PlannerApplication.run(args.toArray(String[]::new));
     }

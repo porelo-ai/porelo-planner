@@ -41,19 +41,17 @@ public class ProjectsController {
     @DeleteMapping("/projects/{project}")
     public ResponseEntity<Void> deleteProject(@PathVariable("project") final String project) {
         final String name = BoardController.name(project);
-        // Under the project's lock, so no give of it comes between the file and the registry;
-        // the file first, so a start's retry of the project ends with it.
+        // Under the project's lock, so no give of it and no retry of the start comes between the
+        // file, the following and the registry; the file first, so a file that cannot be written
+        // leaves the project as it is.
         final boolean removed =
                 projects.remove(
                         name,
                         open -> {
-                            final boolean keptHere =
-                                    kept.read().projects().stream()
-                                            .anyMatch(each -> each.name().equals(name));
-                            kept.forget(name);
+                            final boolean keptHere = kept.forget(name);
+                            changes.unkeep(name);
                             return keptHere;
                         });
-        changes.unkeep(name);
         if (!removed) {
             throw new Refusal(
                     "NoSuchProject",

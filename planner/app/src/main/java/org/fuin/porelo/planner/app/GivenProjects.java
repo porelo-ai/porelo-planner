@@ -3,26 +3,28 @@ package org.fuin.porelo.planner.app;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.git.CloneUrl;
 import org.fuin.porelo.planner.store.git.GitProjects;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -31,9 +33,9 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The projects the window gave the planner, kept in the planner's state directory so the planner
  * opens them again when it starts: one owner-only file of each project's name, own repository and
- * branch, written to a new file and moved into place. The repository's address is one {@link
- * CloneUrl} takes, which holds no password. What a project's store keeps of its own, such as a
- * local project's directory of items, stays where that store keeps it.
+ * branch, kept durable as the work record is. The repository's address is one {@link CloneUrl}
+ * takes, which holds no password. What a project's store keeps of its own, such as a local
+ * project's directory of items, stays where that store keeps it.
  */
 public final class GivenProjects {
 
@@ -49,7 +51,16 @@ public final class GivenProjects {
     /** The most bytes the file may hold. */
     static final int MOST_BYTES = 256 * 1024;
 
-    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final Logger LOG = LoggerFactory.getLogger(GivenProjects.class);
+
+    private static final String NOT_OWN = "the kept projects' file is not this account's alone";
+
+    /** Strict as the work record's, so a key given twice or text after the document is refused. */
+    private static final JsonMapper JSON =
+            JsonMapper.builder()
+                    .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                    .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .build();
 
     /**
      * One kept project.
@@ -80,9 +91,16 @@ public final class GivenProjects {
 
     private final PrivateFiles files;
 
-    private GivenProjects(final @Nullable Path file, final PrivateFiles files) {
+    private final LimitFactors limits;
+
+    private final DurableFile durable;
+
+    private GivenProjects(
+            final @Nullable Path file, final PrivateFiles files, final LimitFactors limits) {
         this.file = file;
         this.files = files;
+        this.limits = limits;
+        this.durable = new DurableFile(files, limits);
     }
 
     /**
@@ -91,10 +109,14 @@ public final class GivenProjects {
      * @param files the planner's private files
      * @param environment the planner's environment
      * @param base a base for the state directory instead of the platform's, or blank
+     * @param limits the planner's factors
      * @return the kept projects
      */
     public static GivenProjects kept(
-            final PrivateFiles files, final Map<String, String> environment, final String base) {
+            final PrivateFiles files,
+            final Map<String, String> environment,
+            final String base,
+            final LimitFactors limits) {
         final Path directory =
                 files.directories(
                         base.isBlank()
@@ -103,7 +125,7 @@ public final class GivenProjects {
                         true,
                         PrivateFiles.Kind.STATE,
                         files.steps(PrivateFiles.Kind.STATE));
-        return new GivenProjects(directory.resolve(FILE), files);
+        return new GivenProjects(directory.resolve(FILE), files, limits);
     }
 
     /**
@@ -113,33 +135,52 @@ public final class GivenProjects {
      * @return projects that keep nothing and read none
      */
     public static GivenProjects none(final PrivateFiles files) {
-        return new GivenProjects(null, files);
+        return new GivenProjects(null, files, LimitFactors.DEFAULT);
     }
 
     /**
      * Reads the kept projects. A file that is not this account's own, a link, too large, not one
      * this planner wrote, or naming a project, repository or branch {@code putProject} would
-     * refuse, gives no project at all and says why.
+     * refuse, gives no project at all and says why, as does one that cannot be read.
      *
      * @return the projects, or why none
      */
     public synchronized Read read() {
-        if (file == null || !Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            return new Read(List.of(), null);
-        }
         try {
-            files.requireOwnFile(file, true);
-        } catch (final IllegalStateException | UncheckedIOException e) {
-            return refused("the kept projects' file is not this account's alone");
-        }
-        final byte[] bytes;
-        try (InputStream input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            bytes = input.readNBytes(MOST_BYTES + 1);
-        } catch (final NoSuchFileException e) {
-            return new Read(List.of(), null);
+            return loaded();
         } catch (final IOException e) {
             return refused("the kept projects' file cannot be read");
         }
+    }
+
+    /**
+     * Reads the file; what it holds is refused in the answer.
+     *
+     * @throws IOException when what the file holds cannot be told, as while another program has it
+     *     open
+     */
+    private Read loaded() throws IOException {
+        final Path kept = file;
+        if (kept == null || !Files.exists(kept, LinkOption.NOFOLLOW_LINKS)) {
+            return new Read(List.of(), null);
+        }
+        if (!own(kept)) {
+            return refused(NOT_OWN);
+        }
+        final byte[][] read = {new byte[0]};
+        try {
+            SharedFiles.whileShared(
+                    () -> {
+                        try (InputStream input =
+                                Files.newInputStream(kept, LinkOption.NOFOLLOW_LINKS)) {
+                            read[0] = input.readNBytes(MOST_BYTES + 1);
+                        }
+                    },
+                    limits);
+        } catch (final NoSuchFileException e) {
+            return new Read(List.of(), null);
+        }
+        final byte[] bytes = read[0];
         if (bytes.length > MOST_BYTES) {
             return refused("the kept projects' file is larger than " + MOST_BYTES + " bytes");
         }
@@ -149,14 +190,27 @@ public final class GivenProjects {
                 : new Read(projects, null);
     }
 
+    /** Whether the file is this account's alone; a check that cannot be made is no answer. */
+    private boolean own(final Path kept) throws IOException {
+        try {
+            files.requireOwnFile(kept, true);
+            return true;
+        } catch (final IllegalStateException e) {
+            return false;
+        } catch (final UncheckedIOException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+
     /**
      * Keeps a project given, replacing a kept one of the same name.
      *
      * @param project the project
-     * @throws WorkRefusal {@code WorkRecordUnavailable} when the file cannot be written
+     * @throws WorkRefusal {@code WorkRecordUnavailable} when the file cannot be read or written;
+     *     the file is then as it was
      */
     public synchronized void keep(final Project project) {
-        final Map<String, Project> kept = current();
+        final Map<String, Project> kept = current(project.name());
         if (project.equals(kept.get(project.name()))) {
             return;
         }
@@ -179,29 +233,54 @@ public final class GivenProjects {
     }
 
     /**
+     * Answers whether the project is kept as given here.
+     *
+     * @param project the project
+     * @return whether the file names it with this repository and branch
+     * @throws WorkRefusal {@code WorkRecordUnavailable} when the file cannot be read
+     */
+    public synchronized boolean keeps(final Project project) {
+        return project.equals(current(project.name()).get(project.name()));
+    }
+
+    /**
      * Forgets a kept project; one not kept leaves the file as it is.
      *
      * @param name the project's name
-     * @throws WorkRefusal {@code WorkRecordUnavailable} when the file cannot be written
+     * @return whether the project was kept
+     * @throws WorkRefusal {@code WorkRecordUnavailable} when the file cannot be read or written;
+     *     the file is then as it was
      */
-    public synchronized void forget(final String name) {
-        final Map<String, Project> kept = current();
-        if (kept.remove(name) != null) {
-            write(name, kept);
+    public synchronized boolean forget(final String name) {
+        final Map<String, Project> kept = current(name);
+        if (kept.remove(name) == null) {
+            return false;
         }
+        write(name, kept);
+        return true;
     }
 
-    /** The kept projects by name; a file refused counts as none, so a write replaces it. */
-    private Map<String, Project> current() {
+    /**
+     * The kept projects by name. A file whose content is refused counts as none, so a write
+     * replaces it; one that cannot be read is no answer, since a write would drop what it holds.
+     */
+    private Map<String, Project> current(final String name) {
+        final Read read;
+        try {
+            read = loaded();
+        } catch (final IOException e) {
+            throw WorkRefusal.recordUnavailable(name, "the kept projects cannot be read");
+        }
         final Map<String, Project> kept = new LinkedHashMap<>();
-        for (final Project project : read().projects()) {
+        for (final Project project : read.projects()) {
             kept.put(project.name(), project);
         }
         return kept;
     }
 
     private void write(final String name, final Map<String, Project> kept) {
-        if (file == null) {
+        final Path target = file;
+        if (target == null) {
             return;
         }
         final ObjectNode root = JSON.createObjectNode();
@@ -215,31 +294,17 @@ public final class GivenProjects {
                 entry.put("branch", project.branch());
             }
         }
-        final Path temporary = file.resolveSibling(FILE + "-" + UUID.randomUUID() + ".tmp");
         try {
-            try (SeekableByteChannel channel =
-                    Files.newByteChannel(
-                            temporary,
-                            Set.of(
-                                    StandardOpenOption.CREATE_NEW,
-                                    StandardOpenOption.WRITE,
-                                    LinkOption.NOFOLLOW_LINKS),
-                            files.ownerOnlyFile())) {
-                channel.write(java.nio.ByteBuffer.wrap(JSON.writeValueAsBytes(root)));
+            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS) && !own(target)) {
+                // Removed, never written through: a link's target stays as it is.
+                Files.delete(target);
             }
-            Files.move(
-                    temporary,
-                    file,
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
+            durable.write(target, JSON.writeValueAsBytes(root));
+        } catch (final DurableFile.NotSynced unsynced) {
+            // The new file is in place, so the planner goes on by it.
+            LOG.warn("The kept projects were written, but their directory could not be synced");
         } catch (final IOException | JacksonException e) {
             throw WorkRefusal.recordUnavailable(name, "the kept projects cannot be written");
-        } finally {
-            try {
-                Files.deleteIfExists(temporary);
-            } catch (final IOException ignored) {
-                // Left only after a failed write, whose own failure is the one reported.
-            }
         }
     }
 
@@ -261,7 +326,7 @@ public final class GivenProjects {
             return null;
         }
         final List<Project> projects = new ArrayList<>();
-        final java.util.Set<String> names = new java.util.HashSet<>();
+        final Set<String> names = new HashSet<>();
         for (final JsonNode entry : root.path("projects")) {
             final Project project = project(entry);
             if (project == null || !names.add(project.name())) {
@@ -290,7 +355,9 @@ public final class GivenProjects {
             if (!Ids.name(name).equals(name)) {
                 return null;
             }
-            new CloneUrl(repository);
+            if (!GitProjects.isRepository(new CloneUrl(repository))) {
+                return null;
+            }
         } catch (final IllegalArgumentException e) {
             return null;
         }

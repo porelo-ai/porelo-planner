@@ -238,7 +238,8 @@ paths:
         Makes the project known with its own repository and branch; the same body again changes nothing. Another body
         retires the project first and drops its clones as the new one opens, so a failed call leaves the project
         unknown. The own repository's planner.yml must name a tracker, github or local; a project without one is
-        refused as Unreadable, naming planner.yml and the trackers.
+        refused as Unreadable, naming planner.yml and the trackers. A project the planner cannot keep for its next
+        start, or one beyond the 64 it keeps, is refused as WorkRecordUnavailable and left unknown.
       tags: [projects]
       requestBody:
         required: true
@@ -269,7 +270,8 @@ paths:
         Makes the project unknown: its queued saves end first, its work record closes, its store is retired, and the
         planner no longer opens it when it starts. A project given anew with putProject is known
         again. When a save of the project does not end in time, the project is removed all the same and the call
-        answers WorkRecordUnavailable, the save going on alone.
+        answers WorkRecordUnavailable, the save going on alone. When the planner cannot write that it opens the
+        project no more, the call answers WorkRecordUnavailable and the project stays as it was.
       tags: [projects]
       responses:
         '204':
