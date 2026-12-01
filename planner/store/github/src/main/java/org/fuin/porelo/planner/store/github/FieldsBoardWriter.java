@@ -12,12 +12,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import org.fuin.porelo.forge.github.Batch;
 import org.fuin.porelo.forge.github.Delivery;
 import org.fuin.porelo.forge.github.GitHubException;
@@ -25,6 +23,7 @@ import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.forge.github.model.IssueField;
 import org.fuin.porelo.forge.github.model.IssuesUpdateRequestIssueFieldValuesInner;
 import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.Dependencies;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Ids;
@@ -66,6 +65,12 @@ public final class FieldsBoardWriter implements BoardWriter {
     static final String SAME_COMMENTS =
             "GitHub answered a page of the issue's comments that holds none not read before, so it"
                     + " is not known ";
+
+    /**
+     * The most requests one save has GitHub work on at once: GitHub applies a request's parts one
+     * after another and runs requests sent at once side by side.
+     */
+    static final int MOST_AT_ONCE = 3;
 
     /** The number fields a stage's figures are added to. */
     private static final List<String> SUMMED =
@@ -1275,6 +1280,9 @@ public final class FieldsBoardWriter implements BoardWriter {
         /** What the save read already before its first write, judged without a read again. */
         private ReadBefore readBefore;
 
+        /** Whether a part of the write failed or the save was interrupted, so no call starts. */
+        private final AtomicBoolean halted = new AtomicBoolean();
+
         Plan(final Snapshot current, final Against against) {
             this.current = current;
             this.against = against;
@@ -1655,12 +1663,12 @@ public final class FieldsBoardWriter implements BoardWriter {
 
         /**
          * Checks that no item changed since the board was read, then makes every call: bodies
-         * first, the stage's comment next, then the closes with the field values overlapping them,
-         * each chunk's values sent while the next chunk's closes go, then the reopens, then the
-         * links and the comments keeping reasons. A body or a stage comment GitHub refuses leaves
-         * the state and the sums unwritten, so the result can be handed in again; a stage comment
-         * that stands names the fields its figures were added to, so a result handed in again adds
-         * only to a field that still stands there; and a reason is kept only with an item closed.
+         * first, the stage's comment next, then the closes and reopens in chunks side by side, each
+         * chunk's field values right after it, then the links, then the comments keeping reasons in
+         * chunks side by side. A body or a stage comment GitHub refuses leaves the state and the
+         * sums unwritten, so the result can be handed in again; a stage comment that stands names
+         * the fields its figures were added to, so a result handed in again adds only to a field
+         * that still stands there; and a reason is kept only with an item closed.
          */
         void write(final String token) {
             pace = paceOf(token);
@@ -1680,24 +1688,36 @@ public final class FieldsBoardWriter implements BoardWriter {
                 refuseStage(planned, found);
             }
             // A reason kept by an earlier try of the same move is not written twice.
-            final Map<String, Writes.Reason> toClose = new LinkedHashMap<>();
+            final Map<String, Writes.Reason> unread = new LinkedHashMap<>();
             closings.forEach(
                     (id, reason) -> {
-                        final @Nullable Boolean standing = readBefore.reasons().get(id);
-                        if (!(standing != null ? standing : closingWritten(token, id, reason))) {
-                            toClose.put(id, reason);
+                        if (!readBefore.reasons().containsKey(id)) {
+                            unread.put(id, reason);
+                        }
+                    });
+            final Set<String> closed = standing(token, unread, ClosingComment::keeps);
+            final List<Note> notes = new ArrayList<>();
+            closings.forEach(
+                    (id, reason) -> {
+                        final @Nullable Boolean before = readBefore.reasons().get(id);
+                        if (!(before != null ? before : closed.contains(id))) {
+                            notes.add(
+                                    note(
+                                            id,
+                                            ClosingComment.write(reason),
+                                            body -> ClosingComment.keeps(body, reason)));
                         }
                     });
             // Nor why an issue is not ready, kept by an earlier try of the same save.
-            final Map<String, Writes.Reason> toTell = new LinkedHashMap<>();
+            final Set<String> told = standing(token, notReady, ReadinessComment::keeps);
             notReady.forEach(
                     (id, reason) -> {
-                        if (!holds(
-                                token,
-                                id,
-                                body -> ReadinessComment.keeps(body, reason),
-                                "whether its reason stands")) {
-                            toTell.put(id, reason);
+                        if (!told.contains(id)) {
+                            notes.add(
+                                    note(
+                                            id,
+                                            ReadinessComment.write(reason),
+                                            body -> ReadinessComment.keeps(body, reason)));
                         }
                     });
             try {
@@ -1720,7 +1740,7 @@ public final class FieldsBoardWriter implements BoardWriter {
                     continue;
                 }
                 final ItemView item = entry.getValue();
-                update(token, id, item, title, body, null, labels.get(id), written);
+                update(token, id, item, title, body, labels.get(id), written);
             }
             if (toComment != null) {
                 // Before the figures, so they are never added without the base they were added to.
@@ -1761,34 +1781,14 @@ public final class FieldsBoardWriter implements BoardWriter {
                 }
                 written.add(from.repository());
             }
-            for (final Map.Entry<String, Writes.Reason> closing : toClose.entrySet()) {
-                final ItemView item = Objects.requireNonNull(items.get(closing.getKey()));
-                try {
-                    github.createIssueComment(
-                            token,
-                            current.config().project().owner(),
-                            item.repository(),
-                            item.number(),
-                            ClosingComment.write(closing.getValue()));
-                } catch (final RuntimeException e) {
-                    throw failed(e, item.repository(), written, token);
-                }
-                written.add(item.repository());
+            final List<Runnable> comments = new ArrayList<>();
+            for (int from = 0; from < notes.size(); from += GitHubGraphQl.MAX_COMMENTS) {
+                final List<Note> chunk =
+                        notes.subList(
+                                from, Math.min(notes.size(), from + GitHubGraphQl.MAX_COMMENTS));
+                comments.add(() -> comment(token, chunk, written));
             }
-            for (final Map.Entry<String, Writes.Reason> told : toTell.entrySet()) {
-                final ItemView item = Objects.requireNonNull(items.get(told.getKey()));
-                try {
-                    github.createIssueComment(
-                            token,
-                            current.config().project().owner(),
-                            item.repository(),
-                            item.number(),
-                            ReadinessComment.write(told.getValue()));
-                } catch (final RuntimeException e) {
-                    throw failed(e, item.repository(), written, token);
-                }
-                written.add(item.repository());
-            }
+            together(comments, written);
             if (!notKept.isEmpty()) {
                 // Everything else stands; the labels alone were left out.
                 throw notKept.get(0);
@@ -1796,146 +1796,176 @@ public final class FieldsBoardWriter implements BoardWriter {
         }
 
         /**
-         * Writes the closes, the reopens and every field value. An issue's {@code Status} is
-         * written only after its own close or reopen: a close cut off before it leaves the issue
-         * closed under its old Status, held and warned, never open under a closed Status, which
-         * counts as done; a reopen cut off there leaves it open under its closed Status, warned.
-         * The same move again writes the Status either way. The field values of the issues with no
-         * close are sent while the first closes go, and each chunk's field values while the next
-         * chunk's closes go, on a thread of the save's own that the save awaits before it goes on;
-         * a refusal or a failure of either side starts no further call.
+         * Writes the closes, the reopens and every field value, in requests of {@code MAX_CLOSES}
+         * closes or reopens and of {@code MAX_FIELD_WRITES} values, at most {@link
+         * FieldsBoardWriter#MOST_AT_ONCE} of them at once. An issue's {@code Status} is written
+         * only after its own close or reopen, by the same thread right after that chunk: a close
+         * cut off before it leaves the issue closed under its old Status, held and warned, never
+         * open under a closed Status, which counts as done; a reopen cut off there leaves it open
+         * under its closed Status, warned. The same move again writes the Status either way. The
+         * field values of the issues with no close or reopen go in their order on one thread beside
+         * the chunks. A refusal or a failure of any part starts no further call.
          */
         private void writeChanges(
                 final String token, final List<Value> all, final Set<String> written) {
             final List<String> closes = new ArrayList<>();
-            final Set<String> reopens = new HashSet<>();
+            final List<String> reopens = new ArrayList<>();
             for (final String id : items.keySet()) {
                 final ProjectWrites.Opening opening = openings.get(id);
                 if (opening != null) {
-                    if (opening.open()) {
-                        reopens.add(id);
-                    } else {
-                        closes.add(id);
-                    }
+                    (opening.open() ? reopens : closes).add(id);
                 }
             }
-            // The values of the issues neither closed nor reopened go with the first closes; those
-            // of the last chunk of closes and of the reopens go once the reopens are made.
-            final int last = (closes.size() - 1) / GitHubGraphQl.MAX_FIELD_WRITES;
-            final Set<String> late = new HashSet<>(reopens);
+            final Set<String> opened = new HashSet<>(closes);
+            opened.addAll(reopens);
             final List<Value> first = new ArrayList<>();
             for (final Value value : all) {
-                if (!closes.contains(value.id()) && !reopens.contains(value.id())) {
+                if (!opened.contains(value.id())) {
                     first.add(value);
                 }
             }
-            if (!closes.isEmpty()) {
-                late.addAll(closes.subList(last * GitHubGraphQl.MAX_FIELD_WRITES, closes.size()));
+            final List<Runnable> tasks = new ArrayList<>();
+            if (!first.isEmpty()) {
+                // In their order on one thread, beside the closes and reopens.
+                tasks.add(() -> writeValues(token, first, written));
             }
-            final AtomicReference<@Nullable RuntimeException> failure = new AtomicReference<>();
-            final ExecutorService second =
-                    Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
-            @Nullable Future<?> pending = null;
-            try {
-                pending = send(second, token, first, written, failure);
-                for (int from = 0; from < closes.size(); from += GitHubGraphQl.MAX_FIELD_WRITES) {
+            for (final List<String> ids : List.of(closes, reopens)) {
+                for (int from = 0; from < ids.size(); from += GitHubGraphQl.MAX_CLOSES) {
                     final List<String> chunk =
-                            closes.subList(
-                                    from,
-                                    Math.min(closes.size(), from + GitHubGraphQl.MAX_FIELD_WRITES));
-                    for (final String id : chunk) {
-                        if (failure.get() != null) {
-                            break;
-                        }
-                        update(
-                                token,
-                                id,
-                                Objects.requireNonNull(items.get(id)),
-                                null,
-                                null,
-                                openings.get(id),
-                                null,
-                                written);
-                    }
-                    await(pending);
-                    if (from / GitHubGraphQl.MAX_FIELD_WRITES < last) {
-                        final Set<String> ids = new HashSet<>(chunk);
-                        pending =
-                                send(
-                                        second,
-                                        token,
-                                        all.stream().filter(v -> ids.contains(v.id())).toList(),
-                                        written,
-                                        failure);
-                    }
-                }
-                await(pending);
-                open(token, true, written);
-                writeValues(
-                        token, all.stream().filter(v -> late.contains(v.id())).toList(), written);
-            } catch (final RuntimeException e) {
-                // The call in flight is awaited before the failure goes on.
-                settle(pending);
-                throw e;
-            } finally {
-                second.shutdownNow();
-            }
-        }
-
-        /** Hands the field values, chunk by chunk, to the second thread; null when none. */
-        private @Nullable Future<?> send(
-                final ExecutorService second,
-                final String token,
-                final List<Value> list,
-                final Set<String> written,
-                final AtomicReference<@Nullable RuntimeException> failure) {
-            if (list.isEmpty()) {
-                return null;
-            }
-            return second.submit(
-                    github.carrying(
+                            ids.subList(
+                                    from, Math.min(ids.size(), from + GitHubGraphQl.MAX_CLOSES));
+                    final Set<String> own = new HashSet<>(chunk);
+                    final List<Value> after =
+                            all.stream().filter(value -> own.contains(value.id())).toList();
+                    tasks.add(
                             () -> {
-                                try {
-                                    writeValues(token, list, written);
-                                } catch (final RuntimeException e) {
-                                    failure.set(e);
-                                    throw e;
-                                }
-                            }));
+                                open(token, chunk, written);
+                                writeValues(token, after, written);
+                            });
+                }
+            }
+            together(tasks, written);
         }
 
-        /** Waits for the second thread's call and throws its failure as the save's own. */
-        private static void await(final @Nullable Future<?> pending) {
-            if (pending == null) {
+        /**
+         * Runs the tasks on at most {@link FieldsBoardWriter#MOST_AT_ONCE} threads of the save's
+         * own, each carrying what the save touched and the call's times, and returns once every
+         * thread has ended, whatever became of them: a failure, an error or an interrupt of the
+         * waiting save starts no task not yet begun, and the save waits for the calls in flight,
+         * each bounded by the client's own time limit. The refusal is built once all have ended,
+         * from what was written by then: the first failure is the cause, every later one suppressed
+         * in it.
+         */
+        private void together(final List<Runnable> tasks, final Set<String> written) {
+            if (tasks.isEmpty()) {
                 return;
             }
+            final java.util.Queue<Runnable> queue =
+                    new java.util.concurrent.ConcurrentLinkedQueue<>(tasks);
+            final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+            final Runnable lane =
+                    CallTimes.carrying(
+                            github.carrying(
+                                    () -> {
+                                        for (Runnable task = queue.poll();
+                                                task != null && !halted.get();
+                                                task = queue.poll()) {
+                                            try {
+                                                task.run();
+                                            } catch (final Throwable e) {
+                                                halted.set(true);
+                                                failures.add(e);
+                                            }
+                                        }
+                                    }));
+            final List<Thread> lanes = new ArrayList<>();
+            boolean interrupted = false;
             try {
-                pending.get();
-            } catch (final InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("The save was interrupted", e);
-            } catch (final ExecutionException e) {
-                if (e.getCause() instanceof RuntimeException cause) {
-                    throw cause;
+                for (int at = 0; at < Math.min(MOST_AT_ONCE, tasks.size()); at++) {
+                    lanes.add(Thread.ofVirtual().name("planner-write-" + at).start(lane));
                 }
-                throw new IllegalStateException(e.getCause());
+            } finally {
+                for (final Thread each : lanes) {
+                    while (true) {
+                        try {
+                            each.join();
+                            break;
+                        } catch (final InterruptedException e) {
+                            // The calls in flight end first; no task starts after them.
+                            interrupted = true;
+                            halted.set(true);
+                            lanes.forEach(Thread::interrupt);
+                        }
+                    }
+                }
             }
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+                if (failures.isEmpty()) {
+                    final String own = current.config().own();
+                    failures.add(
+                            new PartFailed(
+                                    done ->
+                                            done.isEmpty()
+                                                    ? new IllegalStateException(
+                                                            "The save was interrupted")
+                                                    : new StoreException.PartlySaved(
+                                                            own,
+                                                            List.copyOf(done),
+                                                            "The save was interrupted after a"
+                                                                    + " part was written")));
+                }
+            }
+            raise(failures, written);
         }
 
-        /** Waits for the second thread's call, whatever became of it. */
-        private static void settle(final @Nullable Future<?> pending) {
-            try {
-                await(pending);
-            } catch (final RuntimeException e) {
-                // The failure of the first call to fail is the one the save reports.
+        /** Throws the first failure's refusal, every later one suppressed in it; none for none. */
+        private void raise(final List<Throwable> failures, final Set<String> written) {
+            if (failures.isEmpty()) {
+                return;
             }
+            final Throwable cause = settled(failures.get(0), written);
+            for (final Throwable later : failures.subList(1, failures.size())) {
+                final Throwable each = settled(later, written);
+                if (each != cause) {
+                    cause.addSuppressed(each);
+                }
+            }
+            if (cause instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException(cause);
         }
 
-        /** Sends field values in mutations of at most {@code MAX_FIELD_WRITES} each. */
+        /** A part's failure, its refusal built from what was written once every part ended. */
+        private static Throwable settled(final Throwable failure, final Set<String> written) {
+            if (failure instanceof PartFailed part) {
+                final Set<String> done;
+                synchronized (written) {
+                    done = new LinkedHashSet<>(written);
+                }
+                return part.refusal().apply(done);
+            }
+            if (failure instanceof GitHubException unhandled) {
+                return new IllegalStateException("A GitHub failure was not judged", unhandled);
+            }
+            return failure;
+        }
+
+        /**
+         * Sends field values in mutations of at most {@code MAX_FIELD_WRITES} each; a value GitHub
+         * refused ends the save, judged once every part has ended.
+         */
         private void writeValues(
                 final String token, final List<Value> all, final Set<String> written) {
             final String projectId = current.config().projectId();
             for (int from = 0; from < all.size(); from += GitHubGraphQl.MAX_FIELD_WRITES) {
+                if (halted.get()) {
+                    return;
+                }
                 final List<Value> chunk =
                         all.subList(
                                 from, Math.min(all.size(), from + GitHubGraphQl.MAX_FIELD_WRITES));
@@ -1950,7 +1980,8 @@ public final class FieldsBoardWriter implements BoardWriter {
                                                     projectId,
                                                     chunk.stream().map(Value::value).toList()));
                 } catch (final RuntimeException e) {
-                    throw failed(e, chunk.get(0).item().repository(), written, token);
+                    final String repository = chunk.get(0).item().repository();
+                    throw new PartFailed(done -> failed(e, repository, done, token));
                 }
                 @Nullable Value refused = null;
                 @Nullable String error = null;
@@ -1965,37 +1996,295 @@ public final class FieldsBoardWriter implements BoardWriter {
                     }
                 }
                 if (refused != null) {
-                    final String reason =
-                            "GitHub refused a field value of "
-                                    + refused.id()
-                                    + (error == null
-                                            ? ""
-                                            : ": " + Scrubbed.text(error, List.of(token)));
-                    if (written.isEmpty()) {
-                        throw new StoreException.NotSavable(refused.id(), reason);
-                    }
-                    throw new StoreException.PartlySaved(
-                            refused.item().repository(), List.copyOf(written), reason);
+                    throw refusedPart("a field value", refused.id(), refused.item(), error, token);
                 }
             }
         }
 
-        /** Writes the planned closes, or the planned reopens, each in its own call. */
-        private void open(final String token, final boolean open, final Set<String> written) {
-            for (final Map.Entry<String, ItemView> entry : items.entrySet()) {
-                final ProjectWrites.Opening opening = openings.get(entry.getKey());
-                if (opening != null && opening.open() == open) {
-                    update(
-                            token,
-                            entry.getKey(),
-                            entry.getValue(),
-                            null,
-                            null,
-                            opening,
-                            null,
-                            written);
+        /**
+         * Closes or reopens a chunk of issues in one request. When GitHub fails on its side or does
+         * not answer, which it may after it applied a part, the issues are read back and only those
+         * not applied are sent again, once; what is still not applied then ends the save as partly
+         * saved, naming the items.
+         */
+        private void open(final String token, final List<String> ids, final Set<String> written) {
+            List<String> send = ids;
+            for (int attempt = 1; ; attempt++) {
+                if (halted.get()) {
+                    return;
+                }
+                final List<String> sent = send;
+                final Batch<String> batch;
+                try {
+                    batch = pace.limited(what("the open state", sent), () -> openings(token, sent));
+                } catch (final GitHubException e) {
+                    if (!passing(e)) {
+                        throw refusedRequest(e, sent, token);
+                    }
+                    if (attempt > 1) {
+                        throw unknown(e, "the open state", sent, token);
+                    }
+                    final List<String> missing = notOpened(token, sent, e, written);
+                    if (missing.isEmpty()) {
+                        return;
+                    }
+                    send = missing;
+                    continue;
+                } catch (final RuntimeException e) {
+                    throw refusedRequest(e, sent, token);
+                }
+                outcomes("the open state", sent, batch, written, token);
+                return;
+            }
+        }
+
+        /** Sends the closes or the reopens of a chunk, which are all one or the other. */
+        private Batch<String> openings(final String token, final List<String> ids) {
+            final List<ItemView> chunk =
+                    ids.stream().map(id -> Objects.requireNonNull(items.get(id))).toList();
+            if (Objects.requireNonNull(openings.get(ids.get(0))).open()) {
+                return github.reopenIssues(token, chunk.stream().map(ItemView::issueId).toList());
+            }
+            return github.closeIssues(
+                    token,
+                    ids.stream()
+                            .map(
+                                    id ->
+                                            new GitHubGraphQl.IssueClose(
+                                                    Objects.requireNonNull(items.get(id)).issueId(),
+                                                    Objects.requireNonNull(openings.get(id))
+                                                                    .notPlanned()
+                                                            ? GitHubGraphQl.StateReason.NOT_PLANNED
+                                                            : GitHubGraphQl.StateReason.COMPLETED))
+                            .toList());
+        }
+
+        /**
+         * Reads back a chunk whose request failed, marks the issues GitHub holds in the open state
+         * sent as written and answers the rest, in their order.
+         */
+        private List<String> notOpened(
+                final String token,
+                final List<String> ids,
+                final GitHubException failure,
+                final Set<String> written) {
+            final GitHubGraphQl.IssueBoard read;
+            try {
+                read =
+                        github.issueBoard(
+                                token,
+                                ids.stream()
+                                        .map(id -> Objects.requireNonNull(items.get(id)).issueId())
+                                        .toList(),
+                                current.config().projectId());
+            } catch (final RuntimeException e) {
+                throw unknown(failure, "the open state", ids, token);
+            }
+            final List<String> missing = new ArrayList<>();
+            for (int at = 0; at < ids.size(); at++) {
+                final String id = ids.get(at);
+                final ProjectWrites.Opening opening = Objects.requireNonNull(openings.get(id));
+                final GitHubGraphQl.@Nullable IssueOnBoard now =
+                        at < read.issues().size() ? read.issues().get(at) : null;
+                final GitHubGraphQl.@Nullable BoardIssue issue = now == null ? null : now.issue();
+                final boolean holds =
+                        issue != null
+                                && "OPEN".equalsIgnoreCase(issue.state()) == opening.open()
+                                && (opening.open()
+                                        || IssueMapping.rejecting(issue.stateReason())
+                                                == opening.notPlanned());
+                if (holds) {
+                    written.add(Objects.requireNonNull(items.get(id)).repository());
+                } else {
+                    missing.add(id);
                 }
             }
+            return missing;
+        }
+
+        /**
+         * Writes a chunk of comments in one request. When GitHub fails on its side or does not
+         * answer, the items' comments are read back and only those not standing by their markers
+         * are sent again, once, so no comment is written twice; what is still not known to stand
+         * then ends the save as partly saved, naming the items.
+         */
+        private void comment(
+                final String token, final List<Note> notes, final Set<String> written) {
+            List<Note> send = notes;
+            for (int attempt = 1; ; attempt++) {
+                if (halted.get()) {
+                    return;
+                }
+                final List<Note> sent = send;
+                final List<String> ids = sent.stream().map(Note::id).toList();
+                final Batch<String> batch;
+                try {
+                    batch =
+                            pace.limited(
+                                    what("the comment", ids),
+                                    () ->
+                                            github.addComments(
+                                                    token,
+                                                    sent.stream()
+                                                            .map(
+                                                                    note ->
+                                                                            new GitHubGraphQl
+                                                                                    .NewComment(
+                                                                                    note.item()
+                                                                                            .issueId(),
+                                                                                    note.body()))
+                                                            .toList()));
+                } catch (final GitHubException e) {
+                    if (!passing(e)) {
+                        throw refusedRequest(e, ids, token);
+                    }
+                    if (attempt > 1) {
+                        throw unknown(e, "the comment", ids, token);
+                    }
+                    final List<Note> missing = notCommented(token, sent, e, written);
+                    if (missing.isEmpty()) {
+                        return;
+                    }
+                    send = missing;
+                    continue;
+                } catch (final RuntimeException e) {
+                    throw refusedRequest(e, ids, token);
+                }
+                outcomes("the comment", ids, batch, written, token);
+                return;
+            }
+        }
+
+        /**
+         * Reads back the comments of a chunk whose request failed, marks the ones that stand as
+         * written and answers the rest, in their order.
+         */
+        private List<Note> notCommented(
+                final String token,
+                final List<Note> notes,
+                final GitHubException failure,
+                final Set<String> written) {
+            final List<String> ids = notes.stream().map(Note::id).toList();
+            final Map<String, List<GitHubGraphQl.IssueComment>> read;
+            try {
+                read =
+                        github.commentsOf(
+                                token, notes.stream().map(note -> note.item().issueId()).toList());
+            } catch (final RuntimeException e) {
+                throw unknown(failure, "the comment", ids, token);
+            }
+            final List<Note> missing = new ArrayList<>();
+            for (final Note note : notes) {
+                final boolean stands =
+                        read.getOrDefault(note.item().issueId(), List.of()).stream()
+                                .map(comment -> Objects.requireNonNullElse(comment.body(), ""))
+                                .anyMatch(note.keeps());
+                if (stands) {
+                    written.add(note.item().repository());
+                } else {
+                    missing.add(note);
+                }
+            }
+            return missing;
+        }
+
+        /**
+         * Marks each part GitHub saved as written; the first it refused ends the save, judged once
+         * every part has ended.
+         */
+        private void outcomes(
+                final String what,
+                final List<String> ids,
+                final Batch<String> batch,
+                final Set<String> written,
+                final String token) {
+            for (int at = 0; at < ids.size(); at++) {
+                final ItemView item = Objects.requireNonNull(items.get(ids.get(at)));
+                final Batch.Outcome<String> outcome =
+                        at < batch.outcomes().size() ? batch.outcomes().get(at) : null;
+                if (outcome != null && outcome.saved()) {
+                    written.add(item.repository());
+                }
+            }
+            for (int at = 0; at < ids.size(); at++) {
+                final Batch.Outcome<String> outcome =
+                        at < batch.outcomes().size() ? batch.outcomes().get(at) : null;
+                if (outcome == null || !outcome.saved()) {
+                    throw refusedPart(
+                            what,
+                            ids.get(at),
+                            Objects.requireNonNull(items.get(ids.get(at))),
+                            outcome == null ? null : outcome.error(),
+                            token);
+                }
+            }
+        }
+
+        /** Whether a request may have been applied in part although it failed. */
+        private static boolean passing(final GitHubException e) {
+            return e.status() == 0 || e.status() >= 500;
+        }
+
+        /** What a request writes, for the log, by the items' Porelo ids. */
+        private static String what(final String kind, final List<String> ids) {
+            return kind + " of " + String.join(", ", ids);
+        }
+
+        /** The refusal of a part GitHub refused within a request it answered. */
+        private PartFailed refusedPart(
+                final String what,
+                final String id,
+                final ItemView item,
+                final @Nullable String error,
+                final String token) {
+            final String reason =
+                    "GitHub refused "
+                            + what
+                            + " of "
+                            + id
+                            + (error == null ? "" : ": " + Scrubbed.text(error, List.of(token)));
+            return new PartFailed(
+                    done ->
+                            done.isEmpty()
+                                    ? new StoreException.NotSavable(id, reason)
+                                    : new StoreException.PartlySaved(
+                                            item.repository(), List.copyOf(done), reason));
+        }
+
+        /** The refusal of a request GitHub refused or that failed before GitHub took it. */
+        private PartFailed refusedRequest(
+                final RuntimeException e, final List<String> ids, final String token) {
+            final String repository = Objects.requireNonNull(items.get(ids.get(0))).repository();
+            return new PartFailed(done -> refusedCall(e, ids.get(0), repository, done, token));
+        }
+
+        /**
+         * The refusal of a request whose parts may stand in part after GitHub failed on its side or
+         * did not answer, naming the items not known to be written.
+         */
+        private PartFailed unknown(
+                final GitHubException e,
+                final String what,
+                final List<String> ids,
+                final String token) {
+            final String repository = Objects.requireNonNull(items.get(ids.get(0))).repository();
+            return new PartFailed(
+                    done ->
+                            new StoreException.PartlySaved(
+                                    repository,
+                                    List.copyOf(done),
+                                    "GitHub failed while it wrote "
+                                            + what
+                                            + " of "
+                                            + String.join(", ", ids)
+                                            + ", so whether they were written is unknown; the"
+                                            + " same move again writes what is missing: "
+                                            + refusals.refusal(repository, e, token).getMessage()));
+        }
+
+        /** The comment to keep on an item, by its Porelo id, and how it is found again. */
+        private Note note(final String id, final String body, final Predicate<String> keeps) {
+            return new Note(id, Objects.requireNonNull(items.get(id)), body, keeps);
         }
 
         /**
@@ -2073,9 +2362,9 @@ public final class FieldsBoardWriter implements BoardWriter {
         }
 
         /**
-         * Writes an issue's title, text, open state or labels, once more after a passing failure;
-         * labels GitHub answered other than every label sent, the person's own included, in any
-         * case and order, are kept as not kept.
+         * Writes an issue's title, text, organization fields or labels, once more after a passing
+         * failure; labels GitHub answered other than every label sent, the person's own included,
+         * in any case and order, are kept as not kept.
          */
         private void update(
                 final String token,
@@ -2083,17 +2372,13 @@ public final class FieldsBoardWriter implements BoardWriter {
                 final ItemView item,
                 final @Nullable String title,
                 final @Nullable String body,
-                final ProjectWrites.@Nullable Opening opening,
                 final @Nullable List<String> labels,
                 final Set<String> written) {
             final List<String> answered;
             try {
                 answered =
                         pace.again(
-                                (opening == null ? "the text of " : "the open state of ")
-                                        + item.repository()
-                                        + "#"
-                                        + item.number(),
+                                "the text of " + item.repository() + "#" + item.number(),
                                 () -> {
                                     return github.updateIssue(
                                             token,
@@ -2102,8 +2387,8 @@ public final class FieldsBoardWriter implements BoardWriter {
                                             item.number(),
                                             title,
                                             body,
-                                            opening,
-                                            opening == null ? issueFields.get(id) : null,
+                                            null,
+                                            issueFields.get(id),
                                             labels);
                                 });
             } catch (final RuntimeException e) {
@@ -2329,19 +2614,55 @@ public final class FieldsBoardWriter implements BoardWriter {
 
         /** Whether the comment keeping each reason stands on its item already, by the item's id. */
         Map<String, Boolean> reasonsStanding(final String token) {
+            final Set<String> found = standing(token, closings, ClosingComment::keeps);
             final Map<String, Boolean> standing = new LinkedHashMap<>();
-            closings.forEach((id, reason) -> standing.put(id, closingWritten(token, id, reason)));
+            closings.keySet().forEach(id -> standing.put(id, found.contains(id)));
             return standing;
         }
 
-        /** Whether the comment keeping a reason stands on its item already, found by its marker. */
-        private boolean closingWritten(
-                final String token, final String id, final Writes.Reason reason) {
-            return holds(
-                    token,
-                    id,
-                    body -> ClosingComment.keeps(body, reason),
-                    "whether its reason stands");
+        /**
+         * The items on which a comment keeping their reason stands already, found by its marker in
+         * reads of {@code MAX_COMMENT_READS} items' comments each.
+         */
+        private Set<String> standing(
+                final String token,
+                final Map<String, Writes.Reason> reasons,
+                final BiPredicate<String, Writes.Reason> keeps) {
+            final List<String> ids = new ArrayList<>(reasons.keySet());
+            final Set<String> found = new HashSet<>();
+            for (int from = 0; from < ids.size(); from += GitHubGraphQl.MAX_COMMENT_READS) {
+                final List<ItemView> chunk =
+                        ids
+                                .subList(
+                                        from,
+                                        Math.min(
+                                                ids.size(), from + GitHubGraphQl.MAX_COMMENT_READS))
+                                .stream()
+                                .map(id -> Objects.requireNonNull(items.get(id)))
+                                .toList();
+                final Map<String, List<GitHubGraphQl.IssueComment>> read;
+                try {
+                    read = github.commentsOf(token, chunk.stream().map(ItemView::issueId).toList());
+                } catch (final RuntimeException e) {
+                    throw refusals.refusal(chunk.get(0).repository(), e, token);
+                }
+                for (int at = 0; at < chunk.size(); at++) {
+                    final String id = ids.get(from + at);
+                    final Writes.Reason reason = Objects.requireNonNull(reasons.get(id));
+                    final boolean stands =
+                            read.getOrDefault(chunk.get(at).issueId(), List.of()).stream()
+                                    .anyMatch(
+                                            comment ->
+                                                    keeps.test(
+                                                            Objects.requireNonNullElse(
+                                                                    comment.body(), ""),
+                                                            reason));
+                    if (stands) {
+                        found.add(id);
+                    }
+                }
+            }
+            return found;
         }
 
         /** The stage's comment as it stands on its issue already, found by its key, or null. */
@@ -2447,6 +2768,39 @@ public final class FieldsBoardWriter implements BoardWriter {
      * @param value the value
      */
     private record Value(String id, ItemView item, GitHubGraphQl.FieldValue value) {}
+
+    /**
+     * A comment to keep on an item.
+     *
+     * @param id the item's Porelo id
+     * @param item the item
+     * @param body the comment's text
+     * @param keeps whether a comment's text is this one, by its marker
+     */
+    private record Note(String id, ItemView item, String body, Predicate<String> keeps) {}
+
+    /**
+     * A part of a save that failed on one of the save's threads; its refusal is built once every
+     * part has ended, from what was written by then, so whether the save is partly saved never
+     * depends on which part ended first.
+     */
+    private static final class PartFailed extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        /** Builds the refusal from the repositories written. */
+        private final transient Function<Set<String>, RuntimeException> refusal;
+
+        PartFailed(final Function<Set<String>, RuntimeException> refusal) {
+            super(null, null, false, false);
+            this.refusal = refusal;
+        }
+
+        /** Answers how the refusal is built. */
+        Function<Set<String>, RuntimeException> refusal() {
+            return refusal;
+        }
+    }
 
     /**
      * A link of one issue to another to change.

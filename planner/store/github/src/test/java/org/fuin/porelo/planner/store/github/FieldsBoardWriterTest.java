@@ -343,17 +343,77 @@ class FieldsBoardWriterTest {
 
         private Runnable beforeIssueRead = () -> {};
 
-        private final Map<String, IssueOnBoard> held = new LinkedHashMap<>();
-        private final Deque<Function<List<FieldValue>, Batch<String>>> batches = new ArrayDeque<>();
+        private final Map<String, IssueOnBoard> held =
+                java.util.Collections.synchronizedMap(new LinkedHashMap<>());
+        private final Deque<Function<List<FieldValue>, Batch<String>>> batches =
+                new java.util.concurrent.ConcurrentLinkedDeque<>();
         private final List<List<FieldValue>> mutations =
                 java.util.Collections.synchronizedList(new ArrayList<>());
         private final List<String> updates =
                 java.util.Collections.synchronizedList(new ArrayList<>());
         private final Map<Integer, String> bodies = new LinkedHashMap<>();
-        private final List<String> comments = new ArrayList<>();
+        private final List<String> comments =
+                java.util.Collections.synchronizedList(new ArrayList<>());
 
         /** The comments written, by the issue's number, which a later read of them finds. */
-        private final Map<Integer, List<String>> commented = new LinkedHashMap<>();
+        private final Map<Integer, List<String>> commented =
+                java.util.Collections.synchronizedMap(new LinkedHashMap<>());
+
+        /** The issues of each request that closes, by node id; one per issue for a REST close. */
+        private final List<List<String>> closeRequests =
+                java.util.Collections.synchronizedList(new ArrayList<>());
+
+        /** The issues of each request that writes comments, by node id or number. */
+        private final List<List<String>> commentRequests =
+                java.util.Collections.synchronizedList(new ArrayList<>());
+
+        /** The threads each write to GitHub was made on. */
+        private final Set<Thread> writers = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+        /** The mutations GitHub works on right now, and the most at once so far. */
+        private final AtomicInteger inFlight = new AtomicInteger();
+
+        private final AtomicInteger mostInFlight = new AtomicInteger();
+
+        /** How long GitHub works on each close, reopen or comment of a request. */
+        private Duration partDelay = Duration.ZERO;
+
+        /** Whether a close or reopen shows in a later read by id, as GitHub's does. */
+        private boolean closesShown;
+
+        /**
+         * For each next request of closes in turn, the part it fails at on GitHub's side, the parts
+         * before it applied; the requests after them do not fail.
+         */
+        private final Deque<Integer> closeFailsAt =
+                new java.util.concurrent.ConcurrentLinkedDeque<>();
+
+        /** The same for the requests of comments. */
+        private final Deque<Integer> commentFailsAt =
+                new java.util.concurrent.ConcurrentLinkedDeque<>();
+
+        /** How long the held close waits on once the field values arrived. */
+        private Duration heldCloseLingers = Duration.ZERO;
+
+        /** Counted down when a close fails by {@code updateFailure}. */
+        private final CountDownLatch closeFailed = new CountDownLatch(1);
+
+        /** Whether a field-value mutation waits for a close to fail, and then lingers. */
+        private boolean valuesAwaitAFailedClose;
+
+        /** Counted down when a request of closes reaches GitHub. */
+        private final CountDownLatch closeStarted = new CountDownLatch(1);
+
+        /** Whether a field-value mutation waits until a request of closes reached GitHub. */
+        private boolean valuesAwaitAClose;
+
+        /** How many field-value mutations are saved before every later one fails; -1 for all. */
+        private int valuesSavedBeforeFailing = -1;
+
+        private final AtomicInteger valuesAnswered = new AtomicInteger();
+
+        /** Whether the writer's time stands still while it waits, so each wait is its turn's. */
+        private boolean clockStands;
 
         /** The comment written that fails, counted from 1, and how many were tried; 0 for none. */
         private int failingComment;
@@ -392,7 +452,8 @@ class FieldsBoardWriterTest {
         private final Deque<RuntimeException> addFailures = new ArrayDeque<>();
 
         /** The field values GitHub took, by item id and field id. */
-        private final Map<String, Map<String, FieldValue>> values = new LinkedHashMap<>();
+        private final Map<String, Map<String, FieldValue>> values =
+                java.util.Collections.synchronizedMap(new LinkedHashMap<>());
 
         /**
          * The pages of comments before the one that holds {@code standing}, each with one comment
@@ -480,10 +541,18 @@ class FieldsBoardWriterTest {
                     writes,
                     origin -> TOKEN,
                     new ForgeAccessRefusals(URI.create("https://github.com")),
-                    () -> now,
+                    () -> {
+                        synchronized (this) {
+                            return now;
+                        }
+                    },
                     wait -> {
-                        waits.add(wait);
-                        now = now.plus(wait);
+                        synchronized (this) {
+                            waits.add(wait);
+                            if (!clockStands) {
+                                now = now.plus(wait);
+                            }
+                        }
                     },
                     limits);
         }
@@ -523,18 +592,34 @@ class FieldsBoardWriterTest {
             if (values.size() > GitHubGraphQl.MAX_FIELD_WRITES) {
                 throw new IllegalArgumentException("more field values than one mutation holds");
             }
-            calls.add("setFieldValues");
+            return mutation("setFieldValues", () -> setValues(values));
+        }
+
+        private Batch<String> setValues(final List<FieldValue> values) {
             values.forEach(value -> events.add("status " + value.itemId()));
+            if (valuesAwaitAClose) {
+                await(closeStarted);
+            }
             valuesSent.countDown();
+            if (valuesAwaitAFailedClose) {
+                await(closeFailed);
+                linger(Duration.ofMillis(200));
+            }
             mutations.add(List.copyOf(values));
+            if (valuesSavedBeforeFailing >= 0
+                    && valuesAnswered.getAndIncrement() >= valuesSavedBeforeFailing) {
+                throw GitHubExceptions.refused(502, "bad gateway " + TOKEN);
+            }
             final Function<List<FieldValue>, Batch<String>> answer = batches.poll();
             final Batch<String> batch = answer != null ? answer.apply(values) : saved(values);
-            for (int at = 0; at < values.size() && at < batch.outcomes().size(); at++) {
-                if (batch.outcomes().get(at).saved()) {
-                    final FieldValue value = values.get(at);
-                    this.values
-                            .computeIfAbsent(value.itemId(), id -> new LinkedHashMap<>())
-                            .put(value.fieldId(), value);
+            synchronized (this.values) {
+                for (int at = 0; at < values.size() && at < batch.outcomes().size(); at++) {
+                    if (batch.outcomes().get(at).saved()) {
+                        final FieldValue value = values.get(at);
+                        this.values
+                                .computeIfAbsent(value.itemId(), id -> new LinkedHashMap<>())
+                                .put(value.fieldId(), value);
+                    }
                 }
             }
             return batch;
@@ -715,27 +800,257 @@ class FieldsBoardWriterTest {
             }
             calls.add("updateIssue");
             if (opening != null && !opening.open()) {
+                closeRequests.add(List.of("I_PL" + number));
                 events.add("close PVTI_PL" + number);
-                if (number == heldClose) {
-                    try {
-                        closeReleasedByValues = valuesSent.await(5, TimeUnit.SECONDS);
-                    } catch (final InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                }
+                holdClose(number);
+            } else if (opening != null) {
+                events.add("reopen PVTI_PL" + number);
             }
-            final RuntimeException failure = updateFailure;
-            if (failure != null) {
-                if (failsOnce) {
-                    updateFailure = null;
-                }
-                throw failure;
+            failUpdate();
+            if (opening != null) {
+                linger(partDelay);
             }
             updates.add(repository + "#" + number + " " + opening);
             if (body != null) {
                 bodies.put(number, body);
             }
             return List.of();
+        }
+
+        /** Holds the close of {@code heldClose} until field values arrived. */
+        private void holdClose(final int number) {
+            if (number == heldClose) {
+                try {
+                    closeReleasedByValues = valuesSent.await(5, TimeUnit.SECONDS);
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                linger(heldCloseLingers);
+            }
+        }
+
+        /** Throws the failure set for an update or a close, once when it passes. */
+        private void failUpdate() {
+            final RuntimeException failure = updateFailure;
+            if (failure != null) {
+                if (failsOnce) {
+                    updateFailure = null;
+                }
+                closeFailed.countDown();
+                throw failure;
+            }
+        }
+
+        /** Counts a mutation in flight on the calling thread and notes it as a forge call. */
+        private <T> T mutation(final String name, final java.util.function.Supplier<T> body) {
+            calls.add(name);
+            writers.add(Thread.currentThread());
+            org.fuin.porelo.planner.store.CallTimes.forge("GitHubGraphQl." + name, 200, 1_000_000L);
+            mostInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+            try {
+                return body.get();
+            } finally {
+                inFlight.decrementAndGet();
+            }
+        }
+
+        private static void linger(final Duration wait) {
+            if (wait.isZero()) {
+                return;
+            }
+            try {
+                Thread.sleep(wait);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        private static void await(final CountDownLatch latch) {
+            try {
+                assertThat(latch.await(5, TimeUnit.SECONDS)).as("the latch counted down").isTrue();
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        /** The issue GitHub holds by node id, which a test's fake must hold. */
+        private IssueOnBoard heldIssue(final String issueId) {
+            final IssueOnBoard on = held.get(issueId);
+            if (on == null) {
+                throw new AssertionError("GitHub holds no issue " + issueId);
+            }
+            return on;
+        }
+
+        private static String repositoryOf(final IssueOnBoard on) {
+            final String name = on.issue().repository();
+            return name.substring(name.indexOf('/') + 1);
+        }
+
+        /** The issue as GitHub shows it after a close or a reopen. */
+        private static IssueOnBoard opened(
+                final IssueOnBoard on, final boolean open, final @Nullable String reason) {
+            final BoardIssue was = on.issue();
+            return new IssueOnBoard(
+                    new BoardIssue(
+                            was.id(),
+                            was.databaseId(),
+                            was.number(),
+                            was.title(),
+                            was.body(),
+                            open ? "OPEN" : "CLOSED",
+                            reason,
+                            was.updatedAt(),
+                            was.repository(),
+                            was.labels(),
+                            was.parentId(),
+                            was.subIssues(),
+                            was.blockedBy(),
+                            was.labelsPage(),
+                            was.issueType(),
+                            was.closedAt(),
+                            was.fieldOptions(),
+                            was.labelCount()),
+                    on.itemId(),
+                    on.values(),
+                    on.valuesPage(),
+                    on.valueCount());
+        }
+
+        @Override
+        public Batch<String> closeIssues(
+                final String token, final List<GitHubGraphQl.IssueClose> closes) {
+            if (closes.size() > GitHubGraphQl.MAX_CLOSES) {
+                throw new IllegalArgumentException("more closes than one request holds");
+            }
+            assertThat(token).as("the close sent with the person's token").isEqualTo(expectedToken);
+            return mutation(
+                    "closeIssues",
+                    () -> {
+                        closeStarted.countDown();
+                        closeRequests.add(
+                                closes.stream().map(GitHubGraphQl.IssueClose::issueId).toList());
+                        final List<Batch.Outcome<String>> outcomes = new ArrayList<>();
+                        final Integer failsAt = closeFailsAt.poll();
+                        for (int at = 0; at < closes.size(); at++) {
+                            final GitHubGraphQl.IssueClose close = closes.get(at);
+                            final IssueOnBoard on = heldIssue(close.issueId());
+                            final int number = on.issue().number();
+                            events.add("close PVTI_PL" + number);
+                            holdClose(number);
+                            if (at == 0) {
+                                failUpdate();
+                            }
+                            if (failsAt != null && at == failsAt) {
+                                throw GitHubExceptions.refused(502, "bad gateway");
+                            }
+                            linger(partDelay);
+                            final boolean notPlanned =
+                                    close.reason() == GitHubGraphQl.StateReason.NOT_PLANNED;
+                            updates.add(
+                                    repositoryOf(on)
+                                            + "#"
+                                            + number
+                                            + " "
+                                            + new Opening(false, notPlanned));
+                            if (closesShown) {
+                                held.put(close.issueId(), opened(on, false, close.reason().name()));
+                            }
+                            outcomes.add(Batch.Outcome.of(close.issueId()));
+                        }
+                        return new Batch<>(outcomes, null, GitHubExceptions.WITHOUT_A_WORD);
+                    });
+        }
+
+        @Override
+        public Batch<String> reopenIssues(final String token, final List<String> issueIds) {
+            if (issueIds.size() > GitHubGraphQl.MAX_CLOSES) {
+                throw new IllegalArgumentException("more reopens than one request holds");
+            }
+            return mutation(
+                    "reopenIssues",
+                    () -> {
+                        failUpdate();
+                        final List<Batch.Outcome<String>> outcomes = new ArrayList<>();
+                        for (final String issueId : issueIds) {
+                            final IssueOnBoard on = heldIssue(issueId);
+                            final int number = on.issue().number();
+                            events.add("reopen PVTI_PL" + number);
+                            linger(partDelay);
+                            updates.add(
+                                    repositoryOf(on)
+                                            + "#"
+                                            + number
+                                            + " "
+                                            + new Opening(true, false));
+                            if (closesShown) {
+                                held.put(issueId, opened(on, true, null));
+                            }
+                            outcomes.add(Batch.Outcome.of(issueId));
+                        }
+                        return new Batch<>(outcomes, null, GitHubExceptions.WITHOUT_A_WORD);
+                    });
+        }
+
+        @Override
+        public Batch<String> addComments(
+                final String token, final List<GitHubGraphQl.NewComment> sent) {
+            if (sent.size() > GitHubGraphQl.MAX_COMMENTS) {
+                throw new IllegalArgumentException("more comments than one request holds");
+            }
+            assertThat(token).as("the comment written with the person's token").isEqualTo(TOKEN);
+            return mutation(
+                    "addComments",
+                    () -> {
+                        commentRequests.add(
+                                sent.stream().map(GitHubGraphQl.NewComment::subjectId).toList());
+                        final List<Batch.Outcome<String>> outcomes = new ArrayList<>();
+                        final Integer failsAt = commentFailsAt.poll();
+                        for (int at = 0; at < sent.size(); at++) {
+                            final GitHubGraphQl.NewComment comment = sent.get(at);
+                            final int number = heldIssue(comment.subjectId()).issue().number();
+                            if (failsAt != null && at == failsAt) {
+                                throw GitHubExceptions.refused(502, "bad gateway");
+                            }
+                            if (++commentsTried == failingComment) {
+                                outcomes.add(Batch.Outcome.refused("refused"));
+                                continue;
+                            }
+                            linger(partDelay);
+                            comments.add(comment.body());
+                            commented
+                                    .computeIfAbsent(number, key -> new ArrayList<>())
+                                    .add(comment.body());
+                            outcomes.add(Batch.Outcome.of("IC_" + number));
+                        }
+                        return new Batch<>(outcomes, null, GitHubExceptions.WITHOUT_A_WORD);
+                    });
+        }
+
+        @Override
+        public Map<String, List<GitHubGraphQl.IssueComment>> commentsOf(
+                final String token, final List<String> issueIds) {
+            if (issueIds.size() > GitHubGraphQl.MAX_COMMENT_READS) {
+                throw new IllegalArgumentException("more issues than one read holds");
+            }
+            calls.add("commentsOf");
+            final Map<String, List<GitHubGraphQl.IssueComment>> found = new LinkedHashMap<>();
+            for (final String issueId : issueIds) {
+                final IssueOnBoard on = held.get(issueId);
+                if (on == null) {
+                    continue;
+                }
+                final List<String> bodies = new ArrayList<>(standing);
+                bodies.addAll(commented.getOrDefault(on.issue().number(), List.of()));
+                final List<GitHubGraphQl.IssueComment> each = new ArrayList<>();
+                for (final String body : bodies) {
+                    each.add(
+                            new GitHubGraphQl.IssueComment(
+                                    "IC_" + each.size(), body, Instant.EPOCH, "a-person"));
+                }
+                found.put(issueId, each);
+            }
+            return found;
         }
 
         private final List<List<String>> sentLabels = new ArrayList<>();
@@ -806,6 +1121,8 @@ class FieldsBoardWriterTest {
                 final int number,
                 final String body) {
             calls.add("createIssueComment");
+            commentRequests.add(List.of("#" + number));
+            linger(partDelay);
             assertThat(token).as("the comment written with the person's token").isEqualTo(TOKEN);
             if (++commentsTried == failingComment) {
                 throw GitHubExceptions.refused(502, "bad gateway");
@@ -1203,30 +1520,16 @@ class FieldsBoardWriterTest {
         // makes it again over what was written, or as saved, hiding what is missing.
         final List<ItemView> items = new ArrayList<>();
         final Map<String, String> moves = new LinkedHashMap<>();
-        for (int n = 1; n <= GitHubGraphQl.MAX_BATCH + 1; n++) {
+        for (int n = 1; n <= 5 * GitHubGraphQl.MAX_FIELD_WRITES + 1; n++) {
             items.add(item("PL" + n, "example-project", n, true, "", state("Idea")));
             moves.put("PL" + n, "Backlog");
         }
         final ItemView lib = item("LB1", "example-lib", 900, true, "", state("Idea"));
         items.add(lib);
         moves.put("LB1", "Backlog");
-        final GitHub github =
-                new GitHub()
-                        .holding(items.toArray(ItemView[]::new))
-                        .answering(FieldsBoardWriterTest::saved)
-                        // Asked again after GitHub's failure, which holds every time.
-                        .answering(
-                                values -> {
-                                    throw GitHubExceptions.refused(502, "bad gateway " + TOKEN);
-                                })
-                        .answering(
-                                values -> {
-                                    throw GitHubExceptions.refused(502, "bad gateway " + TOKEN);
-                                })
-                        .answering(
-                                values -> {
-                                    throw GitHubExceptions.refused(502, "bad gateway " + TOKEN);
-                                });
+        final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
+        // The first mutation is saved; every later one fails, asked again too.
+        github.valuesSavedBeforeFailing = 1;
 
         assertThatThrownBy(
                         () ->
@@ -1309,7 +1612,7 @@ class FieldsBoardWriterTest {
 
         assertThat(github.updates)
                 .as("the open states written")
-                .containsExactly(
+                .containsExactlyInAnyOrder(
                         "example-project#1 Opening[open=false, notPlanned=true]",
                         "example-project#2 Opening[open=true, notPlanned=false]");
     }
@@ -1333,25 +1636,24 @@ class FieldsBoardWriterTest {
                         new Writes(ordered("PL1", "Rejected", "PL2", "Backlog"), Map.of()));
 
         assertThat(github.mutations)
-                .as("both Status values written")
-                .containsExactly(
-                        List.of(
-                                FieldValue.option("PVTI_PL1", "F_Status", "O_Rejected"),
-                                FieldValue.option("PVTI_PL2", "F_Status", "O_Backlog")));
+                .as("both Status values written, each after its own close or reopen")
+                .containsExactlyInAnyOrder(
+                        List.of(FieldValue.option("PVTI_PL1", "F_Status", "O_Rejected")),
+                        List.of(FieldValue.option("PVTI_PL2", "F_Status", "O_Backlog")));
         assertThat(github.updates)
                 .as("the close, as not planned, and the reopen")
-                .containsExactly(
+                .containsExactlyInAnyOrder(
                         "example-project#1 Opening[open=false, notPlanned=true]",
                         "example-project#2 Opening[open=true, notPlanned=false]");
-        assertThat(
-                        github.calls.stream()
-                                .filter(
-                                        call ->
-                                                call.equals("updateIssue")
-                                                        || call.equals("setFieldValues"))
-                                .toList())
-                .as("the close and the reopen before the field values")
-                .containsExactly("updateIssue", "updateIssue", "setFieldValues");
+        final List<String> events = List.copyOf(github.events);
+        assertThat(events.indexOf("close PVTI_PL1"))
+                .as("the close before its Status")
+                .isNotNegative()
+                .isLessThan(events.indexOf("status PVTI_PL1"));
+        assertThat(events.indexOf("reopen PVTI_PL2"))
+                .as("the reopen before its Status")
+                .isNotNegative()
+                .isLessThan(events.indexOf("status PVTI_PL2"));
     }
 
     @Test
@@ -1398,7 +1700,14 @@ class FieldsBoardWriterTest {
                     item("PL" + (at + 1), "example-project", at + 1, true, "", state("Backlog"));
             moves.put("PL" + (at + 1), "Rejected");
         }
-        final GitHub github = new GitHub().holding(moved);
+        // An item moved between open states, whose value goes first, beside the first closes.
+        final ItemView value = item("LB9", "example-lib", 26, true, "", state("Idea"));
+        final ItemView[] all = java.util.Arrays.copyOf(moved, moved.length + 1);
+        all[moved.length] = value;
+        moves.put("LB9", "Backlog");
+        final GitHub github = new GitHub().holding(all);
+        github.partDelay = Duration.ofMillis(50);
+        github.valuesAwaitAClose = true;
         github.answering(
                 values ->
                         new Batch<>(
@@ -1411,11 +1720,355 @@ class FieldsBoardWriterTest {
         assertThatThrownBy(
                         () ->
                                 github.writer()
-                                        .save(snapshot(moved), SHOWN, new Writes(moves, Map.of())))
+                                        .save(snapshot(all), SHOWN, new Writes(moves, Map.of())))
                 .isInstanceOf(StoreException.PartlySaved.class);
-        assertThat(github.updates.size())
-                .as("no chunk of closes starts after the refusal")
-                .isBetween(10, 20);
+        assertThat(github.closeRequests)
+                .as("no chunk of closes starts after the refusal: only those beside the values")
+                .hasSizeBetween(1, 2);
+        assertThat(github.mutations).as("no Status sent after the refusal").hasSize(1);
+    }
+
+    /** Items in Backlog, PL1 to PL{@code count} in example-project, each moved into Rejected. */
+    private static ItemView[] backlog(final int count) {
+        final ItemView[] moved = new ItemView[count];
+        for (int at = 0; at < moved.length; at++) {
+            moved[at] =
+                    item("PL" + (at + 1), "example-project", at + 1, true, "", state("Backlog"));
+        }
+        return moved;
+    }
+
+    private static Map<String, String> into(final String state, final ItemView... items) {
+        final Map<String, String> moves = new LinkedHashMap<>();
+        for (final ItemView item : items) {
+            moves.put(idOf(item), state);
+        }
+        return moves;
+    }
+
+    private static Map<String, Writes.Reason> rejected(final ItemView... items) {
+        final Map<String, Writes.Reason> reasons = new LinkedHashMap<>();
+        for (final ItemView item : items) {
+            reasons.put(idOf(item), new Writes.Reason("Rejected", "Not wanted."));
+        }
+        return reasons;
+    }
+
+    @Test
+    void twentyFiveRejectionsWithAReasonCloseAndCommentInFiveRequestsEachThreeAtATime() {
+        // Harm: a batch of closes with their reasons written one call per issue, past the time an
+        // agent's call waits; or more requests at once than GitHub takes side by side.
+        final ItemView[] moved = backlog(25);
+        final GitHub github = new GitHub().holding(moved);
+        github.partDelay = Duration.ofMillis(10);
+
+        github.writer()
+                .save(
+                        snapshot(moved),
+                        SHOWN,
+                        closing(into("Rejected", moved), rejected(moved), Map.of()));
+
+        assertThat(github.closeRequests).as("the requests that close").hasSizeLessThanOrEqualTo(5);
+        assertThat(github.commentRequests)
+                .as("the requests that write comments")
+                .hasSizeLessThanOrEqualTo(5);
+        assertThat(github.mostInFlight.get()).as("the most mutations at once").isBetween(1, 3);
+        assertThat(github.updates).as("every issue closed once").hasSize(25);
+        for (int number = 1; number <= 25; number++) {
+            assertThat(github.commented.get(number))
+                    .as("the reason of #%d, written once", number)
+                    .hasSize(1);
+        }
+    }
+
+    @Test
+    void aChunkThatFailsAfterTwoOfItsPartsSendsOnlyTheOtherThreeAgainAndNoCommentTwice() {
+        // Harm: a request GitHub ended with a 502 after applying a part of it sent again whole,
+        // which writes each reason it applied a second time; or the parts it did not apply lost.
+        final ItemView[] moved = backlog(5);
+        final GitHub github = new GitHub().holding(moved);
+        github.closesShown = true;
+        github.closeFailsAt.add(2);
+        github.commentFailsAt.add(2);
+
+        github.writer()
+                .save(
+                        snapshot(moved),
+                        SHOWN,
+                        closing(into("Rejected", moved), rejected(moved), Map.of()));
+
+        assertThat(github.closeRequests)
+                .as("the closes, then only the three not applied")
+                .containsExactly(
+                        List.of("I_PL1", "I_PL2", "I_PL3", "I_PL4", "I_PL5"),
+                        List.of("I_PL3", "I_PL4", "I_PL5"));
+        assertThat(github.commentRequests)
+                .as("the comments, then only the three not written")
+                .containsExactly(
+                        List.of("I_PL1", "I_PL2", "I_PL3", "I_PL4", "I_PL5"),
+                        List.of("I_PL3", "I_PL4", "I_PL5"));
+        assertThat(github.updates).as("every issue closed once").hasSize(5);
+        for (int number = 1; number <= 5; number++) {
+            assertThat(github.commented.get(number))
+                    .as("the reason of #%d, written once", number)
+                    .hasSize(1);
+        }
+    }
+
+    @Test
+    void aChunkStillNotAppliedAfterItsOneSecondTryIsPartlySavedNamingWhatIsMissing() {
+        // Harm: a chunk failing twice sent a third time, or answered as saved or as nothing
+        // written while some of its closes stand.
+        final ItemView[] moved = backlog(5);
+        final GitHub github = new GitHub().holding(moved);
+        github.closesShown = true;
+        github.closeFailsAt.add(2);
+        github.closeFailsAt.add(0);
+
+        assertThatThrownBy(
+                        () ->
+                                github.writer()
+                                        .save(
+                                                snapshot(moved),
+                                                SHOWN,
+                                                new Writes(into("Rejected", moved), Map.of())))
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        partly -> {
+                            assertThat(partly.pushed()).contains("example-project");
+                            assertThat(partly.getMessage()).contains("PL3", "PL4", "PL5");
+                        });
+        assertThat(github.closeRequests).as("sent twice, never a third time").hasSize(2);
+    }
+
+    @Test
+    void onlyTheFirstValuesRefusedWhileTheFirstCloseIsHeldAndThenCompletesArePartlySaved() {
+        // Harm: a save answered as nothing written while a close it made stands, because the
+        // refusal was judged before the close in flight ended.
+        final ItemView value = item("PL1", "example-lib", 1, true, "", state("Idea"));
+        final ItemView close = item("PL2", "example-project", 2, true, "", state("Backlog"));
+        final GitHub github = new GitHub().holding(value, close);
+        github.heldClose = 2;
+        github.heldCloseLingers = Duration.ofMillis(200);
+        github.valuesAwaitAClose = true;
+        github.answering(
+                values ->
+                        new Batch<>(
+                                values.stream()
+                                        .map(v -> Batch.Outcome.<String>refused("no"))
+                                        .toList(),
+                                null,
+                                GitHubExceptions.WITHOUT_A_WORD));
+
+        assertThatThrownBy(
+                        () ->
+                                github.writer()
+                                        .save(
+                                                snapshot(value, close),
+                                                SHOWN,
+                                                new Writes(
+                                                        ordered(
+                                                                "PL1",
+                                                                "Backlog",
+                                                                "PL2",
+                                                                "Rejected"),
+                                                        Map.of())))
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        partly ->
+                                assertThat(partly.pushed())
+                                        .as("the close that stands")
+                                        .containsExactly("example-project"));
+        assertThat(github.closeReleasedByValues).as("the close held until values came").isTrue();
+    }
+
+    @Test
+    void aCloseFailingWhileValuesAreInFlightIsRefusedAfterThemNamingWhatTheyWrote() {
+        // Harm: a refusal answering nothing written while values sent beside the close stand.
+        final ItemView value = item("PL1", "example-lib", 1, true, "", state("Idea"));
+        final ItemView close = item("PL2", "example-project", 2, true, "", state("Backlog"));
+        final GitHub github = new GitHub().holding(value, close);
+        github.heldClose = 2;
+        github.valuesAwaitAFailedClose = true;
+        github.updateFailure = GitHubExceptions.refused(422, "Validation Failed");
+
+        assertThatThrownBy(
+                        () ->
+                                github.writer()
+                                        .save(
+                                                snapshot(value, close),
+                                                SHOWN,
+                                                new Writes(
+                                                        ordered(
+                                                                "PL1",
+                                                                "Backlog",
+                                                                "PL2",
+                                                                "Rejected"),
+                                                        Map.of())))
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        partly ->
+                                assertThat(partly.pushed())
+                                        .as("the values that stand")
+                                        .containsExactly("example-lib"));
+        assertThat(github.mutations).as("the values written").hasSize(1);
+    }
+
+    @Test
+    void twoPartsFailingEndTheSaveWithTheFirstAsItsCauseAndTheOtherSuppressed() {
+        // Harm: a refusal that names one failure or another as threads happen to end, so the
+        // same failure reads differently each time.
+        final ItemView value = item("PL1", "example-lib", 1, true, "", state("Idea"));
+        final ItemView close = item("PL2", "example-project", 2, true, "", state("Backlog"));
+        final GitHub github = new GitHub().holding(value, close);
+        github.heldClose = 2;
+        github.valuesAwaitAFailedClose = true;
+        github.updateFailure = GitHubExceptions.refused(422, "Validation Failed");
+        github.answering(
+                values ->
+                        new Batch<>(
+                                values.stream()
+                                        .map(v -> Batch.Outcome.<String>refused("no"))
+                                        .toList(),
+                                null,
+                                GitHubExceptions.WITHOUT_A_WORD));
+
+        final Throwable thrown =
+                org.assertj.core.api.Assertions.catchThrowable(
+                        () ->
+                                github.writer()
+                                        .save(
+                                                snapshot(value, close),
+                                                SHOWN,
+                                                new Writes(
+                                                        ordered(
+                                                                "PL1",
+                                                                "Backlog",
+                                                                "PL2",
+                                                                "Rejected"),
+                                                        Map.of())));
+
+        assertThat(thrown)
+                .as("the close's refusal, which came first")
+                .isInstanceOf(StoreException.NotSavable.class)
+                .hasMessageContaining("status 422");
+        assertThat(thrown.getSuppressed())
+                .as("the values' refusal, which came after it")
+                .singleElement()
+                .asString()
+                .contains("GitHub refused a field value of PL1");
+    }
+
+    @Test
+    void theWritesMadeOnTheWritersOwnThreadsCountInTheSavesTouchedIdsAndCallTimes() {
+        // Harm: the store reading again without the items another thread wrote, or the call's
+        // timing line leaving out the GitHub calls of the writer's other threads.
+        final ItemView value = item("PL1", "example-lib", 1, true, "", state("Idea"));
+        final GitHub github = new GitHub().holding(value);
+        final Touched touched = new Touched();
+        final Touched.Ids ids;
+        final @Nullable String line;
+        try (Touched.Scope scope = touched.open()) {
+            final org.fuin.porelo.planner.store.CallTimes times =
+                    Objects.requireNonNull(org.fuin.porelo.planner.store.CallTimes.open("moves"));
+            github.writer(touched.recording(github))
+                    .save(snapshot(value), SHOWN, new Writes(ordered("PL1", "Backlog"), Map.of()));
+            ids = touched.ids();
+            line = times.end();
+        }
+
+        assertThat(github.writers).as("written beside the save's own thread").isNotEmpty();
+        assertThat(ids.items()).as("the item written").contains("PVTI_PL1");
+        assertThat(line).as("the call's timing line").contains("GitHubGraphQl.setFieldValues");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void noThreadOfTheWriterOutlivesTheSave(final boolean fails) {
+        // Harm: a writer thread still sending to GitHub after the save answered, so what the
+        // caller reads next can change under it.
+        final ItemView[] moved = backlog(12);
+        final GitHub github = new GitHub().holding(moved);
+        github.partDelay = Duration.ofMillis(5);
+        if (fails) {
+            github.answering(
+                    values ->
+                            new Batch<>(
+                                    values.stream()
+                                            .map(v -> Batch.Outcome.<String>refused("no"))
+                                            .toList(),
+                                    null,
+                                    GitHubExceptions.WITHOUT_A_WORD));
+        }
+
+        org.assertj.core.api.Assertions.catchThrowable(
+                () ->
+                        github.writer()
+                                .save(
+                                        snapshot(moved),
+                                        SHOWN,
+                                        new Writes(into("Rejected", moved), Map.of())));
+
+        assertThat(github.writers)
+                .as("the threads that wrote")
+                .isNotEmpty()
+                .filteredOn(thread -> thread != Thread.currentThread())
+                .noneMatch(Thread::isAlive);
+    }
+
+    @Test
+    void aReopensStatusGoesAfterItsReopen() {
+        // Harm: a reopen cut off after its Status, leaving an issue closed under an open Status
+        // that no move to another open state reopens.
+        final ItemView[] closed = new ItemView[7];
+        for (int at = 0; at < closed.length; at++) {
+            closed[at] =
+                    closedAs(
+                            item(
+                                    "PL" + (at + 1),
+                                    "example-project",
+                                    at + 1,
+                                    false,
+                                    "",
+                                    state("Rejected")),
+                            "not_planned");
+        }
+        final GitHub github = new GitHub().holding(closed);
+
+        github.writer()
+                .save(snapshot(closed), SHOWN, new Writes(into("Backlog", closed), Map.of()));
+
+        assertThat(github.updates).as("every issue reopened").hasSize(7);
+        final List<String> seen = new ArrayList<>();
+        for (final String event : List.copyOf(github.events)) {
+            if (event.startsWith("reopen ")) {
+                seen.add(event.substring("reopen ".length()));
+            } else if (event.startsWith("status ")) {
+                assertThat(seen)
+                        .as("the reopen comes before the Status sent for " + event)
+                        .contains(event.substring("status ".length()));
+            }
+        }
+    }
+
+    @Test
+    void twentyFiveClosesTakeTheTimeOfTheirChunksSideBySide() {
+        // Harm: closes sent one after another, each waiting the second GitHub takes per close,
+        // so a batch of them outlasts the time an agent's call waits.
+        final long part = Long.getLong("planner.test.closePartMillis", 40);
+        final ItemView[] moved = backlog(25);
+        final GitHub github = new GitHub().holding(moved);
+        github.partDelay = Duration.ofMillis(part);
+
+        final long start = System.nanoTime();
+        github.writer().save(snapshot(moved), SHOWN, new Writes(into("Rejected", moved), Map.of()));
+        final Duration took = Duration.ofNanos(System.nanoTime() - start);
+        System.out.println("25 closes at " + part + " ms per part took " + took.toMillis() + " ms");
+
+        assertThat(github.updates).as("every issue closed").hasSize(25);
+        assertThat(took)
+                .as("well under the 25 parts one after another")
+                .isLessThan(Duration.ofMillis(part * 25 * 7 / 10));
     }
 
     @Test
@@ -1772,8 +2425,8 @@ class FieldsBoardWriterTest {
         assertThat(github.updates)
                 .as("the issue closed")
                 .containsExactly("example-project#1 Opening[open=false, notPlanned=false]");
-        assertThat(github.calls.stream().filter("updateIssue"::equals).count())
-                .as("asks to close it")
+        assertThat(github.calls.stream().filter("closeIssues"::equals).count())
+                .as("asks to close it again once it read the issue still open")
                 .isEqualTo(2);
     }
 
@@ -1831,11 +2484,19 @@ class FieldsBoardWriterTest {
         final PlanningStore first = opened(opener, 7);
         final PlanningStore second = opened(opener.answeringLoadWithin(Duration.ofSeconds(1)), 8);
 
-        first.save(SHOWN, new Writes(ordered("PL1", "Finished", "PL2", "Finished"), Map.of()));
-        second.save(SHOWN, new Writes(ordered("PL3", "Finished", "PL4", "Finished"), Map.of()));
+        first.save(
+                SHOWN,
+                new Writes(
+                        ordered("PL1", "Finished", "PL2", "Finished", "PL5", "Analysis"),
+                        Map.of()));
+        second.save(
+                SHOWN,
+                new Writes(
+                        ordered("PL3", "Finished", "PL4", "Finished", "PL6", "Analysis"),
+                        Map.of()));
 
         assertThat(github.updates).as("both projects' closes reached GitHub").hasSize(4);
-        assertThat(github.mutations).as("both projects' Status writes reached GitHub").hasSize(2);
+        assertThat(github.mutations).as("both projects' field values reached GitHub").hasSize(4);
         assertThat(github.waits)
                 .as("the sixth combined write waits its spacing")
                 .containsExactly(WritePace.SPACING);
@@ -1877,14 +2538,19 @@ class FieldsBoardWriterTest {
                                                                 "PL1",
                                                                 "Finished",
                                                                 "PL2",
-                                                                "Finished"),
+                                                                "Finished",
+                                                                "PL5",
+                                                                "Analysis"),
                                                         Map.of())));
                 assertThat(reading.await(5, TimeUnit.SECONDS))
                         .as("the first save held at GitHub")
                         .isTrue();
 
                 second.save(
-                        SHOWN, new Writes(ordered("PL3", "Finished", "PL4", "Finished"), Map.of()));
+                        SHOWN,
+                        new Writes(
+                                ordered("PL3", "Finished", "PL4", "Finished", "PL6", "Analysis"),
+                                Map.of()));
 
                 assertThat(slow.isDone()).as("the first save still waits for its call").isFalse();
                 assertThat(github.updates)
@@ -1934,13 +2600,25 @@ class FieldsBoardWriterTest {
         final PlanningStore first = opened(opener, 7);
         final PlanningStore second = opened(opener, 8);
 
-        first.save(SHOWN, new Writes(ordered("PL1", "Finished", "PL2", "Finished"), Map.of()));
+        first.save(
+                SHOWN,
+                new Writes(
+                        ordered("PL1", "Finished", "PL2", "Finished", "PL5", "Analysis"),
+                        Map.of()));
         token.set("another-test-token");
         github.expectedToken = "another-test-token";
-        second.save(SHOWN, new Writes(ordered("PL3", "Finished", "PL4", "Finished"), Map.of()));
+        second.save(
+                SHOWN,
+                new Writes(
+                        ordered("PL3", "Finished", "PL4", "Finished", "PL6", "Analysis"),
+                        Map.of()));
         token.set(TOKEN);
         github.expectedToken = TOKEN;
-        second.save(SHOWN, new Writes(ordered("PL3", "Finished", "PL4", "Finished"), Map.of()));
+        second.save(
+                SHOWN,
+                new Writes(
+                        ordered("PL3", "Finished", "PL4", "Finished", "PL6", "Analysis"),
+                        Map.of()));
 
         assertThat(github.updates).as("the saves made with both tokens reached GitHub").hasSize(6);
         assertThat(github.waits)
@@ -2167,7 +2845,7 @@ class FieldsBoardWriterTest {
 
     private static List<ItemView> closingItems() {
         final List<ItemView> items = new ArrayList<>();
-        for (int n = 1; n <= 4; n++) {
+        for (int n = 1; n <= 6; n++) {
             items.add(item("PL" + n, "example-project", n, true, "", state("Backlog")));
         }
         return items;
@@ -2196,10 +2874,16 @@ class FieldsBoardWriterTest {
                                                 "PVT_" + config.project().number())),
                 github,
                 Duration.ofSeconds(1),
-                () -> github.now,
+                () -> {
+                    synchronized (github) {
+                        return github.now;
+                    }
+                },
                 wait -> {
-                    github.waits.add(wait);
-                    github.now = github.now.plus(wait);
+                    synchronized (github) {
+                        github.waits.add(wait);
+                        github.now = github.now.plus(wait);
+                    }
                 },
                 LimitFactors.DEFAULT);
     }
@@ -2224,21 +2908,30 @@ class FieldsBoardWriterTest {
         // Harm: saves made side by side each starting a burst of five writes of its own, which
         // draws GitHub's limit on writes in a burst.
         final List<ItemView> items = new ArrayList<>();
-        for (int n = 1; n <= 4; n++) {
+        for (int n = 1; n <= 6; n++) {
             items.add(item("PL" + n, "example-project", n, true, "", state("Backlog")));
         }
         final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
         final FieldsBoardWriter writer = github.writer();
         final Snapshot board = snapshot(items.toArray(ItemView[]::new));
 
-        // Each save writes three times: its two closes and one call of their Status values.
+        // Each save writes three times: the other item's value, its two closes in one request and
+        // one call of their Status values.
         writer.save(
-                board, SHOWN, new Writes(ordered("PL1", "Finished", "PL2", "Finished"), Map.of()));
+                board,
+                SHOWN,
+                new Writes(
+                        ordered("PL1", "Finished", "PL2", "Finished", "PL5", "Analysis"),
+                        Map.of()));
         writer.save(
-                board, SHOWN, new Writes(ordered("PL3", "Finished", "PL4", "Finished"), Map.of()));
+                board,
+                SHOWN,
+                new Writes(
+                        ordered("PL3", "Finished", "PL4", "Finished", "PL6", "Analysis"),
+                        Map.of()));
 
         assertThat(github.updates).as("the issues closed by both saves").hasSize(4);
-        assertThat(github.mutations).as("the Status values of each save").hasSize(2);
+        assertThat(github.mutations).as("the field values of each save").hasSize(4);
         assertThat(github.waits)
                 .as("the waits: the sixth write of both saves together waits its spacing")
                 .containsExactly(WritePace.SPACING);
@@ -2250,7 +2943,8 @@ class FieldsBoardWriterTest {
         // GitHub's limit on writes in a burst.
         final List<ItemView> items = new ArrayList<>();
         final Map<String, String> moves = new LinkedHashMap<>();
-        for (int n = 1; n <= WritePace.BURST; n++) {
+        // Three requests of closes and three of their values: the move spends the burst.
+        for (int n = 1; n <= 3 * GitHubGraphQl.MAX_CLOSES; n++) {
             items.add(item("PL" + n, "example-project", n, true, "", state("Backlog")));
             moves.put("PL" + n, "Finished");
         }
@@ -2261,7 +2955,9 @@ class FieldsBoardWriterTest {
         writer.save(board, SHOWN, new Writes(moves, Map.of()));
         writer.createIssue(board, SHOWN, newIssue("example-lib", "A new thing"));
 
-        assertThat(github.updates).as("the issues the move closed").hasSize(WritePace.BURST);
+        assertThat(github.updates)
+                .as("the issues the move closed")
+                .hasSize(3 * GitHubGraphQl.MAX_CLOSES);
         assertThat(github.waits)
                 .as(
                         "the new issue's writes, each a spacing after the last once the move spent the burst")
@@ -2308,22 +3004,28 @@ class FieldsBoardWriterTest {
         // writes in a burst refuses midway.
         final List<ItemView> items = new ArrayList<>();
         final Map<String, String> moves = new LinkedHashMap<>();
-        for (int n = 1; n <= 8; n++) {
+        for (int n = 1; n <= 25; n++) {
             items.add(item("PL" + n, "example-project", n, true, "", state("Backlog")));
             moves.put("PL" + n, "Finished");
         }
         final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
+        github.clockStands = true;
 
         github.writer()
                 .save(snapshot(items.toArray(ItemView[]::new)), SHOWN, new Writes(moves, Map.of()));
 
-        assertThat(github.updates).as("the issues closed").hasSize(8);
-        assertThat(github.mutations).as("the eight Status values in one call").hasSize(1);
-        // Eight closes and one call of values: the first five go at once, the other four wait.
-        assertThat(github.waits)
-                .as("the waits between writes")
+        assertThat(github.updates).as("the issues closed").hasSize(25);
+        assertThat(github.mutations).as("the Status values, one call per chunk").hasSize(5);
+        // Five requests of closes and five of values: the first five go at once, each later one
+        // is due a spacing after the one before, whichever thread sends it.
+        assertThat(github.waits.stream().sorted().toList())
+                .as("the waits for their turns, with the writer's time standing")
                 .containsExactly(
-                        WritePace.SPACING, WritePace.SPACING, WritePace.SPACING, WritePace.SPACING);
+                        WritePace.SPACING,
+                        WritePace.SPACING.multipliedBy(2),
+                        WritePace.SPACING.multipliedBy(3),
+                        WritePace.SPACING.multipliedBy(4),
+                        WritePace.SPACING.multipliedBy(5));
     }
 
     @Test
@@ -2342,7 +3044,7 @@ class FieldsBoardWriterTest {
                                                 new Writes(ordered("PL1", "Finished"), Map.of())))
                 .as("a close GitHub refused")
                 .isInstanceOf(StoreException.class);
-        assertThat(github.calls.stream().filter("updateIssue"::equals).count())
+        assertThat(github.calls.stream().filter("closeIssues"::equals).count())
                 .as("asks to close it")
                 .isEqualTo(1);
     }
@@ -2964,9 +3666,9 @@ class FieldsBoardWriterTest {
                             "<!-- porelo:closing Finished [0-9a-f]{12} -->\n"
                                     + "Finished: ` Built as asked. `");
         }
-        assertThat(github.calls.indexOf("createIssueComment"))
+        assertThat(github.calls.indexOf("addComments"))
                 .as("after the close")
-                .isGreaterThan(github.calls.lastIndexOf("updateIssue"));
+                .isGreaterThan(github.calls.lastIndexOf("closeIssues"));
     }
 
     @Test
@@ -2977,7 +3679,8 @@ class FieldsBoardWriterTest {
 
         github.writer().save(snapshot(one), SHOWN, new Writes(Map.of("PL1", "Finished"), Map.of()));
 
-        assertThat(github.calls).doesNotContain("createIssueComment", "issueComments");
+        assertThat(github.calls)
+                .doesNotContain("createIssueComment", "issueComments", "addComments", "commentsOf");
     }
 
     @Test
@@ -3078,7 +3781,9 @@ class FieldsBoardWriterTest {
                                                         Map.of("PL1", BUILT),
                                                         Map.of("ST1", BUILT))))
                 .isInstanceOf(StoreException.PartlySaved.class);
-        assertThat(github.commented).as("nothing commented").isEmpty();
+        assertThat(github.commented)
+                .as("the story's comment in the same request stands")
+                .containsOnlyKeys(2);
 
         // The issue stands closed now; the same move again hands its reason on for it.
         final ItemView closed = item("PL1", "example-project", 1, false, "", state("Finished"));

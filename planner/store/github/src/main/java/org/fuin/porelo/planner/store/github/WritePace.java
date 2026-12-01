@@ -22,7 +22,8 @@ import org.slf4j.LoggerFactory;
  * backoff and the longest wait follow the factor {@code retries}. A wait GitHub asks for holds
  * every save's next write. Every failure is logged with GitHub's status and words, scrubbed of the
  * token. Saves on many threads share the pace: each takes its turn in memory and waits for it
- * outside, so no save waits for another save's call to GitHub.
+ * outside, so no save waits for another save's call to GitHub. A turn is one request, however many
+ * parts it carries: requests a save sends side by side take a turn each, in the order they start.
  */
 final class WritePace {
 
@@ -146,6 +147,24 @@ final class WritePace {
      * @return its answer
      */
     <T> T again(final String what, final Supplier<T> call) {
+        return tried(what, call, true);
+    }
+
+    /**
+     * Makes a write GitHub may apply in part before it fails, at the pace, and again only after a
+     * refusal as rate limited, which applied nothing; a failure on GitHub's side or a lost answer
+     * goes to the caller at once, which reads back what was applied before it sends the rest.
+     *
+     * @param what the call, by its kind and the issue or project it writes
+     * @param call the call
+     * @param <T> its answer
+     * @return its answer
+     */
+    <T> T limited(final String what, final Supplier<T> call) {
+        return tried(what, call, false);
+    }
+
+    private <T> T tried(final String what, final Supplier<T> call, final boolean passingAgain) {
         @Nullable GitHubException failed = null;
         for (int attempt = 1; ; attempt++) {
             spaced(failed);
@@ -153,7 +172,8 @@ final class WritePace {
                 return call.get();
             } catch (final GitHubException e) {
                 final boolean asked = heard(e);
-                final @Nullable Duration wait = attempt < tries ? waitBefore(e, attempt) : null;
+                final @Nullable Duration wait =
+                        attempt < tries ? waitBefore(e, attempt, passingAgain) : null;
                 logged(what, e, attempt, wait != null);
                 if (wait == null) {
                     throw e;
@@ -192,10 +212,11 @@ final class WritePace {
     }
 
     /** The wait before the next try, or null when the failure does not pass. */
-    private @Nullable Duration waitBefore(final GitHubException e, final int attempt) {
+    private @Nullable Duration waitBefore(
+            final GitHubException e, final int attempt, final boolean passingAgain) {
         final boolean limited = e.rateLimited() && e.delivery() == Delivery.ANSWERED;
         final boolean passing = e.status() == 0 || e.status() >= 500;
-        if (!limited && !passing) {
+        if (!limited && !(passing && passingAgain)) {
             return null;
         }
         final Duration asked = e.delay();

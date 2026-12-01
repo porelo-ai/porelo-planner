@@ -437,6 +437,32 @@ public final class Touched {
                 numbered(repository, number);
                 writes.createIssueComment(token, owner, repository, number, body);
             }
+
+            @Override
+            public Batch<String> closeIssues(
+                    final String token, final List<GitHubGraphQl.IssueClose> closes) {
+                closes.forEach(close -> issue(close.issueId()));
+                return writes.closeIssues(token, closes);
+            }
+
+            @Override
+            public Batch<String> reopenIssues(final String token, final List<String> issueIds) {
+                issueIds.forEach(Touched.this::issue);
+                return writes.reopenIssues(token, issueIds);
+            }
+
+            @Override
+            public Batch<String> addComments(
+                    final String token, final List<GitHubGraphQl.NewComment> comments) {
+                comments.forEach(comment -> issue(comment.subjectId()));
+                return writes.addComments(token, comments);
+            }
+
+            @Override
+            public java.util.Map<String, List<GitHubGraphQl.IssueComment>> commentsOf(
+                    final String token, final List<String> issueIds) {
+                return writes.commentsOf(token, issueIds);
+            }
         };
     }
 }

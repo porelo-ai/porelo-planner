@@ -297,6 +297,29 @@ class GitHubAddsHttpTest {
                 final String body) {
             throw new AssertionError("a new item writes no comment");
         }
+
+        @Override
+        public Batch<String> closeIssues(
+                final String token, final List<GitHubGraphQl.IssueClose> closes) {
+            throw new AssertionError("a new item closes no issue");
+        }
+
+        @Override
+        public Batch<String> reopenIssues(final String token, final List<String> issueIds) {
+            throw new AssertionError("a new item reopens no issue");
+        }
+
+        @Override
+        public Batch<String> addComments(
+                final String token, final List<GitHubGraphQl.NewComment> comments) {
+            throw new AssertionError("a new item writes no comment");
+        }
+
+        @Override
+        public Map<String, List<GitHubGraphQl.IssueComment>> commentsOf(
+                final String token, final List<String> issueIds) {
+            throw new AssertionError("a new item reads no comment");
+        }
     }
 
     @BeforeEach

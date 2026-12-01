@@ -294,7 +294,13 @@ Every other item a person edited into something the board cannot hold is shown, 
 
 ### Field values and partial saves
 
-- **Mutation limit:** Field values go to GitHub in mutations of at most 50 values.
+- **Requests:** Field values go to GitHub in mutations of at most 10 values; closes, reopens and the comments that
+  keep reasons go in requests of at most 5 each, since GitHub applies a request's parts one after another and ends a
+  request after about ten seconds. A save has at most 3 such requests at GitHub at once, and each request takes one
+  turn of the write pace, however many parts it carries. The comments of up to 100 items are read in one request.
+- **A request that fails midway:** GitHub may fail on its side, or not answer, after it applied a part of a request.
+  The planner then reads back the items' open state or comments and sends only the parts not applied, once; a comment
+  is never sent twice. What is still not applied ends the save as partly saved, naming the items.
 - **Partial saves:** GitHub has no transaction: a save of which GitHub took a part, or a call GitHub took without
   answering, is refused as partly saved, naming the repositories a part was saved in, and the board is read anew.
 - **Write order:** An issue's body is written first, a stage's comment next, then its close or its reopen, and its

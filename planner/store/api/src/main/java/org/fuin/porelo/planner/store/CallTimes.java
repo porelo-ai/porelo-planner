@@ -11,9 +11,10 @@ import org.jspecify.annotations.Nullable;
  * Where the time of one call to the planner went: the waits for its locks, the phases of a write
  * and each call to the forge with its answer's status and duration, said in one line when it ends.
  *
- * <p>A call opens it on its own thread; whatever the call runs on that thread adds to it, and code
- * run outside any call adds nothing. Only names the code chooses and numbers are kept, so the line
- * holds no token, no item text and no local path.
+ * <p>A call opens it on its own thread; whatever the call runs on that thread, or on a thread it
+ * hands a task to through {@link #carrying(Runnable)}, adds to it, and code run outside any call
+ * adds nothing. Only names the code chooses and numbers are kept, so the line holds no token, no
+ * item text and no local path.
  */
 public final class CallTimes {
 
@@ -60,8 +61,38 @@ public final class CallTimes {
     public static void waited(final String lock, final long nanos) {
         final CallTimes times = OPEN.get();
         if (times != null) {
-            times.locks.add(lock + " " + millis(nanos));
+            synchronized (times) {
+                times.locks.add(lock + " " + millis(nanos));
+            }
         }
+    }
+
+    /**
+     * Makes a task that another thread runs for the calling thread's call add to that call's times,
+     * so the call's line names every forge call the task makes; a task handed over outside any call
+     * is left as it is. The other thread ends the task before the call ends its times.
+     *
+     * @param task what the other thread runs
+     * @return the task to run there
+     */
+    public static Runnable carrying(final Runnable task) {
+        final @Nullable CallTimes times = OPEN.get();
+        if (times == null) {
+            return task;
+        }
+        return () -> {
+            final @Nullable CallTimes before = OPEN.get();
+            OPEN.set(times);
+            try {
+                task.run();
+            } finally {
+                if (before == null) {
+                    OPEN.remove();
+                } else {
+                    OPEN.set(before);
+                }
+            }
+        };
     }
 
     /**
@@ -85,9 +116,11 @@ public final class CallTimes {
             ended = true;
             return answer;
         } finally {
-            times.phased = true;
-            times.phases.add(
-                    phase + " " + millis(System.nanoTime() - start) + (ended ? "" : " failed"));
+            synchronized (times) {
+                times.phased = true;
+                times.phases.add(
+                        phase + " " + millis(System.nanoTime() - start) + (ended ? "" : " failed"));
+            }
         }
     }
 
@@ -103,12 +136,15 @@ public final class CallTimes {
         if (times == null) {
             return;
         }
-        times.forge = true;
-        if (times.calls.size() >= MOST_CALLS) {
-            times.callsLeftOut++;
-            return;
+        synchronized (times) {
+            times.forge = true;
+            if (times.calls.size() >= MOST_CALLS) {
+                times.callsLeftOut++;
+                return;
+            }
+            times.calls.add(
+                    what + " " + (status == 0 ? "no answer" : status) + " " + millis(nanos));
         }
-        times.calls.add(what + " " + (status == 0 ? "no answer" : status) + " " + millis(nanos));
     }
 
     /**
@@ -117,7 +153,7 @@ public final class CallTimes {
      *
      * @return the line, or null
      */
-    public @Nullable String end() {
+    public synchronized @Nullable String end() {
         if (OPEN.get() == this) {
             OPEN.remove();
         }

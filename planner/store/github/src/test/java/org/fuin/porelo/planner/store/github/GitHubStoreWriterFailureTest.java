@@ -72,7 +72,7 @@ class GitHubStoreWriterFailureTest {
     private static final Instant AT = Instant.parse("2026-11-20T10:00:00Z");
 
     /** More issues than one call of field values carries, so a move of all takes two. */
-    private static final int ISSUES = GitHubGraphQl.MAX_BATCH + 1;
+    private static final int ISSUES = GitHubGraphQl.MAX_FIELD_WRITES + 1;
 
     private static final Map<String, String> OPTIONS =
             Map.of("Idea", "O_idea", "Ready", "O_ready", "Finished", "O_finished");
@@ -90,7 +90,12 @@ class GitHubStoreWriterFailureTest {
 
         private final Map<String, String> listed = new LinkedHashMap<>();
 
-        private final List<String> calls = new ArrayList<>();
+        private final List<String> calls =
+                java.util.Collections.synchronizedList(new ArrayList<>());
+
+        /** How many parts each request of closes, reopens or comments carried, in turn. */
+        private final List<Integer> parts =
+                java.util.Collections.synchronizedList(new ArrayList<>());
 
         /** The calls of field values answered so far; each from [failingValues] on fails. */
         private int values;
@@ -329,6 +334,41 @@ class GitHubStoreWriterFailureTest {
                                         github.calls.add("createIssueComment");
                                         yield null;
                                     }
+                                    case "commentsOf" -> {
+                                        github.calls.add("commentsOf");
+                                        yield github.comments.isEmpty()
+                                                ? Map.of()
+                                                : Map.of(
+                                                        GitHubStoreWriterFailureTest
+                                                                .<String>castList(args[1])
+                                                                .get(0),
+                                                        github.comments.stream()
+                                                                .map(
+                                                                        comment ->
+                                                                                new GitHubGraphQl
+                                                                                        .IssueComment(
+                                                                                        "IC_"
+                                                                                                + comment
+                                                                                                        .id(),
+                                                                                        comment
+                                                                                                .body(),
+                                                                                        java.time
+                                                                                                .Instant
+                                                                                                .EPOCH,
+                                                                                        "a-person"))
+                                                                .toList());
+                                    }
+                                    case "closeIssues", "reopenIssues", "addComments" -> {
+                                        github.calls.add(method.getName());
+                                        final List<?> parts = (List<?>) args[1];
+                                        github.parts.add(parts.size());
+                                        yield new Batch<>(
+                                                parts.stream()
+                                                        .map(part -> Batch.Outcome.of("done"))
+                                                        .toList(),
+                                                null,
+                                                GitHubExceptions.WITHOUT_A_WORD);
+                                    }
                                     default -> null;
                                 });
     }
@@ -441,12 +481,12 @@ class GitHubStoreWriterFailureTest {
 
         closeFirst(store, board);
 
-        final int write = github.calls.indexOf("updateIssue");
+        final int write = github.calls.indexOf("closeIssues");
         assertThat(write).as("the close written").isNotNegative();
         assertThat(github.calls.subList(0, write))
                 .as("GitHub's calls before the first write: the targets' read is the last")
-                .containsExactly("issueComments", "issueBoard");
-        assertThat(github.calls).as("the reason kept").contains("createIssueComment");
+                .containsExactly("commentsOf", "issueBoard");
+        assertThat(github.calls).as("the reason kept").contains("addComments");
     }
 
     @Test
@@ -460,11 +500,11 @@ class GitHubStoreWriterFailureTest {
 
         closeFirst(store, board);
 
-        assertThat(github.calls).as("the close written").contains("updateIssue");
+        assertThat(github.calls).as("the close written").contains("closeIssues");
         assertThat(github.calls)
                 .as("the reason's comments read once, and no second comment written")
-                .containsOnlyOnce("issueComments")
-                .doesNotContain("createIssueComment");
+                .containsOnlyOnce("commentsOf")
+                .doesNotContain("addComments");
     }
 
     @Test
@@ -654,7 +694,12 @@ class GitHubStoreWriterFailureTest {
         assertThat(count(github, "issueBoard"))
                 .as("the checks before the closes")
                 .isEqualTo(calls(MANY, GitHubGraphQl.MAX_ISSUES));
-        assertThat(count(github, "updateIssue")).as("one close each").isEqualTo(MANY);
+        assertThat(count(github, "closeIssues"))
+                .as("the closes in requests of their most")
+                .isEqualTo(calls(MANY, GitHubGraphQl.MAX_CLOSES));
+        assertThat(github.parts.stream().mapToInt(Integer::intValue).sum())
+                .as("one close each")
+                .isEqualTo(MANY);
     }
 
     @Test

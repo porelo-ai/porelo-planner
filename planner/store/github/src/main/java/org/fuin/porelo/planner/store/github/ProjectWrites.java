@@ -403,6 +403,49 @@ public interface ProjectWrites {
     void createIssueComment(String token, String owner, String repository, int number, String body);
 
     /**
+     * Closes issues in one request. GitHub applies the closes one after another and may end the
+     * request with a failure after it applied some of them; closing an issue closed with the same
+     * reason saves again.
+     *
+     * @param token the person's token
+     * @param closes at most {@link GitHubGraphQl#MAX_CLOSES} issues, by node id, each with its
+     *     reason
+     * @return each close's outcome, in their order
+     */
+    Batch<String> closeIssues(String token, List<GitHubGraphQl.IssueClose> closes);
+
+    /**
+     * Reopens issues in one request; reopening an open issue saves again.
+     *
+     * @param token the person's token
+     * @param issueIds at most {@link GitHubGraphQl#MAX_CLOSES} issues' node ids
+     * @return each reopen's outcome, in their order
+     */
+    Batch<String> reopenIssues(String token, List<String> issueIds);
+
+    /**
+     * Writes comments under the token's owner in one request. A comment sent again is a second
+     * comment, so a request that failed is read back before any part of it is sent again.
+     *
+     * @param token the person's token
+     * @param comments at most {@link GitHubGraphQl#MAX_COMMENTS} comments, each on an issue by node
+     *     id
+     * @return each comment's outcome, in their order
+     */
+    Batch<String> addComments(String token, List<GitHubGraphQl.NewComment> comments);
+
+    /**
+     * Reads every comment of issues in one request, the later ones by further requests of its own.
+     *
+     * @param token the person's token
+     * @param issueIds at most {@link GitHubGraphQl#MAX_COMMENT_READS} issues' node ids
+     * @return each issue's comments, oldest first, by node id; an issue GitHub knows none of is
+     *     left out
+     */
+    java.util.Map<String, List<GitHubGraphQl.IssueComment>> commentsOf(
+            String token, List<String> issueIds);
+
+    /**
      * Makes a task that another thread runs for the calling thread's save count what it touches as
      * the save does.
      *
@@ -661,6 +704,29 @@ public interface ProjectWrites {
                     final String body) {
                 rest.createIssueComment(
                         token, owner, repository, number, new IssuesUpdateCommentRequest(body));
+            }
+
+            @Override
+            public Batch<String> closeIssues(
+                    final String token, final List<GitHubGraphQl.IssueClose> closes) {
+                return graphQl.closeIssues(token, closes);
+            }
+
+            @Override
+            public Batch<String> reopenIssues(final String token, final List<String> issueIds) {
+                return graphQl.reopenIssues(token, issueIds);
+            }
+
+            @Override
+            public Batch<String> addComments(
+                    final String token, final List<GitHubGraphQl.NewComment> comments) {
+                return graphQl.addComments(token, comments);
+            }
+
+            @Override
+            public java.util.Map<String, List<GitHubGraphQl.IssueComment>> commentsOf(
+                    final String token, final List<String> issueIds) {
+                return graphQl.issueComments(token, issueIds);
             }
         };
     }

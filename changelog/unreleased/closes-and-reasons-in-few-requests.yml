@@ -1,0 +1,2 @@
+title: A batch of moves into a closed state closes, reopens and keeps the reasons in requests of five, three at once, so 25 closes with reasons take a few requests instead of 50 calls.
+type: fixed
