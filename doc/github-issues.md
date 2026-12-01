@@ -127,18 +127,28 @@ shows each `Status` change with its time, its actor and the states before and af
 
 ### Status and priority
 
-- **Status:** `Status` is the truth: a board item's state never comes from GitHub's open or closed. A move into a closed
-  state (Finished, Rejected) also closes the GitHub issue as completed or not planned, and a move out of a closed state
-  or of one the workflow lacks reopens it; a story without a `Status` counts as standing in the state its issues give
-  it. An issue whose open or closed state disagrees with its `Status` is shown with its `Status` and warned.
-  - **Closed under an open state:** One GitHub has closed under an open state is neither proposed nor started; a move or
-    an edit may still name it, so a move into a closed state sets it right. A move from one open state to another, a
-    stage result's included, leaves it closed, so a close by a person or a merge is never undone unseen.
-  - **Open under a closed state:** One GitHub has open under a closed state holds nothing: it counts as done, and the
-    issues it blocks may start.
-- **Story state:** A story whose `Status` is empty follows its issues in states of the workflow; a set `Status` is
-  given. When its issues all stand outside the workflow, or those inside it are all closed while another stands outside
-  it, it takes no state, warned `NoState`.
+- **Status:** `Status` is the truth: an issue's state never comes from GitHub's open or closed, nor from the reason
+  GitHub closed it for. A move into a closed state (Finished, Rejected) writes its `Status` and also closes the GitHub
+  issue as completed or not planned, and a move out of a closed state or of one the workflow lacks reopens it. An issue
+  whose open or closed state disagrees with its `Status` is shown with its `Status` and warned.
+  - **Closed under an open state:** One GitHub has closed under an open state of the workflow is warned
+    `ClosedUnderOpenState` and is neither proposed nor started, nor is an issue under it, and no new story takes it; a
+    move or an edit may still name it, so a move into a closed state sets it right. A move from one open state to
+    another, a stage result's included, leaves it closed, so a close by a person or a merge is never undone unseen.
+  - **Open under a closed state:** One GitHub has open under a closed state is warned `OpenUnderClosedState` and holds
+    nothing: it counts as done, and the issues it blocks may start.
+  - **Setting it right from the board:** A move of such an issue into the state it shows closes it, or reopens it, on
+    GitHub, so the warning goes.
+  - **Close reason:** A closed issue whose `Status` names another closed state than the reason GitHub closed it for
+    stands in the state its `Status` names, unwarned; a move between the two closed states sets the reason.
+- **Story state:** A story is closed by GitHub's close alone: closed, it stands in the workflow's first closed state,
+  or in its second when GitHub closed it as not planned or a duplicate, and no `Status` is written when it is closed.
+  An open story whose `Status` is empty follows its issues in states of the workflow, and one with no issue left to
+  follow stands in the state its `Status` names. When its issues all stand outside the workflow, or those inside it
+  are all closed while another stands outside it, it takes no state, warned `NoState`.
+- **GitHub's own project workflows:** The project's built-in workflows "Item closed" and "Item reopened" must be turned
+  off: each sets a `Status` of its own after a close or a reopen and so writes over the state the planner or a person
+  gave the item.
 - **Priority:** An issue's priority is read from the organization's issue field `Priority`: Urgent is Highest, and High,
   Medium and Low keep their words. An empty one is none, and any other option is none too, warned `UnknownPriority`, and
   sorted as Medium. A story without a `Priority` is shown as Medium and warned `NoPriority`, one with another option as
@@ -217,16 +227,18 @@ Every other item a person edited into something the board cannot hold is shown, 
   agent's and at the highest risk, warned, and held: no work starts on it until a person sets an option the planner
   knows on GitHub. A sub-issue held for its `Risk` still raises the care of a task over its parent to the highest.
 - **Held descendants:** Every issue under a held issue, at any depth, is held with it, its own warnings or none. A
-  sub-issue may still be moved while its parent is held for its `Status` alone, as the parent may be; under a parent
-  held for anything else, its move is refused too, even when its own `Status` is outside the workflow.
+  sub-issue may still be moved while its parent is held for its `Status` alone, as the parent may be, and moved or
+  edited while its parent is held only because GitHub has it closed under an open state; under a parent held for
+  anything else, its move is refused too, even when its own `Status` is outside the workflow.
 - **Incomplete stories:** A story the board cannot show whole - an issue of it outside the project or left out, an
   `Also needs` line that names nothing, or one read past one page - is never moved to a completed state; it may still be
   rejected. Without a `Status`, it never follows its issues into a closed state: when every issue shown is closed, it
   stands in the workflow's last open state.
-- **Missing or unknown Status:** An issue without a `Status` stands in the workflow's first state, unwarned; no save
-  writes its `Status` until it is moved. An issue or a story whose `Status` is outside the workflow is shown in that
-  state under its story, or with its issues, warned `StateOutsideWorkflow`, and warned for any other fault besides; no
-  work starts on it, and a move into a state of the workflow repairs it.
+- **Missing or unknown Status:** An issue without a `Status` stands in the workflow's first state, open or closed on
+  GitHub alike, warned only when GitHub has it closed; no save writes its `Status` until it is moved. An issue or a
+  story whose `Status` is outside the workflow is shown in that state under its story, or with its issues, warned
+  `StateOutsideWorkflow`, and warned for any other fault besides; no work starts on it, and a move into a state of the
+  workflow repairs it.
 - **Board revision:** The board's revision is made of the items as GitHub holds them, whether their labels or field
   values lie past one page among them, and of the faults, never of the warnings, which follow from the items alone.
 
@@ -285,9 +297,11 @@ Every other item a person edited into something the board cannot hold is shown, 
 - **Mutation limit:** Field values go to GitHub in mutations of at most 50 values.
 - **Partial saves:** GitHub has no transaction: a save of which GitHub took a part, or a call GitHub took without
   answering, is refused as partly saved, naming the repositories a part was saved in, and the board is read anew.
-- **Write order:** An issue's body is written first, a stage's comment next, its field values after it and its open
-  state after them, so a body or a stage comment GitHub refuses leaves the issue in its state, and the same result can
-  be handed in again; a stage comment refused after the body was written makes the save partly saved.
+- **Write order:** An issue's body is written first, a stage's comment next, then its close or its reopen, and its
+  field values after that, so a body or a stage comment GitHub refuses leaves the issue in its state, and the same
+  result can be handed in again; a stage comment refused after the body was written makes the save partly saved. A
+  write cut off between the close or the reopen and the field values leaves the issue warned, closed under its open
+  `Status` or open under its closed one, and the same move again writes the `Status`.
 - **Fields and options:** A save sets values and never creates a field or replaces its options.
 
 ### Status options
@@ -295,7 +309,8 @@ Every other item a person edited into something the board cannot hold is shown, 
 - **Option replacement:** GitHub gives every option a new id when a field's options are set, and clears every item's
   value of that field.
 - **Workflow states:** So the planner never sets the `Status` options: they are the workflow's states as the person set
-  them on the project, and an item whose `Status` is an option the workflow does not have is warned.
+  them on the project, the closed ones included, and an item whose `Status` is an option the workflow does not have is
+  warned. A state the field has no option for is named among the board's faults, and a move into it is refused.
 - **Stage body sections:** A stage's result overwrites the sections of the body its kind writes and no other byte.
 
 ### New issues and ideas

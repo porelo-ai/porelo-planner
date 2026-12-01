@@ -1277,10 +1277,12 @@ public final class FieldsBoardWriter implements BoardWriter {
 
         /**
          * Plans an item's move into a state: an issue's state is its {@code Status}, written unless
-         * it holds that value already or the field has no option for a closed state, with a close
-         * and its reason for a closed state and a reopen of a closed item for an open one; a story,
-         * whose issues give its state, is only closed or reopened, unless no issue is left to give
-         * it: its open state is then its own {@code Status}.
+         * it holds that value already, with a close and its reason for a closed state. A closed
+         * item is reopened by a move into an open state out of a closed state, out of one the
+         * workflow lacks, or into the state it shows already; a move from one open state to another
+         * leaves an issue GitHub has closed as it is, so a close made there is never undone unseen.
+         * A story, whose issues give its state, is only closed or reopened, unless no issue is left
+         * to give it: its open state is then its own {@code Status}.
          */
         void state(final String id, final ItemView item, final String state, final boolean story) {
             final Workflow workflow = current.config().workflow();
@@ -1290,17 +1292,15 @@ public final class FieldsBoardWriter implements BoardWriter {
             final boolean closed = workflow.closed().contains(state);
             // The first closed state is done; any later one, such as Rejected, is not planned.
             final boolean notPlanned = closed && workflow.closed().indexOf(state) > 0;
+            // The state the board shows it in, since a story and an issue without a Status hold
+            // none: a closed story's is its closed state, such an issue's the workflow's first.
+            final String from =
+                    story
+                            ? current.board().story(id).map(Story::state).orElse("")
+                            : current.board().issue(id).map(Issue::state).orElse("");
             // A story's set Status would override its issues', so it gets one only when none is
-            // left.
-            // The planner's setup asks Status for the open states only: a closed state the field
-            // lacks is GitHub's close alone, as the board reads it.
-            final boolean held =
-                    !closed
-                            || current.config()
-                                    .optionIds()
-                                    .getOrDefault(FieldNames.STATUS, Map.of())
-                                    .containsKey(state);
-            if (held && (!story || (!closed && current.board().noIssueLeft(id)))) {
+            // left; its closed state is GitHub's close alone.
+            if (!story || (!closed && current.board().noIssueLeft(id))) {
                 if (state.equals(item.fields().get(FieldNames.STATUS))) {
                     // Held already: nothing to write, and an earlier move of the same write is
                     // dropped, so the same move sent again writes nothing.
@@ -1309,11 +1309,15 @@ public final class FieldsBoardWriter implements BoardWriter {
                     option(id, item, FieldNames.STATUS, state);
                 }
             }
+            final boolean reopens =
+                    workflow.closed().contains(from)
+                            || !workflow.states().contains(from)
+                            || from.equals(state);
             final boolean changes =
                     closed
                             ? item.open()
                                     || IssueMapping.rejecting(item.stateReason()) != notPlanned
-                            : !item.open();
+                            : !item.open() && reopens;
             if (changes) {
                 items.putIfAbsent(id, item);
                 targets.add(id);
@@ -1730,10 +1734,12 @@ public final class FieldsBoardWriter implements BoardWriter {
                 }
                 written.add(item.repository());
             }
-            // Before the field values: a write cut off between them leaves the issue closed under
-            // its old Status, which the board reads closed, never open under a closed Status,
-            // which counts as done; the same move again writes the Status.
+            // Before the field values: a close cut off between them leaves the issue closed under
+            // its old Status, held and warned, never open under a closed Status, which counts as
+            // done; a reopen cut off there leaves it open under its closed Status, warned. The
+            // same move again writes the Status either way.
             open(token, false, written);
+            open(token, true, written);
             final List<Value> all = new ArrayList<>(values.values());
             if (planned != null && found != null) {
                 // The stage stands already: a field its figures were added to is left as it is.
@@ -1786,9 +1792,6 @@ public final class FieldsBoardWriter implements BoardWriter {
                             refused.item().repository(), List.copyOf(written), reason);
                 }
             }
-            // After the field values: a reopen cut off between them leaves the issue closed, as
-            // the board still shows it, and the same move again reopens it.
-            open(token, true, written);
             final String owner = current.config().project().owner();
             for (final Link link : links) {
                 final ItemView from = link.from();

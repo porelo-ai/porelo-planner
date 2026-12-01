@@ -827,6 +827,56 @@ class MovesTest {
     }
 
     @Test
+    void anIssueWhoseTrackerDisagreesWithItsStateKeepsAMoveIntoTheStateItShows() {
+        // Harm: an issue closed on its tracker under an open state, or open under a closed one,
+        // that no move from the board sets right, because a move into the state it shows is
+        // dropped as no change.
+        final Board board =
+                warnedBoard(
+                        story("ST1", "Backlog", "PL1", "PL2", "PL3"),
+                        issue("PL1", "Backlog", null)
+                                .withWarnings(List.of(Warning.closedUnderOpenState())),
+                        issue("PL2", "Finished", null)
+                                .withWarnings(List.of(Warning.openUnderClosedState())),
+                        issue("PL3", "Backlog", null));
+
+        final Moves.Planned planned =
+                Moves.check(
+                        board,
+                        List.of(
+                                issue("PL1", "Backlog"),
+                                issue("PL2", "Finished"),
+                                issue("PL3", "Backlog")),
+                        NO_RUNS);
+
+        assertThat(planned.issues())
+                .as("the two whose tracker disagrees written, the third unchanged")
+                .containsOnly(entry("PL1", "Backlog"), entry("PL2", "Finished"));
+        assertThat(planned.moved()).as("the window hears of each").hasSize(3);
+    }
+
+    @Test
+    void anIssueItsTrackerHasClosedUnderAnOpenStateMayBeMovedAndIsJudgedByThatState() {
+        // Harm: the move into a closed state that sets such an issue right refused; or its story
+        // finished over it while it stands in Backlog, because it was left out as in doubt.
+        final Board board =
+                warnedBoard(
+                        story("ST1", "Backlog", "PL1"),
+                        issue("PL1", "Backlog", null)
+                                .withWarnings(List.of(Warning.closedUnderOpenState())));
+
+        assertThat(Moves.check(board, List.of(issue("PL1", "Rejected")), NO_RUNS).issues())
+                .as("its own move into a closed state")
+                .containsOnly(entry("PL1", "Rejected"));
+        assertThat(Moves.check(board, List.of(story("ST1", "Rejected")), NO_RUNS).issues())
+                .as("carried by its story's rejection")
+                .containsOnly(entry("PL1", "Rejected"));
+        assertThat(refused(board, List.of(story("ST1", "Finished"))).getMessage())
+                .as("its story is not finished over it")
+                .contains("PL1:Backlog");
+    }
+
+    @Test
     void anIssueInAStateOutsideTheWorkflowMovesIntoItByItsOwnMove() {
         // The move is how a person sets a hand-edited state right from the board.
         final Board board =

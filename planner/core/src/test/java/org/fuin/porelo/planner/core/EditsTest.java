@@ -523,6 +523,27 @@ class EditsTest {
     }
 
     @Test
+    void anIssueItsTrackerHasClosedUnderAnOpenStateMayStillBeEdited() {
+        // Harm: an issue closed on its tracker that no edit can name, though only its work is
+        // held and nothing a hand edit left stands on it.
+        final Board closed =
+                new Board(
+                        new Revision("r1"),
+                        new Workflow(List.of("Idea", "Finished"), List.of(), List.of("Finished")),
+                        List.of(story("ST1", List.of("AB1"))),
+                        List.of(
+                                issue("AB1", null, List.of())
+                                        .withWarnings(List.of(Warning.closedUnderOpenState())),
+                                issue("AB2", null, List.of())),
+                        new Work(Map.of(), List.of()));
+
+        assertThat(closed.holdsWork("AB1")).as("its work is held").isPresent();
+        Edits.fields(closed, "AB1", SIZE);
+        Edits.text(closed, "AB1", title(TextEdit.Kind.ISSUE, "New"));
+        Edits.blockedBy(closed, "AB2", List.of("AB1"));
+    }
+
+    @Test
     void anEditOfAnIdOnTwoIssuesOrOfAnIssueHeldBackIsRefusedWithItsWords() {
         // Saved by id, the edit would write whichever copy the store found first, or build on a
         // hand edit the planner cannot hold.

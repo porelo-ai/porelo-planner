@@ -33,7 +33,9 @@ class CommandWritesTest {
                 CommandWrites.targets(
                         write(new Writes(Map.of("PL1", "Rejected"), Map.of())), false, WORKFLOW);
 
-        assertThat(targets.state()).isEqualTo(new MergeTargets.State(null, false, true));
+        assertThat(targets.state())
+                .as("a closed state is the issue's status too")
+                .isEqualTo(new MergeTargets.State("Rejected", false, true));
         assertThat(
                         CommandWrites.targets(
                                         write(new Writes(Map.of("PL1", "Building"), Map.of())),

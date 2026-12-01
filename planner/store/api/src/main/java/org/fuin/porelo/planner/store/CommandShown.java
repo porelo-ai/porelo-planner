@@ -39,7 +39,9 @@ public final class CommandShown {
     }
 
     /**
-     * Tells whether the board shows every part the command writes, as it writes it.
+     * Tells whether the board shows every part the command writes, as it writes it. An issue whose
+     * tracker's open or closed state disagrees with the state it shows does not show a move into
+     * that state written, since its close or its reopen may still be out.
      *
      * @param command the command
      * @param board the board
@@ -56,7 +58,7 @@ public final class CommandShown {
                                 .allMatch(
                                         e ->
                                                 board.issue(e.getKey())
-                                                        .map(i -> i.state().equals(e.getValue()))
+                                                        .map(i -> stands(i, e.getValue()))
                                                         .orElse(false))
                         && writes.stories().entrySet().stream()
                                 .allMatch(
@@ -104,5 +106,10 @@ public final class CommandShown {
                             .orElse(false);
             default -> false;
         };
+    }
+
+    /** Whether the issue shows the state with its tracker's open or closed state agreeing. */
+    private static boolean stands(final Issue issue, final String state) {
+        return issue.state().equals(state) && !issue.disagreesWithTracker();
     }
 }

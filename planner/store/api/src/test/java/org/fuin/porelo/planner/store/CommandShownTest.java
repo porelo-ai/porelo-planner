@@ -37,4 +37,44 @@ class CommandShownTest {
                     .isFalse();
         }
     }
+
+    @Test
+    void aMoveIsNotToldWrittenWhileTheIssuesTrackerDisagreesWithTheStateItShows() {
+        // Harm: a move cut off before its close or its reopen told saved because the issue's
+        // Status already names the state, so the issue stays warned and nobody is told.
+        final Workflow workflow =
+                new Workflow(List.of("Idea", "Finished"), List.of(), List.of("Finished"));
+        final Command.Write close =
+                new Command.Write(
+                        "c1",
+                        "AA1",
+                        new Writes(Map.of("AA1", "Finished"), Map.of()),
+                        new Basis(Map.of()),
+                        Recheck.none());
+        final Issue done =
+                new Issue("AA1", "porelo", "An issue", "Finished", "S", List.of(), null, null, "");
+
+        assertThat(CommandShown.shows(close, board(workflow, done)))
+                .as("closed on its tracker under Finished")
+                .isTrue();
+        assertThat(
+                        CommandShown.shows(
+                                close,
+                                board(
+                                        workflow,
+                                        done.withWarnings(
+                                                List.of(Warning.openUnderClosedState())))))
+                .as("still open on its tracker under Finished")
+                .isFalse();
+    }
+
+    private static Board board(final Workflow workflow, final Issue issue) {
+        return new Board(
+                new Revision("r"),
+                workflow,
+                List.of(),
+                List.of(issue),
+                new Work(Map.of(), List.of()),
+                ProjectRepository.named(List.of("porelo")));
+    }
 }

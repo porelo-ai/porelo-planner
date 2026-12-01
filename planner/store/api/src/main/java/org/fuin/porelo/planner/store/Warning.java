@@ -53,14 +53,21 @@ public record Warning(
         /** Its number fields. */
         FIGURES,
         /** Its labels. */
-        LABELS
+        LABELS,
+        /**
+         * Its tracker has it closed while its state is an open one: no work starts on it, while a
+         * move or an edit may still name it, and its state is still one of the workflow's.
+         */
+        TRACKER_STATE,
+        /** Its tracker has it open while its state is a closed one; it holds nothing back. */
+        TRACKER_OPEN
     }
 
     /**
-     * What a warning that holds work back is about: the state, parent, waits, id, kind, worker or
-     * risk.
+     * What a warning that holds a move or an edit back is about: the state, parent, waits, id,
+     * kind, worker or risk.
      */
-    private static final Set<Concern> HOLDING =
+    private static final Set<Concern> HOLDING_CHANGE =
             EnumSet.of(
                     Concern.STATE,
                     Concern.PARENT,
@@ -69,6 +76,15 @@ public record Warning(
                     Concern.KIND,
                     Concern.WORKER,
                     Concern.RISK);
+
+    /** What a warning that holds work back is about: the same, and a close on the tracker. */
+    private static final Set<Concern> HOLDING = holding();
+
+    private static Set<Concern> holding() {
+        final Set<Concern> all = EnumSet.copyOf(HOLDING_CHANGE);
+        all.add(Concern.TRACKER_STATE);
+        return all;
+    }
 
     /** A field's name a warning may name: the planner's own word, never a person's text. */
     private static final Pattern FIELD = Pattern.compile("[A-Z][A-Za-z ]{0,39}");
@@ -121,7 +137,7 @@ public record Warning(
             final Warning warning = warnings.get(at);
             boolean held = false;
             for (int other = 0; other < warnings.size(); other++) {
-                held |= other != at && warnings.get(other).holdsWork();
+                held |= other != at && warnings.get(other).holdsChange();
             }
             shown.add(warning.correction() != null && held ? warning.offering(null) : warning);
         }
@@ -129,14 +145,24 @@ public record Warning(
     }
 
     /**
-     * Whether work never starts on an item with this warning, nor a move or an edit, since it is
-     * about the item's state, parent, waits, id, kind, worker or risk, which a hand edit could
-     * otherwise slip past a work rule or a careful gate.
+     * Whether work never starts on an item with this warning, since it is about the item's state,
+     * parent, waits, id, kind, worker or risk, which a hand edit could otherwise slip past a work
+     * rule or a careful gate, or about its close on the tracker.
      *
-     * @return true when it holds the item back
+     * @return true when it holds the item's work back
      */
     public boolean holdsWork() {
         return concerns.stream().anyMatch(HOLDING::contains);
+    }
+
+    /**
+     * Whether neither a move nor an edit names an item with this warning: every warning that holds
+     * work back but the one about a close on the tracker alone, which a move sets right.
+     *
+     * @return true when it holds the item's changes back
+     */
+    public boolean holdsChange() {
+        return concerns.stream().anyMatch(HOLDING_CHANGE::contains);
     }
 
     /**
@@ -222,6 +248,42 @@ public record Warning(
 
     /** The kind of an issue with a number field that holds no number in the range it reads. */
     public static final String UNREADABLE_NUMBER = "UnreadableNumber";
+
+    /** The kind of an issue its tracker has closed while its state is an open one. */
+    public static final String CLOSED_UNDER_OPEN_STATE = "ClosedUnderOpenState";
+
+    /** The kind of an issue its tracker has open while its state is a closed one. */
+    public static final String OPEN_UNDER_CLOSED_STATE = "OpenUnderClosedState";
+
+    /**
+     * An issue its tracker has closed while its state is an open one of the workflow: shown in that
+     * state, and no work starts on it.
+     *
+     * @return the warning
+     */
+    public static Warning closedUnderOpenState() {
+        return new Warning(
+                CLOSED_UNDER_OPEN_STATE,
+                "It is closed on the tracker while its state is an open one, so no work starts on"
+                        + " it; a move into a closed state, or into its own state to reopen it,"
+                        + " sets it right.",
+                Set.of(Concern.TRACKER_STATE));
+    }
+
+    /**
+     * An issue its tracker has open while its state is a closed one: shown in that state and
+     * counted as done; it holds nothing back.
+     *
+     * @return the warning
+     */
+    public static Warning openUnderClosedState() {
+        return new Warning(
+                OPEN_UNDER_CLOSED_STATE,
+                "It is open on the tracker while its state is a closed one, so it counts as done; a"
+                        + " move into an open state, or into its own state to close it, sets it"
+                        + " right.",
+                Set.of(Concern.TRACKER_OPEN));
+    }
 
     /**
      * An item whose state is none of the workflow's; the board shows it in a column of its own.

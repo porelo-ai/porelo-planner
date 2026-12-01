@@ -163,20 +163,29 @@ class FieldsBoardWriterTest {
     }
 
     private static Issue issue(final ItemView item) {
+        // As the board reads it: in the state its Status names, without one in the workflow's
+        // first state, and warned where GitHub's open or closed state disagrees with it.
+        final String state =
+                item.fields().getOrDefault(FieldNames.STATUS, WORKFLOW.states().get(0));
+        final List<Warning> warnings = new ArrayList<>();
+        if (item.open() && WORKFLOW.closed().contains(state)) {
+            warnings.add(Warning.openUnderClosedState());
+        } else if (!item.open()
+                && WORKFLOW.states().contains(state)
+                && !WORKFLOW.closed().contains(state)) {
+            warnings.add(Warning.closedUnderOpenState());
+        }
         return new Issue(
-                idOf(item),
-                item.repository(),
-                item.title(),
-                // As the board reads it: a closed issue in the closed state its reason gives, an
-                // open one without a Status in the workflow's first state.
-                item.open()
-                        ? item.fields().getOrDefault(FieldNames.STATUS, WORKFLOW.states().get(0))
-                        : IssueMapping.closedState(item.stateReason(), WORKFLOW),
-                null,
-                List.of(),
-                null,
-                item.link(),
-                item.body());
+                        idOf(item),
+                        item.repository(),
+                        item.title(),
+                        state,
+                        null,
+                        List.of(),
+                        null,
+                        item.link(),
+                        item.body())
+                .withWarnings(warnings);
     }
 
     private static Snapshot snapshot(final ItemView... items) {
@@ -1278,10 +1287,10 @@ class FieldsBoardWriterTest {
     }
 
     @Test
-    void aMoveToAClosedStateClosesTheIssueBeforeItsStatusAndAReopenFollowsItsStatus() {
+    void aMoveToAClosedStateClosesTheIssueBeforeItsStatusAndAReopenComesBeforeItsStatusToo() {
         // Harm: an issue Rejected on the board standing under its old Status on GitHub, whose
-        // board then disagrees with the planner; or a write cut off between the two calls
-        // leaving an issue open under a closed Status, which counts as done.
+        // board then disagrees with the planner; or a reopen cut off after its Status leaving an
+        // issue closed under an open Status, which no move to another open state reopens.
         final ItemView open = item("PL1", "example-project", 1, true, "", state("Backlog"));
         final ItemView closed =
                 closedAs(
@@ -1306,9 +1315,15 @@ class FieldsBoardWriterTest {
                 .containsExactly(
                         "example-project#1 Opening[open=false, notPlanned=true]",
                         "example-project#2 Opening[open=true, notPlanned=false]");
-        assertThat(github.calls)
-                .as("the close before the field values, the reopen after them")
-                .containsSubsequence("updateIssue", "setFieldValues", "updateIssue");
+        assertThat(
+                        github.calls.stream()
+                                .filter(
+                                        call ->
+                                                call.equals("updateIssue")
+                                                        || call.equals("setFieldValues"))
+                                .toList())
+                .as("the close and the reopen before the field values")
+                .containsExactly("updateIssue", "updateIssue", "setFieldValues");
     }
 
     @Test
@@ -1338,25 +1353,25 @@ class FieldsBoardWriterTest {
     }
 
     @Test
-    void aMoveIntoAClosedStateTheStatusFieldLacksIsTheCloseByItsReasonAlone() {
-        // Harm: a project whose Status holds the open states only, as the planner's setup asks,
-        // where no issue could be finished or rejected any more.
+    void aMoveIntoAClosedStateTheStatusFieldLacksIsRefusedBeforeAnyWrite() {
+        // Harm: an issue closed on GitHub under the open Status it held, because the field has
+        // no option for the closed state: the board, which reads Status, would show it open and
+        // warned for good.
         final ItemView backlog = item("PL1", "example-project", 1, true, "", state("Backlog"));
-        final ItemView review = item("PL2", "example-project", 2, true, "", state("Backlog"));
-        final GitHub github = new GitHub().holding(backlog, review);
+        final GitHub github = new GitHub().holding(backlog);
 
-        github.writer()
-                .save(
-                        withoutClosedStatusOptions(snapshot(backlog, review)),
-                        SHOWN,
-                        new Writes(ordered("PL1", "Rejected", "PL2", "Finished"), Map.of()));
-
-        assertThat(github.mutations).as("no Status the field has no option for").isEmpty();
-        assertThat(github.updates)
-                .as("each closed with the reason its state gives")
-                .containsExactly(
-                        "example-project#1 Opening[open=false, notPlanned=true]",
-                        "example-project#2 Opening[open=false, notPlanned=false]");
+        assertThatThrownBy(
+                        () ->
+                                github.writer()
+                                        .save(
+                                                withoutClosedStatusOptions(snapshot(backlog)),
+                                                SHOWN,
+                                                new Writes(ordered("PL1", "Rejected"), Map.of())))
+                .as("a closed state the Status field cannot hold")
+                .isInstanceOf(StoreException.NotSavable.class)
+                .hasMessageContaining("has no option Rejected");
+        assertThat(github.mutations).as("no field value written").isEmpty();
+        assertThat(github.updates).as("not closed").isEmpty();
     }
 
     /** The snapshot of a project whose Status field holds the workflow's open states alone. */
@@ -1428,9 +1443,9 @@ class FieldsBoardWriterTest {
     }
 
     @Test
-    void aClosedIssueMovedToAnOpenStateIsReopenedWithItsStatus() {
-        // Harm: an issue moved back to work that stays closed on GitHub, so the board reads it
-        // closed again and the person's move is lost.
+    void anIssueGitHubClosedUnderAnOpenStateStaysClosedWhenMovedToAnotherOpenState() {
+        // Harm: a close a person or a merge made on GitHub undone unseen by a move between two
+        // open states.
         final ItemView closed = item("PL1", "example-project", 1, false, "", state("Backlog"));
         final ItemView unstated = item("PL2", "example-project", 2, false, "", Map.of());
         final GitHub github = new GitHub().holding(closed, unstated);
@@ -1447,11 +1462,47 @@ class FieldsBoardWriterTest {
                         List.of(
                                 FieldValue.option("PVTI_PL1", "F_Status", "O_Idea"),
                                 FieldValue.option("PVTI_PL2", "F_Status", "O_Backlog")));
+        assertThat(github.updates).as("neither reopened").isEmpty();
+    }
+
+    @Test
+    void anIssueGitHubClosedUnderAnOpenStateIsReopenedByAMoveIntoTheStateItShows() {
+        // Harm: an issue closed on GitHub under an open state that no move from the board can
+        // open again, so it stays held until a person sets it right on GitHub.
+        final ItemView closed = item("PL1", "example-project", 1, false, "", state("Backlog"));
+        final ItemView unstated = item("PL2", "example-project", 2, false, "", Map.of());
+        final GitHub github = new GitHub().holding(closed, unstated);
+
+        github.writer()
+                .save(
+                        snapshot(closed, unstated),
+                        SHOWN,
+                        new Writes(ordered("PL1", "Backlog", "PL2", "Idea"), Map.of()));
+
+        assertThat(github.mutations)
+                .as("only the Status the second lacks")
+                .containsExactly(List.of(FieldValue.option("PVTI_PL2", "F_Status", "O_Idea")));
         assertThat(github.updates)
                 .as("both reopened")
                 .containsExactly(
                         "example-project#1 Opening[open=true, notPlanned=false]",
                         "example-project#2 Opening[open=true, notPlanned=false]");
+    }
+
+    @Test
+    void anIssueOpenUnderAClosedStateIsClosedByAMoveIntoTheStateItShows() {
+        // Harm: an issue a person reopened on GitHub under Finished that no move from the board
+        // can close again, so it counts as done while GitHub lists it as open work.
+        final ItemView reopened = item("PL1", "example-project", 1, true, "", state("Rejected"));
+        final GitHub github = new GitHub().holding(reopened);
+
+        github.writer()
+                .save(snapshot(reopened), SHOWN, new Writes(ordered("PL1", "Rejected"), Map.of()));
+
+        assertThat(github.mutations).as("its Status stands already").isEmpty();
+        assertThat(github.updates)
+                .as("closed with the reason its state gives")
+                .containsExactly("example-project#1 Opening[open=false, notPlanned=true]");
     }
 
     @Test
@@ -1547,23 +1598,20 @@ class FieldsBoardWriterTest {
     }
 
     @Test
-    void aStageResultOnAnIssueGitHubClosedIsRefusedAndLeavesItClosed() {
+    void aStageResultOnAnIssueGitHubClosedIsSavedAndLeavesItClosed() {
         // Harm: a run's stage result on an issue a merge closed while it was in work reopens
-        // the issue nobody asked to reopen.
+        // the issue nobody asked to reopen, or is lost because the close was read as its state.
         final ItemView closed = item("PL1", "example-project", 1, false, BODY, state("Analysis"));
         final GitHub github = new GitHub().holding(closed);
 
-        assertThatThrownBy(
-                        () ->
-                                github.writer()
-                                        .saveResult(
-                                                snapshot(closed),
-                                                analysis(),
-                                                stage("task-1:2", "implement")))
-                .as("it stands closed, not in the state the stage completes")
-                .isInstanceOf(StoreException.NotSavable.class);
-        assertThat(github.mutations).as("nothing written").isEmpty();
-        assertThat(github.updates).as("never reopened").isEmpty();
+        github.writer().saveResult(snapshot(closed), analysis(), stage("task-1:2", "implement"));
+
+        assertThat(github.mutations.stream().flatMap(List::stream).toList())
+                .as("its Status moved on, as the stage's result says")
+                .contains(FieldValue.option("PVTI_PL1", "F_Status", "O_Backlog"));
+        assertThat(github.updates)
+                .as("never reopened")
+                .noneMatch(update -> update.contains("Opening[open=true"));
     }
 
     @Test

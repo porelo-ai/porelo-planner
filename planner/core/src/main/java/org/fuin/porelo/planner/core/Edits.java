@@ -551,10 +551,11 @@ public final class Edits {
 
     /**
      * Refuses an edit of an item held back by its warnings or an id it shares, so a hand edit
-     * cannot be built on by the planner's own writes.
+     * cannot be built on by the planner's own writes; an issue its tracker has closed under an open
+     * state may still be edited.
      */
     private static void notHeld(final Board board, final String id) {
-        final Optional<String> held = board.holdsWork(id);
+        final Optional<String> held = board.holdsEdit(id);
         if (held.isPresent()) {
             throw refused(id, "", held.get());
         }
@@ -566,7 +567,7 @@ public final class Edits {
      */
     private static void notHeld(
             final Board board, final String id, final String edited, final String field) {
-        final Optional<String> held = board.holdsWork(id);
+        final Optional<String> held = board.holdsEdit(id);
         if (held.isPresent()) {
             throw refused(edited, field, held.get());
         }

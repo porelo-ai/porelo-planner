@@ -384,11 +384,14 @@ public final class Moves {
                 stories.put(move.id(), move.to());
             }
         }
-        // Only a changed head is written; the window still hears of every issue it moved.
+        // Only a changed head is written; the window still hears of every issue it moved. An issue
+        // whose tracker's open or closed state disagrees with its state keeps a move into the
+        // state it shows, which closes or reopens it there.
         board.issues()
                 .forEach(
                         issue -> {
-                            if (issue.state().equals(issues.get(issue.id()))) {
+                            if (issue.state().equals(issues.get(issue.id()))
+                                    && !issue.disagreesWithTracker()) {
                                 issues.remove(issue.id());
                             }
                         });
@@ -635,7 +638,7 @@ public final class Moves {
         // held by its state alone is judged once the batch's own moves are known, in the state
         // a move of the batch gives it; without one it stays in doubt.
         for (final String id : withSubIssues(board, story.issues())) {
-            final Optional<String> held = board.holdsWork(id);
+            final Optional<String> held = board.holdsEdit(id);
             final boolean stateAlone = board.holdsMove(id).isEmpty();
             if (held.isPresent() && !(stateAlone && (!afterMoves || states.containsKey(id)))) {
                 throw new Refused(
@@ -780,12 +783,13 @@ public final class Moves {
     }
 
     /**
-     * Whether a story's move may carry the issue or judge its fit by it: it is held back by
-     * nothing, and its state is one of the workflow's.
+     * Whether a story's move may carry the issue or judge its fit by it: no move or edit of it is
+     * held back, and its state is one of the workflow's. An issue its tracker has closed under an
+     * open state is judged by that state, so a story's close sets it right as its own move does.
      */
     static boolean placed(final Board board, final Issue issue) {
         return board.workflow().states().contains(issue.state())
-                && board.holdsWork(issue.id()).isEmpty();
+                && board.holdsEdit(issue.id()).isEmpty();
     }
 
     private static String of(final Optional<String> value) {

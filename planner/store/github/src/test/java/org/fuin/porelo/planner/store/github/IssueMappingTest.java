@@ -166,9 +166,9 @@ class IssueMappingTest {
     void anIssueOutsideTheWorkflowIsOfferedAMoveIntoAnOpenStateNoWorkAloneEnters() {
         // Harm: a correction that closes an issue or starts work on it past the work rules.
         final Item somewhere = new Item("example-lib", 6).field(FieldNames.STATUS, "Somewhere");
-        final Item reopened = new Item("example-lib", 7).field(FieldNames.STATUS, "Finished");
+        final Item elsewhere = new Item("example-lib", 7).field(FieldNames.STATUS, "Elsewhere");
 
-        final IssueMapping.Mapped mapped = read(BUILDING, somewhere, reopened);
+        final IssueMapping.Mapped mapped = read(BUILDING, somewhere, elsewhere);
 
         final Warning offered =
                 Warning.stateOutsideWorkflow()
@@ -805,9 +805,9 @@ class IssueMappingTest {
     }
 
     @Test
-    void anOpenIssueUnderAClosedStatusStandsOutsideTheWorkflowWarnedAndCountsAsOpen() {
-        // Harm: an issue a person reopened on GitHub counted done by a Status nobody moved, so
-        // its open work is left out of every count, rule and story.
+    void anOpenIssueUnderAClosedStatusStandsInThatStateWarnedAndCountsAsDone() {
+        // Harm: an issue shown in a state GitHub's board does not show it in, because GitHub's
+        // open state was read over its Status; or one whose open state disagrees unseen.
         final Item story =
                 new Item("example-project", 1).story().field(FieldNames.PRIORITY, "High");
         final Item reopened = new Item("example-lib", 2).field(FieldNames.STATUS, "Finished");
@@ -818,50 +818,110 @@ class IssueMappingTest {
         final IssueMapping.Mapped mapped = read(story, reopened, rejected, agreeing);
 
         assertThat(mapped.issues())
-                .as("each open one outside the workflow, warned, its Status still shown")
+                .as("each open one in the state its Status names, warned")
                 .extracting(Issue::id, Issue::state, Issue::warnings)
                 .containsExactlyInAnyOrder(
-                        Tuple.tuple("example-lib#2", "Finished (open)", List.of(OFFERED_MOVE)),
-                        Tuple.tuple("example-lib#3", "Rejected (open)", List.of(OFFERED_MOVE)),
+                        Tuple.tuple(
+                                "example-lib#2",
+                                "Finished",
+                                List.of(Warning.openUnderClosedState())),
+                        Tuple.tuple(
+                                "example-lib#3",
+                                "Rejected",
+                                List.of(Warning.openUnderClosedState())),
                         Tuple.tuple("example-lib#4", "Backlog", List.of()));
+        assertThat(Warning.openUnderClosedState().holdsWork())
+                .as("it holds nothing back")
+                .isFalse();
         assertThat(mapped.stories())
-                .as("its story stays open, its state told by no issue it knows")
+                .as("its story follows it as done")
                 .singleElement()
                 .extracting(Story::state)
-                .isNotIn("Finished", "Rejected");
+                .isEqualTo("Finished");
         assertThat(mapped.faults()).as("no fault").isEmpty();
     }
 
     @Test
-    void aClosedIssueStandsInTheClosedStateItsReasonGivesWhateverItsStatusReads() {
-        // Harm: work GitHub has closed shown open by a Status nobody moved, so it is counted,
-        // ruled and offered as open work, or a rejected issue counted as finished.
+    void aClosedIssueStandsInTheStateItsStatusNamesWhateverGitHubClosedItFor() {
+        // Harm: an issue shown Finished or Rejected by GitHub's close while its Status, which
+        // GitHub's board shows, names another state; or work GitHub has closed under an open
+        // state offered as open work unwarned.
         final Instant at = Instant.parse("2026-02-03T04:05:06Z");
-        final Item done =
+        final Item building =
                 new Item("example-lib", 1)
                         .field(FieldNames.STATUS, "Implementing")
                         .closedAs("COMPLETED", at);
         final Item unstated = new Item("example-lib", 2).closedAs(null, at);
-        final Item dropped =
+        final Item done =
                 new Item("example-lib", 3)
                         .field(FieldNames.STATUS, "Finished")
                         .closedAs("NOT_PLANNED", at);
         final Item twin =
                 new Item("example-lib", 4)
-                        .field(FieldNames.STATUS, "Backlog")
+                        .field(FieldNames.STATUS, "Rejected")
                         .closedAs("DUPLICATE", at);
+        final Item finishedAsRejected =
+                new Item("example-lib", 5)
+                        .field(FieldNames.STATUS, "Rejected")
+                        .closedAs("COMPLETED", at);
 
-        final IssueMapping.Mapped mapped = read(done, unstated, dropped, twin);
+        final IssueMapping.Mapped mapped = read(building, unstated, done, twin, finishedAsRejected);
 
         assertThat(mapped.issues())
-                .as("each by GitHub's close and its reason, with no warning")
+                .as("each by its Status, warned only when closed under an open state")
                 .extracting(Issue::id, Issue::state, Issue::warnings)
                 .containsExactlyInAnyOrder(
-                        Tuple.tuple("example-lib#1", "Finished", List.of()),
-                        Tuple.tuple("example-lib#2", "Finished", List.of()),
-                        Tuple.tuple("example-lib#3", "Rejected", List.of()),
-                        Tuple.tuple("example-lib#4", "Rejected", List.of()));
+                        Tuple.tuple(
+                                "example-lib#1",
+                                "Implementing",
+                                List.of(Warning.closedUnderOpenState())),
+                        Tuple.tuple(
+                                "example-lib#2", "Idea", List.of(Warning.closedUnderOpenState())),
+                        Tuple.tuple("example-lib#3", "Finished", List.of()),
+                        Tuple.tuple("example-lib#4", "Rejected", List.of()),
+                        Tuple.tuple("example-lib#5", "Rejected", List.of()));
         assertThat(mapped.faults()).as("no fault").isEmpty();
+    }
+
+    @Test
+    void anIssueClosedUnderAnOpenStateHoldsItsWorkButNeitherAMoveNorAnEdit() {
+        // Harm: work started on an issue a person or a merge closed on GitHub; or such an issue
+        // that no move can set right, because its warning refuses the move too.
+        final Item closed = new Item("example-lib", 1).field(FieldNames.STATUS, "Backlog").closed();
+        final Item part = new Item("example-lib", 2).field(FieldNames.STATUS, "Backlog");
+        closed.sub(part);
+
+        final IssueMapping.Mapped mapped = read(closed, part);
+        final Board board =
+                new Board(
+                        new Revision("r1"),
+                        WORKFLOW,
+                        mapped.stories(),
+                        mapped.issues(),
+                        new Work(Map.of(), List.of()),
+                        CONFIG.repositories());
+
+        assertThat(board.holdsWork("example-lib#1")).as("no work starts on it").isPresent();
+        assertThat(board.holdsWork("example-lib#2")).as("nor on its sub-issue").isPresent();
+        assertThat(board.holdsMove("example-lib#1")).as("a move may name it").isEmpty();
+        assertThat(board.holdsEdit("example-lib#1")).as("an edit may name it").isEmpty();
+        assertThat(board.issue("example-lib#1").orElseThrow().closedOnTracker())
+                .as("told closed on its tracker")
+                .isTrue();
+    }
+
+    @Test
+    void aClosedIssueWhoseStatusIsOutsideTheWorkflowIsWarnedForThatAlone() {
+        // Harm: an issue outside the workflow warned closed under an open state too, a second
+        // holding warning that takes away the move offered to set its state right.
+        final Item parked = new Item("example-lib", 1).field(FieldNames.STATUS, "Parked").closed();
+
+        final IssueMapping.Mapped mapped = read(parked);
+
+        assertThat(mapped.issues())
+                .singleElement()
+                .extracting(Issue::state, Issue::warnings)
+                .containsExactly("Parked", List.of(OFFERED_MOVE));
     }
 
     @Test
@@ -1269,7 +1329,7 @@ class IssueMappingTest {
                 new Item("example-project", 1).story().field(FieldNames.STATUS, "Backlog");
         final Item dropped =
                 new Item("example-project", 2)
-                        .field(FieldNames.STATUS, "Finished")
+                        .field(FieldNames.STATUS, "Rejected")
                         .closedAs("NOT_PLANNED", Instant.parse("2026-02-03T04:05:06Z"));
         rejected.sub(dropped);
         final Item empty =
@@ -1285,7 +1345,7 @@ class IssueMappingTest {
                         .subNode("I_elsewhere_9");
         final Item droppedAlso =
                 new Item("example-project", 7)
-                        .field(FieldNames.STATUS, "Finished")
+                        .field(FieldNames.STATUS, "Rejected")
                         .closedAs("NOT_PLANNED", Instant.parse("2026-02-03T04:05:06Z"));
         unseen.sub(droppedAlso);
         // A closed state is no state before building, so the story is told.
@@ -1355,7 +1415,7 @@ class IssueMappingTest {
                 new Item("example-project", 1).story().field(FieldNames.STATUS, "Backlog");
         final Item dropped =
                 new Item("example-project", 2)
-                        .field(FieldNames.STATUS, "Finished")
+                        .field(FieldNames.STATUS, "Rejected")
                         .closedAs("NOT_PLANNED", Instant.parse("2026-02-03T04:05:06Z"));
         rejected.sub(dropped);
         final Item empty =
@@ -1367,7 +1427,7 @@ class IssueMappingTest {
                         .subNode("I_elsewhere_9");
         final Item droppedAlso =
                 new Item("example-project", 5)
-                        .field(FieldNames.STATUS, "Finished")
+                        .field(FieldNames.STATUS, "Rejected")
                         .closedAs("NOT_PLANNED", Instant.parse("2026-02-03T04:05:06Z"));
         unseen.sub(droppedAlso);
         final Item left =

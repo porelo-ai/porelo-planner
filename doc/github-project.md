@@ -9,13 +9,16 @@ The planner can keep a project's stories and issues in a GitHub project.
        tracker: {kind: github, project: <owner>/<number>}
 
    `<owner>/<number>` is the GitHub project, for example `porelo-ai/1`.
-2. Give the project's `Status` field one option for each state of the project's workflow, in the workflow's order.
-3. Add the planner's fields to the GitHub project: the single-select fields `Size`, `Risk` and `Worker`, and the
+2. Give the project's `Status` field one option for each state of the project's workflow, in the workflow's order,
+   the closed states such as Finished and Rejected included.
+3. Turn off the project's built-in workflows "Item closed" and "Item reopened" under the project's *Workflows*: each
+   sets a `Status` of its own and would write over the state the planner gave the item.
+4. Add the planner's fields to the GitHub project: the single-select fields `Size`, `Risk` and `Worker`, and the
    number fields `Rank`, `Estimate`, `Minutes`, `VM minutes`, `Tokens` and `Stages`.
-4. Make sure Porelo's vault holds a GitHub token for `https://github.com` that may read and write Issues and
+5. Make sure Porelo's vault holds a GitHub token for `https://github.com` that may read and write Issues and
    Contents on the repositories and Projects on the organization.
-5. Open the board in the Porelo window. It shows the stories and issues; a field the project lacks is named among
-   the board's faults, for example "The project has no field Rank".
+6. Open the board in the Porelo window. It shows the stories and issues; a field or a `Status` option the project
+   lacks is named among the board's faults, for example "The project has no field Rank".
 
 Stories need GitHub's issue type `Story`, which exists only on an organization's repositories.
 
@@ -36,8 +39,8 @@ Stories need GitHub's issue type `Story`, which exists only on an organization's
 
 Move it on the board. The planner sets its `Status` on GitHub with your own login.
 
-- **Moved to Finished**, GitHub closes the issue as completed.
-- **Moved to Rejected**, GitHub closes it as not planned.
+- **Moved to Finished**, its `Status` is Finished and GitHub closes the issue as completed.
+- **Moved to Rejected**, its `Status` is Rejected and GitHub closes it as not planned.
 - **With a reason**, the one sentence you give is written as a comment on the issue, for example
   `Rejected: the old form is no longer read`.
 
@@ -76,5 +79,9 @@ byte stays as it was. A story's own section uses the same `sections` shape, incl
 A warning names the item and what to repair, for example "the code block opened in line 12 under Plan never
 closes". Repair it on GitHub; the board shows the change at its next look. Some warnings hold the item: no work
 starts on it until it is repaired.
+
+An issue someone closed or reopened on GitHub without changing its `Status` stays in the state its `Status` names
+and is warned. Closed under an open state, no work starts on it. Move it into a closed state, or set its `Status`
+or its open state on GitHub, to set it right.
 
 In detail: [stories and issues in GitHub Issues](github-issues.md).

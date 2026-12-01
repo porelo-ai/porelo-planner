@@ -187,6 +187,41 @@ class NewIdeasFromIssuesTest {
     }
 
     @Test
+    void anIssueItsTrackerHasClosedUnderAnOpenStateIsTakenIntoNoNewStory() {
+        // Harm: a new story checked as savable over an issue GitHub has closed, which the store
+        // then refuses after the person confirmed it.
+        final Board closed =
+                new Board(
+                        BOARD.revision(),
+                        BOARD.workflow(),
+                        List.of(),
+                        List.of(
+                                issue("a#2", "Backlog", null),
+                                issue("a#6", "Idea", null)
+                                        .withWarnings(List.of(Warning.closedUnderOpenState()))),
+                        BOARD.work(),
+                        BOARD.repositories(),
+                        List.of(),
+                        "example-org");
+        final WorkRefusal refused =
+                catchThrowableOfType(
+                        WorkRefusal.class,
+                        () ->
+                                NewIdeas.checkFromIssues(
+                                        closed,
+                                        head("A new story"),
+                                        List.of("a#2", "a#6"),
+                                        List.of()));
+        assertThat(refused).as("the refusal").isNotNull();
+        assertThat(refused.parameters().get("faults"))
+                .as("the closed issue named by its place")
+                .isEqualTo(
+                        List.of(
+                                "existing[1]: The issue a#6 is closed on the tracker; a new story"
+                                        + " takes open issues only."));
+    }
+
+    @Test
     void aStoryOverMoreIssuesThanAStoryHoldsIsRefused() {
         // Harm: a story the reader's bound never saw made over more issues than any story holds.
         final List<String> many = new java.util.ArrayList<>();

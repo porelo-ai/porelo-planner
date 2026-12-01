@@ -97,9 +97,9 @@ final class CommandMerge {
                             value(Place.STATE, story, judged), value(Place.STATE, story, now));
             if (blind(Place.STATE, story, judged) || blind(Place.STATE, story, now)) {
                 conflicts.add(Place.STATE);
-            } else if (stands(state, story, now)) {
+            } else if (stands(state, story, now, judged)) {
                 // A close another made is never given this command's reason.
-                if (reason != null && !stands(state, story, judged)) {
+                if (reason != null && !stands(state, story, judged, judged)) {
                     conflicts.add(Place.STATE);
                 }
             } else if (moved) {
@@ -293,16 +293,28 @@ final class CommandMerge {
         }
     }
 
-    /** Whether the item stands in the state already. */
+    /**
+     * Whether the item stands in the state already, so the command has nothing left to write there:
+     * an issue by its {@code Status}, and by GitHub's close and its reason for a closed state.
+     * Under an open state an issue GitHub has closed stands too, since a move from another open
+     * state leaves it closed; only a move into the {@code Status} it was judged to hold already is
+     * there to reopen it. A story stands by its open state or its close alone.
+     */
     private static boolean stands(
-            final MergeTargets.State state, final boolean story, final ItemView item) {
+            final MergeTargets.State state,
+            final boolean story,
+            final ItemView item,
+            final ItemView judged) {
+        final boolean held =
+                story || Objects.equals(item.fields().get(FieldNames.STATUS), state.status());
         if (state.open()) {
-            return item.open()
-                    && (story
-                            || Objects.equals(
-                                    item.fields().get(FieldNames.STATUS), state.status()));
+            final boolean reopens =
+                    story || Objects.equals(judged.fields().get(FieldNames.STATUS), state.status());
+            return held && (item.open() || !reopens);
         }
-        return !item.open() && IssueMapping.rejecting(item.stateReason()) == state.notPlanned();
+        return held
+                && !item.open()
+                && IssueMapping.rejecting(item.stateReason()) == state.notPlanned();
     }
 
     /** Whether the item does not show the place whole. */

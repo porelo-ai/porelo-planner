@@ -359,9 +359,8 @@ public record Board(
     }
 
     /**
-     * Says why no work, move or edit may start on an item: its id names two items, it carries a
-     * warning that holds work back, or a parent above it is held so. The one check every route to
-     * work or a change passes.
+     * Says why no work may start on an item: its id names two items, it carries a warning that
+     * holds work back, or a parent above it is held so. The one check every route to work passes.
      *
      * @param id a story's or an issue's id
      * @return the words of a refusal; empty when nothing holds the item back
@@ -371,7 +370,18 @@ public record Board(
     }
 
     /**
-     * Says why no move may name an item: what {@link #holdsWork(String)} says, but for a warning
+     * Says why no edit may name an item: what {@link #holdsWork(String)} says, but for an issue its
+     * tracker has closed under an open state, its own or a parent's, which holds work alone.
+     *
+     * @param id a story's or an issue's id
+     * @return the words of a refusal; empty when the item may be edited
+     */
+    public Optional<String> holdsEdit(final String id) {
+        return held(id, Warning::holdsChange);
+    }
+
+    /**
+     * Says why no move may name an item: what {@link #holdsEdit(String)} says, but for a warning
      * about its state alone, its own or a parent's, since a move into a state of the workflow is
      * what sets that right.
      *
@@ -382,7 +392,7 @@ public record Board(
         return held(
                 id,
                 warning ->
-                        warning.holdsWork()
+                        warning.holdsChange()
                                 && !warning.concerns().equals(Set.of(Warning.Concern.STATE)));
     }
 

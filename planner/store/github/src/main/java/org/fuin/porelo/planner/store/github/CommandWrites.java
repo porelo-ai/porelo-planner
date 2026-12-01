@@ -116,7 +116,7 @@ final class CommandWrites {
             final boolean closed = workflow.closed().contains(name);
             // The first closed state is done; any later one, such as Rejected, is not planned.
             final boolean notPlanned = closed && workflow.closed().indexOf(name) > 0;
-            state = new MergeTargets.State(closed || story ? null : name, !closed, notPlanned);
+            state = new MergeTargets.State(story ? null : name, !closed, notPlanned);
         }
         final Worker worker = writes.workers().get(id);
         return new MergeTargets(

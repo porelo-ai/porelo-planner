@@ -149,7 +149,7 @@ public final class Corrections {
         // Only the warning corrected is lifted: any other that holds the item still refuses.
         final List<String> holding = new ArrayList<>();
         for (int each = 0; each < warnings.size(); each++) {
-            if (each != at && warnings.get(each).holdsWork()) {
+            if (each != at && warnings.get(each).holdsChange()) {
                 holding.add(warnings.get(each).text());
             }
         }

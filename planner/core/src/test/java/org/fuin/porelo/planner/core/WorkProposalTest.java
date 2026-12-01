@@ -874,6 +874,37 @@ class WorkProposalTest {
     }
 
     @Test
+    void anIssueItsTrackerHasClosedUnderAnOpenStateIsHeldAndOneOpenUnderAClosedStateIsNot() {
+        // Harm: work started on an issue a person or a merge closed on GitHub while its Status
+        // still names an open state; or an issue held for a warning that holds nothing.
+        final WorkProposal closed =
+                WorkProposal.propose(
+                        warned(
+                                board(WorkRule.Per.REPOSITORY),
+                                Map.of("BB1", Warning.closedUnderOpenState()),
+                                Map.of()),
+                        "ST1",
+                        "Building");
+        final WorkProposal open =
+                WorkProposal.propose(
+                        warned(
+                                board(WorkRule.Per.REPOSITORY),
+                                Map.of("BB1", Warning.openUnderClosedState()),
+                                Map.of()),
+                        "ST1",
+                        "Building");
+
+        assertThat(closed.held())
+                .as("the closed one held with its warning")
+                .containsExactly(
+                        new WorkProposal.Held(
+                                "BB1", "BB1: " + Warning.closedUnderOpenState().text()));
+        assertThat(offered(closed)).as("and not offered").doesNotContain("BB1");
+        assertThat(open.held()).as("the open one holds nothing").isEmpty();
+        assertThat(offered(open)).as("and is offered as it stands").contains("BB1");
+    }
+
+    @Test
     void anIssueWhoseWorkerOrRiskThePlannerDoesNotKnowIsHeldWithItsWarning() {
         // An issue a person meant to work, or meant to be worked with care, must not reach an
         // agent as an ordinary agent's issue because its field holds a value the planner lacks.

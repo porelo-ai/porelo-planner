@@ -62,31 +62,31 @@ record MergeTargets(
     /**
      * A state as the item shows it.
      *
-     * @param status the {@code Status} option of an open issue; null for a closed state and for a
-     *     story
+     * @param status the {@code Status} option of an issue, in an open state or a closed one; null
+     *     for a story, whose closed state is GitHub's close alone
      * @param open whether the item is open
      * @param notPlanned whether a closed item closed as not planned
      */
     record State(@Nullable String status, boolean open, boolean notPlanned) {
 
-        /** Checks that only an open state names a status and only a closed one is not planned. */
+        /** Checks that only a closed state is not planned. */
         State {
-            if (!open && status != null || open && notPlanned) {
-                throw new IllegalArgumentException("A state is open with a status or closed.");
+            if (open && notPlanned) {
+                throw new IllegalArgumentException("An open state is never not planned.");
             }
         }
     }
 
     /**
-     * Checks that a reason goes with a close, that an issue's open state names its status and a
-     * story's none, and copies the collections.
+     * Checks that a reason goes with a close, that an issue's state names its status and a story's
+     * none, and copies the collections.
      */
     MergeTargets {
         if (reason != null && (state == null || state.open())) {
             throw new IllegalArgumentException("The reason of " + id + " goes with no close.");
         }
-        if (state != null && state.open() && story != (state.status() == null)) {
-            throw new IllegalArgumentException("The open state of " + id + " is named wrongly.");
+        if (state != null && story != (state.status() == null)) {
+            throw new IllegalArgumentException("The state of " + id + " is named wrongly.");
         }
         topics = topics == null ? null : List.copyOf(topics);
         written = Collections.unmodifiableMap(new LinkedHashMap<>(written));

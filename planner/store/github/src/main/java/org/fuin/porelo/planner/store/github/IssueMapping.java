@@ -47,12 +47,6 @@ public final class IssueMapping {
     /** The sizes a {@code Size} field may hold. */
     public static final List<String> SIZES = List.of("XS", "S", "M", "L", "XL");
 
-    /**
-     * What an open issue's state reads as when its {@code Status} names a closed state: a state the
-     * workflow cannot name, so nothing counts the open issue as closed and a move sets it right.
-     */
-    static final String OPEN_UNDER = " (open)";
-
     /** The reasons GitHub closes an issue for that read as a rejection, lowercased. */
     private static final Set<String> REJECTING = Set.of("not_planned", "duplicate");
 
@@ -531,18 +525,18 @@ public final class IssueMapping {
             final List<String> faults) {
         final Workflow workflow = context.config.workflow();
         final String status = item.fields().getOrDefault(FieldNames.STATUS, "");
-        final String state;
-        if (!item.open()) {
-            // Closing is an issue's only end: GitHub's reason tells which, whatever Status says.
-            state = closedState(item.stateReason(), workflow);
-        } else if (workflow.closed().contains(status)) {
-            // Open under a closed Status: shown outside the workflow, so nothing reads it closed.
-            state = status + OPEN_UNDER;
-        } else {
-            // An issue without a Status stands in the workflow's first state; none is written.
-            state = status.isEmpty() ? workflow.states().get(0) : status;
-        }
+        // Status is the truth, never GitHub's open or closed nor its close reason: an issue
+        // without a Status stands in the workflow's first state, and none is written.
+        final String state = status.isEmpty() ? workflow.states().get(0) : status;
         List<Warning> warnings = new ArrayList<>();
+        if (item.open()) {
+            if (workflow.closed().contains(state)) {
+                warnings = withAdded(warnings, Warning.openUnderClosedState());
+            }
+        } else if (workflow.states().contains(state) && !workflow.closed().contains(state)) {
+            // Only under an open state of the workflow: one outside it is warned for that.
+            warnings = withAdded(warnings, Warning.closedUnderOpenState());
+        }
         String parent = null;
         if (item.parentIssueId() != null) {
             final ItemView parentItem = context.byIssueId.get(item.parentIssueId());

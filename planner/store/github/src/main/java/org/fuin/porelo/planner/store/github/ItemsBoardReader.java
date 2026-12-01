@@ -1174,7 +1174,7 @@ public final class ItemsBoardReader implements BoardReader {
         unlisted.keep(repositoryIssues);
         return snapshot(
                 read,
-                board.faults(),
+                withStatusOptions(board.faults(), read),
                 mapped(items, read, board.fieldNames(), waits),
                 board.fieldNames(),
                 board.restFieldIds(),
@@ -1782,6 +1782,36 @@ public final class ItemsBoardReader implements BoardReader {
         return "it reads again in " + (wait.toNanosPart() > 0 ? whole + 1 : whole) + " s";
     }
 
+    /**
+     * A copy's faults with one for each state the copy's {@code Status} options lack, as a read
+     * names it, so a copy written while the field needed fewer options still says which are
+     * missing.
+     */
+    private static List<String> withStatusOptions(
+            final List<String> faults, final ProjectConfig config) {
+        final Map<String, String> held =
+                config.optionIds().getOrDefault(FieldNames.STATUS, Map.of());
+        if (held.isEmpty()
+                && faults.stream()
+                        .noneMatch(
+                                fault -> fault.startsWith(missingOption(FieldNames.STATUS, "")))) {
+            // No single select, or none at all: the fault its read gave the field says so.
+            return faults;
+        }
+        final List<String> all = new ArrayList<>(faults);
+        for (final String state : config.workflow().states()) {
+            final String fault = missingOption(FieldNames.STATUS, state);
+            if (!held.containsKey(state) && !all.contains(fault)) {
+                all.add(fault);
+            }
+        }
+        return all;
+    }
+
+    private static String missingOption(final String field, final String option) {
+        return "The project's field " + field + " has no option " + option;
+    }
+
     /** Names every field the store uses that the project lacks or holds of another kind. */
     private static void checkFields(
             final ProjectConfig config,
@@ -1798,12 +1828,8 @@ public final class ItemsBoardReader implements BoardReader {
             }
         }
         final Map<String, List<String>> options = new LinkedHashMap<>();
-        // A closed state is GitHub's close alone, so the field needs the open states only.
-        options.put(
-                FieldNames.STATUS,
-                config.workflow().states().stream()
-                        .filter(state -> !config.workflow().closed().contains(state))
-                        .toList());
+        // Status is an item's state, so the field needs every state, the closed ones too.
+        options.put(FieldNames.STATUS, config.workflow().states());
         options.put(FieldNames.SIZE, IssueMapping.SIZES);
         options.put(FieldNames.WORKER, List.of("Agent", "Manual"));
         options.put(
@@ -1816,8 +1842,7 @@ public final class ItemsBoardReader implements BoardReader {
             final Map<String, String> held = optionIds.getOrDefault(field.getKey(), Map.of());
             for (final String option : field.getValue()) {
                 if (!held.containsKey(option)) {
-                    faults.add(
-                            "The project's field " + field.getKey() + " has no option " + option);
+                    faults.add(missingOption(field.getKey(), option));
                 }
             }
         }

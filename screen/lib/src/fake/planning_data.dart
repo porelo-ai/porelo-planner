@@ -3024,6 +3024,62 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "whatMustBeTrue": "The work meets the issue description.",
           "subAgents": [],
           "warnings": []
+        },
+        {
+          "id": "B891",
+          "repository": "porelo",
+          "state": "Backlog",
+          "blockedBy": [],
+          "waitsOn": [],
+          "link": "https://example.org/issues/B891",
+          "title": "An issue closed on the tracker under an open state",
+          "size": "S",
+          "priority": "Medium",
+          "rounds": 0,
+          "roundsMost": 2,
+          "atWork": false,
+          "needsYou": false,
+          "readingStopped": false,
+          "noRunHere": false,
+          "attention": "NONE",
+          "worker": "AGENT",
+          "findings": [],
+          "whatMustBeTrue": "The work meets the issue description.",
+          "subAgents": [],
+          "warnings": [
+            {
+              "kind": "ClosedUnderOpenState",
+              "text": "It is closed on the tracker while its state is an open one, so no work starts on it; a move into a closed state, or into its own state to reopen it, sets it right."
+            }
+          ]
+        },
+        {
+          "id": "B892",
+          "repository": "porelo",
+          "state": "Finished",
+          "blockedBy": [],
+          "waitsOn": [],
+          "link": "https://example.org/issues/B892",
+          "title": "An issue open on the tracker under a closed state",
+          "size": "S",
+          "priority": "Medium",
+          "rounds": 0,
+          "roundsMost": 2,
+          "atWork": false,
+          "needsYou": false,
+          "readingStopped": false,
+          "noRunHere": false,
+          "attention": "NONE",
+          "worker": "AGENT",
+          "findings": [],
+          "whatMustBeTrue": "The work meets the issue description.",
+          "subAgents": [],
+          "warnings": [
+            {
+              "kind": "OpenUnderClosedState",
+              "text": "It is open on the tracker while its state is a closed one, so it counts as done; a move into an open state, or into its own state to close it, sets it right."
+            }
+          ]
         }
       ],
       "description": "",

@@ -449,6 +449,32 @@ class BoardTest {
     }
 
     @Test
+    void anIssueItsTrackerHasClosedUnderAnOpenStateHoldsWorkAloneAndOneOpenUnderAClosedNothing() {
+        // Harm: work started on an issue closed on its tracker; or such an issue refused the
+        // move or the edit that sets it right, or taken for one in an unknown state.
+        final Board board =
+                board(
+                        List.of(),
+                        List.of(
+                                in("porelo-planner", "XY01", Warning.closedUnderOpenState()),
+                                in("porelo-planner", "XY02", Warning.openUnderClosedState())));
+        assertThat(board.holdsWork("XY01"))
+                .as("closed on its tracker")
+                .contains("XY01: " + Warning.closedUnderOpenState().text());
+        assertThat(board.holdsEdit("XY01")).as("an edit may name it").isEmpty();
+        assertThat(board.holdsMove("XY01")).as("a move may name it").isEmpty();
+        assertThat(board.issue("XY01").orElseThrow().closedOnTracker()).as("told so").isTrue();
+        assertThat(board.issue("XY01").orElseThrow().disagreesWithTracker()).isTrue();
+        assertThat(board.holdsWork("XY02")).as("open under a closed state").isEmpty();
+        assertThat(board.issue("XY02").orElseThrow().closedOnTracker()).isFalse();
+        assertThat(board.issue("XY02").orElseThrow().disagreesWithTracker()).isTrue();
+        assertThat(Warning.closedUnderOpenState().aboutState())
+                .as("its state is still one of the workflow's")
+                .isFalse();
+        assertThat(Warning.closedUnderOpenState().holdsChange()).isFalse();
+    }
+
+    @Test
     void onlyAWarningAboutStateParentBlockersOrIdHoldsAnItemBack() {
         // A warning that changes nothing a rule reads must not stop the person's work.
         final Board board =

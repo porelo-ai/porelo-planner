@@ -3489,7 +3489,7 @@
       "issues" : 1
     }, {
       "name" : "Backlog",
-      "issues" : 44
+      "issues" : 45
     }, {
       "name" : "Implementing",
       "issues" : 10
@@ -3510,7 +3510,7 @@
       "issues" : 0
     }, {
       "name" : "Finished",
-      "issues" : 9
+      "issues" : 10
     }, {
       "name" : "Rejected",
       "issues" : 1
@@ -3521,7 +3521,7 @@
       "issues" : 1
     }, {
       "name" : "S",
-      "issues" : 27
+      "issues" : 28
     }, {
       "name" : "M",
       "issues" : 35
@@ -3530,9 +3530,9 @@
       "issues" : 2
     } ],
     "unsized" : 1,
-    "left" : 66,
+    "left" : 67,
     "minutes" : null,
-    "unestimated" : 66,
+    "unestimated" : 67,
     "review" : 16
   },
   "next" : "AQAGbW9ja0AxAEBmMDRlNGJlMDRmYzhmMWFkZDE1NTVkNjM5OGM2NDVkNmQ5YWU1MTI1ODgzMDY0NWU2ZmFlMjJlZGFmNWNkMzM4AAAAHg"

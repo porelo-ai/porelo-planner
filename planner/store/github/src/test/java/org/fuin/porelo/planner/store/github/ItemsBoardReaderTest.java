@@ -1310,9 +1310,9 @@ class ItemsBoardReaderTest {
     }
 
     @Test
-    void anIssueGitHubClosedAsNotPlannedUnderAnOpenStatusIsReadClosed() {
+    void anIssueGitHubClosedAsNotPlannedUnderAnOpenStatusIsReadInThatStateWarnedAndHeld() {
         // Harm: an issue a person closed as not planned while it stood in Backlog read as open
-        // work and proposed for a start.
+        // work and proposed for a start, or shown in another state than GitHub's board shows.
         final ProjectItem open = libIssue(3, refs(false));
         final GitHubGraphQl.BoardIssue was = open.issue();
         final ProjectItem closed =
@@ -1349,9 +1349,12 @@ class ItemsBoardReaderTest {
                         .read();
 
         assertThat(snapshot.board().issue("example-lib#3").orElseThrow())
-                .as("in the workflow's one closed state, unwarned")
+                .as("in the state its Status names, warned closed on GitHub")
                 .extracting(Issue::state, Issue::warnings)
-                .containsExactly("Finished", List.of());
+                .containsExactly("Backlog", List.of(Warning.closedUnderOpenState()));
+        assertThat(snapshot.board().holdsWork("example-lib#3"))
+                .as("no work starts on it")
+                .isPresent();
         assertThat(snapshot.board().faults()).as("no fault").isEmpty();
     }
 
@@ -1578,6 +1581,70 @@ class ItemsBoardReaderTest {
                 .containsExactly(
                         "The project's field Status has no option Backlog",
                         "The project's field Risk has no option small");
+    }
+
+    @Test
+    void aClosedStateTheStatusFieldLacksIsAFault() {
+        // Harm: a project whose Status holds the open states alone read without a word, so an
+        // issue's Finished or Rejected, which is its Status, cannot be written and nobody is told
+        // why before a move fails.
+        final List<ProjectField> fields =
+                fieldsWhere(
+                        field ->
+                                FieldNames.STATUS.equals(field.name())
+                                        ? select("F_status", FieldNames.STATUS, "Idea", "Backlog")
+                                        : field);
+
+        final Snapshot snapshot =
+                new GitHub().fieldsPage(fields, null).itemsPage(null, story("High")).read();
+
+        assertThat(snapshot.board().faults())
+                .as("the closed state named as missing")
+                .containsExactly("The project's field Status has no option Finished");
+    }
+
+    @Test
+    void aCopyWhoseStatusOptionsLackAStateNamesItThoughItsOwnFaultsDoNot() {
+        // Harm: a board copy written while Status needed the open states alone loaded without a
+        // fault, so the planner starts as if every state could be written.
+        final GitHub github = new GitHub().fieldsPage(FIELDS, null).itemsPage(null, story("High"));
+        final ItemsBoardReader reader = github.reader(AccessRefusals.DEFAULT);
+        final BoardCopy whole = reader.toCopy(reader.read(CONFIG), ChangeCursor.NONE, List.of());
+        final org.fuin.porelo.planner.store.cache.TrackerBoard board = whole.board();
+        final Map<String, Map<String, String>> options =
+                new java.util.LinkedHashMap<>(board.optionIds());
+        final Map<String, String> status =
+                new java.util.LinkedHashMap<>(
+                        board.optionIds().getOrDefault(FieldNames.STATUS, Map.of()));
+        status.remove("Finished");
+        options.put(FieldNames.STATUS, status);
+        final BoardCopy older =
+                new BoardCopy(
+                        whole.project(),
+                        whole.filesCommit(),
+                        whole.repositories(),
+                        whole.takenAt(),
+                        new org.fuin.porelo.planner.store.cache.TrackerBoard(
+                                board.id(),
+                                board.fieldIds(),
+                                board.fieldNames(),
+                                options,
+                                board.faults(),
+                                board.restFieldIds(),
+                                board.priorities()),
+                        whole.items(),
+                        whole.cursor(),
+                        whole.held(),
+                        whole.waits(),
+                        whole.unlisted());
+
+        final Snapshot loaded = reader.fromCopy(older, CONFIG);
+
+        assertThat(board.faults()).as("the copy's own faults").isEmpty();
+        assertThat(loaded).as("the snapshot from the copy").isNotNull();
+        assertThat(loaded.board().faults())
+                .as("the state the copy's Status cannot hold")
+                .containsExactly("The project's field Status has no option Finished");
     }
 
     @Test

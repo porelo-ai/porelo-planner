@@ -24,7 +24,10 @@ class CommandMergeTest {
     private static final MergeTargets.State IN_PROGRESS =
             new MergeTargets.State("In progress", true, false);
 
-    private static final MergeTargets.State DONE = new MergeTargets.State(null, false, false);
+    private static final MergeTargets.State DONE = new MergeTargets.State("Done", false, false);
+
+    /** A story's close, which is GitHub's close alone. */
+    private static final MergeTargets.State STORY_DONE = new MergeTargets.State(null, false, false);
 
     private static final Writes.Reason REASON = new Writes.Reason("Done", "It landed.");
 
@@ -165,11 +168,59 @@ class CommandMergeTest {
 
     @Test
     void aCloseAnotherMadeAlreadyIsDoneWithNothingLeftToWrite() {
-        final Item now = new Item();
+        final Item now = new Item().set("Status", "Done");
         now.open = false;
         now.stateReason = "completed";
 
         assertThat(merge(move(DONE), new Item(), now)).isInstanceOf(CommandMerge.Nothing.class);
+    }
+
+    @Test
+    void aCloseOfAnIssueGitHubClosedUnderItsOldStatusStillWritesItsStatus() {
+        // Harm: a move to Done merged away as written because GitHub has the issue closed, so
+        // its Status, which is its state, stays the open one and the board shows it held.
+        final Item judged = new Item();
+        judged.open = false;
+        judged.stateReason = "completed";
+        final Item now = new Item();
+        now.open = false;
+        now.stateReason = "completed";
+        now.title = "One, renamed";
+
+        final MergeTargets rebased = written(merge(move(DONE), judged, now), now);
+
+        assertThat(rebased.state()).isEqualTo(DONE);
+    }
+
+    @Test
+    void aMoveBetweenOpenStatesStandsOnAnIssueGitHubHasClosedOnceItsStatusIsWritten() {
+        // Harm: a move whose Status is written held as a conflict for good, because the issue
+        // GitHub has closed is left closed, as a move between two open states leaves it.
+        final Item judged = new Item();
+        judged.open = false;
+        judged.stateReason = "completed";
+        final Item now = new Item().set("Status", "In progress");
+        now.open = false;
+        now.stateReason = "completed";
+
+        assertThat(merge(move(IN_PROGRESS), judged, now)).isInstanceOf(CommandMerge.Nothing.class);
+    }
+
+    @Test
+    void aMoveIntoTheStatusAClosedIssueHoldsIsLeftToReopenIt() {
+        // Harm: the move that reopens an issue GitHub closed under an open state merged away as
+        // written, because its Status stands already.
+        final Item judged = new Item().set("Status", "In progress");
+        judged.open = false;
+        judged.stateReason = "completed";
+        final Item now = new Item().set("Status", "In progress");
+        now.open = false;
+        now.stateReason = "completed";
+        now.title = "One, renamed";
+
+        final MergeTargets rebased = written(merge(move(IN_PROGRESS), judged, now), now);
+
+        assertThat(rebased.state()).isEqualTo(IN_PROGRESS);
     }
 
     @Test
@@ -187,10 +238,10 @@ class CommandMergeTest {
     void aReasonWhoseCommentFailedIsWrittenAgainOnItsOwnCloseAfterATitleEdit() {
         final Targets close = move(DONE);
         close.reason = REASON;
-        final Item judged = new Item();
+        final Item judged = new Item().set("Status", "Done");
         judged.open = false;
         judged.stateReason = "completed";
-        final Item now = new Item();
+        final Item now = new Item().set("Status", "Done");
         now.open = false;
         now.stateReason = "completed";
         now.title = "One, renamed";
@@ -401,7 +452,7 @@ class CommandMergeTest {
 
     @Test
     void aStorysIssuesReadUnderAlsoNeedsInItsBodyAreAConflictOnceTheyChange() {
-        final Targets close = move(DONE);
+        final Targets close = move(STORY_DONE);
         close.story = true;
         close.reads = Set.of(Place.SUB_ISSUES);
         final Item judged = new Item();
@@ -416,7 +467,7 @@ class CommandMergeTest {
     void aStorysSubIssuesReadAreAConflictOnceAnotherHangsOneUnderItButNotForAnotherPartOfItsBody() {
         // Harm: a story closed over an issue hung under it after the close was judged, or a close
         // refused for words written elsewhere in the story's body.
-        final Targets close = move(DONE);
+        final Targets close = move(STORY_DONE);
         close.story = true;
         close.reads = Set.of(Place.SUB_ISSUES);
         final Item judged = new Item();

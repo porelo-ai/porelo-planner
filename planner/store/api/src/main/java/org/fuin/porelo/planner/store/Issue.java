@@ -355,6 +355,27 @@ public record Issue(
     }
 
     /**
+     * Whether its tracker has it closed while its state is an open one, as its warning says: no
+     * work starts on it, and a move sets it right.
+     *
+     * @return true when it carries {@link Warning#CLOSED_UNDER_OPEN_STATE}
+     */
+    public boolean closedOnTracker() {
+        return Warning.has(warnings, Warning.CLOSED_UNDER_OPEN_STATE);
+    }
+
+    /**
+     * Whether its tracker's open or closed state disagrees with its state, either way, so a move
+     * into the state it shows still has something to write.
+     *
+     * @return true when it carries {@link Warning#CLOSED_UNDER_OPEN_STATE} or {@link
+     *     Warning#OPEN_UNDER_CLOSED_STATE}
+     */
+    public boolean disagreesWithTracker() {
+        return closedOnTracker() || Warning.has(warnings, Warning.OPEN_UNDER_CLOSED_STATE);
+    }
+
+    /**
      * This issue with another version, as its store reads it.
      *
      * @param version its own stored edit basis

@@ -208,6 +208,11 @@ public final class NewIdeas {
                     + id
                     + " stands outside the workflow; move it into a state of the workflow first.";
         }
+        if (issue.closedOnTracker()) {
+            return "The issue "
+                    + id
+                    + " is closed on the tracker; a new story takes open issues only.";
+        }
         final java.util.Optional<String> held = board.holdsWork(id);
         if (held.isPresent()) {
             // A held issue is neither added to nor taken from a story, whatever else it allows.
