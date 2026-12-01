@@ -96,6 +96,132 @@ class WorkRunTest {
     }
 
     @Test
+    void aStartLeavesBehindAnIssueWhoseWaitReopenedAndOffersItOnceTheWaitIsDone() {
+        // Harm: one wait that opened again since the board was read stops the whole story, or the
+        // issue left behind is offered while the tracker still says it waits.
+        final Fixture f = twoFree();
+        f.store.waitsNow = Map.of("AA2", List.of(waitOn(false)));
+
+        assertThat(f.order().tasks())
+                .as("the Start offers AA1 alone")
+                .flatExtracting(o -> o.task().issues())
+                .containsExactly("AA1");
+        assertThat(f.run.work("ST1").heldBack())
+                .as("the run holds AA2 back")
+                .containsExactly("AA2");
+        assertThat(f.told)
+                .as("what AA2 waits on is told")
+                .anySatisfy(
+                        line -> assertThat(line).contains("AA2 waits on other-org/elsewhere#7"));
+
+        assertThat(f.run.freed())
+                .as("nothing while the tracker says AA2 waits, though the board holds it free")
+                .isEmpty();
+        f.store.waitsNow = Map.of("AA2", List.of(waitOn(true)));
+        assertThat(f.run.freed()).as("AA2 offered once its wait is done").containsExactly("ST1");
+        assertThat(WorkRun.placeStarts(f.run.work("ST1"), f.store.board()))
+                .as("the building work of AA2 served")
+                .extracting(o -> o.task().issues())
+                .containsExactly(List.of("AA2"));
+    }
+
+    @Test
+    void aStartWithThePersonsChoicesLeavesBehindTheIssueWhoseWaitReopened() {
+        // Harm: the choices the person sent, which name the waiting issue, refuse the Start.
+        final Fixture f = twoFree();
+        final Board board = f.store.board();
+        final WorkProposal seen = WorkProposal.propose(board, "ST1", "Building");
+        f.store.waitsNow = Map.of("AA2", List.of(waitOn(false)));
+
+        final WorkRun.Order order =
+                f.run.order(
+                        "ST1",
+                        "Building",
+                        new WorkOrder.Decision(
+                                "AGENT",
+                                Basis.of(board),
+                                seen.repositories(),
+                                "",
+                                1,
+                                List.of(
+                                        new WorkOrder.Limit("AA1", 2),
+                                        new WorkOrder.Limit("AA2", 3))),
+                        WorkRun.Start.NONE);
+
+        assertThat(order.tasks())
+                .as("the Start offers AA1 alone")
+                .flatExtracting(o -> o.task().issues())
+                .containsExactly("AA1");
+        assertThat(f.run.work("ST1").heldBack()).as("AA2 held back").containsExactly("AA2");
+    }
+
+    @Test
+    void aStartWhoseEveryIssueWaitsIsRefusedNamingThem() {
+        // Harm: a Start with nothing left to build records an empty run.
+        final Fixture f = twoFree();
+        f.store.waitsNow = Map.of("AA1", List.of(waitOn(false)), "AA2", List.of(waitOn(false)));
+
+        assertThatThrownBy(f::order)
+                .as("the start")
+                .isInstanceOf(WorkRefusal.class)
+                .hasMessageContaining("AA1 waits on other-org/elsewhere#7")
+                .hasMessageContaining("AA2 waits on other-org/elsewhere#7");
+        assertThat(f.run.work("ST1")).as("no run recorded").isNull();
+    }
+
+    @Test
+    void aStartNamingAnIssueThatWaitsIsRefusedNamingIt() {
+        // Harm: a person who named the issues gets work on fewer than named, silently.
+        final Fixture f = twoFree();
+        f.store.waitsNow = Map.of("AA2", List.of(waitOn(false)));
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.order(
+                                        "ST1",
+                                        "Building",
+                                        new WorkOrder.Decision(
+                                                "AGENT",
+                                                Basis.of(f.store.board()),
+                                                null,
+                                                "",
+                                                1,
+                                                null,
+                                                List.of("AA1", "AA2")),
+                                        WorkRun.Start.NONE))
+                .as("the start")
+                .isInstanceOf(WorkRefusal.class)
+                .hasMessageContaining("AA2 waits on other-org/elsewhere#7");
+        assertThat(f.run.work("ST1")).as("no run recorded").isNull();
+    }
+
+    /** A wait on an issue outside the board, done or not. */
+    private static org.fuin.porelo.planner.store.Wait waitOn(final boolean done) {
+        return new org.fuin.porelo.planner.store.Wait("other-org/elsewhere#7", done, null);
+    }
+
+    /** The story ST1 with two free issues AA1 and AA2 of one repository, waiting on nothing. */
+    private static Fixture twoFree() {
+        final Fixture f = heldBack();
+        f.store.current =
+                changed(
+                        f.store.current,
+                        "AA2",
+                        i ->
+                                new Issue(
+                                        i.id(),
+                                        i.repository(),
+                                        i.title(),
+                                        i.state(),
+                                        i.size(),
+                                        List.of(),
+                                        i.parent(),
+                                        i.link(),
+                                        i.text()));
+        return f;
+    }
+
+    @Test
     void aDetailReadAnswersWithTheLastWrittenGenerationWhileASaveHoldsTheRecord() throws Exception {
         // Prevents the window waiting up to 30 seconds with an empty page during a save.
         final Fixture f = new Fixture();
