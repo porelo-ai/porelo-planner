@@ -4447,6 +4447,15 @@ public final class WorkRun implements RefusedEventResave {
      * @throws WorkRefusal {@code WorkRunning} for a save in flight that names no id to wait on
      */
     public <T> T aloneAfter(final Set<String> items, final Supplier<T> save) {
+        return afterFlight(items, session -> save.get());
+    }
+
+    /**
+     * Runs a write under the record's lock once no save in flight writes or owns one of the items,
+     * a stage result's among them; while one does it waits for that save to end, at most the
+     * record's own bound.
+     */
+    private <T> T afterFlight(final Set<String> items, final Function<Session, T> save) {
         @Nullable String waited = null;
         while (true) {
             final List<T> done = new ArrayList<>(1);
@@ -4456,7 +4465,7 @@ public final class WorkRun implements RefusedEventResave {
                                 final Snapshot snapshot = read(session);
                                 final InFlight inFlight = inFlight(snapshot, items, items);
                                 if (inFlight == null) {
-                                    done.add(save.get());
+                                    done.add(save.apply(session));
                                     return List.of();
                                 }
                                 if (inFlight.save().isEmpty()) {
@@ -5236,7 +5245,26 @@ public final class WorkRun implements RefusedEventResave {
      * @return what the save answered
      */
     public <T> T movingIssues(final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
-        return record.locked(
+        return movingIssues(Set.of(), save);
+    }
+
+    /**
+     * Serializes a batch of issue moves as {@link #movingIssues(BiFunction)} does, once no save in
+     * flight writes or owns one of the items named, a stage result's among them: while one does it
+     * waits for that save to end, at most the record's own bound, so a move through stages never
+     * has a run's save land between its stages.
+     *
+     * @param items the issues the moves name and the stories that hold them
+     * @param save the judging and the save, given the running work and the runs under the lock
+     * @param <T> what the save answers
+     * @return what the save answered
+     * @throws StoreException.Busy when a save of the items still flies after the wait
+     * @throws WorkRefusal {@code WorkRunning} for a save in flight that names no id to wait on
+     */
+    public <T> T movingIssues(
+            final Set<String> items, final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
+        return afterFlight(
+                items,
                 session -> {
                     final Snapshot snapshot = read(session);
                     final Board board = store.board();

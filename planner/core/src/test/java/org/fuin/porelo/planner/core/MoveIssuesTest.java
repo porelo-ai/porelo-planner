@@ -353,6 +353,52 @@ class MoveIssuesTest {
         }
     }
 
+    private static MoveIssues.Judged judgeOn(final Board on, final MoveIssues.Ask... asks) {
+        return MoveIssues.judge(on, List.of(asks), false, NOTHING_RUNS, NO_RUNS);
+    }
+
+    @Test
+    void aParentAndItsSubIssueRejectedTogetherThroughStagesAreBothSaved() {
+        // Harm: the parent refused for its sub-issue standing open in the stage it passes, though
+        // both are saved in one batch to the closed state.
+        final Board open =
+                board(WORK, issue("PL6", "Review", null), issue("PL6.1", "Backlog", "PL6"));
+
+        final MoveIssues.Judged judged =
+                judgeOn(
+                        open,
+                        through("PL6", List.of("Idea"), "Rejected"),
+                        through("PL6.1", List.of("Idea"), "Rejected"));
+
+        assertThat(judged.items())
+                .extracting(MoveIssuesTest::refusalName, MoveIssues.Item::outcome)
+                .containsExactly(
+                        tuple("", MoveIssues.Outcome.SAVED), tuple("", MoveIssues.Outcome.SAVED));
+        assertThat(judged.planned().issues())
+                .containsOnly(Map.entry("PL6", "Rejected"), Map.entry("PL6.1", "Rejected"));
+    }
+
+    @Test
+    void aStageIsJudgedInTheOrderTheStatesAreSavedNotAsIfEveryMoveTookItsStageAtOnce() {
+        // Harm: a sub-issue accepted into an open stage while its parent is still closed, because
+        // the parent's stage into another state is saved after it.
+        final Board closed =
+                board(WORK, issue("PL6", "Rejected", null), issue("PL6.1", "Rejected", "PL6"));
+
+        final MoveIssues.Judged judged =
+                judgeOn(
+                        closed,
+                        through("PL6.1", List.of("Backlog"), "Rejected"),
+                        through("PL6", List.of("Idea"), "Rejected"));
+
+        assertThat(judged.items())
+                .as("the sub-issue's stage saved first is refused, the parent's stands")
+                .extracting(MoveIssuesTest::refusalName, MoveIssues.Item::outcome)
+                .containsExactly(
+                        tuple("MoveNotAllowed", MoveIssues.Outcome.REFUSED),
+                        tuple("", MoveIssues.Outcome.SAVED));
+    }
+
     @Test
     void aReasonIsJudgedWithTheLastStepAlone() {
         // Harm: a reason refused because a stage on the way is open, or kept on a stage.

@@ -8416,6 +8416,40 @@ class WorkRunTest {
     }
 
     @Test
+    void aMoveOfAnIssueWhoseStageResultIsBeingSavedWaitsForThatSaveAndThenRunsOnce()
+            throws Exception {
+        // Harm: a move through stages written beside a stage result's save of the same issue, so
+        // the result lands between two stages of the move.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered offer = f.order().tasks().getFirst();
+        f.start(offer);
+        final String issue = offer.task().issues().getFirst();
+        final String save = java.util.UUID.randomUUID().toString();
+        final WorkRun.Mark mark =
+                f.record.mark(save, s -> withResult(s, offer.offer(), pendingResult(issue, save)));
+        final java.util.concurrent.atomic.AtomicInteger ran =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        final CompletableFuture<String> moving =
+                CompletableFuture.supplyAsync(
+                        () ->
+                                f.run.movingIssues(
+                                        Set.of(issue),
+                                        (running, runs) -> {
+                                            ran.incrementAndGet();
+                                            return issue;
+                                        }));
+        assertThat(f.record.awaiting.await(5, TimeUnit.SECONDS))
+                .as("the move waits for the result's save")
+                .isTrue();
+        assertThat(ran.get()).as("nothing moved while the save flies").isZero();
+        f.record.outcome(mark, s -> withResult(s, offer.offer(), null));
+
+        assertThat(moving.get(5, TimeUnit.SECONDS)).as("the move's answer").isEqualTo(issue);
+        assertThat(ran.get()).as("moved once, after the save ended").isEqualTo(1);
+    }
+
+    @Test
     void aWriteStillBesideASaveAfterTheWaitAnswersBusyAndRunsNothing() {
         // Harm: a resent save written after the wait ran out, beside the save that still flies,
         // or one that answers something other than busy and loses the held save.

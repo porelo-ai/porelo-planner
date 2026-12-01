@@ -493,6 +493,7 @@ public class BoardChangeService {
         }
         final String state = item.state();
         if (state != null) {
+            final org.fuin.porelo.planner.store.Revision beforeMove = store.board().revision();
             final BoardService.SavedMoves batch =
                     outcome.guarded(
                             Set.of(issue),
@@ -514,7 +515,11 @@ public class BoardChangeService {
             final ItemResult moved = batch.answer().results().get(0);
             final @Nullable Problem refusal = moved.refusal();
             if (refusal != null) {
-                // A refused move wrote nothing, so the version an earlier step gave stands.
+                // A move refused before any stage wrote nothing, so the version an earlier step
+                // gave stands; one that wrote a stage left the issue and its stories changed.
+                if (!beforeMove.equals(batch.board().revision())) {
+                    outcome.call.lost(Set.of(issue), batch.board());
+                }
                 outcome.refuse(refusal);
                 return;
             }
@@ -642,6 +647,11 @@ public class BoardChangeService {
             forget(targets, after);
         }
 
+        /** Leaves out the versions of targets a step wrote, as seen on the board it left. */
+        void lost(final Set<String> targets, final Board board) {
+            forget(targets, board);
+        }
+
         private void forget(final Set<String> targets, final Board board) {
             versions.keySet().removeAll(targets);
             versions.keySet().removeAll(WrittenVersions.holding(after, board, targets));
@@ -766,7 +776,7 @@ public class BoardChangeService {
                 // A failure that is none of the planner's refusals is thrown on by the answer.
                 answer = call.problems.refused(failure);
             }
-            refuse(answer);
+            refuse(answer, false);
         }
 
         /**
@@ -774,8 +784,19 @@ public class BoardChangeService {
          * PartlySaved, never silently. A new issue that stands shows its id beside its refusal.
          */
         void refuse(final Problem refusal) {
+            refuse(refusal, true);
+        }
+
+        /**
+         * Refuses the item as {@link #refuse(Problem)} does; a refusal of a move through stages
+         * that is PartlySaved names the steps of the item already, one of a step that failed does
+         * not.
+         */
+        private void refuse(final Problem refusal, final boolean named) {
             problem =
-                    stands.isEmpty() || key != null || "PartlySaved".equals(refusal.title())
+                    stands.isEmpty()
+                                    || key != null
+                                    || named && "PartlySaved".equals(refusal.title())
                             ? refusal
                             : call.problems.partlySaved(
                                     item == null ? "" : item, repository, stands, refusal);

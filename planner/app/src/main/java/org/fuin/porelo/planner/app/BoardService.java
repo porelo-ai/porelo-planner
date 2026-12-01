@@ -1530,6 +1530,7 @@ public class BoardService {
         try {
             return given.work()
                     .movingIssues(
+                            touched(given.store().board(), asks),
                             (running, runs) ->
                                     asks.stream().allMatch(ask -> ask.through().isEmpty())
                                             ? movedIssues(name, given.store(), asks, running, runs)
@@ -1543,6 +1544,20 @@ public class BoardService {
         } catch (final UnsupportedOperationException e) {
             throw movesNotOffered(name);
         }
+    }
+
+    /** The issues the moves name and the stories that hold them, as a save in flight may own. */
+    private static Set<String> touched(final Board board, final List<MoveIssues.Ask> asks) {
+        final Set<String> items = new LinkedHashSet<>();
+        for (final MoveIssues.Ask ask : asks) {
+            items.add(ask.issue());
+        }
+        for (final Story story : board.stories()) {
+            if (story.issues().stream().anyMatch(items::contains)) {
+                items.add(story.id());
+            }
+        }
+        return items;
     }
 
     /**
@@ -1691,6 +1706,9 @@ public class BoardService {
             }
         }
         final Board after = last == null ? store.board() : last.board();
+        // An issue whose move failed vouches for nothing: a story is answered only when a save
+        // that completed for one of its other issues answered it.
+        moved.removeAll(failed);
         for (final String issue : failed) {
             unknown(versions, List.of(board, after), issue, moved);
         }
@@ -1776,9 +1794,7 @@ public class BoardService {
             final String repository,
             final List<String> steps,
             final Problem failure) {
-        return steps.isEmpty() || "PartlySaved".equals(failure.title())
-                ? failure
-                : items.partlySaved(issue, repository, steps, failure);
+        return steps.isEmpty() ? failure : items.partlySaved(issue, repository, steps, failure);
     }
 
     private static ItemResult refused(final String issue, final Problem refusal) {

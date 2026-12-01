@@ -66,6 +66,9 @@ class BoardChangeEndpointTest {
 
     private int stateSaveCalls;
 
+    /** What the failing save throws; unreadable when none is set. */
+    private @org.jspecify.annotations.Nullable StoreException stateSaveFailure;
+
     private int revision = 1;
 
     /** Whether the store writes texts, each text write kept in the order received. */
@@ -250,7 +253,9 @@ class BoardChangeEndpointTest {
                     @Override
                     public Board save(final Revision seen, final Writes writes) {
                         if (++stateSaveCalls == failingStateSave) {
-                            throw new StoreException.Unreadable("porelo-store", "gone");
+                            throw stateSaveFailure != null
+                                    ? stateSaveFailure
+                                    : new StoreException.Unreadable("porelo-store", "gone");
                         }
                         writes.issues()
                                 .forEach(
@@ -1036,6 +1041,44 @@ class BoardChangeEndpointTest {
 
         assertThat(issues.get("AB1").size()).as("the size stands").isEqualTo("S");
         assertThat(stateSaves).as("the stage stands, the target not").containsExactly("Backlog");
+    }
+
+    @Test
+    void aStageFailingAfterAnEarlierOneStoodAnswersNoVersionOfTheIssueOrItsStory()
+            throws Exception {
+        // Harm: the version the update's field step gave answered although the stage that stood
+        // changed the issue and the story that holds it since.
+        stories.add(new Story("ST1", "Story", "Idea", "Low", null, List.of("AB1"), "", null));
+        failingStateSave = 2;
+
+        change(
+                        "{\"updates\": [{\"issue\": \"AB1\", \"size\": \"S\","
+                                + " \"story\": \"ST1\","
+                                + " \"through\": [\"Backlog\"], \"state\": \"Review\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].refusal.title").value("PartlySaved"))
+                .andExpect(jsonPath("$.versions.AB1").doesNotExist())
+                .andExpect(jsonPath("$.versions.ST1").doesNotExist());
+    }
+
+    @Test
+    void aStageFailingAsPartlySavedStillNamesTheFieldsAndTheStagesThatStoodAndItsOwnWords()
+            throws Exception {
+        // Harm: the agent told only of the store's own partial save, not of the size the update
+        // wrote and the stage that stood before it.
+        failingStateSave = 2;
+        stateSaveFailure =
+                new StoreException.PartlySaved("porelo-store", List.of("other-repo"), "link down");
+
+        change(
+                        "{\"updates\": [{\"issue\": \"AB1\", \"size\": \"S\","
+                                + " \"through\": [\"Backlog\"], \"state\": \"Review\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].refusal.title").value("PartlySaved"))
+                .andExpect(jsonPath("$.results[0].refusal.detail").value(containsString("fields")))
+                .andExpect(jsonPath("$.results[0].refusal.detail").value(containsString("Backlog")))
+                .andExpect(
+                        jsonPath("$.results[0].refusal.detail").value(containsString("link down")));
     }
 
     @Test

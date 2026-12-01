@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.core;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -264,9 +265,7 @@ public final class MoveIssues {
                     continue;
                 }
                 final Ask ask = asks.get(i);
-                final List<Ask> others =
-                        live.stream().filter(other -> !other.issue().equals(ask.issue())).toList();
-                final @Nullable RuntimeException refused = steps(board, ask, others, runs);
+                final @Nullable RuntimeException refused = steps(board, ask, live, runs);
                 if (refused != null) {
                     refusals[i] = refused;
                     again = true;
@@ -277,17 +276,19 @@ public final class MoveIssues {
     }
 
     /**
-     * Judges each step of a move through stages as a move of its own, on the board the steps before
-     * it leave, where each other move through stages of the batch has taken its own step of the
-     * same number, or stands in its last stage when it has fewer, since the stages are saved step
-     * by step for the whole batch and the targets last; so a stage the rules refuse refuses the
-     * whole move with that step named. No closed state is passed on the way and none is named
-     * twice.
+     * Judges each stage of a move through stages as the stages are saved: step by step for the
+     * whole batch, each step's moves grouped by the state they go into, in the order the states are
+     * first named, each group as one batch of its own on the board the groups before it leave; so a
+     * stage the rules refuse refuses the whole move with that step named. The targets are judged
+     * together by {@link #judge}, after every stage. No closed state is passed on the way and none
+     * is named twice.
      *
-     * @return the first step's refusal, or null when every step stands
+     * @param all every move through stages of the batch that stands, this one among them, in the
+     *     order sent
+     * @return the first stage's refusal, or null when every stage stands
      */
     private static @Nullable RuntimeException steps(
-            final Board board, final Ask ask, final List<Ask> others, final Moves.Runs runs) {
+            final Board board, final Ask ask, final List<Ask> all, final Moves.Runs runs) {
         final @Nullable Issue issue = board.issue(ask.issue()).orElse(null);
         if (issue == null) {
             // The batch's own check refuses an issue the board lacks.
@@ -306,22 +307,56 @@ public final class MoveIssues {
                                 + " nor its target.");
             }
         }
-        final List<String> steps = new ArrayList<>(ask.through());
-        steps.add(ask.to());
-        for (int step = 0; step < steps.size(); step++) {
-            final boolean last = step == steps.size() - 1;
-            Board at = step == 0 ? board : moved(board, ask.issue(), steps.get(step - 1));
-            for (final Ask other : others) {
-                final List<String> through = other.through();
-                final int stage = last ? through.size() - 1 : Math.min(step, through.size() - 1);
-                at = moved(at, other.issue(), through.get(stage));
+        Board at = board;
+        for (int step = 0; step < ask.through().size(); step++) {
+            final Map<String, List<Ask>> into = new LinkedHashMap<>();
+            for (final Ask each : all) {
+                if (step < each.through().size()) {
+                    into.computeIfAbsent(each.through().get(step), state -> new ArrayList<>())
+                            .add(each);
+                }
             }
-            final String to = steps.get(step);
-            final @Nullable String reason = last ? ask.reason() : null;
-            try {
-                Moves.check(at, List.of(new Moves.Move(false, ask.issue(), to, reason)), runs);
-            } catch (final Moves.Refused refused) {
-                return refused;
+            for (final Map.Entry<String, List<Ask>> group : into.entrySet()) {
+                final String state = group.getKey();
+                final List<Ask> members = new ArrayList<>(group.getValue());
+                while (!members.isEmpty()) {
+                    try {
+                        Moves.check(
+                                at,
+                                members.stream()
+                                        .map(
+                                                each ->
+                                                        new Moves.Move(
+                                                                false, each.issue(), state, null))
+                                        .toList(),
+                                runs);
+                        break;
+                    } catch (final Moves.Refused refused) {
+                        final int named =
+                                named(
+                                        java.util.stream.IntStream.range(0, members.size())
+                                                .boxed()
+                                                .toList(),
+                                        members,
+                                        refused);
+                        final boolean mine =
+                                members.stream().anyMatch(each -> each.issue().equals(ask.issue()));
+                        if (named < 0) {
+                            if (mine) {
+                                return refused;
+                            }
+                            members.clear();
+                        } else if (members.get(named).issue().equals(ask.issue())) {
+                            return refused;
+                        } else {
+                            // Another move's own judgment refuses it; the rest stand without it.
+                            members.remove(named);
+                        }
+                    }
+                }
+                for (final Ask each : members) {
+                    at = moved(at, each.issue(), state);
+                }
             }
         }
         return null;

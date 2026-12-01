@@ -732,6 +732,42 @@ class MoveIssuesEndpointTest {
     }
 
     @Test
+    void aStorysVersionIsLeftOutWhenEveryIssueOfItFailsOnTheTargetSave() throws Exception {
+        // Harm: the story's version after the stage save answered although the target save of
+        // both its issues failed, and may have written the story's items since.
+        states.put("AB2", "Rejected");
+        states.put("AB3", "Rejected");
+        priorities.put("AB2", "High");
+        priorities.put("AB3", "High");
+        stories =
+                List.of(
+                        new org.fuin.porelo.planner.store.Story(
+                                "ST1",
+                                "Done",
+                                "Backlog",
+                                "Low",
+                                null,
+                                List.of("AB2", "AB3"),
+                                "",
+                                null));
+        failingSave = 2;
+        current = board("r1");
+
+        moveIssues(
+                        "{\"moves\": ["
+                                + "{\"issue\": \"AB2\", \"to\": \"Review\","
+                                + " \"through\": [\"Backlog\"]},"
+                                + "{\"issue\": \"AB3\", \"to\": \"Review\","
+                                + " \"through\": [\"Backlog\"]}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.versions.AB2").doesNotExist())
+                .andExpect(jsonPath("$.versions.AB3").doesNotExist())
+                .andExpect(jsonPath("$.versions.ST1").doesNotExist());
+    }
+
+    @Test
     void aStageTheWorkflowLacksRefusesItsIssueSavingNothingOfItWhileAnotherIsSaved()
             throws Exception {
         // Harm: the stages before a refused one saved, leaving the issue stranded half way.
