@@ -1,2 +1,2 @@
-title: A batch of moves or a board change ends within its time and answers each item it did not start as CallTimeSpent, so the caller sends those again.
+title: A board change starts no item once its time is spent and answers each item not started as CallTimeSpent, and a batch of moves whose time was spent before its save writes nothing and answers every move so.
 type: changed

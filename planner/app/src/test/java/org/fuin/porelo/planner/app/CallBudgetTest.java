@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -65,11 +64,21 @@ class CallBudgetTest {
     /** What the store wrote, each save as the states it wrote by issue. */
     private final List<String> written = new ArrayList<>();
 
-    /** The clock the budget reads; each write of the store moves it on. */
-    private Instant now = Instant.parse("2026-01-01T00:00:00Z");
+    /**
+     * The monotonic clock the budget reads, in nanoseconds; each write of the store moves it on.
+     */
+    private long nanos = 1_000_000_000L;
 
     /** How long the next read of the board takes, as a wait before the save would. */
     private Duration nextRead = Duration.ZERO;
+
+    /** How long each write of the store takes. */
+    private Duration perWrite = Duration.ofSeconds(40);
+
+    /** How long the store's first write takes instead, or null when it takes as long as each. */
+    private @org.jspecify.annotations.Nullable Duration firstWrite;
+
+    private Projects projects;
 
     private int revision;
 
@@ -87,7 +96,7 @@ class CallBudgetTest {
                 new PlanningStore() {
                     @Override
                     public Board board() {
-                        now = now.plus(nextRead);
+                        nanos += nextRead.toNanos();
                         nextRead = Duration.ZERO;
                         return current;
                     }
@@ -99,7 +108,7 @@ class CallBudgetTest {
 
                     @Override
                     public Board save(final Revision seen, final Writes writes) {
-                        now = now.plusSeconds(40);
+                        wrote();
                         written.add("save " + new TreeMap<>(writes.issues()));
                         return changed(
                                 issue -> {
@@ -111,7 +120,7 @@ class CallBudgetTest {
                     @Override
                     public Board setFields(
                             final Revision seen, final String issue, final Fields fields) {
-                        now = now.plusSeconds(40);
+                        wrote();
                         written.add("fields " + issue + " " + fields.priority());
                         return changed(
                                 each ->
@@ -121,8 +130,39 @@ class CallBudgetTest {
                                                                 fields.priority()))
                                                 : each);
                     }
+
+                    @Override
+                    public org.fuin.porelo.planner.store.NewIssue.Added createIssue(
+                            final Revision seen,
+                            final org.fuin.porelo.planner.store.NewIssue issue) {
+                        wrote();
+                        written.add("issue " + issue.title());
+                        final String id = "AB" + (current.issues().size() + 1);
+                        final List<Issue> issues = new ArrayList<>(current.issues());
+                        issues.add(
+                                new Issue(
+                                        id,
+                                        "porelo-store",
+                                        issue.title(),
+                                        "Idea",
+                                        null,
+                                        List.of(),
+                                        null,
+                                        null,
+                                        ""));
+                        current =
+                                new Board(
+                                        current.revision(),
+                                        current.workflow(),
+                                        current.stories(),
+                                        issues,
+                                        current.work(),
+                                        current.repositories());
+                        return new org.fuin.porelo.planner.store.NewIssue.Added(
+                                id, changed(each -> each));
+                    }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        projects = new Projects((project, repository, branch) -> store);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         // The polls wait behind a held task, so only the call itself can tell the windows.
         final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -135,9 +175,21 @@ class CallBudgetTest {
                     }
                 });
         changes = new ChangesRegistry(projects, Duration.ofHours(1), scheduler);
-        final CallBudget budget = new CallBudget(LimitFactors.DEFAULT, () -> now);
+        serve(LimitFactors.DEFAULT);
+    }
+
+    /** Builds the services on a budget of the factors given, read on the test's clock. */
+    private void serve(final LimitFactors factors) {
+        final CallBudget budget = new CallBudget(factors, () -> nanos);
         edits = new BoardService(projects, changes, CommandQueues.DIRECT, Problems.ITEMS, budget);
         service = new BoardChangeService(projects, changes, edits, Problems.ITEMS, budget);
+    }
+
+    /** Moves the clock on by one write of the store. */
+    private void wrote() {
+        final Duration first = firstWrite;
+        nanos += (first == null ? perWrite : first).toNanos();
+        firstWrite = null;
     }
 
     @AfterEach
@@ -230,9 +282,9 @@ class CallBudgetTest {
     }
 
     @Test
-    void aBatchOfMovesThroughStagesStopsBetweenItemsNeverBetweenSteps() {
-        // Harm: a move left between its stages stands in a state nobody asked for, or the batch
-        // runs past the agent's client's limit.
+    void aBatchOfMovesThatPassedItsFirstSaveFinishesEveryMoveAsJudged() {
+        // Harm: a batch judged as one is cut after its judgment, leaving moves between their
+        // stages or the rest of the batch unsaved though it was judged to stand together.
         final BatchSaved answer =
                 edits.moveIssues(
                         "alpha",
@@ -245,25 +297,138 @@ class CallBudgetTest {
                         Caller.WINDOW);
 
         assertThat(answer.results()).as("every move, once").hasSize(5);
-        saved(answer.results().get(0), "AB1");
-        saved(answer.results().get(1), "AB2");
-        saved(answer.results().get(2), "AB3");
-        callTimeSpent(answer.results().get(3), "AB4");
-        callTimeSpent(answer.results().get(4), "AB5");
+        for (int at = 0; at < ISSUES.size(); at++) {
+            saved(answer.results().get(at), ISSUES.get(at));
+        }
         assertThat(written)
-                .as("each started move's stage, then its target, though the time was spent")
+                .as("every stage, then every target, though the time ran out on the way")
                 .containsExactly(
                         "save {AB1=S1}",
                         "save {AB2=S2}",
                         "save {AB3=S3}",
-                        "save {AB1=Ready, AB2=Ready, AB3=Ready}");
-        assertThat(issuesIn("Ready")).as("the moved").containsExactly("AB1", "AB2", "AB3");
-        assertThat(issuesIn("Idea")).as("the moves not started").containsExactly("AB4", "AB5");
+                        "save {AB4=S4}",
+                        "save {AB1=Ready, AB2=Ready, AB3=Ready, AB4=Ready, AB5=Ready}");
+        assertThat(issuesIn("Ready")).as("every move saved").isEqualTo(ISSUES);
+    }
+
+    private BatchSaved change(
+            final List<BoardChangeRequests.NewItem> creates,
+            final List<BoardChangeRequests.Update> updates) {
+        return service.applyBoardChange(
+                "alpha",
+                board -> new BoardChangeRequests.Change(creates, updates, null),
+                Caller.WINDOW);
+    }
+
+    private static BoardChangeRequests.NewItem create(final String key) {
+        return new BoardChangeRequests.NewItem(
+                key,
+                "porelo-store",
+                "New " + key,
+                Map.of(
+                        org.fuin.porelo.planner.store.TextEdit.Part.WHAT_MUST_BE_TRUE,
+                        "It is there."),
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of());
+    }
+
+    /** An update of an issue's priority and then its state, two steps of one item. */
+    private static BoardChangeRequests.Update prioritizedAndMoved(final String issue) {
+        return new BoardChangeRequests.Update(
+                issue, null, null, null, null, null, "Ready", "Low", null, null, null);
+    }
+
+    @Test
+    void anUpdateNotStartedWhenTheTimeRanOutAfterACreateIsCallTimeSpentAndTheCreateStandsWhole() {
+        // Harm: an item of several steps is begun after the time is spent and its client, gone,
+        // never learns which of its steps stand.
+        firstWrite = Duration.ofSeconds(100);
+
+        final BatchSaved answer =
+                change(List.of(create("k1")), List.of(prioritizedAndMoved("AB1")));
+
+        assertThat(answer.results()).as("the create, then the update").hasSize(2);
+        assertThat(answer.results().get(0).key()).as("the create").isEqualTo("k1");
+        saved(answer.results().get(0), "AB6");
+        callTimeSpent(answer.results().get(1), "AB1");
+        assertThat(written).as("the create alone").containsExactly("issue New k1");
+        assertThat(current.issue("AB1").orElseThrow())
+                .as("the update's issue as it stood")
+                .satisfies(
+                        issue -> {
+                            assertThat(issue.state()).isEqualTo("Idea");
+                            assertThat(issue.priority()).isNotEqualTo("Low");
+                        });
+    }
+
+    @Test
+    void anUpdateStartedBeforeTheTimeRanOutFinishesAllItsSteps() {
+        // Harm: an item stopped between its steps stands half written.
+        firstWrite = Duration.ofSeconds(100);
+
+        final BatchSaved answer =
+                change(List.of(), List.of(prioritizedAndMoved("AB1"), prioritizedAndMoved("AB2")));
+
+        saved(answer.results().get(0), "AB1");
+        assertThat(answer.results().get(0).state()).as("its state step too").isEqualTo("Ready");
+        callTimeSpent(answer.results().get(1), "AB2");
+        assertThat(written)
+                .as("both steps of the started item, none of the other")
+                .containsExactly("fields AB1 Low", "save {AB1=Ready}");
+    }
+
+    @Test
+    void aCreateNotStartedIsCallTimeSpentWithAnEmptyItemAndItsKey() {
+        // Harm: a caller cannot tell which new issue to send again.
+        firstWrite = Duration.ofSeconds(100);
+
+        final BatchSaved answer = change(List.of(create("k1"), create("k2")), List.of());
+
+        saved(answer.results().get(0), "AB6");
+        final ItemResult second = answer.results().get(1);
+        assertThat(second.key()).as("the key sent").isEqualTo("k2");
+        assertThat(second.item()).as("no id, since no issue was made").isNull();
+        assertThat(second.outcome()).isEqualTo(ItemResult.OutcomeEnum.REFUSED);
+        assertThat(second.refusal().title()).isEqualTo("CallTimeSpent");
+        assertThat(second.refusal().parameters().item())
+                .as("the refusal's item, empty for a new issue")
+                .isEmpty();
+        assertThat(written).as("the first create alone").containsExactly("issue New k1");
+    }
+
+    @Test
+    void theTimeScalesWithTheServicesLimitFactor() {
+        // Harm: a slow network or machine, given a larger factor, has its batches cut short.
+        serve(LimitFactors.parse("services=2"));
+        perWrite = Duration.ofSeconds(45);
+
+        final BatchSaved answer =
+                change(
+                        List.of(),
+                        ISSUES.stream()
+                                .map(
+                                        id ->
+                                                new BoardChangeRequests.Update(
+                                                        id, null, null, null, null, null, null,
+                                                        "Low", null, null, null))
+                                .toList());
+
+        // Started at 0, 45, 90 and 135 s, within 180 s; the fifth would start at 180 s.
+        saved(answer.results().get(0), "AB1");
+        saved(answer.results().get(1), "AB2");
+        saved(answer.results().get(2), "AB3");
+        saved(answer.results().get(3), "AB4");
+        callTimeSpent(answer.results().get(4), "AB5");
     }
 
     @Test
     void aBatchOfMovesWhoseTimeWasSpentBeforeItsSaveWritesNothing() {
-        // Harm: a batch that waited past its time still writes after its caller gave up.
+        // Harm: a batch that waited past its time still writes after its caller gave up; the
+        // batch is judged as one, so it is either saved whole or not started.
         nextRead = Duration.ofSeconds(100);
 
         final BatchSaved answer =

@@ -1,10 +1,8 @@
 package org.fuin.porelo.planner.app;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.InstantSource;
 import java.util.Map;
+import java.util.function.LongSupplier;
 import org.fuin.porelo.wire.LimitFactors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,7 +13,8 @@ import org.springframework.stereotype.Component;
  * The time a batch write may spend: once it is spent, the batch starts no further item and answers
  * each item not started as CallTimeSpent, so the call ends below the limit an agent's client waits
  * and no next call queues behind one its client gave up on. It is checked only before an item
- * starts, so an item is never left between two of its steps.
+ * starts, so an item is never left between two of its steps. It is measured on a monotonic clock,
+ * so a change of the system's time neither spends it nor lengthens it.
  */
 @Component
 public final class CallBudget {
@@ -26,12 +25,12 @@ public final class CallBudget {
     /** The refusal's name. */
     static final String NAME = "CallTimeSpent";
 
-    /** A budget at the default factors on the system clock. */
-    static final CallBudget DEFAULT = new CallBudget(LimitFactors.DEFAULT, Clock.systemUTC());
+    /** A budget at the default factors on the monotonic clock. */
+    static final CallBudget DEFAULT = new CallBudget(LimitFactors.DEFAULT, System::nanoTime);
 
-    private final Duration budget;
+    private final long budget;
 
-    private final InstantSource clock;
+    private final LongSupplier nanos;
 
     /**
      * Makes the budget from the planner's limit factors.
@@ -40,18 +39,19 @@ public final class CallBudget {
      */
     @Autowired
     public CallBudget(final ObjectProvider<LimitFactors> limits) {
-        this(limits.getIfAvailable(() -> LimitFactors.DEFAULT), Clock.systemUTC());
+        this(limits.getIfAvailable(() -> LimitFactors.DEFAULT), System::nanoTime);
     }
 
     /**
      * Makes the budget.
      *
      * @param limits the factors every time limit follows; its services factor scales the budget
-     * @param clock the clock the budget is measured on
+     * @param nanos the monotonic clock the budget is measured on, in nanoseconds, as {@link
+     *     System#nanoTime()} reads it
      */
-    CallBudget(final LimitFactors limits, final InstantSource clock) {
-        this.budget = limits.services(LIMIT);
-        this.clock = clock;
+    CallBudget(final LimitFactors limits, final LongSupplier nanos) {
+        this.budget = limits.services(LIMIT).toNanos();
+        this.nanos = nanos;
     }
 
     /**
@@ -60,7 +60,7 @@ public final class CallBudget {
      * @return the call's budget
      */
     Started start() {
-        return new Started(clock, clock.instant().plus(budget));
+        return new Started(nanos, nanos.getAsLong(), budget);
     }
 
     /**
@@ -80,21 +80,23 @@ public final class CallBudget {
     /**
      * The budget of one call.
      *
-     * @param clock the clock it is measured on
-     * @param end when it is spent
+     * @param nanos the monotonic clock it is measured on
+     * @param begun when the call began, on that clock
+     * @param budget how long the call may take, in nanoseconds
      */
-    record Started(InstantSource clock, Instant end) {
+    record Started(LongSupplier nanos, long begun, long budget) {
 
         /** A budget that is never spent, for a part of a call whose own caller holds the budget. */
-        static final Started NEVER = new Started(Clock.systemUTC(), Instant.MAX);
+        static final Started NEVER = new Started(() -> 0L, 0L, Long.MAX_VALUE);
 
         /**
          * Whether the call's time is spent, so no further item may start.
          *
-         * @return true once the clock stands at or past the end
+         * @return true once the time since the call began reaches the budget
          */
         boolean spent() {
-            return !clock.instant().isBefore(end);
+            // A difference of two readings, so a wrap of the counter does no harm.
+            return nanos.getAsLong() - begun >= budget;
         }
     }
 }
