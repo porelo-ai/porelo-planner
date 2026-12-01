@@ -25,6 +25,7 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,12 @@ class FieldsOfManyServiceTest {
 
     /** How many writes lose to a change another writer made between the judging and the save. */
     private int changedWrites;
+
+    /**
+     * The size another writer gives the issue right before the first write, which is refused as
+     * changed; null: none.
+     */
+    private @Nullable String sizedUnderneath;
 
     private final CountDownLatch polls = new CountDownLatch(1);
 
@@ -101,6 +108,12 @@ class FieldsOfManyServiceTest {
                             // Another writer changed the issue between the judging and the save.
                             changedWrites--;
                             current = boardOf("r2", "XL");
+                            throw new StoreException.Changed(List.of(issue));
+                        }
+                        final String other = sizedUnderneath;
+                        if (other != null) {
+                            sizedUnderneath = null;
+                            current = boardOf("r2", other);
                             throw new StoreException.Changed(List.of(issue));
                         }
                         written.add(issue + " size " + fields.size());
@@ -175,6 +188,23 @@ class FieldsOfManyServiceTest {
                 .as("a save that loses twice")
                 .isInstanceOf(StoreException.Changed.class);
         assertThat(written).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void aSaveThatLosesToAWriterOfTheSameSizeIsJudgedOnTheBoardThatWriterLeft() {
+        // Harm: the second judging is made on the board read before the other writer's change, so
+        // a call that change fulfilled already is refused as changed instead of answered unchanged.
+        sizedUnderneath = "M";
+
+        final BatchSaved saved =
+                service.setFieldsOfMany("alpha", List.of(size("AB1", "M")), List.of());
+
+        assertThat(saved.results().getFirst().outcome())
+                .as("the second judging sees the size the other writer set")
+                .isEqualTo(ItemResult.OutcomeEnum.UNCHANGED);
+        assertThat(saved.revision()).as("the board the other writer left").isEqualTo("r2");
+        assertThat(written).as("nothing written over the other writer's change").isEmpty();
+        assertThat(locked).as("the one write that lost, and no second").hasSize(1);
     }
 
     @Test

@@ -53,6 +53,12 @@ class FieldsOfManyEndpointTest {
 
     private int changedWrites;
 
+    /**
+     * The size another writer gives an issue right before the first write of it, which is refused
+     * as changed; null: none.
+     */
+    private @org.jspecify.annotations.Nullable String sizedUnderneath;
+
     private Board current;
 
     private MockMvc mvc;
@@ -134,6 +140,13 @@ class FieldsOfManyEndpointTest {
                             // Another change reached the issue between the judging and the save.
                             changedWrites--;
                             sizes.put("AB1", "XL");
+                            current = FieldsOfManyEndpointTest.this.board();
+                            throw new StoreException.Changed(List.of(issue));
+                        }
+                        final String other = sizedUnderneath;
+                        if (other != null) {
+                            sizedUnderneath = null;
+                            sizes.put(issue, other);
                             current = FieldsOfManyEndpointTest.this.board();
                             throw new StoreException.Changed(List.of(issue));
                         }
@@ -426,6 +439,21 @@ class FieldsOfManyEndpointTest {
 
         assertThat(writeCalls).as("one write refused as changed, one that stands").isEqualTo(2);
         assertThat(written).as("the size written once").containsExactly("AB1 size M");
+    }
+
+    @Test
+    void aSizeAnotherWriterSetBeforeTheSaveIsFoundInPlaceByTheSecondJudging() throws Exception {
+        // Harm: the second judging is made on the board read before the other writer's change, so
+        // a call that change fulfilled already is refused as changed instead of answered unchanged.
+        sizedUnderneath = "M";
+
+        setFields("{\"issues\": [{\"issue\": \"AB1\", \"size\": \"M\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].item").value("AB1"))
+                .andExpect(jsonPath("$.results[0].outcome").value("UNCHANGED"));
+
+        assertThat(writeCalls).as("the one write refused as changed, and no second").isEqualTo(1);
+        assertThat(written).as("nothing written over the other writer's change").isEmpty();
     }
 
     @Test

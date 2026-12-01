@@ -396,6 +396,62 @@ class EditsEndpointTest {
                 .andExpect(jsonPath("$.versions.ST1").value(story));
     }
 
+    /** The versions an answer names, by item id. */
+    private static Map<String, String> versions(final String answer) {
+        final Map<String, String> versions = new java.util.TreeMap<>();
+        JsonMapper.builder()
+                .build()
+                .readTree(answer)
+                .path("versions")
+                .properties()
+                .forEach(each -> versions.put(each.getKey(), each.getValue().asString()));
+        return versions;
+    }
+
+    @Test
+    void aFieldChangeAndATextEditAnswerTheVersionsOfWhatTheyChangedAndOfNoOtherItem()
+            throws Exception {
+        // Harm: a version answered for an item the write never touched lets the caller's next
+        // write pass the check over content it never read; a stale one refuses its next write.
+        changingVersions = true;
+        final String before = current.issue("AB1").orElseThrow().version().value();
+
+        final String fields =
+                send(
+                                "PUT",
+                                "/issues/AB1/fields",
+                                "{\"size\":\"M\",\"seen\":" + Seens.of(current) + "}")
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+
+        final String issue = current.issue("AB1").orElseThrow().version().value();
+        assertThat(issue)
+                .as("the field change gave the issue another version")
+                .isNotEqualTo(before);
+        assertThat(versions(fields))
+                .as("the issue written and the story holding it that the caller saw, no other")
+                .containsExactly(
+                        Map.entry("AB1", issue),
+                        Map.entry("ST1", current.story("ST1").orElseThrow().version().value()));
+
+        final String text =
+                send(
+                                "PUT",
+                                "/issues/AB1/text",
+                                "{\"title\":\"A title\",\"seen\":{\"AB1\":\"" + issue + "\"}}")
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+
+        assertThat(versions(text))
+                .as("the issue written alone, its story's version not seen by the caller")
+                .containsExactly(
+                        Map.entry("AB1", current.issue("AB1").orElseThrow().version().value()));
+    }
+
     @Test
     void aSecondWriteUsesTheFirstAnswersVersionsWithoutReadingTheIssue() throws Exception {
         // Harm: a caller must read the whole issue between writes or retry a false ItemChanged.

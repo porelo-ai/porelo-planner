@@ -1865,6 +1865,220 @@ void main() {
     expect(snapshots.last.stories.map((story) => story.id), ['ST1']);
   });
 
+  // Harm: a list the planner emptied, or reasons it stopped keeping, stays on the board as it was before the change.
+  test('a change that empties the states, phases and repositories and ends the reasons replaces each', () async {
+    final (planner, source) = await _started();
+    final streams = _Streams(planner, first: false);
+    final snapshots = <PlanningSnapshot>[];
+    final watching = source.watchStories('demo').listen(snapshots.add);
+    addTearDown(watching.cancel);
+    await _until(() => streams.opened.isNotEmpty, 'the connection');
+
+    streams.opened.last
+      ..add(
+        _whole({
+          ..._boardOf('r1', [_story('ST1', 'Backlog')], []),
+          'reasons': true,
+        }),
+      )
+      ..add(
+        _change(1, 'r1', 'r2', {
+          'states': <Object?>[],
+          'phases': <Object?>[],
+          'repositories': <String>[],
+          'reasons': false,
+        }),
+      );
+    await _until(() => snapshots.length == 2, 'the board and its change');
+
+    expect(snapshots.first.states, isNotEmpty, reason: 'the board held states before the change');
+    expect(snapshots.first.phases, isNotEmpty, reason: 'the board held phases before the change');
+    expect(snapshots.first.repositories, isNotEmpty, reason: 'the board held repositories before the change');
+    expect(snapshots.first.reasons, isTrue, reason: 'the board kept reasons before the change');
+    expect(snapshots.last.revision, 'r2');
+    expect(snapshots.last.states, isEmpty);
+    expect(snapshots.last.phases, isEmpty);
+    expect(snapshots.last.repositories, isEmpty);
+    expect(snapshots.last.reasons, isFalse);
+    expect(planner.calls.where((call) => call.target == '/projects/demo/events'), hasLength(1));
+  });
+
+  // Harm: a merged board that keeps the change's own frame members never equals the planner's whole board, so every
+  // whole board at the same revision is handed on as another board and the screen builds it again.
+  test('a merged board holds no member of the change, so the same whole board is not handed on again', () async {
+    final (planner, source) = await _started();
+    final streams = _Streams(planner, first: false);
+    final snapshots = <PlanningSnapshot>[];
+    final watching = source.watchStories('demo').listen(snapshots.add);
+    addTearDown(watching.cancel);
+    await _until(() => streams.opened.isNotEmpty, 'the connection');
+
+    final moved = {..._story('ST1', 'Building'), 'title': 'Moved'};
+    streams.opened.last
+      ..add(_whole(_boardOf('r1', [_story('ST1', 'Backlog')], [])))
+      ..add(
+        _change(1, 'r1', 'r2', {
+          'stories': [moved],
+          'storyOrder': ['ST1'],
+        }),
+      )
+      // The board the change left, as the planner sends it whole: its frames count from this board again.
+      ..add(_whole(_boardOf('r2', [moved], [])))
+      ..add(
+        _change(1, 'r2', 'r3', {
+          'stories': [_story('ST1', 'Finished')],
+        }),
+      );
+    await _until(() => snapshots.any((snapshot) => snapshot.revision == 'r3'), 'the last change');
+
+    expect(snapshots.map((snapshot) => snapshot.revision), ['r1', 'r2', 'r3'], reason: 'the whole board came once');
+  });
+
+  // Harm: a change the source cannot read is skipped or half applied, and the board shown is not the planner's.
+  for (final (what, change) in [
+    ('is not JSON', utf8.encode('event:change\nid:r2\ndata:{"frame": 1, "after": 0,\n\n')),
+    ('gives stories that are no list', _change(1, 'r1', 'r2', {'stories': 'ST9'})),
+    (
+      'gives a row without an id',
+      _change(1, 'r1', 'r2', {
+        'stories': [
+          {'title': 'No id', 'state': 'Backlog'},
+        ],
+      }),
+    ),
+    (
+      'orders an id that has no row',
+      _change(1, 'r1', 'r2', {
+        'storyOrder': ['ST1', 'ST9'],
+      }),
+    ),
+  ]) {
+    test('a change that $what is dropped and the stream reads a whole board again', () async {
+      final (planner, source) = await _started(backoff: Duration.zero);
+      final streams = _Streams(planner, first: false);
+      final snapshots = <PlanningSnapshot>[];
+      final errors = <Object>[];
+      final watching = source.watchStories('demo').listen(snapshots.add, onError: errors.add);
+      addTearDown(watching.cancel);
+      await _until(() => streams.opened.length == 1, 'the connection');
+      streams.opened.last
+        ..add(_whole(_boardOf('r1', [_story('ST1', 'Backlog')], [])))
+        ..add(change);
+      await _until(() => streams.opened.length == 2, 'the connection read again');
+      streams.opened.last.add(_whole(_boardOf('r3', [_story('ST1', 'Building')], [])));
+      await _until(() => snapshots.length == 2, 'the whole board');
+
+      expect(snapshots.map((snapshot) => snapshot.revision), ['r1', 'r3'], reason: 'the change was never shown');
+      expect(errors, isEmpty, reason: 'the watch goes on');
+    });
+  }
+
+  // Harm: a planner that answers every connection with a board and a change that does not follow it holds a board
+  // that looks live for ever, each connection counted as a restored one.
+  test('a stream that only brings changes that do not follow ends the watch within the silence bound', () async {
+    final (planner, source) = await _started(
+      silence: const Duration(milliseconds: 300),
+      backoff: const Duration(milliseconds: 20),
+      backoffMost: const Duration(milliseconds: 20),
+    );
+    final held = <StreamController<List<int>>>[];
+    addTearDown(() {
+      for (final stream in held) {
+        unawaited(stream.close());
+      }
+    });
+    planner.routes['GET /projects/demo/events'] = () {
+      // Each connection brings a whole board and then a change that skips a frame, and stays open.
+      final stream = StreamController<List<int>>();
+      held.add(stream);
+      return _Reply.raw(
+        200,
+        [
+          ..._whole(_boardOf('r1', [_story('ST1', 'Backlog')], [])),
+          ..._change(3, 'r1', 'r2'),
+        ],
+        headers: {'content-type': 'text/event-stream'},
+        more: stream.stream,
+      );
+    };
+    final errors = <Object>[];
+    final ended = Completer<void>();
+    final started = DateTime.now();
+    source.watchStories('demo').listen((_) {}, onError: errors.add, onDone: ended.complete);
+
+    await _until(() => ended.isCompleted, 'the end of the watch');
+
+    expect(held.length, greaterThan(1), reason: 'the stream was opened again while the silence ran');
+    expect((errors.single as PlanningRefusal).name, 'PlannerUnreachable');
+    expect(
+      DateTime.now().difference(started),
+      greaterThanOrEqualTo(const Duration(milliseconds: 300)),
+      reason: 'the watch lasts the silence bound before it ends',
+    );
+  });
+
+  // Harm: a change that leaves a board no whole board may be ends the watch for good, or is shown as it is.
+  test('a change whose merged board fails a board check is dropped and the stream reads a whole board again', () async {
+    final (planner, source) = await _started(backoff: Duration.zero);
+    final streams = _Streams(planner, first: false);
+    final snapshots = <PlanningSnapshot>[];
+    final errors = <Object>[];
+    final watching = source.watchStories('demo').listen(snapshots.add, onError: errors.add);
+    addTearDown(watching.cancel);
+    await _until(() => streams.opened.length == 1, 'the connection');
+    streams.opened.last
+      ..add(_whole(_boardOf('r1', [_story('ST1', 'Backlog')], [])))
+      ..add(
+        _change(1, 'r1', 'r2', {
+          'repositories': ['Not A Repository'],
+        }),
+      );
+    await _until(() => streams.opened.length == 2, 'the connection read again');
+    streams.opened.last.add(_whole(_boardOf('r3', [_story('ST1', 'Building')], [])));
+    await _until(() => snapshots.length == 2, 'the whole board');
+
+    expect(snapshots.map((snapshot) => snapshot.revision), ['r1', 'r3'], reason: 'the change was never shown');
+    expect(snapshots.last.repositories, ['porelo-project', 'porelo-other']);
+    expect(errors, isEmpty, reason: 'the watch goes on');
+  });
+
+  // Harm: the issues in no story are merged by another rule than the stories, so a replaced or removed one stays on
+  // the held board and a later change is judged against rows the planner no longer has.
+  test('the issues in no story are replaced, removed and ordered by a change as the stories are', () async {
+    final (planner, source) = await _started(backoff: Duration.zero);
+    final streams = _Streams(planner, first: false);
+    final snapshots = <PlanningSnapshot>[];
+    final watching = source.watchStories('demo').listen(snapshots.add);
+    addTearDown(watching.cancel);
+    await _until(() => streams.opened.length == 1, 'the connection');
+
+    final stories = [_story('ST1', 'Backlog')];
+    streams.opened.last
+      ..add(_whole(_boardOf('r1', stories, [_issue('N1', 'Backlog'), _issue('N2', 'Backlog')])))
+      ..add(
+        _change(1, 'r1', 'r2', {
+          'noStory': [_issue('N1', 'Building')],
+          'removedIssues': ['N2'],
+        }),
+      )
+      // The board the change left, whole: handed on again only when the merged rows differ from it.
+      ..add(_whole(_boardOf('r2', stories, [_issue('N1', 'Building')])))
+      ..add(
+        _change(1, 'r2', 'r3', {
+          'noStoryOrder': ['N1'],
+        }),
+      )
+      // The removed issue has no row any more, so an order naming it does not follow.
+      ..add(
+        _change(2, 'r3', 'r4', {
+          'noStoryOrder': ['N1', 'N2'],
+        }),
+      );
+    await _until(() => streams.opened.length == 2, 'the connection read again');
+
+    expect(snapshots.map((snapshot) => snapshot.revision), ['r1', 'r2', 'r3'], reason: 'no board came twice');
+  });
+
   // Harm: an internally reconnecting stream leaves the board authorizing work on stale planning.
   test('reconnect notifications last until a board arrives even at the same revision', () async {
     final (planner, source) = await _started(backoff: Duration.zero);

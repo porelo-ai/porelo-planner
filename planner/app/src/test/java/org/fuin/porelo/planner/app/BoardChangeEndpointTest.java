@@ -203,6 +203,10 @@ class BoardChangeEndpointTest {
                                                 ? null
                                                 : fields.estimateMinutes().doubleValue())
                                         : now.estimate();
+                        final String priority =
+                                fields.named().contains(Fields.Field.PRIORITY)
+                                        ? fields.priority()
+                                        : now.priority();
                         issues.put(
                                 id,
                                 new Issue(
@@ -215,11 +219,11 @@ class BoardChangeEndpointTest {
                                         null,
                                         null,
                                         kept.text(),
-                                        kept.worker(),
+                                        now.worker(),
                                         kept.risk(),
                                         estimate,
                                         null,
-                                        null,
+                                        priority,
                                         List.of(),
                                         List.of()));
                         revision++;
@@ -256,6 +260,15 @@ class BoardChangeEndpointTest {
                                                 stateSaves.add(state);
                                             }
                                         });
+                        writes.workers()
+                                .forEach(
+                                        (id, worker) ->
+                                                issues.put(
+                                                        id,
+                                                        issues.get(id)
+                                                                .withWorkerAndRisk(
+                                                                        worker,
+                                                                        issues.get(id).risk())));
                         revision++;
                         return board();
                     }
@@ -889,6 +902,58 @@ class BoardChangeEndpointTest {
                 .containsExactly(Fields.Field.ESTIMATE);
         assertThat(fieldsWritten.get("AB1").estimateMinutes()).as("the estimate cleared").isNull();
         assertThat(issues.get("AB1").size()).isEqualTo("M");
+    }
+
+    @Test
+    void anUpdateNamingSizeEstimatePriorityAndWorkerWritesAllFourInOneCall() throws Exception {
+        // Harm: one of an agent's four fields dropped without a word while the item is answered
+        // saved, so the board keeps the old value the agent believes it replaced.
+        change(
+                        "{\"updates\": [{\"issue\": \"AB1\", \"size\": \"M\","
+                                + " \"estimateMinutes\": 42, \"priority\": \"High\","
+                                + " \"worker\": \"MANUAL\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.versions.AB1").value(issues.get("AB1").version().value()));
+
+        assertThat(fieldsWritten.get("AB1").named())
+                .as("the size, the estimate and the priority, written in one field write")
+                .containsExactlyInAnyOrder(
+                        Fields.Field.SIZE, Fields.Field.ESTIMATE, Fields.Field.PRIORITY);
+        final Issue after = issues.get("AB1");
+        assertThat(after.size()).as("the size the store holds").isEqualTo("M");
+        assertThat(after.estimate()).as("the estimate the store holds").isEqualTo(42.0);
+        assertThat(after.priority()).as("the priority the store holds").isEqualTo("High");
+        assertThat(after.worker()).as("the worker the store holds").isEqualTo(Worker.MANUAL);
+    }
+
+    @Test
+    void anEstimateAStoreKeepsNoneOfIsRefusedAsTheStoreRefusesItAndNothingIsWritten()
+            throws Exception {
+        // Harm: an estimate the store cannot keep answered as saved or as a server fault, so the
+        // agent plans on a figure the board never held or cannot tell why its change failed.
+        issues.put("AB2", stored("AB2", "Second", null, List.of()));
+        fieldsFailures.put("AB1", new UnsupportedOperationException(PlanningStore.NOT_OFFERED));
+        fieldsFailures.put(
+                "AB2", new StoreException.NotSavable("AB2", "the project has no field Estimate"));
+
+        change(
+                        "{\"updates\": [{\"issue\": \"AB1\", \"estimateMinutes\": 42},"
+                                + " {\"issue\": \"AB2\", \"estimateMinutes\": 42}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[0].refusal.title").value("NotOffered"))
+                .andExpect(jsonPath("$.results[0].version").doesNotExist())
+                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[1].refusal.title").value("EditNotAllowed"))
+                .andExpect(
+                        jsonPath("$.results[1].refusal.detail").value(containsString("Estimate")))
+                .andExpect(jsonPath("$.versions.AB1").doesNotExist())
+                .andExpect(jsonPath("$.versions.AB2").doesNotExist());
+
+        assertThat(fieldsWritten).as("nothing written").isEmpty();
+        assertThat(issues.get("AB1").estimate()).as("the first issue's estimate").isNull();
+        assertThat(issues.get("AB2").estimate()).as("the second issue's estimate").isNull();
     }
 
     @Test

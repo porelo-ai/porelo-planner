@@ -423,6 +423,50 @@ class MoveIssuesEndpointTest {
     }
 
     @Test
+    void anIssueAnotherClientMovedToTheTargetBeforeTheSaveIsFoundThereByTheSecondJudging()
+            throws Exception {
+        // Harm: the second judging is made on the board read before the other client's move, so a
+        // call that move fulfilled already is refused as changed instead of answered unchanged.
+        underneath = "AB1";
+
+        moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].item").value("AB1"))
+                .andExpect(jsonPath("$.results[0].outcome").value("UNCHANGED"))
+                .andExpect(jsonPath("$.results[0].state").value("Review"));
+
+        assertThat(saveCalls).as("the one save refused as changed, and no second").isEqualTo(1);
+        assertThat(saved).as("nothing saved over the other client's move").isEmpty();
+    }
+
+    @Test
+    void aMoveAnswersTheNewVersionOfTheIssueMovedAndOfNoOtherItem() throws Exception {
+        // Harm: a version answered for an item the move never wrote lets the caller's next write
+        // pass the check over content it never read; a stale one refuses its next write.
+        final String before = current.issue("AB1").orElseThrow().version().value();
+
+        final String answer =
+                moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"}]}")
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+
+        final Map<String, String> versions = new LinkedHashMap<>();
+        new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(answer)
+                .path("versions")
+                .properties()
+                .forEach(each -> versions.put(each.getKey(), each.getValue().asText()));
+        final String after = current.issue("AB1").orElseThrow().version().value();
+        assertThat(after).as("the move gave the issue another version").isNotEqualTo(before);
+        assertThat(versions)
+                .as("the moved issue at the version the save left, and no other item")
+                .containsExactly(Map.entry("AB1", after));
+    }
+
+    @Test
     void aBoardChangedAgainMovesNothingAndAnswersItemChanged() throws Exception {
         // Harm: a call that keeps trying against a board that keeps moving.
         changedSaves = 2;

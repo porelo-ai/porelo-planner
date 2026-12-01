@@ -96,6 +96,27 @@ class MockModeTest {
     }
 
     @Test
+    void theMockBoardComesInSeveralPagesThatHoldEveryStoryOnce() throws Exception {
+        // Harm: a mock board answered in one page never has the window's tests follow a next
+        // page, and a story lost or repeated where a page ends shows them another board.
+        call(runtime, "PUT", "/projects/any", SOURCE);
+        final List<String> expected = new ArrayList<>();
+        windowMock().get("stories").forEach(story -> expected.add(story.get("id").asString()));
+        final int[] pages = new int[1];
+
+        final List<String> served = new ArrayList<>();
+        allStories("any", pages)
+                .get("stories")
+                .forEach(story -> served.add(story.get("id").asString()));
+
+        assertThat(expected).as("the window's mock board holds stories").isNotEmpty();
+        assertThat(pages[0]).as("the pages the mock board comes in").isGreaterThan(1);
+        assertThat(served)
+                .as("every story of the window's mock board once, in its order")
+                .containsExactlyElementsOf(expected);
+    }
+
+    @Test
     void everyProjectTheWindowGivesIsKeptWithoutACount() throws Exception {
         // Harm: a person who plans in more projects than a fixed count is refused the next one.
         for (int project = 1; project <= 12; project++) {
@@ -662,11 +683,21 @@ class MockModeTest {
      */
     private static JsonNode allStories(final String project)
             throws IOException, InterruptedException {
+        return allStories(project, new int[1]);
+    }
+
+    /**
+     * Reads every page as {@link #allStories(String)} does and counts the pages read into the first
+     * element of the array given.
+     */
+    private static JsonNode allStories(final String project, final int[] pages)
+            throws IOException, InterruptedException {
         final JsonNode first =
                 json(call(runtime, "GET", "/projects/" + project + "/stories", null));
         final ArrayNode all = JSON.createArrayNode();
         JsonNode page = first;
         while (true) {
+            pages[0]++;
             all.addAll((ArrayNode) page.get("stories"));
             if (!page.hasNonNull("next")) {
                 break;
