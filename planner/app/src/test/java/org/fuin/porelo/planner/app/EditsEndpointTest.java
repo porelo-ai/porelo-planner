@@ -838,6 +838,21 @@ class EditsEndpointTest {
     }
 
     @Test
+    void aNumberForAPartNeverRemovedIsRefusedWithoutOfferingNull() throws Exception {
+        // Harm: a refusal that says "a text or null" for a member that never takes null sends the
+        // caller to a removal the planner refuses next.
+        send("PUT", "/stories/ST1/text", "{\"covers\": 123, \"seen\": " + Seens.of(current) + "}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("EditNotAllowed"))
+                .andExpect(
+                        jsonPath("$.detail")
+                                .value("The member covers must be a text; it is never removed."));
+        send("PUT", "/stories/ST1/text", "{\"gain\": 123, \"seen\": " + Seens.of(current) + "}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.detail").value("The member gain must be a text or null."));
+    }
+
+    @Test
     void aStorysTextTakesWhatItCoversAndWhatMustBeTrueAndRemovesNeither() throws Exception {
         // Harm: a story's opening paragraph and its goal can only be written by hand on the
         // tracker, or a null sent for either removes the goal the story is judged by.

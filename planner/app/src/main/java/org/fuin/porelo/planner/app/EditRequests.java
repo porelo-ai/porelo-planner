@@ -525,7 +525,12 @@ final class EditRequests {
             } else if (value.isString()) {
                 written.put(part.getValue(), value.asString());
             } else {
-                throw Edits.refused(id, name, "The member " + name + " must be a text or null.");
+                throw Edits.refused(
+                        id,
+                        name,
+                        part.getValue().removable()
+                                ? "The member " + name + " must be a text or null."
+                                : "The member " + name + " must be a text; it is never removed.");
             }
         }
         return new TextRequest(

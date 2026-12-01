@@ -1370,7 +1370,8 @@ public final class BodySections {
                 return span[0];
             }
         }
-        return firstHeading();
+        final List<int[]> spans = paragraphs();
+        return !spans.isEmpty() && comment(spans.getFirst()) ? spans.getFirst()[0] : firstHeading();
     }
 
     /** Where a missing section goes: after the last earlier one, else before a later one. */
@@ -1402,11 +1403,23 @@ public final class BodySections {
         final List<int[]> spans = paragraphs();
         for (final int[] span : spans) {
             final Part lead = lead(lines.get(span[0]).text());
-            if (part == Part.COVERS ? lead == null && span == spans.getFirst() : lead == part) {
+            if (part == Part.COVERS
+                    ? lead == null && span == spans.getFirst() && !comment(span)
+                    : lead == part) {
                 return span;
             }
         }
         return new int[0];
+    }
+
+    /** Whether a paragraph is only an HTML comment, which belongs to no part. */
+    private boolean comment(final int[] span) {
+        final StringBuilder text = new StringBuilder();
+        for (int at = span[0]; at < span[1]; at++) {
+            text.append(lines.get(at).text()).append('\n');
+        }
+        final String trimmed = text.toString().strip();
+        return trimmed.startsWith("<!--") && trimmed.endsWith("-->");
     }
 
     /**

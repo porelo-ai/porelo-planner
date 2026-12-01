@@ -805,6 +805,29 @@ class BodySectionsTest {
     }
 
     @Test
+    void aRequestCommentLeftAloneAboveTheSectionsIsNeverTakenForWhatTheStoryCovers() {
+        // Harm: a story whose gain and test were removed holds only the comment that marks its
+        // request; writing its opening paragraph over that comment loses the mark.
+        final String held = "<!-- porelo:request 1 -->\n\n## Also needs\n\n- example-lib#3\n";
+
+        final String both =
+                BodySections.edited(
+                        "ST1", held, storyEdit(Map.of(TextEdit.Part.COVERS, "What it is about.")));
+        final String goal =
+                BodySections.edited(
+                        "ST1",
+                        held,
+                        storyEdit(Map.of(TextEdit.Part.WHAT_MUST_BE_TRUE, "It works.")));
+
+        assertThat(both)
+                .as("the opening paragraph stands before the comment, which is kept")
+                .isEqualTo("What it is about.\n\n" + held);
+        assertThat(goal)
+                .as("the goal stands before the comment, which is kept")
+                .isEqualTo("**What must be true.** It works.\n\n" + held);
+    }
+
+    @Test
     void aStorysCoversAndWhatMustBeTrueStandBeforeItsGainAndSeveralParagraphsAsASection() {
         // Harm: a story's goal written over its gain or below the list of its issues, or a goal
         // of several paragraphs refused or cut to its first one.

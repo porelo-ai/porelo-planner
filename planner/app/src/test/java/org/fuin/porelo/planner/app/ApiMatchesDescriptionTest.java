@@ -557,6 +557,26 @@ class ApiMatchesDescriptionTest {
     }
 
     @Test
+    void aStorysTextRequestTakesWhatItCoversAndWhatMustBeTrueAsTextOnly() {
+        // Harm: a story's goal offered as removable, or missing from the description, has callers
+        // send what the planner refuses or never write what the story is judged by.
+        final JsonNode properties =
+                description
+                        .get("components")
+                        .get("schemas")
+                        .get("StoryTextRequest")
+                        .get("properties");
+        for (final String member : List.of("covers", "whatMustBeTrue")) {
+            assertThat(EditRequests.STORY_PARTS)
+                    .as("the parts of a story text")
+                    .containsKey(member);
+            assertThat(properties.path(member).path("type").asText())
+                    .as("the type of %s", member)
+                    .isEqualTo("string");
+        }
+    }
+
+    @Test
     void everySchemaAnOperationAnswersIsAGeneratedRecord() {
         // A hand-written answer record slipping back in drifts from the description unseen.
         final JsonNode schemas = description.get("components").get("schemas");
