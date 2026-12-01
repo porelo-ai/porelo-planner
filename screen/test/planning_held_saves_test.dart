@@ -432,6 +432,103 @@ void main() {
     );
   });
 
+  // Harm: a line that comes back held after it left shows every try at once, or one line's Show all opens another.
+  testWidgets('Show all is forgotten with its line, and one line\'s Show all leaves another at its newest twenty', (
+    tester,
+  ) async {
+    List<Map<String, dynamic>> tried(Map<String, dynamic> line) => [
+      {
+        ...line,
+        'tries': [
+          for (var at = 0; at < 300; at++) {'at': '2026-05-06T07:00:00Z', 'result': 'REFUSED', 'reason': 'try $at'},
+        ],
+      },
+    ];
+    final long = tried(_held().first).single;
+    final other = tried(_held()[1]).single;
+    final source = await _shown(tester, [long, other]);
+    Finder at(String save, int n) => find.byKey(Key('held-save-try $save $n'));
+    for (final save in [_window, _halted]) {
+      await tester.tap(find.byKey(Key('held-save-open $save')));
+      await settle(tester);
+    }
+
+    await tester.tap(find.byKey(const Key('held-save-tries-all $_window')));
+    await settle(tester);
+    expect(find.byKey(const Key('held-save-tries $_window')), findsOneWidget);
+    expect(at(_halted, 280), findsOneWidget);
+    expect(at(_halted, 279), findsNothing, reason: 'the other line stays at its newest twenty');
+    expect(find.byKey(const Key('held-save-tries-all $_halted')), findsOneWidget);
+
+    source.hold([other]);
+    await settle(tester);
+    source.hold([long, other]);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('held-save-open $_window')));
+    await settle(tester);
+    expect(at(_window, 280), findsOneWidget);
+    expect(at(_window, 279), findsNothing, reason: 'back at its newest twenty');
+    expect(find.byKey(const Key('held-save-tries-all $_window')), findsOneWidget, reason: 'with its button again');
+    expect(find.byKey(const Key('held-save-tries $_window')), findsNothing);
+  });
+
+  // Harm: the list of every try is taller than a small window, or its scroll hands over to the page, so the person
+  // cannot reach the tries below it.
+  testWidgets('the list of every try fits a small window and keeps its own scroll', (tester) async {
+    await _shown(tester, [
+      {
+        ..._held().first,
+        'tries': [
+          for (var at = 0; at < 300; at++) {'at': '2026-05-06T07:00:00Z', 'result': 'REFUSED', 'reason': 'try $at'},
+        ],
+      },
+    ]);
+    tester.view.physicalSize = const Size(1400, 300);
+    await settle(tester);
+    for (final key in [const Key('held-save-open $_window'), const Key('held-save-tries-all $_window')]) {
+      await tester.ensureVisible(find.byKey(key));
+      await tester.tap(find.byKey(key));
+      await settle(tester);
+    }
+
+    final list = find.byKey(const Key('held-save-tries $_window'));
+    expect(tester.getSize(list).height, lessThanOrEqualTo(150), reason: 'half the window at most');
+    expect(
+      tester.widget<ListView>(find.descendant(of: list, matching: find.byType(ListView))).physics,
+      isA<ClampingScrollPhysics>(),
+    );
+  });
+
+  // Harm: a person at the keyboard presses Show all and the focus falls to nothing, and a screen reader does not say
+  // that all the tries follow.
+  testWidgets('Show all by keyboard moves focus to the first try and names the list', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _shown(tester, [
+      {
+        ..._held().first,
+        'tries': [
+          for (var at = 0; at < 300; at++) {'at': '2026-05-06T07:00:00Z', 'result': 'REFUSED', 'reason': 'try $at'},
+        ],
+      },
+    ]);
+    await tester.tap(find.byKey(const Key('held-save-open $_window')));
+    await settle(tester);
+
+    Focus.of(tester.element(find.text('Show all 300 tries'))).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+
+    expect(find.text('Show all 300 tries'), findsNothing, reason: 'the button was pressed');
+    final first = find.descendant(
+      of: find.byKey(const Key('held-save-try $_window 299')),
+      matching: find.byType(EditableText),
+    );
+    expect(tester.widget<EditableText>(first).focusNode.hasPrimaryFocus, isTrue, reason: 'on the newest try');
+    expect(find.bySemanticsLabel(RegExp('^All 300 tries')), findsOneWidget);
+    semantics.dispose();
+  });
+
   // Harm: a short list of tries hides behind a button, or a button names tries that are all shown.
   testWidgets('a line with few tries shows them all with no Show all', (tester) async {
     _desktop(tester);

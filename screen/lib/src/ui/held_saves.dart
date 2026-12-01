@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,7 +15,7 @@ const _mostTries = 1000;
 /// How many of a line's newest tries its details show before Show all.
 const _firstTries = 20;
 
-/// The height of the list of every try once Show all is pressed; the list builds only the tries in view.
+/// The most height the list of every try takes once Show all is pressed; the list builds only the tries in view.
 const _allTriesHeight = 320.0;
 
 /// The width below which the section's Resend all and Drop all go under its title.
@@ -363,7 +364,7 @@ class PlanningHeldSaveLine extends StatelessWidget {
     required this.open,
     required this.onToggle,
     this.allTries = false,
-    this.onShowAllTries,
+    required this.onShowAllTries,
     this.machine,
     this.actions,
     this.readOnly = false,
@@ -390,8 +391,8 @@ class PlanningHeldSaveLine extends StatelessWidget {
   /// Whether every try shows, not only the newest few.
   final bool allTries;
 
-  /// Shows every try; null where the line keeps no such choice, so only the newest few show.
-  final VoidCallback? onShowAllTries;
+  /// Shows every try.
+  final VoidCallback onShowAllTries;
 
   /// Its Resend and Drop, or null when it offers none.
   final Widget? actions;
@@ -709,35 +710,29 @@ class PlanningHeldSaveLine extends StatelessWidget {
   /// tries in view.
   List<Widget> _tries() {
     final count = save.tries.length;
-    Widget tried(int newest) {
+    Widget tried(int newest, [FocusNode? focusNode]) {
       final at = count - 1 - newest;
-      return SelectableText(planningHeldTryLine(save, at, save.tries[at]), key: Key('held-save-try ${save.id} $at'));
+      return SelectableText(
+        planningHeldTryLine(save, at, save.tries[at]),
+        key: Key('held-save-try ${save.id} $at'),
+        focusNode: focusNode,
+      );
     }
 
     if (count <= _firstTries) return [for (var newest = 0; newest < count; newest++) tried(newest)];
     if (allTries) {
-      return [
-        SizedBox(
-          height: _allTriesHeight,
-          child: ListView.builder(
-            key: Key('held-save-tries ${save.id}'),
-            itemCount: count,
-            itemBuilder: (context, newest) => tried(newest),
-          ),
-        ),
-      ];
+      return [_AllTries(key: Key('held-save-tries ${save.id}'), count: count, item: tried)];
     }
     return [
       for (var newest = 0; newest < _firstTries; newest++) tried(newest),
-      if (onShowAllTries case final show?)
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            key: Key('held-save-tries-all ${save.id}'),
-            onPressed: show,
-            child: Text('Show all ${planningHeldSaveTriesCount(save)}'),
-          ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          key: Key('held-save-tries-all ${save.id}'),
+          onPressed: onShowAllTries,
+          child: Text('Show all ${planningHeldSaveTriesCount(save)}'),
         ),
+      ),
     ];
   }
 
@@ -755,6 +750,53 @@ class PlanningHeldSaveLine extends StatelessWidget {
     return 'Resend once GitHub answers again; the save is sent as it is shown above. Drop it if the change is no '
         'longer wanted: the board then shows GitHub\'s value again.';
   }
+}
+
+/// The list of every try of a line, newest first: as high as half the window up to a fixed height, scrolling on its
+/// own, built lazily, with the keyboard focus on its first try so that a person who pressed Show all lands in it.
+class _AllTries extends StatefulWidget {
+  const _AllTries({required this.count, required this.item, super.key});
+
+  /// How many tries the list holds.
+  final int count;
+
+  /// The try [newest] places from the newest; the first is given [focusNode] to take the keyboard focus.
+  final Widget Function(int newest, FocusNode? focusNode) item;
+
+  @override
+  State<_AllTries> createState() => _AllTriesState();
+}
+
+class _AllTriesState extends State<_AllTries> {
+  final _first = FocusNode(debugLabel: 'newest try');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _first.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _first.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'All ${widget.count} tries',
+    container: true,
+    child: SizedBox(
+      height: math.min(_allTriesHeight, MediaQuery.sizeOf(context).height / 2),
+      child: ListView.builder(
+        physics: const ClampingScrollPhysics(),
+        itemCount: widget.count,
+        itemBuilder: (context, newest) => widget.item(newest, newest == 0 ? _first : null),
+      ),
+    ),
+  );
 }
 
 /// A field of an item as the person knows it: an issue's state is its Status on the board.
@@ -924,7 +966,7 @@ String _oneLine(String text) =>
 
 /// The whole record of a held save as text, for the person to copy: its project and machine, where it comes from, why
 /// it is held, the saves it folds, what it would change, the forge's answer with its request id, every try and every
-/// command. Times are in UTC, so a copy reads alike wherever it is pasted.
+/// command; Copy all details lists every try, oldest first. Times are in UTC, so a copy reads alike wherever it is pasted.
 String planningHeldSaveDetails(PlanHeldSave save, {required String project, String? machine}) {
   String utc(DateTime? at) => at == null ? 'time not known' : at.toUtc().toIso8601String();
   final answer = save.answer;
