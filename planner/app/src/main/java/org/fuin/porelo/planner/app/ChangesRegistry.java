@@ -325,7 +325,7 @@ public final class ChangesRegistry implements AutoCloseable {
                 () -> idle(project),
                 given.work(),
                 board ->
-                        HeldSavesController.answers(
+                        HeldSaveLines.answers(
                                 project, held.of(project), board, store.boardReadAt(board)));
     }
 

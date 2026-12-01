@@ -392,7 +392,7 @@ class HeldChangesTest {
 
     private static List<org.fuin.porelo.planner.app.answers.HeldSave> answers(
             final CommandOutbox.Group group) {
-        return HeldSavesController.answers(
+        return HeldSaveLines.answers(
                 "alpha",
                 new HeldSaves() {
                     @Override

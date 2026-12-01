@@ -65,7 +65,7 @@ public class HeldSavesService {
         final HeldSaves saves = held.of(name);
         try {
             held(name, saves, id);
-            final List<String> line = HeldSavesController.line(name, saves, id);
+            final List<String> line = HeldSaveLines.line(name, saves, id);
             final String newest = line.getLast();
             final CommandOutbox.Group group = held(name, saves, newest);
             if (group.earlier()) {
@@ -137,7 +137,7 @@ public class HeldSavesService {
         final HeldSaves saves = held.of(name);
         try {
             final CommandOutbox.Group group = held(name, saves, id);
-            final List<String> line = HeldSavesController.line(name, saves, id);
+            final List<String> line = HeldSaveLines.line(name, saves, id);
             lost(
                     name,
                     saves,
@@ -238,7 +238,7 @@ public class HeldSavesService {
                         .filter(each -> each.id().equals(id))
                         .findFirst()
                         .orElseThrow(() -> WorkRefusal.noSuchSave(project, id));
-        if (!HeldSavesController.stopped(group)) {
+        if (!HeldSaveLines.stopped(group)) {
             throw WorkRefusal.saveNotHeld(id);
         }
         return group;

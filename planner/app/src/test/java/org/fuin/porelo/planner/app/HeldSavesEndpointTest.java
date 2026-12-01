@@ -497,7 +497,7 @@ class HeldSavesEndpointTest {
         // Harm: a save tried without end grows the board past what its description bounds, so
         // the window refuses the whole board, or the newest tries are the ones left out.
         final List<CommandOutbox.Try> tries = new ArrayList<>();
-        for (int i = 0; i <= HeldSavesController.MOST_TRIES; i++) {
+        for (int i = 0; i <= HeldSaveLines.MOST_TRIES; i++) {
             tries.add(
                     tried(
                             i,
@@ -509,7 +509,7 @@ class HeldSavesEndpointTest {
 
         final JsonNode shown = held(changes.subscribe("alpha").firstFrame()).path(0).path("tries");
 
-        assertThat(shown.size()).as("the tries told").isEqualTo(HeldSavesController.MOST_TRIES);
+        assertThat(shown.size()).as("the tries told").isEqualTo(HeldSaveLines.MOST_TRIES);
         assertThat(
                         List.of(
                                 shown.path(0).path("at").asText(),
@@ -841,7 +841,7 @@ class HeldSavesEndpointTest {
     @Test
     void aLineFoldsAtMostItsBoundOfSaves() throws Exception {
         // Harm: a line names more saves than the board carries, so the window's read fails.
-        for (int i = 1; i <= HeldSavesController.MOST_SAVES + 1; i++) {
+        for (int i = 1; i <= HeldSaveLines.MOST_SAVES + 1; i++) {
             saves.kept.add(assigned(save(i), 1));
         }
 
@@ -849,7 +849,7 @@ class HeldSavesEndpointTest {
 
         assertThat(List.of(shown.path(0).path("saves").size(), shown.path(1).path("saves").size()))
                 .as("a full line, and one more")
-                .containsExactly(HeldSavesController.MOST_SAVES, 1);
+                .containsExactly(HeldSaveLines.MOST_SAVES, 1);
     }
 
     @Test

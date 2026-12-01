@@ -14,6 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.fuin.porelo.planner.app.answers.EditSaved;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.core.RefusedEventResave;
@@ -31,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 /** The resend and the drop of a held save as use cases, over a fake outbox and without HTTP. */
 class HeldSavesServiceTest {
@@ -277,22 +279,30 @@ class HeldSavesServiceTest {
         kept.add(group(QUEUED, CommandOutbox.State.QUEUED, false, ""));
         kept.add(group(ELSEWHERE, CommandOutbox.State.REFUSED, true, ""));
         kept.add(group(RUN, CommandOutbox.State.REFUSED, false, "ST1"));
-        final Map<String, String> refusals =
-                Map.of(
-                        QUEUED, "SaveNotHeld",
-                        WINDOW, "NoSuchSave",
-                        ELSEWHERE, "SaveFromElsewhere",
-                        RUN, "SaveOfRun");
-        refusals.forEach(
-                (save, name) ->
-                        assertThat(catchThrowable(() -> service.resend("alpha", save)))
-                                .as("the resend of " + save)
-                                .isInstanceOfSatisfying(
-                                        WorkRefusal.class,
-                                        refused ->
-                                                assertThat(refused.name())
-                                                        .as("the refusal")
-                                                        .isEqualTo(name)));
+        refused(
+                () -> service.resend("alpha", QUEUED),
+                "SaveNotHeld",
+                HttpStatus.CONFLICT,
+                "The save is not held; it runs or was sent again.",
+                Map.of("save", QUEUED));
+        refused(
+                () -> service.resend("alpha", WINDOW),
+                "NoSuchSave",
+                HttpStatus.NOT_FOUND,
+                "The project holds no such save.",
+                Map.of("project", "alpha", "save", WINDOW));
+        refused(
+                () -> service.resend("alpha", ELSEWHERE),
+                "SaveFromElsewhere",
+                HttpStatus.CONFLICT,
+                "The save was kept from another repository or branch.",
+                Map.of("save", ELSEWHERE, "repository", "porelo-store"));
+        refused(
+                () -> service.resend("alpha", RUN),
+                "SaveOfRun",
+                HttpStatus.CONFLICT,
+                "The save is a halted run's; the run's Stop or Start decides it.",
+                Map.of("save", RUN));
         assertThat(resent).as("nothing resent").isEmpty();
         assertThat(dropped).as("nothing dropped").isEmpty();
     }
@@ -318,11 +328,54 @@ class HeldSavesServiceTest {
         // Harm: a save under way is dropped from the outbox while its commands are written.
         kept.add(group(QUEUED, CommandOutbox.State.QUEUED, false, ""));
 
-        assertThat(catchThrowable(() -> service.drop("alpha", QUEUED)))
-                .as("the drop of a save under way")
+        refused(
+                () -> service.drop("alpha", QUEUED),
+                "SaveNotHeld",
+                HttpStatus.CONFLICT,
+                "The save is not held; it runs or was sent again.",
+                Map.of("save", QUEUED));
+        assertThat(dropped).as("nothing dropped").isEmpty();
+    }
+
+    @Test
+    void aSaveTheOutboxDoesNotHoldIsNotDropped() {
+        // Harm: a drop of a save that is gone is answered as done, so the window shows a save
+        // dropped that another call wrote.
+        refused(
+                () -> service.drop("alpha", WINDOW),
+                "NoSuchSave",
+                HttpStatus.NOT_FOUND,
+                "The project holds no such save.",
+                Map.of("project", "alpha", "save", WINDOW));
+        assertThat(dropped).as("nothing dropped").isEmpty();
+    }
+
+    /**
+     * Checks that a call is refused by the core and that the refusal reaches the window with the
+     * status, the words and the parameters the contract names for it.
+     */
+    private static void refused(
+            final ThrowingCallable call,
+            final String name,
+            final HttpStatus status,
+            final String words,
+            final Map<String, Object> parameters) {
+        assertThat(catchThrowable(call))
+                .as("the call refused as " + name)
                 .isInstanceOfSatisfying(
                         WorkRefusal.class,
-                        refused -> assertThat(refused.name()).isEqualTo("SaveNotHeld"));
-        assertThat(dropped).as("nothing dropped").isEmpty();
+                        refused -> {
+                            final Refusal answered = Refusal.work(refused);
+                            assertThat(answered.name()).as("the refusal").isEqualTo(name);
+                            assertThat(answered.status())
+                                    .as("the status of " + name)
+                                    .isEqualTo(status);
+                            assertThat(answered.getMessage())
+                                    .as("the words of " + name)
+                                    .isEqualTo(words);
+                            assertThat(answered.parameters())
+                                    .as("the parameters of " + name)
+                                    .isEqualTo(parameters);
+                        });
     }
 }
