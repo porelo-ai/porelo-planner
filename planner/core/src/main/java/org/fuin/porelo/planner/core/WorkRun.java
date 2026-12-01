@@ -5238,24 +5238,12 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * Serializes a batch of issue moves that no person confirms with the runs' saves: the save is
-     * given the running work and the runs the record holds under the lock, so a move over running
-     * work can be refused as the save judges it, and the attention of each issue moved is cleared
-     * as a hand move clears it.
-     *
-     * @param save the judging and the save, given the running work and the runs under the lock
-     * @param <T> what the save answers
-     * @return what the save answered
-     */
-    public <T> T movingIssues(final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
-        return movingIssues(Set.of(), save);
-    }
-
-    /**
-     * Serializes a batch of issue moves as {@link #movingIssues(BiFunction)} does, once no save in
-     * flight writes or owns one of the items named, a stage result's among them: while one does it
-     * waits for that save to end, at most the record's own bound, so a move through stages never
-     * has a run's save land between its stages.
+     * Serializes a batch of issue moves that no person confirms with the runs' saves, once no save
+     * in flight writes or owns one of the items named, a stage result's among them: while one does
+     * it waits for that save to end, at most the record's own bound, so a move through stages never
+     * has a run's save land between its stages. The save is given the running work and the runs the
+     * record holds under the lock, so a move over running work can be refused as the save judges
+     * it, and the attention of each issue moved is cleared as a hand move clears it.
      *
      * @param items the issues the moves name and the stories that hold them
      * @param save the judging and the save, given the running work and the runs under the lock
@@ -5266,22 +5254,52 @@ public final class WorkRun implements RefusedEventResave {
      */
     public <T> T movingIssues(
             final Set<String> items, final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
-        return afterFlight(
-                items,
+        return afterFlight(items, session -> moved(session, save));
+    }
+
+    /**
+     * Serializes a batch of issue writes as {@link #movingIssues(Set, BiFunction)} does, but
+     * refuses it at once while a save in flight writes or owns one of the issues or stories named,
+     * a stage result's among them, as {@link #aloneBeside} refuses a single write: a field edit is
+     * judged against the board it read, so one written beside a result's save would overwrite the
+     * result or be overwritten by it. A started task with no save in flight does not refuse it.
+     *
+     * @param issues the issues the batch writes, and the issues of the stories it writes
+     * @param stories the stories the batch writes, and the stories that hold its issues
+     * @param save the judging and the save, given the running work and the runs under the lock
+     * @param <T> what the save answers
+     * @return what the save answered
+     * @throws WorkRefusal {@code WorkRunning} while a save in flight writes or owns one of them
+     */
+    public <T> T movingIssuesBeside(
+            final Set<String> issues,
+            final Set<String> stories,
+            final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
+        return record.locked(
                 session -> {
-                    final Snapshot snapshot = read(session);
-                    final Board board = store.board();
-                    final T saved = save.apply(owners(snapshot), held(snapshot));
-                    final Board after = store.board();
-                    final Set<String> moved = new HashSet<>();
-                    for (final Issue issue : board.issues()) {
-                        if (!manual(board, issue.id()) && stateChanged(board, after, issue.id())) {
-                            moved.add(issue.id());
-                        }
-                    }
-                    settled(session, snapshot, moved);
-                    return saved;
+                    refuseInFlight(read(session), issues, stories, null);
+                    return moved(session, save);
                 });
+    }
+
+    /**
+     * Runs a batch of issue moves under the record's lock and clears the attention of each issue
+     * whose state it changed.
+     */
+    private <T> T moved(
+            final Session session, final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
+        final Snapshot snapshot = read(session);
+        final Board board = store.board();
+        final T saved = save.apply(owners(snapshot), held(snapshot));
+        final Board after = store.board();
+        final Set<String> moved = new HashSet<>();
+        for (final Issue issue : board.issues()) {
+            if (!manual(board, issue.id()) && stateChanged(board, after, issue.id())) {
+                moved.add(issue.id());
+            }
+        }
+        settled(session, snapshot, moved);
+        return saved;
     }
 
     /**

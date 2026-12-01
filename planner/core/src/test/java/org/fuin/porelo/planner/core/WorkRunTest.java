@@ -8574,6 +8574,96 @@ class WorkRunTest {
     }
 
     @Test
+    void aBatchOfAnIssueWhoseStageResultIsBeingSavedIsRefusedAndRunsNothing() {
+        // Harm: a field edit of many written beside a stage result's save of the same issue, so
+        // the result and the edit overwrite each other.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered offer = f.order().tasks().getFirst();
+        f.start(offer);
+        final String issue = offer.task().issues().getFirst();
+        final String save = java.util.UUID.randomUUID().toString();
+        f.record.mark(save, s -> withResult(s, offer.offer(), pendingResult(issue, save)));
+        final WorkRun.Snapshot before = f.record.value;
+        final java.util.concurrent.atomic.AtomicBoolean ran =
+                new java.util.concurrent.atomic.AtomicBoolean();
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.movingIssuesBeside(
+                                        Set.of(issue),
+                                        Set.of("ST1"),
+                                        (running, runs) -> {
+                                            ran.set(true);
+                                            return issue;
+                                        }))
+                .as("the batch naming the result's issue")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        e -> {
+                            assertThat(e.name()).as("the conflict").isEqualTo("WorkRunning");
+                            assertThat(e.parameters().get("story"))
+                                    .as("the run named")
+                                    .isEqualTo("ST1");
+                        });
+        assertThat(ran).as("the batch did not run").isFalse();
+        assertThat(f.record.value).as("the record unchanged").isEqualTo(before);
+    }
+
+    @Test
+    void aBatchOfAStoryARunsPendingSaveWritesIsRefusedAndRunsNothing() {
+        // Harm: a story's priority written beside a run's save that writes the same story.
+        final Fixture f = new Fixture();
+        f.start(f.order().tasks().getFirst());
+        final WorkRun.PendingSave pending =
+                new WorkRun.PendingSave(java.util.UUID.randomUUID().toString(), List.of("ST1"));
+        f.record.mark(pending.id(), s -> withRun(s, otherStory(f.run.work("ST1"), "ST9", pending)));
+        final java.util.concurrent.atomic.AtomicBoolean ran =
+                new java.util.concurrent.atomic.AtomicBoolean();
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.movingIssuesBeside(
+                                        Set.of(),
+                                        Set.of("ST1"),
+                                        (running, runs) -> {
+                                            ran.set(true);
+                                            return "written";
+                                        }))
+                .as("the batch naming the story the save writes")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        e ->
+                                assertThat(e.parameters().get("story"))
+                                        .as("the run whose save flies")
+                                        .isEqualTo("ST9"));
+        assertThat(ran).as("the batch did not run").isFalse();
+    }
+
+    @Test
+    void aBatchBesideAStartedTaskWithNoSaveInFlightRunsOnceWithTheRunningWork() {
+        // Harm: a field edit of many refused for as long as a task works on its issue, which the
+        // contract allows, or judged without the work that runs.
+        final Fixture f = new Fixture();
+        final WorkRun.Offered offer = f.order().tasks().getFirst();
+        f.start(offer);
+        final String issue = offer.task().issues().getFirst();
+        final java.util.concurrent.atomic.AtomicInteger ran =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        final boolean over =
+                f.run.movingIssuesBeside(
+                        Set.of(issue),
+                        Set.of("ST1"),
+                        (running, runs) -> {
+                            ran.incrementAndGet();
+                            return !running.over(Set.of(issue), Set.of()).isEmpty();
+                        });
+
+        assertThat(ran.get()).as("the batch ran once").isEqualTo(1);
+        assertThat(over).as("the running work given to the judging").isTrue();
+    }
+
+    @Test
     void aWriteStillBesideASaveAfterTheWaitAnswersBusyAndRunsNothing() {
         // Harm: a resent save written after the wait ran out, beside the save that still flies,
         // or one that answers something other than busy and loses the held save.

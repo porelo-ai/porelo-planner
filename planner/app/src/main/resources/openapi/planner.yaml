@@ -1346,7 +1346,9 @@ paths:
         Writes the story's priority into its head, checked against the version `seen` holds for the story, saved as a
         move is saved, under the person's own account. A priority equal to the story's is saved as nothing and answers
         the current revision. The
-        priority touches no issue, so it may change while the story's work runs. A story never stands below its open
+        priority touches no issue, so it may change while a task of the story's work is started; it answers WorkRunning,
+        naming the story and its tasks, only while a save of the story or one of its issues is in flight, a stage
+        result's save of one of its issues among them. A story never stands below its open
         issues (those not closed and not in review or later, with the issues under them): a priority below the highest
         of their priorities is refused (MoveNotAllowed, naming the issue), and one above it is saved.
       tags: [board]
@@ -2561,7 +2563,10 @@ paths:
         priority below the highest of its open issues as the call leaves them is refused (MoveNotAllowed, naming the
         issue), while a call that lowers the issues and their story together is saved. An issue given a story leaves
         its old story and joins the new one, as setStoryIssues moves it. The answer names every item once, issues first, in the
-        order sent: SAVED, UNCHANGED or REFUSED with the refusal; an item refused never stops the others. The JSON body
+        order sent: SAVED, UNCHANGED or REFUSED with the refusal; an item refused never stops the others. The whole
+        call answers WorkRunning, naming the story and its tasks, and saves nothing while a save of one of its items is
+        in flight, a stage result's save among them: of an issue named, of an issue of a story named, of a story named,
+        of a story an issue joins or of a story holding an issue named. The JSON body
         is at most 65536 bytes. The changes stream announces the new board as it does after any save.
       tags: [board]
       requestBody:
@@ -3360,7 +3365,9 @@ components:
         a local project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or
         its default directory, can no longer be used, as that response says. A new issue also refuses a line of its
         title or mustBeTrue that names who asked for it while the body does not carry `confirm: true`
-        (TextNeedsConfirm, item `new` and warnings, as the TextConflict response says).
+        (TextNeedsConfirm, item `new` and warnings, as the TextConflict response says). A call that sets an issue's
+        fields or a story's priority also answers WorkRunning, naming the story and its tasks, while a save of the item
+        is in flight, a stage result's save of the issue among them, as the call says.
       content:
         application/problem+json:
           schema:
@@ -3408,9 +3415,9 @@ components:
         project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or its
         default directory, can no longer be used, as that response says. A call that writes a text also refuses a
         line it adds or changes that names who asked for it while the body does not carry `confirm: true`
-        (TextNeedsConfirm, item and warnings, as the TextConflict response says). A call that writes a text also
-        answers WorkRunning, naming the story and its tasks, while a save of the item is in flight, a stage result's
-        save of the issue among them.
+        (TextNeedsConfirm, item and warnings, as the TextConflict response says). A call that writes a text or the
+        fields of many items also answers WorkRunning, naming the story and its tasks, while a save of the item is in
+        flight, a stage result's save of the issue among them.
       content:
         application/problem+json:
           schema:

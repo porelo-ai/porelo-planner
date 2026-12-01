@@ -1,0 +1,2 @@
+title: A field edit of many items or a story's priority is refused as WorkRunning while a stage result of one of its issues is being saved, so the edit and the result never overwrite each other.
+type: fixed

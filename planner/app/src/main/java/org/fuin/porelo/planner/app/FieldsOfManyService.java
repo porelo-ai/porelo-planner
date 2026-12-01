@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -82,8 +83,11 @@ public class FieldsOfManyService {
             final List<FieldsOfMany.StoryAsk> stories) {
         final Projects.Given given = projects.given(name);
         try {
+            final Board board = given.store().board();
             return given.work()
-                    .movingIssues(
+                    .movingIssuesBeside(
+                            issuesOf(board, issues, stories),
+                            storiesOf(board, issues, stories),
                             (running, runs) ->
                                     saved(name, given.store(), issues, stories, running));
         } catch (final UnsupportedOperationException e) {
@@ -92,6 +96,48 @@ public class FieldsOfManyService {
         } finally {
             changes.saved(name);
         }
+    }
+
+    /**
+     * The issues a save in flight must not write while the call writes: every issue asked and every
+     * issue of a story asked, since a stage result's save is matched through its issues.
+     */
+    private static Set<String> issuesOf(
+            final Board board,
+            final List<FieldsOfMany.IssueAsk> issues,
+            final List<FieldsOfMany.StoryAsk> stories) {
+        final Set<String> items = new LinkedHashSet<>();
+        issues.forEach(ask -> items.add(ask.issue()));
+        for (final FieldsOfMany.StoryAsk ask : stories) {
+            board.story(ask.story()).ifPresent(story -> items.addAll(story.issues()));
+        }
+        return items;
+    }
+
+    /**
+     * The stories a save in flight must not write while the call writes: every story asked, each
+     * story an issue joins and the stories that hold the asked issues now, which a raised priority
+     * or a change of membership writes.
+     */
+    private static Set<String> storiesOf(
+            final Board board,
+            final List<FieldsOfMany.IssueAsk> issues,
+            final List<FieldsOfMany.StoryAsk> stories) {
+        final Set<String> items = new LinkedHashSet<>();
+        stories.forEach(ask -> items.add(ask.story()));
+        for (final FieldsOfMany.IssueAsk ask : issues) {
+            final @Nullable String joined = ask.story();
+            if (joined != null) {
+                items.add(joined);
+            }
+        }
+        items.addAll(
+                BoardService.holding(
+                        board,
+                        issues.stream()
+                                .map(FieldsOfMany.IssueAsk::issue)
+                                .collect(Collectors.toSet())));
+        return items;
     }
 
     /** Judges and saves the call, judging it again once on the board a change left. */

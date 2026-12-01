@@ -1248,8 +1248,9 @@ public class BoardService {
 
     /**
      * Sets a story's priority, saved as a move is saved, under the project's lock: the priority
-     * touches no issue, so a running work does not hold it back. The project's windows are told of
-     * it.
+     * touches no issue, so a started task does not hold it back, but a save in flight that writes
+     * the story or one of its issues, a stage result's among them, refuses it as WorkRunning. The
+     * project's windows are told of it.
      *
      * @param name the project's checked name
      * @param story the story's checked id
@@ -1260,7 +1261,18 @@ public class BoardService {
             final String name, final String story, final WorkRequests.PriorityRequest body) {
         try {
             final Projects.Given given = projects.given(name);
-            return given.work().alone(() -> savePriority(name, given.store(), story, body));
+            // A stage result's save is matched through its issues, so the story's are named.
+            final Set<String> issues =
+                    given.store()
+                            .board()
+                            .story(story)
+                            .map(s -> Set.copyOf(s.issues()))
+                            .orElse(Set.of());
+            return given.work()
+                    .aloneBeside(
+                            issues,
+                            Set.of(story),
+                            () -> savePriority(name, given.store(), story, body));
         } finally {
             changes.saved(name);
         }
@@ -1552,12 +1564,25 @@ public class BoardService {
         for (final MoveIssues.Ask ask : asks) {
             items.add(ask.issue());
         }
+        items.addAll(holding(board, Set.copyOf(items)));
+        return items;
+    }
+
+    /**
+     * The stories of the board that hold one of the issues, in the board's order.
+     *
+     * @param board the board
+     * @param issues the issues' ids
+     * @return the stories' ids
+     */
+    static Set<String> holding(final Board board, final Set<String> issues) {
+        final Set<String> stories = new LinkedHashSet<>();
         for (final Story story : board.stories()) {
-            if (story.issues().stream().anyMatch(items::contains)) {
-                items.add(story.id());
+            if (story.issues().stream().anyMatch(issues::contains)) {
+                stories.add(story.id());
             }
         }
-        return items;
+        return stories;
     }
 
     /**

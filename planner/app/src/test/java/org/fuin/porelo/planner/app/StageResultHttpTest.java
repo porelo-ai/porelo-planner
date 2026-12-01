@@ -61,7 +61,8 @@ class StageResultHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
                                 new EditsController(
-                                        new BoardService(projects, changes, Problems.ITEMS)))
+                                        new BoardService(projects, changes, Problems.ITEMS)),
+                                new FieldsOfManyController(projects, changes))
                         .setControllerAdvice(new Problems(projects))
                         .build();
     }
@@ -228,7 +229,8 @@ class StageResultHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
                                 new EditsController(
-                                        new BoardService(projects, changes, Problems.ITEMS)))
+                                        new BoardService(projects, changes, Problems.ITEMS)),
+                                new FieldsOfManyController(projects, changes))
                         .setControllerAdvice(new Problems(projects))
                         .build();
     }
@@ -483,6 +485,151 @@ class StageResultHttpTest {
     }
 
     @Test
+    void aFieldEditOfManyOfAnIssueWhoseResultIsBeingSavedIsRefusedAndSavedOnceTheResultLanded()
+            throws Exception {
+        // Harm: a field edit of many overwrites a stage result's fields while its save is in
+        // flight, or is overwritten by it.
+        refusedWhileTheResultIsSaved(
+                () -> fieldsOfMany("{\"issues\":[{\"issue\":\"AA1\",\"size\":\"S\"}]}", 409),
+                () -> fieldsOfMany("{\"issues\":[{\"issue\":\"AA1\",\"size\":\"S\"}]}", 200),
+                () -> store.fields.size());
+    }
+
+    @Test
+    void anIssuePriorityOfManyRaisingItsStoryIsRefusedWhileTheResultIsSavedAndSavedAfter()
+            throws Exception {
+        // Harm: a story raised by an issue of the batch written beside a stage result's save of
+        // that issue.
+        final String body = "{\"issues\":[{\"issue\":\"AA1\",\"priority\":\"Highest\"}]}";
+        refusedWhileTheResultIsSaved(
+                () -> fieldsOfMany(body, 409),
+                () -> fieldsOfMany(body, 200),
+                () -> store.fields.size() + store.priorities.size());
+    }
+
+    @Test
+    void aStoryPriorityOfManyOverAnIssueWhoseResultIsBeingSavedIsRefusedAndSavedAfter()
+            throws Exception {
+        // Harm: a story's priority in a batch written beside a stage result's save of one of its
+        // issues, which a run's save matches through its issues alone.
+        final String body = "{\"stories\":[{\"story\":\"ST1\",\"priority\":\"Highest\"}]}";
+        refusedWhileTheResultIsSaved(
+                () -> fieldsOfMany(body, 409),
+                () -> fieldsOfMany(body, 200),
+                () -> store.priorities.size());
+    }
+
+    @Test
+    void aStoryPriorityOverAnIssueWhoseResultIsBeingSavedIsRefusedAndSavedOnceTheResultLanded()
+            throws Exception {
+        // Harm: a story's priority written beside a stage result's save of one of its issues.
+        refusedWhileTheResultIsSaved(
+                () -> priority(409), () -> priority(200), () -> store.priorities.size());
+    }
+
+    @Test
+    void aFieldEditOfManyAndAPriorityBesideAStartedTaskWithNoSaveInFlightAreSaved()
+            throws Exception {
+        // Harm: a field edit of many or a priority refused for as long as a task works on the
+        // issue, which the contract allows.
+        started();
+
+        fieldsOfMany(
+                "{\"issues\":[{\"issue\":\"AA1\",\"size\":\"S\"}],"
+                        + "\"stories\":[{\"story\":\"ST1\",\"priority\":\"Highest\"}]}",
+                200);
+        priority(200);
+
+        assertThat(store.fields).as("the size saved").hasSize(1);
+        assertThat(store.priorities).as("both priorities saved").hasSize(2);
+    }
+
+    /** A call to the planner that answers its body. */
+    @FunctionalInterface
+    private interface Call {
+        JsonNode call() throws Exception;
+    }
+
+    /**
+     * Holds a stage result of AA1 at the store, sends the call that must be refused as the work's
+     * and writes nothing, lets the result land and sends the call that then saves.
+     */
+    private void refusedWhileTheResultIsSaved(
+            final Call refusedCall,
+            final Call savedCall,
+            final java.util.function.IntSupplier writes)
+            throws Exception {
+        final String offer = started();
+        store.held = new CountDownLatch(1);
+        store.release = new CountDownLatch(1);
+        final CompletableFuture<JsonNode> result =
+                CompletableFuture.supplyAsync(
+                        () -> {
+                            try {
+                                return call("/tasks/analyze/result", handIn(offer, "M"), 200);
+                            } catch (final Exception e) {
+                                throw new IllegalStateException(e);
+                            }
+                        });
+        try {
+            assertThat(store.held.await(10, TimeUnit.SECONDS))
+                    .as("the result's save reached the store")
+                    .isTrue();
+
+            final JsonNode refused = refusedCall.call();
+
+            assertThat(refused.path("type").asString())
+                    .as("the call refused as the work's")
+                    .isEqualTo("urn:porelo-planner:WorkRunning");
+            assertThat(refused.at("/parameters/story").asString())
+                    .as("the story named")
+                    .isEqualTo("ST1");
+            assertThat(refused.at("/parameters/tasks").isArray()).as("its tasks named").isTrue();
+            assertThat(writes.getAsInt()).as("nothing written").isZero();
+        } finally {
+            store.release.countDown();
+        }
+        assertThat(result.get(10, TimeUnit.SECONDS).path("outcome").asString())
+                .as("the result saved")
+                .isEqualTo("SAVED");
+
+        savedCall.call();
+
+        assertThat(writes.getAsInt()).as("the call saved once the result landed").isPositive();
+    }
+
+    /** Sends a field edit of many items with the body given. */
+    private JsonNode fieldsOfMany(final String body, final int status) throws Exception {
+        final var response =
+                mvc.perform(
+                                put("/projects/project/fields")
+                                        .contentType("application/json")
+                                        .content(body))
+                        .andReturn()
+                        .getResponse();
+        assertThat(response.getStatus())
+                .as("the response to the field edit of many: %s", response.getContentAsString())
+                .isEqualTo(status);
+        return JSON.readTree(response.getContentAsString());
+    }
+
+    /** Raises ST1's priority to Highest against the board as it stands now. */
+    private JsonNode priority(final int status) throws Exception {
+        final String body = "{\"priority\":\"Highest\",\"seen\":" + Seens.of(store.board()) + "}";
+        final var response =
+                mvc.perform(
+                                put("/projects/project/stories/ST1/priority")
+                                        .contentType("application/json")
+                                        .content(body))
+                        .andReturn()
+                        .getResponse();
+        assertThat(response.getStatus())
+                .as("the response to the priority: %s", response.getContentAsString())
+                .isEqualTo(status);
+        return JSON.readTree(response.getContentAsString());
+    }
+
+    @Test
     void aTextEditBesideAStartedTaskWithNoSaveInFlightIsSaved() throws Exception {
         // Harm: a text edit refused for as long as a task works on its issue, which the contract
         // allows.
@@ -560,6 +707,8 @@ class StageResultHttpTest {
         private final List<StageResult> results = new ArrayList<>();
         private final List<TextEdit> texts = new java.util.concurrent.CopyOnWriteArrayList<>();
         private final List<Fields> fields = new java.util.concurrent.CopyOnWriteArrayList<>();
+        private final List<Map<String, String>> priorities =
+                new java.util.concurrent.CopyOnWriteArrayList<>();
         private int saves;
 
         /** Counted down once a result's save reaches the store; null to save at once. */
@@ -689,6 +838,9 @@ class StageResultHttpTest {
 
         @Override
         public Board save(final Revision revision, final Writes writes) {
+            if (!writes.priorities().isEmpty()) {
+                priorities.add(writes.priorities());
+            }
             final Map<String, String> to = new java.util.LinkedHashMap<>();
             writes.issues().forEach((id, state) -> to.put(id, state));
             moved(to);
