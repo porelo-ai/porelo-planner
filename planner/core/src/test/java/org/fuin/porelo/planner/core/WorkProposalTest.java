@@ -249,9 +249,9 @@ class WorkProposalTest {
                         board.issues(),
                         board.work(),
                         board.repositories());
-        assertThatThrownBy(() -> WorkProposal.propose(wrongFrom, "ST1", "Building"))
-                .as("the current state must be allowed by from")
-                .isInstanceOf(WorkRefusal.class);
+        assertThat(offered(WorkProposal.propose(wrongFrom, "ST1", "Building")))
+                .as("the story's own state is no bar: its issues standing in from are worked")
+                .isNotEmpty();
         final WorkRule bad =
                 new WorkRule(
                         List.of("Backlog"),
@@ -696,6 +696,78 @@ class WorkProposalTest {
                                                 "reason",
                                                 "AA2 stands in Idea; Implementing takes from"
                                                         + " Backlog and Rework."));
+    }
+
+    @Test
+    void aStoryReadingAWorkingStateIsProposedThereByItsFreeIssueStandingWhereTheRuleTakesFrom() {
+        // Harm: a story whose blocked issue became free while another of its issues is built
+        // cannot get its work into that working state again, as if the story had a state of its
+        // own beside its issues.
+        final WorkProposal proposal = WorkProposal.propose(building("AA0"), "ST1", "Implementing");
+        assertThat(offered(proposal))
+                .as("only the free issue in Backlog is offered, never the one being built")
+                .containsExactly("AA2");
+        assertThatThrownBy(() -> WorkProposal.propose(building("AA1"), "ST1", "Implementing"))
+                .as("an issue whose blocker is not done is still not offered")
+                .isInstanceOf(WorkRefusal.class)
+                .satisfies(
+                        error ->
+                                assertThat(
+                                                String.valueOf(
+                                                        ((WorkRefusal) error)
+                                                                .parameters()
+                                                                .get("reason")))
+                                        .as("the refusal names the held issue")
+                                        .contains("AA2"));
+    }
+
+    /**
+     * A story reading Implementing: AA1 in Implementing, AA0 closed, and AA2 in Backlog blocked by
+     * {@code blocker}.
+     */
+    private static Board building(final String blocker) {
+        final WorkRule rule =
+                new WorkRule(
+                        List.of("Backlog", "Rework"),
+                        "Review",
+                        null,
+                        null,
+                        WorkRule.Per.REPOSITORY,
+                        List.of("AGENT"),
+                        "Build {story}; issues {issues}.",
+                        Map.of("zeta", "large"),
+                        Roles.forRule(null, null));
+        return new Board(
+                new Revision("board@1"),
+                new Workflow(
+                        List.of("Idea", "Backlog", "Rework", "Implementing", "Review", "Finished"),
+                        List.of(),
+                        List.of("Finished")),
+                List.of(
+                        new Story(
+                                "ST1",
+                                "Story",
+                                "Implementing",
+                                "High",
+                                null,
+                                List.of("AA0", "AA1", "AA2"),
+                                "",
+                                null)),
+                List.of(
+                        issue("AA0", "alpha", "Done", "Finished", null, ""),
+                        issue("AA1", "alpha", "Built", "Implementing", null, ""),
+                        new Issue(
+                                "AA2",
+                                "alpha",
+                                "Freed",
+                                "Backlog",
+                                null,
+                                List.of(blocker),
+                                null,
+                                null,
+                                "")),
+                new Work(Map.of("Implementing", rule), List.of()),
+                org.fuin.porelo.planner.store.ProjectRepository.named(List.of("project", "alpha")));
     }
 
     @Test

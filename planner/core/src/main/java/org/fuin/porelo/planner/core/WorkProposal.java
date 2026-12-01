@@ -266,7 +266,11 @@ public record WorkProposal(
                     story.state(), to, "The rule " + to + " reads where the work waits.");
         }
         if (issues.isEmpty() && !agents(open).isEmpty()) {
-            throw WorkRefusal.notAllowed(story.state(), to, standing(agents(open), to, rule));
+            // An issue held back in from is named too, so the person sees what would be worked.
+            final List<String> reasons = new ArrayList<>();
+            reasons.add(standing(agents(open), to, rule));
+            held.forEach(h -> reasons.add(h.reason()));
+            throw WorkRefusal.notAllowed(story.state(), to, String.join(" ", reasons));
         }
         if (issues.isEmpty() && !held.isEmpty()) {
             // Work never starts over what a hand edit or an open blocker leaves in doubt; the
@@ -365,19 +369,27 @@ public record WorkProposal(
         return board.story(id).orElseThrow(() -> WorkRefusal.noSuchStory(id));
     }
 
+    /**
+     * The sound rule of the working state {@code to} for the story's own work. The story's work is
+     * judged from its issues, which {@link #propose} reads after it; only a story with no open
+     * issue and nothing held, which has no issue to judge by, is judged by its own state.
+     */
     static WorkRule rule(final Board board, final Story story, final String to) {
         final WorkRule rule = target(board, story, to);
-        if (!rule.from().contains(story.state()) && !agentsReady(board, story, to, rule)) {
-            throw WorkRefusal.notAllowed(
-                    story.state(), to, "The rule does not allow work from this state.");
+        if (!rule.from().contains(story.state())) {
+            final List<Held> held = new ArrayList<>();
+            if (issues(board, story, to, held).isEmpty() && held.isEmpty()) {
+                throw WorkRefusal.notAllowed(
+                        story.state(), to, "The rule does not allow work from this state.");
+            }
         }
         return rule;
     }
 
     /**
-     * The sound rule of the working state {@code to}: for the story's own work one that takes work
-     * from the story's state, for issues a person named one whatever the story's state, since each
-     * named issue is checked against it.
+     * The sound rule of the working state {@code to}: for the story's own work one judged from its
+     * issues, for issues a person named one whatever the story's state, since each named issue is
+     * checked against it.
      */
     static WorkRule rule(
             final Board board,
@@ -457,24 +469,6 @@ public record WorkProposal(
             named.add(issue);
         }
         return named;
-    }
-
-    /**
-     * Whether the agents' issues of a story whose state an issue a person works holds back stand
-     * where the rule starts: the least advanced of them is in its {@code from}.
-     */
-    private static boolean agentsReady(
-            final Board board, final Story story, final String to, final WorkRule rule) {
-        final List<Issue> open = free(board, to, issues(board, story, to, new ArrayList<>()), null);
-        if (open.stream().noneMatch(i -> i.worker() == Worker.MANUAL)) {
-            return false;
-        }
-        final List<String> order = board.workflow().states();
-        return agents(open).stream()
-                .map(Issue::state)
-                .min((a, b) -> Integer.compare(order.indexOf(a), order.indexOf(b)))
-                .filter(rule.from()::contains)
-                .isPresent();
     }
 
     /**

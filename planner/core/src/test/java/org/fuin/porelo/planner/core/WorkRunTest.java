@@ -11551,6 +11551,67 @@ class WorkRunTest {
     }
 
     @Test
+    void aStoryReadingItsWorkingStateIsStartedThereAgainOnTheIssueThatBecameFree() {
+        // Harm: a story whose blocked issue became free while another of its issues is built
+        // cannot be started into its working state again, so the freed issue waits for a person
+        // to start it on its own.
+        final Fixture f = heldBack();
+        f.order();
+        final WorkRun.Run first = f.run.work("ST1");
+        assertThat(first.heldBack()).as("the blocked issue is held back").containsExactly("AA2");
+        // Another issue of the story is being built meanwhile.
+        f.store.current =
+                withIssue(
+                        f.store.current,
+                        new Issue(
+                                "AA3",
+                                "alpha",
+                                "Third",
+                                "Building",
+                                null,
+                                List.of(),
+                                null,
+                                null,
+                                "**What must be true.** Third."));
+        f.store.current = storyIn(moved(f.store.current, "AA1", "Review"), "Building");
+
+        final WorkRun.Order again = f.order(new WorkRun.Start(first.id(), null));
+
+        assertThat(again.tasks())
+                .as("the Start into the story's own working state offers the freed issue alone")
+                .isNotEmpty()
+                .allSatisfy(o -> assertThat(o.task().issues()).containsExactly("AA2"));
+        final WorkRun.Run second = f.run.work("ST1");
+        assertThat(second.id()).as("the Start replaces the story's run").isNotEqualTo(first.id());
+        assertThat(f.store.current.issue("AA3").orElseThrow().state())
+                .as("the issue being built is left alone")
+                .isEqualTo("Building");
+    }
+
+    /** The board with story ST1 reading the state given. */
+    private static Board storyIn(final Board board, final String state) {
+        return new Board(
+                board.revision(),
+                board.workflow(),
+                board.stories().stream()
+                        .map(
+                                s ->
+                                        new Story(
+                                                s.id(),
+                                                s.title(),
+                                                state,
+                                                s.priority(),
+                                                s.size(),
+                                                s.issues(),
+                                                s.description(),
+                                                s.link()))
+                        .toList(),
+                board.issues(),
+                board.work(),
+                board.repositories());
+    }
+
+    @Test
     void onlyAnIssueTheStartHeldBackIsOfferedNeverOneMovedInByHandOrAPersonsOrWarned() {
         // Harm: a run starts an issue the person never started, one a person works, or one a
         // warning holds.
