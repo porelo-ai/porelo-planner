@@ -48,6 +48,15 @@ class MoveIssuesEndpointTest {
 
     private boolean keeps;
 
+    /** Each sub-issue's parent, by the sub-issue's id. */
+    private final Map<String, String> parents = new LinkedHashMap<>();
+
+    /** Each issue's priority, by its id; none for an issue not named. */
+    private final Map<String, String> priorities = new LinkedHashMap<>();
+
+    /** The issues that hold a warning that holds their work back. */
+    private final java.util.Set<String> warned = new java.util.HashSet<>();
+
     private Map<String, String> states = initialStates();
 
     private Work work = work(List.of());
@@ -61,6 +70,15 @@ class MoveIssuesEndpointTest {
 
     /** The issue another client moves right before the first save that writes it; empty: none. */
     private String underneath = "";
+
+    /**
+     * The issue another client holds back with a warning right before the first save that writes
+     * it, so a move of it is refused when judged again; empty: none.
+     */
+    private String heldBack = "";
+
+    /** The issue another client rejects right after the first save stood; empty: none. */
+    private String rejectedAfterFirstSave = "";
 
     /** Whether the store tells it tracks a GitHub project, whose saves go through an outbox. */
     private boolean onGitHub;
@@ -112,9 +130,25 @@ class MoveIssuesEndpointTest {
                                         state,
                                         "S",
                                         List.of(),
+                                        parents.get(id),
+                                        null,
+                                        "",
+                                        org.fuin.porelo.planner.store.Worker.AGENT,
+                                        org.fuin.porelo.planner.store.Risk.ORDINARY,
                                         null,
                                         null,
-                                        "")));
+                                        priorities.get(id),
+                                        warned.contains(id)
+                                                ? List.of(
+                                                        new org.fuin.porelo.planner.store.Warning(
+                                                                "ParentUnreadable",
+                                                                "Its parent cannot be read.",
+                                                                java.util.Set.of(
+                                                                        org.fuin.porelo.planner
+                                                                                .store.Warning
+                                                                                .Concern.PARENT)))
+                                                : List.of(),
+                                        List.of())));
         return new Board(
                 new Revision(revision),
                 new Workflow(
@@ -161,10 +195,37 @@ class MoveIssuesEndpointTest {
                             current = MoveIssuesEndpointTest.this.board("r1");
                             throw new StoreException.Changed(List.of(moved));
                         }
+                        final String held = heldBack;
+                        if (!held.isEmpty() && writes.issues().containsKey(held)) {
+                            // Another client left the issue held back before the save.
+                            heldBack = "";
+                            warned.add(held);
+                            current = MoveIssuesEndpointTest.this.board("r1");
+                            throw new StoreException.Changed(List.of(held));
+                        }
                         saved.add(writes);
                         states.putAll(writes.issues());
+                        stories =
+                                stories.stream()
+                                        .map(
+                                                story ->
+                                                        writes.priorities().containsKey(story.id())
+                                                                ? story.withPriority(
+                                                                        writes.priorities()
+                                                                                .get(story.id()))
+                                                                : story)
+                                        .toList();
                         current = MoveIssuesEndpointTest.this.board("r2");
-                        return current;
+                        final Board answered = current;
+                        final String rejected = rejectedAfterFirstSave;
+                        if (!rejected.isEmpty()) {
+                            // Another client rejects an issue the batch does not touch, after the
+                            // save answered and before the next one.
+                            rejectedAfterFirstSave = "";
+                            states.put(rejected, "Rejected");
+                            current = MoveIssuesEndpointTest.this.board("r3");
+                        }
+                        return answered;
                     }
 
                     @Override
@@ -536,6 +597,92 @@ class MoveIssuesEndpointTest {
         assertThat(((ProjectQueue) projects.queue("alpha", projects.store("alpha"))).pending())
                 .as("nothing kept for the owner account")
                 .isEmpty();
+    }
+
+    @Test
+    void anotherIssueChangedBetweenTwoStagesLeavesTheMoveSavedOnTheBoardItWasJudgedOn()
+            throws Exception {
+        // Harm: a move judged whole is judged again half way on another client's change to an
+        // issue it does not touch, and left PartlySaved in a stage it was never meant to stay in.
+        states.put("AB2.1", "Idea");
+        parents.put("AB2.1", "AB2");
+        rejectedAfterFirstSave = "AB2";
+        current = board("r1");
+
+        moveIssues(
+                        "{\"moves\": [{\"issue\": \"AB2.1\", \"to\": \"Rejected\","
+                                + " \"through\": [\"Backlog\", \"Review\"]}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[0].state").value("Rejected"));
+
+        assertThat(savedStatesOf("AB2.1"))
+                .as("every stage and the target, as judged")
+                .containsExactly("Backlog", "Review", "Rejected");
+    }
+
+    @Test
+    void twoIssuesThroughStagesAreJudgedStepByStepWithEachOther() throws Exception {
+        // Harm: a sub-issue reopened with its parent in one batch is refused, its first stage
+        // judged as though the parent stayed rejected, though both take that stage together.
+        states.put("AB2", "Rejected");
+        states.put("AB2.1", "Rejected");
+        parents.put("AB2.1", "AB2");
+        current = board("r1");
+
+        moveIssues(
+                        "{\"moves\": ["
+                                + "{\"issue\": \"AB2.1\", \"to\": \"Review\","
+                                + " \"through\": [\"Backlog\"]},"
+                                + "{\"issue\": \"AB2\", \"to\": \"Review\","
+                                + " \"through\": [\"Backlog\"]}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"));
+
+        assertThat(savedStatesOf("AB2.1")).containsExactly("Backlog", "Review");
+        assertThat(savedStatesOf("AB2")).containsExactly("Backlog", "Review");
+    }
+
+    @Test
+    void aStorysVersionStandsWhenOneOfItsIssuesFailsAndAnotherOfItWasSaved() throws Exception {
+        // Harm: the story's version a completed save answered is dropped for an issue of it that
+        // wrote nothing, so the agent reads the story again for no change it does not know.
+        states.put("AB2", "Rejected");
+        states.put("AB3", "Rejected");
+        priorities.put("AB2", "High");
+        priorities.put("AB3", "High");
+        stories =
+                List.of(
+                        new org.fuin.porelo.planner.store.Story(
+                                "ST1",
+                                "Done",
+                                "Backlog",
+                                "Low",
+                                null,
+                                List.of("AB2", "AB3"),
+                                "",
+                                null));
+        heldBack = "AB3";
+        current = board("r1");
+
+        moveIssues(
+                        "{\"moves\": ["
+                                + "{\"issue\": \"AB2\", \"to\": \"Review\","
+                                + " \"through\": [\"Backlog\"]},"
+                                + "{\"issue\": \"AB3\", \"to\": \"Review\","
+                                + " \"through\": [\"Backlog\"]}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.versions.AB3").doesNotExist())
+                .andExpect(
+                        jsonPath("$.versions.ST1")
+                                .value(current.story("ST1").orElseThrow().version().value()));
+
+        assertThat(current.story("ST1").orElseThrow().priority())
+                .as("the story raised with the issue that stood")
+                .isEqualTo("High");
     }
 
     @Test

@@ -507,7 +507,10 @@ public class BoardChangeService {
                                                             null,
                                                             item.through() == null
                                                                     ? List.of()
-                                                                    : item.through()))));
+                                                                    : item.through())),
+                                            // A stage failing after them names what of the
+                                            // update stands already beside the stages.
+                                            Map.of(issue, List.copyOf(outcome.stands))));
             final ItemResult moved = batch.answer().results().get(0);
             final @Nullable Problem refusal = moved.refusal();
             if (refusal != null) {

@@ -132,6 +132,7 @@ public final class MoveIssues {
                 twice.add(ask.issue());
             }
         }
+        final List<Integer> passing = new ArrayList<>();
         for (int i = 0; i < asks.size(); i++) {
             final Ask ask = asks.get(i);
             if (twice.contains(ask.issue())) {
@@ -149,9 +150,10 @@ public final class MoveIssues {
             } else if (!ask.through().isEmpty() && story(board, ask)) {
                 refusals[i] = notAllowed(board, ask, "A story passes no states on its way.");
             } else if (!ask.through().isEmpty()) {
-                refusals[i] = steps(board, ask, runs);
+                passing.add(i);
             }
         }
+        stages(board, asks, passing, refusals, runs);
         // A move through stages is judged in the batch by its last step, from the last state it
         // passes, so a target the rules allow only from that stage is not refused as a jump.
         Board staged = board;
@@ -243,14 +245,49 @@ public final class MoveIssues {
     }
 
     /**
+     * Judges the moves through stages with each other: each refused one is dropped, the first at a
+     * time, and the rest judged again without it, until the rest stand.
+     */
+    private static void stages(
+            final Board board,
+            final List<Ask> asks,
+            final List<Integer> passing,
+            final @Nullable RuntimeException[] refusals,
+            final Moves.Runs runs) {
+        boolean again = true;
+        while (again) {
+            again = false;
+            final List<Ask> live =
+                    passing.stream().filter(i -> refusals[i] == null).map(asks::get).toList();
+            for (final int i : passing) {
+                if (refusals[i] != null) {
+                    continue;
+                }
+                final Ask ask = asks.get(i);
+                final List<Ask> others =
+                        live.stream().filter(other -> !other.issue().equals(ask.issue())).toList();
+                final @Nullable RuntimeException refused = steps(board, ask, others, runs);
+                if (refused != null) {
+                    refusals[i] = refused;
+                    again = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
      * Judges each step of a move through stages as a move of its own, on the board the steps before
-     * it leave, so a stage the rules refuse refuses the whole move with that step named; no closed
-     * state is passed on the way and none is named twice.
+     * it leave, where each other move through stages of the batch has taken its own step of the
+     * same number, or stands in its last stage when it has fewer, since the stages are saved step
+     * by step for the whole batch and the targets last; so a stage the rules refuse refuses the
+     * whole move with that step named. No closed state is passed on the way and none is named
+     * twice.
      *
      * @return the first step's refusal, or null when every step stands
      */
     private static @Nullable RuntimeException steps(
-            final Board board, final Ask ask, final Moves.Runs runs) {
+            final Board board, final Ask ask, final List<Ask> others, final Moves.Runs runs) {
         final @Nullable Issue issue = board.issue(ask.issue()).orElse(null);
         if (issue == null) {
             // The batch's own check refuses an issue the board lacks.
@@ -271,16 +308,21 @@ public final class MoveIssues {
         }
         final List<String> steps = new ArrayList<>(ask.through());
         steps.add(ask.to());
-        Board at = board;
         for (int step = 0; step < steps.size(); step++) {
+            final boolean last = step == steps.size() - 1;
+            Board at = step == 0 ? board : moved(board, ask.issue(), steps.get(step - 1));
+            for (final Ask other : others) {
+                final List<String> through = other.through();
+                final int stage = last ? through.size() - 1 : Math.min(step, through.size() - 1);
+                at = moved(at, other.issue(), through.get(stage));
+            }
             final String to = steps.get(step);
-            final @Nullable String reason = step == steps.size() - 1 ? ask.reason() : null;
+            final @Nullable String reason = last ? ask.reason() : null;
             try {
                 Moves.check(at, List.of(new Moves.Move(false, ask.issue(), to, reason)), runs);
             } catch (final Moves.Refused refused) {
                 return refused;
             }
-            at = moved(at, ask.issue(), to);
         }
         return null;
     }

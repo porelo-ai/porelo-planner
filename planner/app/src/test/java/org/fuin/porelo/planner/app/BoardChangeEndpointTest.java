@@ -61,6 +61,11 @@ class BoardChangeEndpointTest {
     /** The states each save of a move wrote for an issue, in the order the store received them. */
     private final List<String> stateSaves = new ArrayList<>();
 
+    /** The save of a move, counted from 1, that the store fails as unreadable; 0 for none. */
+    private int failingStateSave;
+
+    private int stateSaveCalls;
+
     private int revision = 1;
 
     /** Whether the store writes texts, each text write kept in the order received. */
@@ -240,6 +245,9 @@ class BoardChangeEndpointTest {
 
                     @Override
                     public Board save(final Revision seen, final Writes writes) {
+                        if (++stateSaveCalls == failingStateSave) {
+                            throw new StoreException.Unreadable("porelo-store", "gone");
+                        }
                         writes.issues()
                                 .forEach(
                                         (id, state) -> {
@@ -935,6 +943,29 @@ class BoardChangeEndpointTest {
                 .as("the stage, then the target")
                 .containsExactly("Backlog", "Review");
         assertThat(issues.get("AB1").state()).as("the target stands").isEqualTo("Review");
+    }
+
+    @Test
+    void aStageFailingAfterTheUpdatesFieldsWroteNamesTheFieldsAndTheStagesThatStood()
+            throws Exception {
+        // Harm: the agent told only of the stages that stood, so it does not look at the size the
+        // same update wrote before the move failed.
+        failingStateSave = 2;
+
+        change(
+                        "{\"updates\": [{\"issue\": \"AB1\", \"size\": \"S\","
+                                + " \"through\": [\"Backlog\"], \"state\": \"Review\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[0].refusal.title").value("PartlySaved"))
+                .andExpect(jsonPath("$.results[0].refusal.detail").value(containsString("fields")))
+                .andExpect(jsonPath("$.results[0].refusal.detail").value(containsString("Backlog")))
+                .andExpect(
+                        jsonPath("$.results[0].refusal.detail")
+                                .value(containsString("Unreadable")));
+
+        assertThat(issues.get("AB1").size()).as("the size stands").isEqualTo("S");
+        assertThat(stateSaves).as("the stage stands, the target not").containsExactly("Backlog");
     }
 
     @Test

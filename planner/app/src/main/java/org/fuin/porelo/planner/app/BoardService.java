@@ -1508,13 +1508,38 @@ public class BoardService {
      */
     SavedMoves moveMany(
             final String name, final Projects.Given given, final List<MoveIssues.Ask> asks) {
+        return moveMany(name, given, asks, Map.of());
+    }
+
+    /**
+     * Moves many issues on the entry of the project the caller took once, for a caller that wrote
+     * other parts of an issue's change before its move: a PartlySaved refusal of a move through
+     * stages names those parts before the stages that stood.
+     *
+     * @param name the project's checked name
+     * @param given the project's entry
+     * @param asks the moves
+     * @param written what of each issue's change stands already, by the issue's id, in order
+     * @return the revision after the call and what became of each move
+     */
+    SavedMoves moveMany(
+            final String name,
+            final Projects.Given given,
+            final List<MoveIssues.Ask> asks,
+            final Map<String, List<String>> written) {
         try {
             return given.work()
                     .movingIssues(
                             (running, runs) ->
                                     asks.stream().allMatch(ask -> ask.through().isEmpty())
                                             ? movedIssues(name, given.store(), asks, running, runs)
-                                            : staged(name, given.store(), asks, running, runs));
+                                            : staged(
+                                                    name,
+                                                    given.store(),
+                                                    asks,
+                                                    running,
+                                                    runs,
+                                                    written));
         } catch (final UnsupportedOperationException e) {
             throw movesNotOffered(name);
         }
@@ -1526,15 +1551,21 @@ public class BoardService {
      * issue; then the stages are saved step by step, each issue's in its own order, every issue
      * that takes the same step into the same state in one batch, so each issue's stage still stands
      * as a move of its own in the store's history while a step costs one save, not one per issue;
-     * the targets last in one batch. A step the store fails after an earlier one of the issue stood
-     * answers the issue as PartlySaved, and nothing more is tried against that store.
+     * the targets last in one batch. Each step is written against the board the batch was judged
+     * on, its own items as the steps before left them, so a change of another item between the
+     * steps refuses none; only a change of an item a step writes has the step judged again, once,
+     * on the board as it stands. The work running was read under the work lock the whole call
+     * holds, which no run takes before the call ends, so it is judged once for every step. A step
+     * the store fails after an earlier one of the issue stood answers the issue as PartlySaved, and
+     * nothing more is tried against that store.
      */
     private SavedMoves staged(
             final String name,
             final PlanningStore store,
             final List<MoveIssues.Ask> asks,
             final MovePreview.Running running,
-            final Moves.Runs runs) {
+            final Moves.Runs runs,
+            final Map<String, List<String>> written) {
         final Board board = store.board();
         final MoveIssues.Judged judged =
                 MoveIssues.judge(board, asks, store.keepsReasons(), running, runs);
@@ -1543,6 +1574,10 @@ public class BoardService {
         final Map<String, String> versions = new java.util.TreeMap<>();
         final List<MoveIssues.Ask> targets = new ArrayList<>();
         final List<Integer> targetAt = new ArrayList<>();
+        // The items a save of this call stood for, and the issues whose move stopped part way.
+        final Set<String> moved = new java.util.HashSet<>();
+        final Set<String> failed = new LinkedHashSet<>();
+        Board held = board;
         @Nullable Problem stopped = null;
         // The asks still to be saved, in their order; one refused or failed leaves it.
         final Set<Integer> live = new LinkedHashSet<>();
@@ -1584,24 +1619,30 @@ public class BoardService {
                                             .toList(),
                                     running,
                                     runs,
+                                    held,
                                     true);
                     versions.putAll(saved.answer().versions());
+                    final Map<String, String> states = new LinkedHashMap<>();
                     for (int i = 0; i < at.size(); i++) {
                         final @Nullable Problem refusal = saved.answer().results().get(i).refusal();
+                        final String issue = asks.get(at.get(i)).issue();
                         if (refusal == null) {
                             java.util.Objects.requireNonNull(stood.get(at.get(i))).add(state);
+                            moved.add(issue);
+                            states.put(issue, state);
                         } else {
-                            failedStep(board, asks, at.get(i), stood, refusal, answered);
+                            failedStep(board, asks, at.get(i), stood, refusal, answered, written);
                             live.remove(at.get(i));
-                            unknown(versions, store, asks.get(at.get(i)).issue());
+                            failed.add(issue);
                         }
                     }
+                    held = advanced(held, saved, states);
                 } catch (final StoreException failure) {
                     stopped = items.failed(failure);
                     for (final int one : at) {
-                        failedStep(board, asks, one, stood, stopped, answered);
+                        failedStep(board, asks, one, stood, stopped, answered, written);
                         live.remove(one);
-                        unknown(versions, store, asks.get(one).issue());
+                        failed.add(asks.get(one).issue());
                     }
                     break;
                 }
@@ -1615,7 +1656,7 @@ public class BoardService {
         SavedMoves last = null;
         if (!targets.isEmpty() && stopped == null) {
             try {
-                last = movedIssues(name, store, targets, running, runs);
+                last = movedIssues(name, store, targets, running, runs, held, false);
                 versions.putAll(last.answer().versions());
             } catch (final StoreException failure) {
                 stopped = items.failed(failure);
@@ -1636,6 +1677,7 @@ public class BoardService {
             final @Nullable Problem refusal = result == null ? stopped : result.refusal();
             if (refusal == null && result != null) {
                 results.add(result);
+                moved.add(ask.issue());
             } else {
                 results.add(
                         refused(
@@ -1643,14 +1685,64 @@ public class BoardService {
                                 partly(
                                         ask.issue(),
                                         repository,
-                                        steps,
+                                        done(written, ask.issue(), steps),
                                         java.util.Objects.requireNonNull(refusal))));
-                unknown(versions, store, ask.issue());
+                failed.add(ask.issue());
             }
         }
         final Board after = last == null ? store.board() : last.board();
+        for (final String issue : failed) {
+            unknown(versions, List.of(board, after), issue, moved);
+        }
         return new SavedMoves(
                 after, new BatchSaved(after.revision().value(), results, Map.copyOf(versions)));
+    }
+
+    /** What of an issue's change stands: the parts its caller wrote, then the stages that stood. */
+    private static List<String> done(
+            final Map<String, List<String>> written, final String issue, final List<String> steps) {
+        final List<String> done = new ArrayList<>(written.getOrDefault(issue, List.of()));
+        done.addAll(steps);
+        return done;
+    }
+
+    /**
+     * The board a move through stages is written against after a step: the board it was judged on,
+     * with each issue the step moved in its new state and each item the step's save answered a
+     * version of as that save left it, so the next step's versions seen are those the store holds
+     * after this call's own writes, and no other item is read again.
+     */
+    private static Board advanced(
+            final Board held, final SavedMoves saved, final Map<String, String> states) {
+        final Set<String> answered = saved.answer().versions().keySet();
+        final Board after = saved.board();
+        return new Board(
+                held.revision(),
+                held.workflow(),
+                held.stories().stream()
+                        .map(
+                                story ->
+                                        answered.contains(story.id())
+                                                ? after.story(story.id()).orElse(story)
+                                                : story)
+                        .toList(),
+                held.issues().stream()
+                        .map(
+                                issue -> {
+                                    final @Nullable String state = states.get(issue.id());
+                                    final Issue moved =
+                                            state == null ? issue : issue.withState(state);
+                                    return answered.contains(issue.id())
+                                            ? after.issue(issue.id()).orElse(moved)
+                                            : moved;
+                                })
+                        .toList(),
+                held.work(),
+                held.repositories(),
+                held.faults(),
+                held.owner(),
+                held.unlisted(),
+                held.repositoryWarnings());
     }
 
     /** Answers an ask whose step was refused or failed, naming the steps of it that stood. */
@@ -1660,17 +1752,25 @@ public class BoardService {
             final int at,
             final Map<Integer, List<String>> stood,
             final Problem failed,
-            final Map<Integer, ItemResult> answered) {
+            final Map<Integer, ItemResult> answered,
+            final Map<String, List<String>> written) {
         final String issue = asks.get(at).issue();
         final String repository = board.issue(issue).map(Issue::repository).orElse("");
         answered.put(
                 at,
                 refused(
                         issue,
-                        partly(issue, repository, stood.getOrDefault(at, List.of()), failed)));
+                        partly(
+                                issue,
+                                repository,
+                                done(written, issue, stood.getOrDefault(at, List.of())),
+                                failed)));
     }
 
-    /** A refusal of an issue some steps of which stood is PartlySaved, naming those steps. */
+    /**
+     * A refusal of an issue some steps of which stood is PartlySaved, naming those steps and what
+     * of the issue's change its caller wrote before them.
+     */
     private Problem partly(
             final String issue,
             final String repository,
@@ -1687,15 +1787,26 @@ public class BoardService {
     }
 
     /**
-     * Leaves an issue whose move stopped part way out of the versions answered, with every story
-     * that holds it, since what stands of them is not known from a completed save.
+     * Leaves an issue whose move stopped part way out of the versions answered, since what stands
+     * of it is not known from a completed save, with every story that holds it and no other issue
+     * or the story itself that a save of this call stood for; a story's version answered with such
+     * a save was read after it and stands.
      */
     private static void unknown(
-            final Map<String, String> versions, final PlanningStore store, final String issue) {
+            final Map<String, String> versions,
+            final List<Board> boards,
+            final String issue,
+            final Set<String> moved) {
         versions.remove(issue);
-        for (final Story story : store.board().stories()) {
-            if (story.issues().contains(issue)) {
-                versions.remove(story.id());
+        for (final Board board : boards) {
+            for (final Story story : board.stories()) {
+                if (story.issues().contains(issue)
+                        && !moved.contains(story.id())
+                        && story.issues().stream()
+                                .noneMatch(
+                                        other -> !other.equals(issue) && moved.contains(other))) {
+                    versions.remove(story.id());
+                }
             }
         }
     }
@@ -1707,13 +1818,17 @@ public class BoardService {
             final List<MoveIssues.Ask> asks,
             final MovePreview.Running running,
             final Moves.Runs runs) {
-        return movedIssues(name, store, asks, running, runs, false);
+        return movedIssues(name, store, asks, running, runs, null, false);
     }
 
     /**
      * Judges and saves a batch as {@link #movedIssues(String, PlanningStore, List,
-     * MovePreview.Running, Moves.Runs)} does; a step of staged moves is judged again too when a
-     * part of it stood before an item changed since was refused, so only the changed item can fail.
+     * MovePreview.Running, Moves.Runs)} does, or a step of staged moves: that is written against
+     * the board it is given, the one its batch was judged on, with the versions seen of its own
+     * items and no rule of the batch checked again in the store, since the batch's judgment holds;
+     * only when an item it writes changed since is it judged again, once, on the board as it
+     * stands. A stage of staged moves is judged again too when a part of it stood before an item
+     * changed since was refused, so only the changed item can fail.
      */
     private SavedMoves movedIssues(
             final String name,
@@ -1721,9 +1836,11 @@ public class BoardService {
             final List<MoveIssues.Ask> asks,
             final MovePreview.Running running,
             final Moves.Runs runs,
+            final @Nullable Board held,
             final boolean step) {
-        Board board = store.board();
+        Board board = held == null ? store.board() : held;
         for (int attempt = 0; ; attempt++) {
+            final boolean holding = held != null && attempt == 0;
             final MoveIssues.Judged judged =
                     MoveIssues.judge(board, asks, store.keepsReasons(), running, runs);
             final MovePreview preview = judged.preview();
@@ -1741,10 +1858,15 @@ public class BoardService {
                                 store,
                                 judged.planned().writes(),
                                 preview.basis(),
-                                new Recheck(
-                                        Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
-                                        from,
-                                        dependencies -> Rules.moves(dependencies, moves, runs)),
+                                holding
+                                        ? Recheck.none()
+                                        : new Recheck(
+                                                Set.of(
+                                                        Recheck.Need.STORY_ISSUES,
+                                                        Recheck.Need.PARENT),
+                                                from,
+                                                dependencies ->
+                                                        Rules.moves(dependencies, moves, runs)),
                                 board,
                                 moveTargets(judged),
                                 Basis.none(),

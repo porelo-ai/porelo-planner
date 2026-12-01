@@ -1,0 +1,2 @@
+title: A move through stages is judged with the batch's other staged moves and written step by step against the board it was judged on, so another item's change between the steps no longer leaves it saved in part, and a PartlySaved update names what of it was written before the move.
+type: fixed
