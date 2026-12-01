@@ -41,7 +41,7 @@
             <build>
                 <plugins>
                     <plugin>
-                        <!-- An id left by an earlier run names a test that may be gone, and the image refuses it. -->
+                        <!-- What an earlier run left: an id may name a test that is gone, and the image refuses it. -->
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-clean-plugin</artifactId>
                         <executions>
@@ -57,6 +57,10 @@
                                         <fileset>
                                             <directory>${project.build.directory}/maven-surefire-plugin-test-ids</directory>
                                         </fileset>
+                                        <!-- The tracing agent's last recording, which the native test would build in. -->
+                                        <fileset>
+                                            <directory>${project.build.directory}/native/agent-output</directory>
+                                        </fileset>
                                     </filesets>
                                 </configuration>
                             </execution>
@@ -66,6 +70,8 @@
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-surefire-plugin</artifactId>
                         <configuration>
+                            <!-- Named here, so the tracing agent's run keeps the module's heap cap beside its agent. -->
+                            <argLine>${argLine}</argLine>
                             <properties>
                                 <configurationParameters>junit.platform.listeners.uid.tracking.enabled=false</configurationParameters>
                             </properties>
