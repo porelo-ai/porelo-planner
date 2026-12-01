@@ -67,9 +67,9 @@ Map<String, dynamic> _board() => {
   'repositories': ['repo'],
 };
 
-Future<void> _show(WidgetTester tester, PlanningBoard board) async {
+Future<void> _show(WidgetTester tester, PlanningBoard board, {double width = 1280}) async {
   tester.view
-    ..physicalSize = const Size(1280, 2000)
+    ..physicalSize = Size(width, 2000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final detail = PlanningDetail(board, 'ST1', null);
@@ -97,6 +97,45 @@ Future<void> _show(WidgetTester tester, PlanningBoard board) async {
 }
 
 void main() {
+  for (final width in [600.0, 1280.0]) {
+    testWidgets('opening and closing issue search keeps the table in place at width $width', (tester) async {
+      final (_, board) = await _open(tester);
+      await _show(tester, board, width: width);
+
+      final sort = find.byKey(const Key('planning-issue-sort'));
+      final heading = find.ancestor(of: sort, matching: find.byType(Row)).first;
+      final firstIssue = find.byKey(const Key('planning-issue PL2'));
+      final sortRect = tester.getRect(sort);
+      final headingHeight = tester.getSize(heading).height;
+      final firstIssueTop = tester.getTopLeft(firstIssue).dy;
+      final searchRect = tester.getRect(find.byKey(const Key('planning-issue-search-open')));
+
+      await tester.tap(find.byKey(const Key('planning-issue-search-open')));
+      await settle(tester);
+
+      expect(tester.getRect(sort), sortRect, reason: 'opening search leaves sort in place');
+      expect(tester.getSize(heading).height, headingHeight, reason: 'opening search keeps the heading height');
+      expect(tester.getTopLeft(firstIssue).dy, firstIssueTop, reason: 'opening search leaves the first issue in place');
+      expect(
+        tester.getRect(find.byKey(const Key('planning-issue-search-close'))),
+        searchRect,
+        reason: 'close occupies the search button slot, so the field grows only to the left',
+      );
+
+      await tester.tap(find.byKey(const Key('planning-issue-search-close')));
+      await settle(tester);
+
+      expect(tester.getRect(sort), sortRect, reason: 'closing search leaves sort in place');
+      expect(tester.getSize(heading).height, headingHeight, reason: 'closing search keeps the heading height');
+      expect(tester.getTopLeft(firstIssue).dy, firstIssueTop, reason: 'closing search leaves the first issue in place');
+      expect(
+        tester.getRect(find.byKey(const Key('planning-issue-search-open'))),
+        searchRect,
+        reason: 'the search button returns to the same slot',
+      );
+    });
+  }
+
   // Harm: a story whose issues a search hides is read as empty, so its issues are filed twice; and a move of a hidden
   // issue is saved unseen.
   testWidgets('a search that matches no issue says so, and what is still to build still counts all', (tester) async {

@@ -545,46 +545,44 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
     final small = Theme.of(context).textTheme.bodySmall;
     return [
       Text('${issues.length}', style: small),
-      if (_list.searchOpen)
-        // The larger share of the room left: beside a Spacer or the sort's label it got less than its icons need.
-        Expanded(
-          flex: 3,
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: PlanningStyle.filter),
-              child: CallbackShortcuts(
-                bindings: {const SingleActivator(LogicalKeyboardKey.escape): _clearSearch},
-                child: TextField(
-                  key: const Key('planning-issue-search'),
-                  controller: _search,
-                  autofocus: true,
-                  onChanged: _searchFor,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: 'Filter Issues',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: IconButton(
-                      key: const Key('planning-issue-search-close'),
-                      tooltip: 'Close the filter',
-                      icon: const Icon(Icons.close),
-                      onPressed: _closeSearch,
+      Expanded(
+        flex: 3,
+        child: Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: SizedBox(
+            width: _list.searchOpen ? PlanningStyle.filter : 48,
+            height: 48,
+            child: _list.searchOpen
+                ? CallbackShortcuts(
+                    bindings: {const SingleActivator(LogicalKeyboardKey.escape): _clearSearch},
+                    child: TextField(
+                      key: const Key('planning-issue-search'),
+                      controller: _search,
+                      autofocus: true,
+                      onChanged: _searchFor,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: 'Filter Issues',
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIconConstraints: const BoxConstraints.tightFor(width: 48, height: 48),
+                        suffixIcon: IconButton(
+                          key: const Key('planning-issue-search-close'),
+                          tooltip: 'Close the filter',
+                          icon: const Icon(Icons.close),
+                          onPressed: _closeSearch,
+                        ),
+                      ),
                     ),
+                  )
+                : IconButton(
+                    key: const Key('planning-issue-search-open'),
+                    tooltip: 'Filter issues',
+                    icon: const Icon(Icons.search),
+                    onPressed: () => setState(() => _list.searchOpen = true),
                   ),
-                ),
-              ),
-            ),
           ),
-        )
-      else ...[
-        const Spacer(),
-        IconButton(
-          key: const Key('planning-issue-search-open'),
-          tooltip: 'Filter issues',
-          icon: const Icon(Icons.search),
-          onPressed: () => setState(() => _list.searchOpen = true),
         ),
-      ],
+      ),
       Flexible(
         child: PopupMenuButton<PlanningIssueSort>(
           key: const Key('planning-issue-sort'),
