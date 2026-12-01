@@ -5172,6 +5172,9 @@ class WorkRunTest {
                                 rework.binding().state()))
                 .as("its author sent back to the gate push, by the rule that built it")
                 .containsExactly(true, RunPlace.gate(null, "task"), "Building");
+        assertThat(List.of(rework.status(), f.run.active("ST1")))
+                .as("the offer waits for the person's Start, no task at work")
+                .containsExactly("OFFERED", List.of());
         assertThat(rework.arguments().prompt()).as("the open point named").contains("t0");
         assertThat(f.store.board().issue("AA1").orElseThrow().state())
                 .as("the issue goes back to the state that built it")
@@ -5441,6 +5444,91 @@ class WorkRunTest {
         assertThat(reviewed.run.work("ST1").places().get("AA1").place())
                 .as("under a reviewer rule the gate push stays the place")
                 .isEqualTo(RunPlace.gate(null, "task"));
+    }
+
+    @Test
+    void theStatesReworkWinsOverTheRuleThatBuiltTheIssueEvenWhenThatRuleChangedSinceTheBuild() {
+        // Harm: the person is asked to choose between two reworks, or the author is sent back by
+        // the building rule while the state the issue waits in names its own rework.
+        final Fixture f = new Fixture();
+        waiting(f);
+        final WorkRule building = f.store.board().work().rules().get("Building");
+        f.store.current =
+                NextStepTest.withRule(
+                        f.store.board(),
+                        "Building",
+                        new WorkRule(
+                                building.from(),
+                                building.done(),
+                                building.then(),
+                                building.blocked(),
+                                building.per(),
+                                building.modes(),
+                                "Build again {story}: {issues}; {tasks}",
+                                building.models(),
+                                building.risks(),
+                                building.result(),
+                                building.role()));
+        assertThat(WorkRules.check(f.store.board().workflow(), f.store.board().work()).rules())
+                .as("the changed building rule is sound and still pushes work")
+                .containsKey("Building");
+
+        assertThat(f.run.placeRead("ST1", "AA1", atTask(answer(ReviewOpen.Decision.OPEN, 1, 0, 0))))
+                .as("a point open")
+                .isEqualTo(WorkRun.PlaceOutcome.REWORK);
+
+        final WorkRun.Run run = f.run.work("ST1");
+        assertThat(run.issues().get("AA1").needsYou()).as("the person is not asked").isFalse();
+        assertThat(run.offers().getLast().binding().state())
+                .as("the rework the state names is offered")
+                .isEqualTo("Reworking");
+        assertThat(f.store.board().issue("AA1").orElseThrow().state()).isEqualTo("Reworking");
+    }
+
+    @Test
+    void theFallbackToTheRuleThatBuiltTheIssueAsksThePersonWhenItCannotOfferAndSaysWhy() {
+        // Harm: the rework by the building rule is offered for an issue whose sub-issues are
+        // not there yet, one a person works, or one its story no longer owns; or the person is
+        // asked without being told why.
+        final Map<String, java.util.function.UnaryOperator<Board>> cases =
+                new java.util.LinkedHashMap<>();
+        cases.put(
+                "its sub-issues have not reached Building",
+                b ->
+                        withIssue(
+                                b,
+                                new Issue(
+                                        "AA1.1", "alpha", "Child", "Backlog", null, List.of(),
+                                        "AA1", null, "")));
+        cases.put(
+                "a person works it",
+                b -> changed(b, "AA1", i -> i.withWorkerAndRisk(Worker.MANUAL, i.risk())));
+        cases.put("it no longer belongs to story ST1", WorkRunTest::withoutStoryIssues);
+        for (final Map.Entry<String, java.util.function.UnaryOperator<Board>> each :
+                cases.entrySet()) {
+            final Fixture f = new Fixture();
+            noReading(f);
+            waiting(f);
+            f.store.current = each.getValue().apply(f.store.board());
+            final int offers = f.run.work("ST1").offers().size();
+
+            assertThat(
+                            f.run.placeRead(
+                                    "ST1",
+                                    "AA1",
+                                    atTask(answer(ReviewOpen.Decision.RETURNED, 1, 0, 0))))
+                    .as("%s: the person is asked", each.getKey())
+                    .isEqualTo(WorkRun.PlaceOutcome.NEEDS_YOU);
+            assertThat(f.run.work("ST1").offers())
+                    .as("%s: no rework offered", each.getKey())
+                    .hasSize(offers);
+            assertThat(f.told)
+                    .as("%s: the person reads why", each.getKey())
+                    .anyMatch(line -> line.contains(each.getKey()));
+            assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                    .as("%s: nothing moved", each.getKey())
+                    .isEqualTo("Review");
+        }
     }
 
     @Test
