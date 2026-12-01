@@ -987,11 +987,18 @@ public final class GitHubStore implements PlanningStore {
         return locked;
     }
 
-    /** Whether a failure came of the vault being locked, however Git or GitHub told it. */
+    /**
+     * Whether a failure came of the vault being locked, however Git or GitHub told it; a lock found
+     * is noted, so the board served says it.
+     */
     private boolean lockedBy(final @Nullable Throwable failure) {
         for (Throwable each = failure; each != null; each = each.getCause()) {
-            if (each instanceof StoreException.VaultLocked
-                    || each instanceof StoreException.CredentialRefused && shut() != null) {
+            final StoreException.@Nullable VaultLocked locked =
+                    each instanceof StoreException.VaultLocked told
+                            ? told
+                            : each instanceof StoreException.CredentialRefused ? shut() : null;
+            if (locked != null) {
+                lockSeen(locked);
                 return true;
             }
         }
@@ -3123,7 +3130,8 @@ public final class GitHubStore implements PlanningStore {
                         // and names what was written unread until the next look or save reads it.
                         final Touched.Ids written = touched.ids();
                         saves.forget(written);
-                        if (written.none() && !lockedBy(e.getCause())) {
+                        final boolean locked = lockedBy(e.failure());
+                        if (written.none() && !locked) {
                             // Nothing says what was written, so only a whole read shows it; while
                             // the vault is locked the board and its copy are kept instead.
                             drop();

@@ -270,6 +270,16 @@ class GitHubStoreCopyTest {
             final GitHub github,
             final java.util.concurrent.atomic.AtomicBoolean locked,
             final java.util.function.Supplier<ProjectConfig> again) {
+        return lockable(github, locked, again, BoardWriter.NONE, new Touched());
+    }
+
+    /** As above, with the writer of its saves and what they record as written. */
+    private GitHubStore lockable(
+            final GitHub github,
+            final java.util.concurrent.atomic.AtomicBoolean locked,
+            final java.util.function.Supplier<ProjectConfig> again,
+            final BoardWriter writer,
+            final Touched touched) {
         final StoryStates states = issueStates -> issueStates.isEmpty() ? null : "Idea";
         final org.fuin.porelo.planner.store.TokenSource tokens =
                 origin -> {
@@ -291,14 +301,14 @@ class GitHubStoreCopyTest {
                 CONFIG,
                 again,
                 GitHubStore.Parts.reading(reader, states)
-                        .writer(BoardWriter.NONE)
+                        .writer(writer)
                         .refusals(AccessRefusals.DEFAULT)
                         .copies(copies())
                         .changes(TrackerChanges.NONE)
                         .copyWrites(Runnable::run),
                 tokens,
                 Duration.ofSeconds(2),
-                new Touched(),
+                touched,
                 Runnable::run);
     }
 
@@ -388,6 +398,127 @@ class GitHubStoreCopyTest {
         assertThatThrownBy(store::poll)
                 .as("a poll with nothing to serve")
                 .isInstanceOf(StoreException.VaultLocked.class);
+    }
+
+    @Test
+    void aLockBetweenASavesWriteAndItsReadBackKeepsTheBoardAndReadsTheWrittenItemOnceOpen() {
+        // Harm: a vault that locks while a save runs forgets the board and its copy, so the
+        // window shows no board until the unlock and the next start waits for a whole read; or
+        // the board kept does not say the vault is locked, or never shows what the save wrote.
+        final Board before = heldBefore();
+        final GitHub github = new GitHub();
+        final java.util.concurrent.atomic.AtomicBoolean locked =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final Touched touched = new Touched();
+        final ProjectWrites recorded =
+                touched.recording(
+                        (ProjectWrites)
+                                java.lang.reflect.Proxy.newProxyInstance(
+                                        ProjectWrites.class.getClassLoader(),
+                                        new Class<?>[] {ProjectWrites.class},
+                                        (proxy, method, args) -> null));
+        final GitHubStore store =
+                lockable(
+                        github,
+                        locked,
+                        () -> CONFIG,
+                        new BoardWriter() {
+                            @Override
+                            public void save(
+                                    final Snapshot current,
+                                    final Revision revision,
+                                    final Writes writes) {
+                                recorded.updateIssue(
+                                        TOKEN, OWNER, "example-project", 1, "Saved", null, null);
+                                github.title = "Saved";
+                                locked.set(true);
+                            }
+                        },
+                        touched);
+        final Board board = store.board();
+
+        assertThatThrownBy(() -> store.save(board.revision(), new Writes(Map.of(), Map.of())))
+                .as("the save whose read-back the locked vault refused, answered as written")
+                .isInstanceOf(StoreException.PartlySaved.class);
+
+        final Board kept = store.board();
+        assertThat(kept.revision())
+                .as("the board held after the save")
+                .isEqualTo(before.revision());
+        assertThat(kept.stories()).as("its stories, as held").isEqualTo(before.stories());
+        assertThat(kept.faults())
+                .as("the board says the vault is locked")
+                .contains(StoreException.VaultLocked.FAULT);
+        assertThat(kept.faults())
+                .as("the board names what the save wrote as not read again")
+                .anyMatch(fault -> fault.startsWith(GitHubStore.UNREAD_SAVED));
+        assertThat(copies().read(PROJECT, CONFIG.commit()))
+                .as("the copy after the save")
+                .isPresent();
+        assertThat(github.calls).as("GitHub's reads while the vault is locked").isEmpty();
+
+        locked.set(false);
+        final Board open = store.poll();
+
+        assertThat(github.calls)
+                .as("the written item is read by id once the vault is open")
+                .contains("issueBoard of [I_1]");
+        assertThat(open.stories())
+                .as("the board after the unlock shows what the save wrote")
+                .extracting(org.fuin.porelo.planner.store.Story::title)
+                .containsExactly("Saved");
+        assertThat(open.faults())
+                .as("the faults after the unlock")
+                .doesNotContain(StoreException.VaultLocked.FAULT)
+                .noneMatch(fault -> fault.startsWith(GitHubStore.UNREAD_SAVED));
+    }
+
+    @Test
+    void aLockAfterASaveThatNamesNoWrittenItemKeepsTheBoardAndItsCopy() {
+        // Harm: a save that tells no item it wrote, read back while the vault is locked, forgets
+        // the board and its copy, though only the lock kept it from being read.
+        final Board before = heldBefore();
+        final GitHub github = new GitHub();
+        final java.util.concurrent.atomic.AtomicBoolean locked =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final GitHubStore store =
+                lockable(
+                        github,
+                        locked,
+                        () -> CONFIG,
+                        new BoardWriter() {
+                            @Override
+                            public void save(
+                                    final Snapshot current,
+                                    final Revision revision,
+                                    final Writes writes) {
+                                locked.set(true);
+                            }
+                        },
+                        new Touched());
+        final Board board = store.board();
+
+        assertThatThrownBy(() -> store.save(board.revision(), new Writes(Map.of(), Map.of())))
+                .as("the save whose read-back the locked vault refused, answered as written")
+                .isInstanceOf(StoreException.PartlySaved.class);
+
+        final Board kept = store.board();
+        assertThat(kept.revision())
+                .as("the board held after the save")
+                .isEqualTo(before.revision());
+        assertThat(kept.stories()).as("its stories, as held").isEqualTo(before.stories());
+        assertThat(kept.faults())
+                .as("the board says the vault is locked")
+                .contains(StoreException.VaultLocked.FAULT);
+        assertThat(copies().read(PROJECT, CONFIG.commit()))
+                .as("the copy after the save")
+                .isPresent();
+
+        locked.set(false);
+
+        assertThat(store.poll().faults())
+                .as("the first poll after the unlock")
+                .doesNotContain(StoreException.VaultLocked.FAULT);
     }
 
     /** A copy written by a store that read the board from GitHub before. */

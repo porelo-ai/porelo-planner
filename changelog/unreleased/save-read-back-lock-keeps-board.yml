@@ -1,0 +1,2 @@
+title: A Porelo-Vault locked between a save's write and its read-back keeps the board and its copy and shows the board as locked, instead of forgetting both.
+type: fixed
