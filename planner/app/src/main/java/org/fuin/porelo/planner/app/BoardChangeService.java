@@ -50,6 +50,8 @@ public class BoardChangeService {
 
     private final BoardService.ItemProblems problems;
 
+    private final CallBudget budget;
+
     /**
      * Makes the service.
      *
@@ -58,16 +60,19 @@ public class BoardChangeService {
      * @param edits the board's use cases that add an issue and edit its text, fields, worker,
      *     blockers, story and state
      * @param problems answers a refused item as its call alone would
+     * @param budget the time a change may spend before it starts no further item
      */
     public BoardChangeService(
             final Projects projects,
             final ChangesRegistry changes,
             final BoardService edits,
-            final BoardService.ItemProblems problems) {
+            final BoardService.ItemProblems problems,
+            final CallBudget budget) {
         this.projects = projects;
         this.changes = changes;
         this.edits = edits;
         this.problems = problems;
+        this.budget = budget;
     }
 
     /**
@@ -75,7 +80,8 @@ public class BoardChangeService {
      * the changes of existing issues.
      *
      * <p>A task's item into a closed state is refused as PersonOnly before it is judged, and the
-     * others go on.
+     * others go on. Once the call's time is spent no further item starts, and each item not started
+     * is refused as CallTimeSpent; an item started goes on through all its steps.
      *
      * @param name the project's checked name
      * @param change reads the change, given the project's board for the ids it names
@@ -86,10 +92,11 @@ public class BoardChangeService {
             final String name,
             final Function<Supplier<Board>, BoardChangeRequests.Change> change,
             final Caller caller) {
+        final CallBudget.Started started = budget.start();
         final Projects.Given given = projects.given(name);
         final BoardChangeRequests.Change asked = change.apply(() -> given.store().board());
         try {
-            return applied(name, given, asked, caller);
+            return applied(name, given, asked, caller, started);
         } finally {
             changes.saved(name);
         }
@@ -105,7 +112,8 @@ public class BoardChangeService {
             final String name,
             final Projects.Given given,
             final BoardChangeRequests.Change change,
-            final Caller caller) {
+            final Caller caller,
+            final CallBudget.Started started) {
         final PlanningStore store = given.store();
         final Board read = store.board();
         final Set<String> keys = new java.util.HashSet<>();
@@ -235,6 +243,7 @@ public class BoardChangeService {
         for (int index = 0; index < creates.size(); index++) {
             final BoardChangeRequests.NewItem item = change.creates().get(index);
             final Outcome outcome = creates.get(index);
+            notStarted(outcome, "", started);
             outcome.attempt(
                     () -> {
                         refusedKeys(outcome.blockers, refused);
@@ -267,6 +276,7 @@ public class BoardChangeService {
         for (int index = 0; index < updates.size(); index++) {
             final BoardChangeRequests.Update item = change.updates().get(index);
             final Outcome outcome = updates.get(index);
+            notStarted(outcome, item.issue(), started);
             outcome.attempt(
                     () ->
                             update(
@@ -285,6 +295,17 @@ public class BoardChangeService {
             results.add(outcome.result(call.versions));
         }
         return new BatchSaved(call.after.revision().value(), results, Map.copyOf(call.versions));
+    }
+
+    /**
+     * Refuses an item not refused yet as CallTimeSpent once the call's time is spent, before any
+     * step of it is written; an item started goes on through all its steps.
+     */
+    private void notStarted(
+            final Outcome outcome, final String item, final CallBudget.Started started) {
+        if (!outcome.refused() && started.spent()) {
+            outcome.refuse(problems.refused(CallBudget.spent(item)));
+        }
     }
 
     /** The parts of a new issue a text edit writes after it is made: all but What must be true. */

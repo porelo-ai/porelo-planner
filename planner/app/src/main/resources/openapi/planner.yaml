@@ -2452,8 +2452,13 @@ paths:
         board changed between the preview and the save is previewed again once; changed again, nothing is saved and the
         call answers ItemChanged. The answer names every issue sent once, in the order sent: SAVED with its new state,
         UNCHANGED when it stood there already, or REFUSED with the refusal as the call alone would have answered it.
-        A batch the rules refuse whole saves nothing and answers 200 with every issue REFUSED. The JSON body is at most
-        65536 bytes. The changes stream announces the new board as it does after any save.
+        A batch the rules refuse whole saves nothing and answers 200 with every issue REFUSED. The call ends within its
+        time, 90 s times the planner's services limit factor from the call's start: a move starts with the first save
+        that writes it, its first stage or else its target, and once the time is spent no further move starts; each
+        move not started is REFUSED with CallTimeSpent (503, item; "Not started: the call's time was spent; send it
+        again."), while a move started goes on through all its stages to its target. The caller sends the moves not
+        started again. The JSON body is at most 65536 bytes. The changes stream announces the new board as it does
+        after any save.
       tags: [board]
       requestBody:
         required: true
@@ -2507,7 +2512,11 @@ paths:
         one listed after it included, is refused naming that key (KeyRefused, item and key), and a key naming no item
         of the body is refused naming it (NoSuchKey, item and key). A refusal or failure of the store for one item
         never ends the call: the item is REFUSED with it, and once the store cannot be reached or is busy the items
-        after it are refused with the same, untried. An item whose later step is refused after an earlier step of it
+        after it are refused with the same, untried. The call ends within its time, 90 s times the planner's services
+        limit factor from the call's start: once it is spent no further item starts, and each item not started is
+        REFUSED with CallTimeSpent (503, item, empty for a new issue; "Not started: the call's time was spent; send it
+        again."), while an item started goes on through all its steps; the caller sends the items not started again.
+        An item whose later step is refused after an earlier step of it
         was written is REFUSED as PartlySaved, `issues` naming it and the detail the steps that stand and the refusal
         of the next. The answer names every item once, new issues first in the order sent, each with its key, its id
         when it stands and SAVED, UNCHANGED or REFUSED with the refusal; SAVED is told by whether a step of the item

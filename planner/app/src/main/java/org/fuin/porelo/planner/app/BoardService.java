@@ -62,7 +62,6 @@ import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -86,6 +85,8 @@ public class BoardService {
     private final CommandQueues queues;
 
     private final ItemProblems items;
+
+    private final CallBudget budget;
 
     /**
      * How one refused item of a batch is answered, exactly as the call alone would answer it. The
@@ -136,35 +137,25 @@ public class BoardService {
     }
 
     /**
-     * Makes the service, its edits written by calling each project's store directly.
-     *
-     * @param projects the projects the window has given
-     * @param changes tells a followed project's windows of a save
-     * @param items answers a refused item of a batch as the call alone would
-     */
-    public BoardService(
-            final Projects projects, final ChangesRegistry changes, final ItemProblems items) {
-        this(projects, changes, CommandQueues.DIRECT, items);
-    }
-
-    /**
      * Makes the service.
      *
      * @param projects the projects the window has given
      * @param changes tells a followed project's windows of a save
      * @param queues gives each project's edits the queue that writes their commands
      * @param items answers a refused item of a batch as the call alone would
+     * @param budget the time a batch of moves may spend before it starts no further move
      */
-    @Autowired
     public BoardService(
             final Projects projects,
             final ChangesRegistry changes,
             final CommandQueues queues,
-            final ItemProblems items) {
+            final ItemProblems items,
+            final CallBudget budget) {
         this.projects = projects;
         this.changes = changes;
         this.queues = queues;
         this.items = items;
+        this.budget = budget;
     }
 
     /**
@@ -1124,8 +1115,8 @@ public class BoardService {
     }
 
     /**
-     * Moves many issues to their states in one call, as {@link #moveMany(String, List)} does, and
-     * tells the project's windows of it.
+     * Moves many issues to their states in one call, as {@link #moveMany(String, Projects.Given,
+     * List, Map)} does within the call's time, and tells the project's windows of it.
      *
      * <p>A task's move into a closed state is refused as PersonOnly before it is judged, and the
      * batch's other moves go on.
@@ -1137,9 +1128,10 @@ public class BoardService {
      */
     public BatchSaved moveIssues(
             final String name, final List<MoveIssues.Ask> asks, final Caller caller) {
+        final CallBudget.Started started = budget.start();
         try {
             if (caller.principal() == null) {
-                return moveMany(name, asks).answer();
+                return moveMany(name, projects.given(name), asks, Map.of(), started).answer();
             }
             final Projects.Given given = projects.given(name);
             final Board read = given.store().board();
@@ -1157,12 +1149,12 @@ public class BoardService {
                 }
             }
             if (personOnly.isEmpty()) {
-                return moveMany(name, given, asks).answer();
+                return moveMany(name, given, asks, Map.of(), started).answer();
             }
             final BatchSaved saved =
                     allowed.isEmpty()
                             ? new BatchSaved(read.revision().value(), List.of(), Map.of())
-                            : moveMany(name, given, allowed).answer();
+                            : moveMany(name, given, allowed, Map.of(), started).answer();
             return withPersonOnly(asks, personOnly, saved);
         } finally {
             changes.saved(name);
@@ -1499,30 +1491,6 @@ public class BoardService {
     }
 
     /**
-     * Moves many issues as {@code moveIssues} does, without announcing the save.
-     *
-     * @param name the project's checked name
-     * @param asks the moves
-     * @return the revision after the call and what became of each move
-     */
-    SavedMoves moveMany(final String name, final List<MoveIssues.Ask> asks) {
-        return moveMany(name, projects.given(name), asks);
-    }
-
-    /**
-     * Moves many issues on the entry of the project the caller took once.
-     *
-     * @param name the project's checked name
-     * @param given the project's entry
-     * @param asks the moves
-     * @return the revision after the call and what became of each move
-     */
-    SavedMoves moveMany(
-            final String name, final Projects.Given given, final List<MoveIssues.Ask> asks) {
-        return moveMany(name, given, asks, Map.of());
-    }
-
-    /**
      * Moves many issues on the entry of the project the caller took once, for a caller that wrote
      * other parts of an issue's change before its move: a PartlySaved refusal of a move through
      * stages names those parts before the stages that stood.
@@ -1538,23 +1506,65 @@ public class BoardService {
             final Projects.Given given,
             final List<MoveIssues.Ask> asks,
             final Map<String, List<String>> written) {
+        return moveMany(name, given, asks, written, CallBudget.Started.NEVER);
+    }
+
+    /**
+     * Moves many issues as {@link #moveMany(String, Projects.Given, List, Map)} does within the
+     * call's time: once it is spent, no move starts, and each move not started is answered
+     * CallTimeSpent; a move started goes on through all its stages.
+     *
+     * @param name the project's checked name
+     * @param given the project's entry
+     * @param asks the moves
+     * @param written what of each issue's change stands already, by the issue's id, in order
+     * @param started the call's time, taken when the call began
+     * @return the revision after the call and what became of each move
+     */
+    private SavedMoves moveMany(
+            final String name,
+            final Projects.Given given,
+            final List<MoveIssues.Ask> asks,
+            final Map<String, List<String>> written,
+            final CallBudget.Started started) {
         try {
             return given.work()
                     .movingIssues(
                             touched(given.store().board(), asks),
-                            (running, runs) ->
-                                    asks.stream().allMatch(ask -> ask.through().isEmpty())
-                                            ? movedIssues(name, given.store(), asks, running, runs)
-                                            : staged(
-                                                    name,
-                                                    given.store(),
-                                                    asks,
-                                                    running,
-                                                    runs,
-                                                    written));
+                            (running, runs) -> {
+                                if (started.spent()) {
+                                    // The time went before the lock was had: nothing starts.
+                                    return notStarted(given.store().board(), asks);
+                                }
+                                return asks.stream().allMatch(ask -> ask.through().isEmpty())
+                                        ? movedIssues(name, given.store(), asks, running, runs)
+                                        : staged(
+                                                name,
+                                                given.store(),
+                                                asks,
+                                                running,
+                                                runs,
+                                                written,
+                                                started);
+                            });
         } catch (final UnsupportedOperationException e) {
             throw movesNotOffered(name);
         }
+    }
+
+    /** Answers every move as not started, the call's time being spent, writing nothing. */
+    private SavedMoves notStarted(final Board board, final List<MoveIssues.Ask> asks) {
+        return new SavedMoves(
+                board,
+                new BatchSaved(
+                        board.revision().value(),
+                        asks.stream().map(ask -> timeSpent(ask.issue())).toList(),
+                        Map.of()));
+    }
+
+    /** The answer of a move not started because the call's time was spent. */
+    private ItemResult timeSpent(final String issue) {
+        return refused(issue, items.refused(CallBudget.spent(issue)));
     }
 
     /** The issues the moves name and the stories that hold them, as a save in flight may own. */
@@ -1579,7 +1589,9 @@ public class BoardService {
      * on the board as it stands. The work running was read under the work lock the whole call
      * holds, which no run takes before the call ends, so it is judged once for every step. A step
      * the store fails after an earlier one of the issue stood answers the issue as PartlySaved, and
-     * nothing more is tried against that store.
+     * nothing more is tried against that store. Once the call's time is spent, no move starts: a
+     * move whose first stage, or whose target when it names no stage, is not saved yet is answered
+     * CallTimeSpent, while a move started goes on through its stages to its target.
      */
     private SavedMoves staged(
             final String name,
@@ -1587,7 +1599,8 @@ public class BoardService {
             final List<MoveIssues.Ask> asks,
             final MovePreview.Running running,
             final Moves.Runs runs,
-            final Map<String, List<String>> written) {
+            final Map<String, List<String>> written,
+            final CallBudget.Started started) {
         final Board board = store.board();
         final MoveIssues.Judged judged =
                 MoveIssues.judge(board, asks, store.keepsReasons(), running, runs);
@@ -1626,6 +1639,14 @@ public class BoardService {
             for (final Map.Entry<String, List<Integer>> each : into.entrySet()) {
                 final String state = each.getKey();
                 final List<Integer> at = each.getValue();
+                if (step == 0 && started.spent()) {
+                    // These moves would start with this save; none starts once the time is spent.
+                    for (final int one : at) {
+                        answered.put(one, timeSpent(asks.get(one).issue()));
+                        live.remove(one);
+                    }
+                    continue;
+                }
                 try {
                     final SavedMoves saved =
                             movedIssues(
@@ -1670,8 +1691,14 @@ public class BoardService {
                 }
             }
         }
+        final boolean spent = started.spent();
         for (final int at : live) {
             final MoveIssues.Ask ask = asks.get(at);
+            if (spent && ask.through().isEmpty()) {
+                // A move without stages would start with the targets' save.
+                answered.put(at, timeSpent(ask.issue()));
+                continue;
+            }
             targets.add(new MoveIssues.Ask(ask.issue(), ask.to(), ask.reason()));
             targetAt.add(at);
         }

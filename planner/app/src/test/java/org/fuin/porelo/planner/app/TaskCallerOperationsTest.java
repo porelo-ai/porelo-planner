@@ -185,7 +185,8 @@ class TaskCallerOperationsTest {
                         Executors.newSingleThreadScheduledExecutor());
         // The queues the planner serves its calls with.
         final CommandQueues queues = new StoreConfiguration().commandQueues(projects);
-        final BoardService service = new BoardService(projects, changes, queues, Problems.ITEMS);
+        final BoardService service =
+                new BoardService(projects, changes, queues, Problems.ITEMS, CallBudget.DEFAULT);
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes, queues),

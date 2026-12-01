@@ -123,7 +123,7 @@ public class BoardController {
             final ReportReading reading,
             final TaskHelds helds) {
         this(
-                new BoardService(projects, changes, queues, Problems.ITEMS),
+                new BoardService(projects, changes, queues, Problems.ITEMS, CallBudget.DEFAULT),
                 new WorkService(projects, changes, reading, helds));
     }
 

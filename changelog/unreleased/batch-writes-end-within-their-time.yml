@@ -1,0 +1,2 @@
+title: A batch of moves or a board change ends within its time and answers each item it did not start as CallTimeSpent, so the caller sends those again.
+type: changed

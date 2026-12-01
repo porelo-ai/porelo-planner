@@ -102,7 +102,12 @@ class BoardChangeGivenAnewTest {
                                     new BoardChangeController(
                                             projects,
                                             changes,
-                                            new BoardService(projects, changes, Problems.ITEMS)))
+                                            new BoardService(
+                                                    projects,
+                                                    changes,
+                                                    CommandQueues.DIRECT,
+                                                    Problems.ITEMS,
+                                                    CallBudget.DEFAULT)))
                             .setControllerAdvice(new Problems(projects))
                             .build();
             armed = true;

@@ -338,7 +338,12 @@ class GitHubAddsHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
                                 new EditsController(
-                                        new BoardService(projects, changes, Problems.ITEMS)))
+                                        new BoardService(
+                                                projects,
+                                                changes,
+                                                CommandQueues.DIRECT,
+                                                Problems.ITEMS,
+                                                CallBudget.DEFAULT)))
                         .setControllerAdvice(new Problems(projects))
                         .build();
         mvc.perform(put("/projects/alpha").contentType(MediaType.APPLICATION_JSON).content(SOURCE))

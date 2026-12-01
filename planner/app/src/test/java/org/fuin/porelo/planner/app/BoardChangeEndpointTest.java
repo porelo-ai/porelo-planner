@@ -331,7 +331,12 @@ class BoardChangeEndpointTest {
                                 new BoardChangeController(
                                         projects,
                                         changes,
-                                        new BoardService(projects, changes, Problems.ITEMS)))
+                                        new BoardService(
+                                                projects,
+                                                changes,
+                                                CommandQueues.DIRECT,
+                                                Problems.ITEMS,
+                                                CallBudget.DEFAULT)))
                         .setControllerAdvice(new Problems(projects))
                         .build();
         mvc.perform(put("/projects/alpha").contentType(MediaType.APPLICATION_JSON).content(SOURCE))

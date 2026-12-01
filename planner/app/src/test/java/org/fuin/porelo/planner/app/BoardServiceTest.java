@@ -164,7 +164,13 @@ class BoardServiceTest {
                     }
                 });
         changes = new ChangesRegistry(projects, Duration.ofHours(1), scheduler);
-        edits = new BoardService(projects, changes, Problems.ITEMS);
+        edits =
+                new BoardService(
+                        projects,
+                        changes,
+                        CommandQueues.DIRECT,
+                        Problems.ITEMS,
+                        CallBudget.DEFAULT);
     }
 
     @AfterEach

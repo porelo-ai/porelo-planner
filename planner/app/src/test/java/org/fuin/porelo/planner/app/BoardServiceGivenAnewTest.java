@@ -92,7 +92,13 @@ class BoardServiceGivenAnewTest {
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         try {
-            final BoardService edits = new BoardService(projects, changes, Problems.ITEMS);
+            final BoardService edits =
+                    new BoardService(
+                            projects,
+                            changes,
+                            CommandQueues.DIRECT,
+                            Problems.ITEMS,
+                            CallBudget.DEFAULT);
             armed = true;
             final Fields fields =
                     new Fields(java.util.Set.of(Fields.Field.SIZE), "M", null, null, null);

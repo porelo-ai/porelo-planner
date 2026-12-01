@@ -144,7 +144,13 @@ class TrackerItemsEndpointTest {
                         new BoardController(projects, changes),
                         new EventsController(changes, Duration.ofSeconds(15), new TaskHelds()),
                         new TrackerController(projects, directories),
-                        new EditsController(new BoardService(projects, changes, Problems.ITEMS)))
+                        new EditsController(
+                                new BoardService(
+                                        projects,
+                                        changes,
+                                        CommandQueues.DIRECT,
+                                        Problems.ITEMS,
+                                        CallBudget.DEFAULT)))
                 .setControllerAdvice(new Problems(projects))
                 .build();
     }

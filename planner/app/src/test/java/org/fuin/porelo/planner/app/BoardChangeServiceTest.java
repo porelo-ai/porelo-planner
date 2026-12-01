@@ -140,8 +140,14 @@ class BoardChangeServiceTest {
                 new BoardChangeService(
                         projects,
                         changes,
-                        new BoardService(projects, changes, Problems.ITEMS),
-                        Problems.ITEMS);
+                        new BoardService(
+                                projects,
+                                changes,
+                                CommandQueues.DIRECT,
+                                Problems.ITEMS,
+                                CallBudget.DEFAULT),
+                        Problems.ITEMS,
+                        CallBudget.DEFAULT);
     }
 
     @AfterEach

@@ -61,7 +61,12 @@ class StageResultHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
                                 new EditsController(
-                                        new BoardService(projects, changes, Problems.ITEMS)),
+                                        new BoardService(
+                                                projects,
+                                                changes,
+                                                CommandQueues.DIRECT,
+                                                Problems.ITEMS,
+                                                CallBudget.DEFAULT)),
                                 new FieldsOfManyController(projects, changes))
                         .setControllerAdvice(new Problems(projects))
                         .build();
@@ -229,7 +234,12 @@ class StageResultHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
                                 new EditsController(
-                                        new BoardService(projects, changes, Problems.ITEMS)),
+                                        new BoardService(
+                                                projects,
+                                                changes,
+                                                CommandQueues.DIRECT,
+                                                Problems.ITEMS,
+                                                CallBudget.DEFAULT)),
                                 new FieldsOfManyController(projects, changes))
                         .setControllerAdvice(new Problems(projects))
                         .build();

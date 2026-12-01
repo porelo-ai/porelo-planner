@@ -26,7 +26,7 @@ public class BoardChangeController {
      */
     public BoardChangeController(
             final Projects projects, final ChangesRegistry changes, final BoardService edits) {
-        this(new BoardChangeService(projects, changes, edits, Problems.ITEMS));
+        this(new BoardChangeService(projects, changes, edits, Problems.ITEMS, CallBudget.DEFAULT));
     }
 
     /**

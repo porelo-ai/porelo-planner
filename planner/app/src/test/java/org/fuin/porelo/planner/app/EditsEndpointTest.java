@@ -280,7 +280,12 @@ class EditsEndpointTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new EditsController(
-                                        new BoardService(projects, changes, Problems.ITEMS)))
+                                        new BoardService(
+                                                projects,
+                                                changes,
+                                                CommandQueues.DIRECT,
+                                                Problems.ITEMS,
+                                                CallBudget.DEFAULT)))
                         .setControllerAdvice(new Problems(projects))
                         .build();
     }
@@ -314,7 +319,8 @@ class EditsEndpointTest {
                                                 projects,
                                                 changes,
                                                 projects::queue,
-                                                Problems.ITEMS)))
+                                                Problems.ITEMS,
+                                                CallBudget.DEFAULT)))
                         .setControllerAdvice(new Problems(projects))
                         .build();
     }
