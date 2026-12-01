@@ -62,6 +62,8 @@ public class AccessConfiguration {
      * @param stateBase A base for the state directory instead of the platform's.
      * @param mode Present only in the mock mode, which makes none of these directories.
      * @param limits The factors from the command line, which a Windows PowerShell call follows.
+     * @param lock The lock the start took before Spring's refresh, whose files it used; none when
+     *     the context was made without {@link PlannerApplication#run}.
      * @return The files.
      */
     @Bean
@@ -71,23 +73,46 @@ public class AccessConfiguration {
             @Value("${planner.log.base:}") final String logBase,
             @Value("${planner.state.base:}") final String stateBase,
             final ObjectProvider<MockMode> mode,
-            final ObjectProvider<LimitFactors> limits) {
+            final ObjectProvider<LimitFactors> limits,
+            final ObjectProvider<StartLock> lock) {
+        final StartLock taken = lock.getIfAvailable();
+        if (taken != null) {
+            return taken.files();
+        }
+        return startFiles(
+                runtimeDirectory,
+                logBase,
+                stateBase,
+                mode.getIfAvailable() != null,
+                limits.getIfAvailable(() -> LimitFactors.DEFAULT));
+    }
+
+    /**
+     * The platform's private files for a start; on Windows the directories the start's beans will
+     * ask for are checked in one PowerShell call ahead of them.
+     *
+     * @param runtimeDirectory The account's runtime directory, or empty.
+     * @param logBase A base for the log directory instead of the platform's, or empty.
+     * @param stateBase A base for the state directory instead of the platform's, or empty.
+     * @param mock Whether the planner runs in the mock mode.
+     * @param limits The factors a Windows PowerShell call follows.
+     * @return The files.
+     */
+    static PrivateFiles startFiles(
+            final String runtimeDirectory,
+            final String logBase,
+            final String stateBase,
+            final boolean mock,
+            final LimitFactors limits) {
         final Map<String, String> environment = System.getenv();
-        final PrivateFiles files =
-                PrivateFiles.of(environment, limits.getIfAvailable(() -> LimitFactors.DEFAULT));
+        final PrivateFiles files = PrivateFiles.of(environment, limits);
         if (!files.windows()) {
             return files;
         }
         final List<PrivateFiles.Request> requests;
         try {
             requests =
-                    startRequests(
-                            files,
-                            environment,
-                            runtimeDirectory,
-                            logBase,
-                            stateBase,
-                            mode.getIfAvailable() != null);
+                    startRequests(files, environment, runtimeDirectory, logBase, stateBase, mock);
         } catch (final IllegalStateException e) {
             // Each bean then fails on its own call, with its own words.
             LOG.warn("The start's directories are checked one kind at a time: {}", e.getMessage());
@@ -163,6 +188,8 @@ public class AccessConfiguration {
      *     looks.
      * @param files The start's files.
      * @param limits The factors its refused file steps follow.
+     * @param lock The lock the start took before Spring's refresh, whose address file is this one;
+     *     none when the context was made without {@link PlannerApplication#run}.
      * @return The address file, written once the server listens and deleted when the planner stops.
      */
     @Bean(destroyMethod = "close")
@@ -171,7 +198,12 @@ public class AccessConfiguration {
                     final String runtimeDirectory,
             final ObjectProvider<MockMode> mode,
             final PrivateFiles files,
-            final ObjectProvider<LimitFactors> limits) {
+            final ObjectProvider<LimitFactors> limits,
+            final ObjectProvider<StartLock> lock) {
+        final StartLock taken = lock.getIfAvailable();
+        if (taken != null) {
+            return taken.address();
+        }
         if (mode.getIfAvailable() != null) {
             AddressFile.requireApartFromTheAccount(runtimeDirectory, Path.of("/run/user"));
         }

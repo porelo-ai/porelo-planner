@@ -13,7 +13,10 @@ import java.util.Map;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
 
 /**
@@ -140,6 +143,30 @@ class PlannerServiceStartTest {
         assertThat(PlannerApplication.ALREADY_RUNS)
                 .as("the unit's RestartPreventExitStatus")
                 .isEqualTo(75);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aSecondStartWritesNoneOfSpringsLines(final CapturedOutput output) throws IOException {
+        // Harm: a person who starts the planner by hand while the service runs reads a page of
+        // Spring's failure and a stack trace, instead of the one line saying a planner runs.
+        final Path runtime = RuntimeDirectories.create();
+        try (ConfigurableApplicationContext first = start(runtime)) {
+            final int before = output.length();
+            assertThatThrownBy(() -> start(runtime).close())
+                    .satisfies(
+                            failed ->
+                                    assertThat(PlannerApplication.alreadyRuns(failed)).isNotNull());
+            final String second = output.toString().substring(before);
+            assertThat(second)
+                    .as("what the second start wrote")
+                    .doesNotContain("Application run failed")
+                    .doesNotContain("cancelling refresh attempt")
+                    .doesNotContain("Starting PlannerApplication")
+                    .doesNotContain("\tat ");
+        } finally {
+            RuntimeDirectories.delete(runtime);
+        }
     }
 
     @org.junit.jupiter.params.ParameterizedTest

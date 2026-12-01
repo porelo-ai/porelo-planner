@@ -70,6 +70,57 @@ class NativeStartIT {
     }
 
     @Test
+    void aSecondNativeStartSaysOnlyThatAPlannerRunsAndEndsWithItsOwnCode() throws Exception {
+        // Harm: a person who starts the planner by hand beside the service reads a page of
+        // Spring's failure and a stack trace, or a unit starts the second planner again and again.
+        final Path executable = Path.of(System.getProperty("planner.executable", "missing"));
+        final Path runtime = RuntimeDirectories.create();
+        final Path output = Files.createTempFile("porelo-planner-first", ".log");
+        final Path out = Files.createTempFile("porelo-planner-second", ".out");
+        final Path err = Files.createTempFile("porelo-planner-second", ".err");
+        try {
+            final ProcessBuilder first =
+                    new ProcessBuilder(executable.toString())
+                            .redirectErrorStream(true)
+                            .redirectOutput(output.toFile());
+            first.environment().putAll(RuntimeDirectories.environment(runtime));
+            final Process planner = first.start();
+            try {
+                addressWithin(runtime, planner, output, PLANNER_CALLS);
+                final ProcessBuilder again =
+                        new ProcessBuilder(executable.toString())
+                                .redirectOutput(out.toFile())
+                                .redirectError(err.toFile());
+                again.environment().putAll(RuntimeDirectories.environment(runtime));
+                final Process second = again.start();
+                assertThat(second.waitFor(60, java.util.concurrent.TimeUnit.SECONDS))
+                        .as("the second start ended")
+                        .isTrue();
+                final String said = Files.readString(err);
+                assertThat(second.exitValue())
+                        .as("the second start's exit code; it wrote:%n%s", said)
+                        .isEqualTo(PlannerApplication.ALREADY_RUNS);
+                assertThat(said.lines().toList())
+                        .as("what the second start wrote on its standard error")
+                        .singleElement()
+                        .asString()
+                        .startsWith("porelo-planner: ")
+                        .contains("already runs");
+                assertThat(Files.readString(out).lines().toList())
+                        .as("what the second start wrote on its standard output")
+                        .allMatch(line -> line.startsWith("porelo-planner: limits "));
+            } finally {
+                stop(planner);
+            }
+        } finally {
+            Files.deleteIfExists(output);
+            Files.deleteIfExists(out);
+            Files.deleteIfExists(err);
+            RuntimeDirectories.delete(runtime);
+        }
+    }
+
+    @Test
     @Tag("linux")
     void theNativeExecutableServesAProjectReadFromItsRepositoryAndItsItems(@TempDir final Path dir)
             throws Exception {

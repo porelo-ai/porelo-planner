@@ -1,0 +1,2 @@
+org.springframework.boot.SpringBootExceptionReporter=\
+org.fuin.porelo.planner.app.AlreadyRunsReporter

@@ -223,6 +223,19 @@ public class PlannerApplication {
         application.addInitializers(
                 (ApplicationContextInitializer<ConfigurableApplicationContext>)
                         context -> {
+                            // The account's one lock first, before Spring writes a line, so a
+                            // second start ends with the one line main prints.
+                            final StartLock lock =
+                                    StartLock.take(context.getEnvironment(), limits, mock);
+                            context.getBeanFactory().registerSingleton(StartLock.NAME, lock);
+                            if (context.getBeanFactory()
+                                    instanceof
+                                    org.springframework.beans.factory.support
+                                                    .DefaultSingletonBeanRegistry
+                                            registry) {
+                                // Closed with the context, a start failed after it included.
+                                registry.registerDisposableBean(StartLock.NAME, lock);
+                            }
                             context.getBeanFactory().registerSingleton("limitFactors", limits);
                             if (mock) {
                                 context.getBeanFactory()
