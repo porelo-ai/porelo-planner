@@ -282,37 +282,12 @@ class ProjectsQueueTest {
         final String first = "00000000-0000-0000-0000-0000000000c2";
         final String second = "00000000-0000-0000-0000-0000000000c3";
         opening = staging();
-        final WorkRecord before = durable();
-        before.open("alpha", A, null);
-        final ProjectQueues.Place place = before.place("alpha");
-        final CommandOutbox outbox =
-                new CommandOutbox(
-                        place.environment(),
-                        place.directory(),
-                        place.project(),
-                        place.repository(),
-                        place.branch(),
-                        place.files(),
-                        place.limits());
-        outbox.open(() -> opening);
-        outbox.enqueue(new CommandGroup(resumed, List.of(stage(resumed, "Finished"))));
-        outbox.close();
-        before.close();
+        // An issue the move does not name: unlocked, nothing keeps its write from the move's.
+        queuedBefore(new CommandGroup(resumed, List.of(stage(resumed, "AB2", "Finished"))));
 
         // The resume begins only once the move holds the work record's lock.
         final CountDownLatch moving = new CountDownLatch(1);
-        final Projects projects =
-                new Projects(
-                        (project, repository, branch) -> {
-                            final Store store = new Store(tracker);
-                            store.board = opening;
-                            stores.add(store);
-                            return store;
-                        },
-                        durable(),
-                        (at, store, saved) ->
-                                new ResumedAfter(
-                                        new RunnerQueues().queue(at, store, saved), moving));
+        final Projects projects = resumedAfter(durable(), moving);
         final CountDownLatch told = new CountDownLatch(1);
         projects.onSaved(project -> told.countDown());
         projects.put("alpha", A, null);
@@ -347,8 +322,9 @@ class ProjectsQueueTest {
                 java.util.Set.of("AA1"),
                 (running, runs) -> {
                     moving.countDown();
-                    queue.submit(new CommandGroup(first, List.of(stage(first, "Ready"))));
-                    queue.submit(new CommandGroup(second, List.of(stage(second, "Building"))));
+                    queue.submit(new CommandGroup(first, List.of(stage(first, "AA1", "Ready"))));
+                    queue.submit(
+                            new CommandGroup(second, List.of(stage(second, "AA1", "Building"))));
                     return true;
                 });
 
@@ -358,7 +334,146 @@ class ProjectsQueueTest {
                 .containsExactly("stage 1", "stage 2", "resumed");
     }
 
-    /** A board of one issue, AA1, in the first state of a workflow of stages. */
+    @Test
+    void aGroupResumedAtOpenIsWrittenOnlyAfterTheOutcomeOfASaveInFlightOnItsIssue()
+            throws Exception {
+        // Harm: a save queued before a restart written while a run's save or a stage result's save
+        // of the same issue is in flight, so that save is settled against a board it never judged.
+        final String resumed = "00000000-0000-0000-0000-0000000000c4";
+        final String save = "00000000-0000-0000-0000-0000000000d1";
+        opening = staging();
+        queuedBefore(new CommandGroup(resumed, List.of(stage(resumed, "AA1", "Finished"))));
+        final WorkRecord records = durable(Duration.ofSeconds(10));
+        final CountDownLatch begin = new CountDownLatch(1);
+        final Projects projects = resumedAfter(records, begin);
+        final CountDownLatch told = new CountDownLatch(1);
+        projects.onSaved(project -> told.countDown());
+        projects.put("alpha", A, null);
+        final List<String> order = Collections.synchronizedList(new ArrayList<>());
+        final CountDownLatch written = new CountDownLatch(1);
+        stores.getLast().onWrite =
+                command -> {
+                    order.add("resumed");
+                    written.countDown();
+                };
+        // A save of AA1 marked in flight, as a run's save or a stage result's save marks it.
+        final WorkRun.Record record = records.open("alpha", A, null);
+        final WorkRun.Mark mark =
+                record.mark(
+                        save,
+                        now ->
+                                now.withRuns(
+                                        now.generation(), Map.of("ST1", marked("ST1", "1", save))));
+
+        try {
+            begin.countDown();
+
+            assertThat(written.await(1, TimeUnit.SECONDS))
+                    .as("nothing written while the save flies")
+                    .isFalse();
+            order.add("outcome");
+            record.outcome(
+                    mark,
+                    now -> now.withRuns(now.generation(), Map.of("ST1", run("ST1", "1", null))));
+            assertThat(told.await(10, TimeUnit.SECONDS)).as("the resume ended").isTrue();
+            assertThat(order)
+                    .as("the resumed group written after the save's outcome")
+                    .containsExactly("outcome", "resumed");
+        } finally {
+            // A mark already ended keeps the record as it is; a standing one would hold the close.
+            record.abandon(mark);
+        }
+    }
+
+    @Test
+    void aGroupResumedAtOpenBesideASaveThatOutlivesTheWaitStaysQueuedAndTheNextStillRuns()
+            throws Exception {
+        // Harm: a save queued before a restart written beside a save in flight on its issue that
+        // did not end in time; or one such group keeping every later one from its run.
+        final String held = "00000000-0000-0000-0000-0000000000c5";
+        final String next = "00000000-0000-0000-0000-0000000000c6";
+        final String save = "00000000-0000-0000-0000-0000000000d2";
+        opening = staging();
+        queuedBefore(
+                new CommandGroup(held, List.of(stage(held, "AA1", "Finished"))),
+                new CommandGroup(next, List.of(stage(next, "AB2", "Finished"))));
+        final WorkRecord records = durable(Duration.ofMillis(300));
+        final CountDownLatch begin = new CountDownLatch(1);
+        final Projects projects = resumedAfter(records, begin);
+        final CountDownLatch told = new CountDownLatch(1);
+        projects.onSaved(project -> told.countDown());
+        projects.put("alpha", A, null);
+        final List<String> written = Collections.synchronizedList(new ArrayList<>());
+        stores.getLast().onWrite = command -> written.add(command.id());
+        final WorkRun.Record record = records.open("alpha", A, null);
+        final WorkRun.Mark mark =
+                record.mark(
+                        save,
+                        now ->
+                                now.withRuns(
+                                        now.generation(), Map.of("ST1", marked("ST1", "1", save))));
+        try {
+            begin.countDown();
+
+            assertThat(told.await(10, TimeUnit.SECONDS)).as("the resume ended").isTrue();
+            assertThat(written).as("only the next group written").containsExactly(next + "/0");
+            assertThat(projects.held("alpha").groups())
+                    .filteredOn(group -> group.id().equals(held))
+                    .singleElement()
+                    .satisfies(
+                            group ->
+                                    assertThat(group.commands())
+                                            .as("the group still waits for the next open")
+                                            .allSatisfy(
+                                                    command ->
+                                                            assertThat(command.state())
+                                                                    .isEqualTo(
+                                                                            CommandOutbox.State
+                                                                                    .QUEUED)));
+        } finally {
+            record.abandon(mark);
+        }
+    }
+
+    /**
+     * Leaves the groups waiting in the project's outbox, as a stop before their run leaves them.
+     */
+    private void queuedBefore(final CommandGroup... groups) {
+        final WorkRecord before = durable();
+        before.open("alpha", A, null);
+        final ProjectQueues.Place place = before.place("alpha");
+        final CommandOutbox outbox =
+                new CommandOutbox(
+                        place.environment(),
+                        place.directory(),
+                        place.project(),
+                        place.repository(),
+                        place.branch(),
+                        place.files(),
+                        place.limits());
+        outbox.open(() -> opening);
+        for (final CommandGroup group : groups) {
+            outbox.enqueue(group);
+        }
+        outbox.close();
+        before.close();
+    }
+
+    /** A registry over real queues whose resume begins only once {@code begin} is counted down. */
+    private Projects resumedAfter(final WorkRecord records, final CountDownLatch begin) {
+        return new Projects(
+                (project, repository, branch) -> {
+                    final Store store = new Store(tracker);
+                    store.board = opening;
+                    stores.add(store);
+                    return store;
+                },
+                records,
+                (at, store, saved) ->
+                        new ResumedAfter(new RunnerQueues().queue(at, store, saved), begin));
+    }
+
+    /** A board of two issues, AA1 and AB2, in the first state of a workflow of stages. */
     private static Board staging() {
         return new Board(
                 new Revision("r1"),
@@ -377,17 +492,27 @@ class ProjectsQueueTest {
                                 List.of(),
                                 null,
                                 null,
+                                ""),
+                        new org.fuin.porelo.planner.store.Issue(
+                                "AB2",
+                                "porelo-store",
+                                "Issue AB2",
+                                "Idea",
+                                null,
+                                List.of(),
+                                null,
+                                null,
                                 "")),
                 new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("porelo-store")));
     }
 
-    /** A group's one command, moving AA1 into the state on the board it opens with. */
-    private Command.Write stage(final String group, final String state) {
+    /** A group's one command, moving the issue into the state on the board it opens with. */
+    private Command.Write stage(final String group, final String issue, final String state) {
         return new Command.Write(
                 group + "/0",
-                "AA1",
-                new org.fuin.porelo.planner.store.Writes(Map.of("AA1", state), Map.of()),
+                issue,
+                new org.fuin.porelo.planner.store.Writes(Map.of(issue, state), Map.of()),
                 org.fuin.porelo.planner.store.Basis.of(opening),
                 org.fuin.porelo.planner.store.Recheck.none());
     }
@@ -739,6 +864,12 @@ class ProjectsQueueTest {
     }
 
     private static WorkRun.Run marked(final String story, final String id, final String group) {
+        return run(story, id, new WorkRun.PendingSave(group, List.of("AA" + id)));
+    }
+
+    /** A run of the story on issue AA and the id's number, its save in flight or none. */
+    private static WorkRun.Run run(
+            final String story, final String id, final WorkRun.@Nullable PendingSave pending) {
         return new WorkRun.Run(
                 "00000000-0000-0000-0000-00000000000" + id,
                 story,
@@ -754,7 +885,7 @@ class ProjectsQueueTest {
                 Map.of(),
                 false,
                 false,
-                new WorkRun.PendingSave(group, List.of("AA" + id)));
+                pending);
     }
 
     private static CommandOutbox.Group group(final String id, final CommandOutbox.State state) {
