@@ -2179,11 +2179,8 @@ class _BoardViewState extends State<_BoardView> {
           ];
   }
 
-  /// The least room a card's header line leaves its labels.
-  static const double _labelsLeast = 64;
-
-  /// The card's header line: the story's id and marks, its labels on one line in the room they leave, so the header
-  /// stays one line whatever the labels.
+  /// The card's header line: the story's id and marks, standing as they do without labels, and its labels on one line
+  /// in the room they leave, none when that is too little for a chip; so labels never add a line to the header.
   Widget _header(BuildContext context, PlanStory story) {
     final theme = Theme.of(context);
     final marks = Wrap(
@@ -2210,14 +2207,18 @@ class _BoardViewState extends State<_BoardView> {
     if (labels == null) return marks;
     return LayoutBuilder(
       builder: (context, constraints) => Row(
-        spacing: Space.small,
         children: [
-          // The marks take what they need, leaving the labels room for a chip at least; the labels take the rest.
+          // The marks take what they need of the whole line; the labels take the rest.
           ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: math.max(0, constraints.maxWidth - _labelsLeast - Space.small)),
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth),
             child: marks,
           ),
-          Expanded(child: labels),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: Space.small),
+              child: labels,
+            ),
+          ),
         ],
       ),
     );

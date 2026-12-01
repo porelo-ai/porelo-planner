@@ -137,6 +137,29 @@ void main() {
     });
   }
 
+  // Harm: in a 1280 px window the issue list runs past its card, so the row's menu and state are reached only by
+  // scrolling sideways.
+  testWidgets('a story\'s issue list needs no sideways scroll at 1280 px', (tester) async {
+    await _show(tester, width: 1280);
+
+    final table = find.byType(DataTable).first;
+    final room = find
+        .ancestor(
+          of: table,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is SingleChildScrollView && widget.scrollDirection == Axis.horizontal,
+          ),
+        )
+        .first;
+    expect(
+      tester.getSize(table).width,
+      lessThanOrEqualTo(tester.getSize(room).width),
+      reason: 'the table fits the room its card gives it',
+    );
+    final titleCell = find.ancestor(of: find.text('Issue PL1'), matching: find.byType(SizedBox)).first;
+    expect(tester.getSize(titleCell).width, greaterThanOrEqualTo(240), reason: 'the title keeps its least width');
+  });
+
   // Harm: an issue's priority can be set only on the board, so a person reading the story leaves it to reorder its
   // issues, or a choice of the issue's own priority is sent again.
   testWidgets('a story\'s issue row sets the issue\'s priority through the board\'s issue menu', (tester) async {

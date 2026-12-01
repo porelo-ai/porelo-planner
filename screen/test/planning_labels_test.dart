@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/porelo_planning.dart';
@@ -117,6 +118,17 @@ Future<void> _choose(WidgetTester tester, String item, List<String> toggled) asy
   await settle(tester);
 }
 
+/// A labels line of PL5 carrying [labels], alone in [room] px.
+Future<void> _line(WidgetTester tester, List<String> labels, double room) => tester.pumpWidget(
+  MaterialApp(
+    home: Scaffold(
+      body: Center(
+        child: SizedBox(width: room, child: planningLabelsLine('PL5', labels)),
+      ),
+    ),
+  ),
+);
+
 List<String> _labelsOf(Map<String, dynamic>? item) => (item!['labels'] as List).cast<String>();
 
 void main() {
@@ -179,6 +191,123 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'nothing overflows; the table scrolls at narrow widths');
     });
   }
+
+  // Harm: the labels behind `+n` are told only to a pointer that hovers, so a person with a screen reader never
+  // learns which labels the item carries.
+  testWidgets('a labels line names every label to a screen reader, and its +n how many it leaves out', (tester) async {
+    const five = ['usability', 'tests', 'security', 'documentation', 'needs-design'];
+    final semantics = tester.ensureSemantics();
+    await _line(tester, five, 140);
+
+    final more = find.byKey(const Key('planning-labels-more PL5'));
+    final hidden = int.parse(tester.widget<Text>(find.descendant(of: more, matching: find.byType(Text))).data!);
+    expect(hidden, greaterThan(0), reason: 'some labels are left out at this width');
+    expect(find.bySemanticsLabel('Labels: ${five.join(', ')}'), findsWidgets, reason: 'one node names every label');
+    expect(find.bySemanticsLabel('$hidden more labels'), findsWidgets, reason: 'the +n says what it counts');
+    expect(find.bySemanticsLabel(five.first), findsNothing, reason: 'no chip is read a second time');
+    semantics.dispose();
+  });
+
+  // Harm: the labels behind `+n` open only on hover or a long press, so a person at the keyboard cannot read them.
+  testWidgets('the keyboard reaches +n and opens the names of every label', (tester) async {
+    const five = ['usability', 'tests', 'security', 'documentation', 'needs-design'];
+    await _line(tester, five, 140);
+
+    const more = Key('planning-labels-more PL5');
+    bool onMore() {
+      var found = false;
+      primaryFocus?.context?.visitAncestorElements((element) {
+        found = element.widget.key == more;
+        return !found;
+      });
+      return found;
+    }
+
+    for (var step = 0; step < 5 && !onMore(); step++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    expect(onMore(), isTrue, reason: 'Tab reaches the +n chip');
+    expect(find.text(five.join('\n')), findsNothing, reason: 'the names are not open yet');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(find.text(five.join('\n')), findsOneWidget, reason: 'Enter opens the names of every label');
+  });
+
+  // Harm: a labels line in less room than a chip needs draws a `+n` squeezed to nothing, a mark nobody can read.
+  for (final room in [6.0, 20.0]) {
+    testWidgets('a labels line in $room px, too little for its +n, shows no chip', (tester) async {
+      const five = ['usability', 'tests', 'security', 'documentation', 'needs-design'];
+      await _line(tester, five, room);
+
+      expect(find.byKey(const Key('planning-labels-more PL5')), findsNothing, reason: 'no squeezed +n');
+      expect(find.byType(Chip), findsNothing, reason: 'no chip at all');
+      expect(tester.takeException(), isNull, reason: 'nothing overflows');
+    });
+  }
+
+  // Harm: a card's labels push its marks onto a second line or overflow the card, so cards with labels stand taller
+  // than the others and the board reads ragged.
+  testWidgets('a card with priority, a warning, a size and five labels keeps its header one line', (tester) async {
+    tester.view
+      ..physicalSize = const Size(1280, 1400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final data = _board();
+    final story = {
+      ...(data['stories'] as List).first as Map<String, dynamic>,
+      'size': 'XL',
+      'warnings': [
+        {'kind': 'StateOutsideWorkflow', 'text': 'Its state is none of the workflow\'s states.', 'holds': false},
+      ],
+    };
+    data['stories'] = [
+      {
+        ...story,
+        'labels': const ['usability', 'tests', 'security', 'documentation', 'needs-design'],
+      },
+      {...story, 'id': 'ST2', 'labels': const <String>[], 'issues': const <Map<String, dynamic>>[]},
+    ];
+    final source = FakePlanningSource(data);
+    final client = FakePlanningClient([provider('local', source)]);
+    final boards = PlanningBoards(client);
+    final host = TestHost();
+    addTearDown(() async {
+      boards.dispose();
+      client.dispose();
+      host.dispose();
+      await source.close();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: planningView(boards: boards, host: host),
+        ),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await settle(tester);
+
+    Rect header(String id) =>
+        tester.getRect(find.ancestor(of: find.byKey(Key('planning-menu $id')), matching: find.byType(Row)).first);
+    final with5 = header('ST1');
+    expect(with5.width, lessThan(260), reason: 'the card is narrow: its header has ${with5.width} px');
+    expect(find.byKey(const Key('planning-warned ST1')), findsOneWidget, reason: 'the warning is marked');
+    expect(with5.height, header('ST2').height, reason: 'labels add no line to the header');
+    // Where a mark stands in its card's header.
+    Offset place(String mark, String id) => tester.getRect(find.byKey(Key('$mark $id'))).topLeft - header(id).topLeft;
+    for (final mark in ['planning-warned', 'planning-size']) {
+      final (labelled, plain) = (place(mark, 'ST1'), place(mark, 'ST2'));
+      expect(labelled.dx, plain.dx, reason: 'labels move no mark sideways: $mark');
+      expect(labelled.dy, closeTo(plain.dy, 2), reason: 'labels move no mark to another line: $mark');
+    }
+    if (tester.any(find.byKey(const Key('planning-labels-more ST1')))) {
+      final more = tester.getRect(find.byKey(const Key('planning-labels-more ST1')));
+      expect(more.width, greaterThan(0), reason: 'a +n shown is one to read');
+      expect(with5.expandToInclude(more), with5, reason: 'the +n stays inside the header');
+    }
+    expect(tester.takeException(), isNull, reason: 'nothing overflows');
+  });
 
   // Harm: a greyed Labels button whose reason only a hover shows, so a person on touch or keyboard never learns why.
   testWidgets('a greyed Labels button says why in text beside it, and nothing overflows at 390 px', (tester) async {

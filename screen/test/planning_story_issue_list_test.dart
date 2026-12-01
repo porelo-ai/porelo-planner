@@ -136,6 +136,32 @@ void main() {
     });
   }
 
+  // Harm: in a narrow window the sort's name is cut short while the heading has room left, so the person cannot read
+  // what the list is sorted by.
+  testWidgets('the sort names itself whole in a 360 px window', (tester) async {
+    final (_, board) = await _open(tester);
+    await _show(tester, board, width: 360);
+
+    final sort = find.byKey(const Key('planning-issue-sort'));
+    final label = find.descendant(of: sort, matching: find.byType(Text));
+    final text = tester.widget<Text>(label);
+    final whole = TextPainter(
+      text: TextSpan(text: text.data, style: text.style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    addTearDown(whole.dispose);
+    final heading = tester.getSize(find.ancestor(of: sort, matching: find.byType(Row)).first).width;
+    final slot = tester.getSize(find.byKey(const Key('planning-issue-search-open'))).width;
+    expect(
+      tester.getSize(label).width,
+      greaterThanOrEqualTo(whole.width),
+      reason:
+          '"${text.data}" needs ${whole.width} px; the heading is $heading px, the sort ${tester.getSize(sort)}, '
+          'the filter button $slot px',
+    );
+    expect(tester.takeException(), isNull, reason: 'nothing overflows');
+  });
+
   // Harm: a story whose issues a search hides is read as empty, so its issues are filed twice; and a move of a hidden
   // issue is saved unseen.
   testWidgets('a search that matches no issue says so, and what is still to build still counts all', (tester) async {

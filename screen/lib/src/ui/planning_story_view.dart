@@ -413,11 +413,11 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
   ];
 
   /// The fixed widths of the columns, one for each of [_columns]; the title's, null here, takes what room is left.
-  static const _fixedWidths = <double?>[140, 140, null, 136, 64, 48, 72, 96, 160, PlanningStyle.denseButton];
+  static const _fixedWidths = <double?>[140, 140, null, 124, 64, 48, 72, 96, 152, PlanningStyle.denseButton];
 
   static const double _titleWidth = 240;
   static const double _tableMargin = Space.normal;
-  static const double _columnSpacing = Space.wide;
+  static const double _columnSpacing = Space.normal;
 
   /// Each column's width in [room]: the fixed ones as they are, the title at least its least width.
   static List<double> _columnWidths(double room) {
@@ -564,8 +564,8 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
     final small = Theme.of(context).textTheme.bodySmall;
     return [
       Text('${issues.length}', style: small),
+      // The filter takes the room the sort leaves, so the sort's name is never cut for it.
       Expanded(
-        flex: 3,
         child: Align(
           alignment: AlignmentDirectional.centerEnd,
           child: SizedBox(
@@ -602,24 +602,20 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
           ),
         ),
       ),
-      Flexible(
-        child: PopupMenuButton<PlanningIssueSort>(
-          key: const Key('planning-issue-sort'),
-          tooltip: 'Sort issues',
-          onSelected: (sort) => setState(() => _list.choose(sort)),
-          itemBuilder: (_) => [
-            for (final sort in PlanningIssueSort.values)
-              PopupMenuItem(value: sort, key: Key('planning-issue-sort-to ${sort.name}'), child: Text(sort.label)),
+      PopupMenuButton<PlanningIssueSort>(
+        key: const Key('planning-issue-sort'),
+        tooltip: 'Sort issues',
+        onSelected: (sort) => setState(() => _list.choose(sort)),
+        itemBuilder: (_) => [
+          for (final sort in PlanningIssueSort.values)
+            PopupMenuItem(value: sort, key: Key('planning-issue-sort-to ${sort.name}'), child: Text(sort.label)),
+        ],
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_list.ascending ? Icons.arrow_upward : Icons.arrow_downward, size: PlanningStyle.rowIcon),
+            Text(_list.sort.label, style: small),
           ],
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(_list.ascending ? Icons.arrow_upward : Icons.arrow_downward, size: PlanningStyle.rowIcon),
-              Flexible(
-                child: Text(_list.sort.label, style: small, overflow: TextOverflow.ellipsis),
-              ),
-            ],
-          ),
         ),
       ),
     ];

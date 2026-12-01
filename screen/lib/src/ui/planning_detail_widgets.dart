@@ -329,7 +329,11 @@ Widget? planningLabels(String item, List<String> labels) => labels.isEmpty
 
 /// An item's labels on one line of small chips, in the planner's order, each once; null when it carries none. The
 /// chips that do not fit give way to a `+n` chip counting them, a label wider than the line is cut, and the line's
-/// tooltip names every label, one per line. Each chip's width is measured before layout, so none is drawn cut in half.
+/// tooltip names every label, one per line. Each chip's width is measured before layout, so none is drawn cut in half;
+/// a line without room for a whole `+n` chip shows no chip.
+///
+/// A screen reader hears the line as one node naming every label. The `+n` chip takes the keyboard's focus and, when
+/// pressed, opens the tooltip.
 Widget? planningLabelsLine(String item, List<String> labels) {
   final unique = labels.toSet().toList();
   if (unique.isEmpty) return null;
@@ -337,74 +341,103 @@ Widget? planningLabelsLine(String item, List<String> labels) {
   return Tooltip(
     key: Key('planning-labels-line $item'),
     message: names.join('\n'),
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final style = Theme.of(context).textTheme.labelLarge;
-        final painter = TextPainter(
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          maxLines: 1,
-        );
-        double measure(String text) {
-          painter
-            ..text = TextSpan(text: text, style: style)
-            ..layout();
-          return painter.width + _labelChrome;
-        }
+    excludeFromSemantics: true,
+    child: Semantics(container: true, label: 'Labels: ${names.join(', ')}', child: _labelsLine(item, unique, names)),
+  );
+}
 
-        final room = constraints.maxWidth;
-        final widths = [for (final name in names) measure(name)];
-        final mores = [for (var left = 0; left <= names.length; left++) measure('+$left')];
-        final least = measure('${names.first.characters.take(1)}\u2026');
-        painter.dispose();
-        double more(int left) => mores[left];
-        // The width of the first [count] chips and, for the rest, a `+n` chip.
-        double lineWidth(int count) {
-          final chips = widths.take(count).fold<double>(0, (sum, width) => sum + width);
-          final rest = names.length - count;
-          return chips + (rest == 0 ? (count - 1) * Space.tight : count * Space.tight + more(rest));
-        }
+/// The chips of a labels line: [unique] by key, [names] as shown.
+Widget _labelsLine(String item, List<String> unique, List<String> names) => LayoutBuilder(
+  builder: (context, constraints) {
+    final style = Theme.of(context).textTheme.labelLarge;
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    );
+    double measure(String text) {
+      painter
+        ..text = TextSpan(text: text, style: style)
+        ..layout();
+      return painter.width + _labelChrome;
+    }
 
-        var count = names.length;
-        if (room.isFinite) {
-          while (count > 0 && lineWidth(count) > room) {
-            count--;
-          }
-        }
-        final cut = <int, double>{};
-        if (room.isFinite && count == 0) {
-          // Not even the first label fits whole: it is cut to the room the `+n` chip leaves, if a letter fits there.
-          final left = names.length == 1 ? room : room - Space.tight - more(names.length - 1);
-          if (left >= least) {
-            count = 1;
-            cut[0] = left;
-          }
-        }
-        final rest = names.length - count;
-        return SizedBox(
-          width: room.isFinite ? room : null,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: Space.tight,
-            children: [
-              for (var index = 0; index < count; index++)
-                _labelChip(
-                  Key('planning-label $item ${unique[index]}'),
-                  names[index],
-                  cut[index] ?? (room.isFinite ? math.min(widths[index], room) : widths[index]),
-                  style,
-                ),
-              if (rest > 0)
-                _labelChip(
-                  Key('planning-labels-more $item'),
-                  '+$rest',
-                  room.isFinite ? math.min(more(rest), room) : more(rest),
-                  style,
-                ),
-            ],
-          ),
-        );
-      },
+    final room = constraints.maxWidth;
+    final widths = [for (final name in names) measure(name)];
+    final mores = [for (var left = 0; left <= names.length; left++) measure('+$left')];
+    final least = measure('${names.first.characters.take(1)}\u2026');
+    painter.dispose();
+    double more(int left) => mores[left];
+    // The width of the first [count] chips and, for the rest, a `+n` chip.
+    double lineWidth(int count) {
+      final chips = widths.take(count).fold<double>(0, (sum, width) => sum + width);
+      final rest = names.length - count;
+      return chips + (rest == 0 ? (count - 1) * Space.tight : count * Space.tight + more(rest));
+    }
+
+    var count = names.length;
+    if (room.isFinite) {
+      while (count > 0 && lineWidth(count) > room) {
+        count--;
+      }
+    }
+    final cut = <int, double>{};
+    if (room.isFinite && count == 0) {
+      // Not even the first label fits whole: it is cut to the room the `+n` chip leaves, if a letter fits there.
+      final left = names.length == 1 ? room : room - Space.tight - more(names.length - 1);
+      if (left >= least) {
+        count = 1;
+        cut[0] = left;
+      }
+    }
+    final rest = names.length - count;
+    // Without room for a whole `+n` chip the line shows none, rather than one squeezed to nothing.
+    if (rest > 0 && more(rest) > room) return SizedBox(width: room);
+    return SizedBox(
+      width: room.isFinite ? room : null,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: Space.tight,
+        children: [
+          for (var index = 0; index < count; index++)
+            ExcludeSemantics(
+              child: _labelChip(
+                Key('planning-label $item ${unique[index]}'),
+                names[index],
+                cut[index] ?? (room.isFinite ? math.min(widths[index], room) : widths[index]),
+                style,
+              ),
+            ),
+          if (rest > 0) _moreLabels(context, Key('planning-labels-more $item'), rest, more(rest), style),
+        ],
+      ),
+    );
+  },
+);
+
+/// The `+n` chip of a labels line, [width] wide, counting the [rest] labels left out. It takes the keyboard's focus,
+/// and pressing it opens the tooltip of the line [context] stands in, which names every label.
+Widget _moreLabels(BuildContext context, Key key, int rest, double width, TextStyle? style) {
+  void show() => context.findAncestorStateOfType<TooltipState>()?.ensureTooltipVisible();
+  return SizedBox(
+    key: key,
+    width: width,
+    child: Semantics(
+      container: true,
+      button: true,
+      label: rest == 1 ? '1 more label' : '$rest more labels',
+      onTap: show,
+      child: ExcludeSemantics(
+        child: ActionChip(
+          onPressed: show,
+          label: Text('+$rest', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+          labelStyle: style,
+          padding: const EdgeInsets.all(Space.tight),
+          labelPadding: EdgeInsets.zero,
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
     ),
   );
 }
