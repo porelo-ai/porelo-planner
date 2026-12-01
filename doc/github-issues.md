@@ -455,8 +455,8 @@ type is set, changed or cleared, so the next look sees a story made or unmade by
 
 The planner reads and writes with the person's own GitHub access, the token Porelo's vault lends it for the forge's
 address. The token needs Issues and Contents on the repositories and Projects on the organization. It never stands in a
-message, a fault or a log line. Within one call the planner asks Porelo for the token once and forgets it when the call
-ends.
+message, a fault or a log line. Within one save or one call of the work record, the planner asks Porelo for the token
+at most every ten seconds and forgets it when the call ends; reads of the board ask each time.
 
 `project.yml` names every repository on one host and under the tracker's owner, by https address
 (`https://<host>/<owner>/<repository>`) or by ssh (`<user>@<host>:<owner>/<repository>`). The token is asked for

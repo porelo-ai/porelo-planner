@@ -2073,6 +2073,98 @@ class FieldsBoardWriterTest {
         assertThat(tokenAsks.get()).as("the token asked anew after GitHub refused it").isEqualTo(2);
     }
 
+    @Test
+    void aWindowSaveOutsideTheWorkRecordAsksForTheTokenOnce() {
+        // Harm: a save made outside the work record asking Porelo's helper at every forge call.
+        final List<ItemView> items = closingItems();
+        final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
+        final AtomicInteger tokenAsks = new AtomicInteger();
+        final PlanningStore store = countingStore(github, items, tokenAsks, () -> false);
+
+        store.save(SHOWN, new Writes(ordered("PL1", "Finished", "PL2", "Finished"), Map.of()));
+
+        assertThat(github.updates).as("both closes reached GitHub").hasSize(2);
+        assertThat(tokenAsks.get()).as("the save asked for the token once").isEqualTo(1);
+    }
+
+    @Test
+    void aSaveThatFailsHoldsNothingForTheNextCallOnItsThread() {
+        // Harm: a failed save's token answering the next call made on the same thread.
+        final List<ItemView> items = closingItems();
+        final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
+        final AtomicInteger tokenAsks = new AtomicInteger();
+        final PlanningStore store = countingStore(github, items, tokenAsks, () -> false);
+        github.updateFailure = GitHubExceptions.refused(502, "bad gateway");
+
+        assertThatThrownBy(
+                        () -> store.save(SHOWN, new Writes(ordered("PL1", "Finished"), Map.of())))
+                .as("the save fails at GitHub")
+                .isInstanceOf(StoreException.class);
+        final int afterFailure = tokenAsks.get();
+        github.updateFailure = null;
+        store.save(SHOWN, new Writes(ordered("PL2", "Finished"), Map.of()));
+
+        assertThat(tokenAsks.get())
+                .as("the next save on the same thread asks anew")
+                .isEqualTo(afterFailure + 1);
+    }
+
+    @Test
+    void aVaultLockedWhileACallWaitedRefusesItsNextWriteAsLocked() {
+        // Harm: a call that waited past the person locking the vault writing with the token it
+        // held from before the lock.
+        final List<ItemView> items = closingItems();
+        final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
+        final AtomicInteger tokenAsks = new AtomicInteger();
+        final AtomicBoolean locked = new AtomicBoolean();
+        final PlanningStore store = countingStore(github, items, tokenAsks, locked::get);
+        final java.util.concurrent.atomic.AtomicLong nanos =
+                new java.util.concurrent.atomic.AtomicLong(1_000L);
+
+        final CallHold call = Objects.requireNonNull(CallHold.open(nanos::get));
+        try {
+            store.save(SHOWN, new Writes(ordered("PL1", "Finished"), Map.of()));
+            locked.set(true);
+            nanos.addAndGet(TimeUnit.SECONDS.toNanos(11));
+            assertThatThrownBy(
+                            () ->
+                                    store.save(
+                                            SHOWN,
+                                            new Writes(ordered("PL2", "Finished"), Map.of())))
+                    .as("the write after the wait asks Porelo again and is refused")
+                    .isInstanceOf(StoreException.VaultLocked.class);
+        } finally {
+            call.close();
+        }
+        assertThat(github.updates).as("only the first write reached GitHub").hasSize(1);
+    }
+
+    /** A store of project 7 whose token source counts its asks and is refused while locked. */
+    private static PlanningStore countingStore(
+            final GitHub github,
+            final List<ItemView> items,
+            final AtomicInteger asks,
+            final java.util.function.BooleanSupplier locked) {
+        final PlanningStore store =
+                opened(
+                        projectOpener(
+                                github,
+                                CallHold.tokens(
+                                        origin -> {
+                                            asks.incrementAndGet();
+                                            if (locked.getAsBoolean()) {
+                                                throw new StoreException.VaultLocked(
+                                                        origin.toString());
+                                            }
+                                            return TOKEN;
+                                        }),
+                                items),
+                        7);
+        store.board();
+        asks.set(0);
+        return store;
+    }
+
     private static List<ItemView> closingItems() {
         final List<ItemView> items = new ArrayList<>();
         for (int n = 1; n <= 4; n++) {

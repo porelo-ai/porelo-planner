@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
@@ -16,6 +18,59 @@ import org.junit.jupiter.api.Test;
 class CallHoldTest {
 
     private static final URI GITHUB = URI.create("https://github.com");
+
+    @Test
+    void aValueHeldLongerThanTenSecondsIsFetchedAnew() {
+        // Harm: a call that waited for a lock answered from a token or files read before the
+        // person locked the vault or changed the files.
+        final AtomicInteger fetches = new AtomicInteger();
+        final Supplier<String> fetch = () -> "value-" + fetches.incrementAndGet();
+        final AtomicLong nanos = new AtomicLong(1_000L);
+        final CallHold hold = Objects.requireNonNull(CallHold.open(nanos::get));
+        try {
+            assertThat(CallHold.held("settings", fetch)).isEqualTo("value-1");
+            nanos.addAndGet(TimeUnit.SECONDS.toNanos(10));
+            assertThat(CallHold.held("settings", fetch))
+                    .as("ten seconds old, still held")
+                    .isEqualTo("value-1");
+            nanos.addAndGet(1);
+            assertThat(CallHold.held("settings", fetch))
+                    .as("older than ten seconds, fetched anew")
+                    .isEqualTo("value-2");
+            assertThat(CallHold.held("settings", fetch))
+                    .as("the new value held from its own fetch")
+                    .isEqualTo("value-2");
+        } finally {
+            hold.close();
+        }
+    }
+
+    @Test
+    void aFreshAskTellsTheSourceNoRefusal() {
+        // Harm: a check of the vault's state taken by the source as the forge refusing its token.
+        final AtomicInteger refusals = new AtomicInteger();
+        final TokenSource tokens =
+                CallHold.tokens(
+                        new TokenSource() {
+                            @Override
+                            public String token(final URI origin) {
+                                return "invented-token";
+                            }
+
+                            @Override
+                            public void refused(final URI origin) {
+                                refusals.incrementAndGet();
+                            }
+                        });
+        final CallHold hold = Objects.requireNonNull(CallHold.open());
+        try {
+            tokens.token(GITHUB);
+            tokens.fresh(GITHUB);
+        } finally {
+            hold.close();
+        }
+        assertThat(refusals.get()).as("no refusal passed on").isZero();
+    }
 
     @Test
     void aValueIsFetchedOnceWithinACall() {

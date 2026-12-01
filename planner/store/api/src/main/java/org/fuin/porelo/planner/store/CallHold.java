@@ -1,8 +1,10 @@
 package org.fuin.porelo.planner.store;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
@@ -14,15 +16,23 @@ import org.jspecify.annotations.Nullable;
  * <p>A call opens it on its own thread; whatever the call runs on that thread is answered from it,
  * and code run outside any call, or on another thread, asks anew every time. Closing it forgets
  * every value, so nothing it held outlives the call: no value is kept in a field, a log or a
- * failure's words.
+ * failure's words. A value held longer than {@link #LONGEST} is fetched anew, so a call that waited
+ * for a lock reads the token and the files as they stand after the wait.
  */
 public final class CallHold {
 
     private static final ThreadLocal<@Nullable CallHold> OPEN = new ThreadLocal<>();
 
-    private final Map<Object, Object> values = new HashMap<>();
+    /** How long a value is answered from the call before it is fetched anew. */
+    public static final Duration LONGEST = Duration.ofSeconds(10);
 
-    private CallHold() {}
+    private final Map<Object, Held> values = new HashMap<>();
+
+    private final LongSupplier nanos;
+
+    private CallHold(final LongSupplier nanos) {
+        this.nanos = nanos;
+    }
 
     /**
      * Opens the hold of a call on this thread, or answers null when one is open already, so a call
@@ -31,18 +41,29 @@ public final class CallHold {
      * @return the hold opened, which the caller ends with {@link #close()}, or null
      */
     public static @Nullable CallHold open() {
+        return open(System::nanoTime);
+    }
+
+    /**
+     * Opens the hold of a call on this thread as {@link #open()} does, its values' ages read from
+     * the clock given.
+     *
+     * @param nanos a monotonic clock in nanoseconds, as {@link System#nanoTime()}
+     * @return the hold opened, which the caller ends with {@link #close()}, or null
+     */
+    public static @Nullable CallHold open(final LongSupplier nanos) {
         if (OPEN.get() != null) {
             return null;
         }
-        final CallHold hold = new CallHold();
+        final CallHold hold = new CallHold(nanos);
         OPEN.set(hold);
         return hold;
     }
 
     /**
      * Answers the value held under the key in the call open on this thread, or fetches it and holds
-     * it there; with no call open it fetches every time. A fetch that fails holds nothing, so the
-     * next ask tries again.
+     * it there; with no call open, or a value held longer than {@link #LONGEST}, it fetches anew. A
+     * fetch that fails holds nothing, so the next ask tries again.
      *
      * @param key what the value is, equal only to the key of the same value
      * @param fetch asks for the value
@@ -54,19 +75,22 @@ public final class CallHold {
         if (hold == null) {
             return fetch.get();
         }
-        @SuppressWarnings("unchecked")
-        final T known = (T) hold.values.get(key);
-        if (known != null) {
-            return known;
+        final Held known = hold.values.get(key);
+        if (known != null && hold.nanos.getAsLong() - known.at() <= LONGEST.toNanos()) {
+            @SuppressWarnings("unchecked")
+            final T value = (T) known.value();
+            return value;
         }
+        hold.values.remove(key);
         final T fetched = fetch.get();
-        hold.values.put(key, fetched);
+        hold.values.put(key, new Held(fetched, hold.nanos.getAsLong()));
         return fetched;
     }
 
     /**
-     * The tokens of a source, each asked once per forge origin within the call open on this thread
-     * and anew outside any call; a fresh ask or a refusal drops the token held for its origin.
+     * The tokens of a source, each asked at most once per {@link #LONGEST} and forge origin within
+     * the call open on this thread and anew outside any call; a fresh ask or a refusal drops the
+     * token held for its origin.
      *
      * @param source where the tokens come from
      * @return the tokens, held for the length of a call
@@ -91,6 +115,16 @@ public final class CallHold {
         values.clear();
     }
 
+    /** A value and when its fetch ended, on the hold's clock. */
+    private record Held(Object value, long at) {
+
+        /** Names no value, which may be a token. */
+        @Override
+        public String toString() {
+            return "Held[at=" + at + "]";
+        }
+    }
+
     /** One source's token for one forge. */
     private record TokenKey(TokenSource source, URI origin) {}
 
@@ -110,7 +144,8 @@ public final class CallHold {
 
         @Override
         public String fresh(final URI origin) {
-            refused(origin);
+            // Only the held value goes: a check of the vault tells the source of no refusal.
+            forget(new TokenKey(source, origin));
             return token(origin);
         }
 

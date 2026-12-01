@@ -216,6 +216,30 @@ class WorkRecordTest {
     }
 
     @Test
+    void aCallUnderTheWorkRecordThatFailsHoldsNothingForTheNext() {
+        // Prevents a failed call's token from answering the next call on the same thread.
+        final var fetches = new AtomicInteger();
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            final var record = records.open("project", "https://example.org/store.git", null);
+            assertThatThrownBy(
+                            () ->
+                                    record.locked(
+                                            session -> {
+                                                CallHold.held("token", fetches::incrementAndGet);
+                                                throw new IllegalStateException("echo marker");
+                                            }))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThat(CallHold.held("token", fetches::incrementAndGet))
+                    .as("outside any call, asked anew")
+                    .isEqualTo(2);
+            final int next =
+                    record.locked(session -> CallHold.held("token", fetches::incrementAndGet));
+            assertThat(next).as("the next call asks anew").isEqualTo(3);
+        }
+    }
+
+    @Test
     void aTasksMachineNameSurvivesRestartVerbatim() {
         // Prevents a restart from losing or normalizing the machine needed to open a task.
         final String machine = "WSL Ubuntu Äpfel";
