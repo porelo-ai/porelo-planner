@@ -83,6 +83,12 @@ final class CommandOutbox implements AutoCloseable {
     /** The room a queued group leaves free, so starting, ending and holding a command fit. */
     static final int RESERVE = 1024 * 1024;
 
+    /**
+     * The most tries a command keeps, its newest, so resends of one refused save, each with the
+     * forge's answer, never use up the reserve.
+     */
+    static final int MOST_TRIES = 100;
+
     /** The most characters a reason's subject holds. */
     static final int MOST_SUBJECT = 256;
 
@@ -408,9 +414,13 @@ final class CommandOutbox implements AutoCloseable {
             String caller,
             List<Try> tries) {
 
-        /** Copies the tries. */
+        /** Copies the tries, keeping the newest {@link #MOST_TRIES} of a longer list. */
         Entry {
-            tries = List.copyOf(tries);
+            tries =
+                    List.copyOf(
+                            tries.size() > MOST_TRIES
+                                    ? tries.subList(tries.size() - MOST_TRIES, tries.size())
+                                    : tries);
         }
 
         Entry to(final State next, final Why because) {

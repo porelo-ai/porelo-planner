@@ -1179,6 +1179,59 @@ class CommandOutboxTest {
     }
 
     @Test
+    void resendsOfOneRefusedGroupKeepOnlyTheNewestTriesAndALaterRefusalIsStillRecorded()
+            throws IOException {
+        // Harm: resends of one refused save, each with the forge's longest answer, grow the file
+        // into the reserve, so a later refusal of another save can no longer be recorded.
+        final Ticking clock = new Ticking();
+        final CommandOutbox outbox = timed(clock);
+        outbox.open(() -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        outbox.begin("c1");
+        outbox.refused("c1", loud(), false, null);
+        final Instant first = outbox.tries("g1").getFirst().at();
+        outbox.resend("g1");
+        for (int i = 0; i < CommandOutbox.MOST_TRIES + 20; i++) {
+            outbox.begin("c1");
+            outbox.refused("c1", loud(), false, null);
+            outbox.resend("g1");
+        }
+        outbox.begin("c1");
+        outbox.refused("c1", loud(), false, null);
+
+        assertThat(outbox.tries("g1"))
+                .as("only the newest tries")
+                .hasSize(CommandOutbox.MOST_TRIES)
+                .allSatisfy(each -> assertThat(each.at()).isAfter(first))
+                .isSortedAccordingTo(java.util.Comparator.comparing(CommandOutbox.Try::at));
+        assertThat(Files.size(file()))
+                .as("the reserve whole")
+                .isLessThanOrEqualTo(CommandOutbox.MOST - CommandOutbox.RESERVE);
+        outbox.enqueue(new CommandGroup("g2", List.of(move("c2", "AB2", "Building"))));
+        outbox.hold("g2", loud());
+        assertThat(outbox.tries("g2")).as("a later refusal recorded").hasSize(1);
+        outbox.close();
+        final CommandOutbox again = timed(clock);
+        again.open(() -> BEFORE);
+        assertThat(again.tries("g1")).hasSize(CommandOutbox.MOST_TRIES);
+    }
+
+    private static StoreException loud() {
+        return new StoreException.Busy("porelo-lib")
+                .answered(
+                        org.fuin.porelo.planner.store.ForgeAnswer.of(
+                                503,
+                                "\\"
+                                        .repeat(
+                                                2
+                                                        * org.fuin.porelo.planner.store.ForgeAnswer
+                                                                .MOST_BYTES),
+                                List.of(),
+                                "C0DE:1234:ABCD",
+                                List.of()));
+    }
+
+    @Test
     void aTryCutByAStopEndsHeldWhenTheRepairAtOpenHoldsIt() {
         // Harm: a save tried just before the planner stopped shows fewer tries than were made.
         begunAndStopped(

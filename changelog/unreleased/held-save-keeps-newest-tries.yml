@@ -1,0 +1,2 @@
+title: A held save keeps only its newest hundred tries in the outbox, so resends of one refused save never use up the room a later refusal needs.
+type: fixed
