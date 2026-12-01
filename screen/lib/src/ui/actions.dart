@@ -138,6 +138,16 @@ List<PlanningAction> issueRowActions(PlanningBoard board, PlanIssue issue) => [
   for (final priority in planningPriorities) setIssuePriorityAction(board, issue, priority),
 ];
 
+/// The menu of an issue's row, the same wherever the issue is listed: what [issueRowActions] offers of [board], read
+/// when the menu opens and again when an entry is chosen.
+Widget planningIssueMenu(PlanningBoard board, PlanIssue issue) => PlanningActionMenu(
+  key: Key('planning-issue-menu ${issue.id}'),
+  dense: true,
+  tooltip: 'Change ${planningShown(issue.id, multiline: false)}',
+  actions: issueRowActions(board, issue),
+  current: () => issueRowActions(board, issue),
+);
+
 /// Every story, issue and move, so each is reachable without a pointer gesture.
 List<PlanningAction> planningActions(PlanningBoards boards, PlanningHost host) => [
   for (final board in boards.sources) ...[

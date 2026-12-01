@@ -2096,14 +2096,6 @@ class _BoardViewState extends State<_BoardView> {
     for (final priority in planningPriorities) setPriorityAction(board, story, priority),
   ];
 
-  Widget _issueMenu(PlanIssue issue) => PlanningActionMenu(
-    key: Key('planning-issue-menu ${issue.id}'),
-    dense: true,
-    tooltip: 'Change ${planningShown(issue.id, multiline: false)}',
-    actions: issueRowActions(board, issue),
-    current: () => issueRowActions(board, issue),
-  );
-
   String? _startUnavailable(PlanStory story) =>
       board.startUnavailable(story) ??
       (!board.states.any((state) => state.kind == 'WORKING') ? 'no working state was reported' : null);
@@ -2326,7 +2318,7 @@ class _BoardViewState extends State<_BoardView> {
                             issue: issue,
                             refusal: board.refusalOf('issue ${issue.id}'),
                             onOpen: () => widget.onIssue(story.id, issue.id),
-                            menu: _issueMenu(issue),
+                            menu: planningIssueMenu(board, issue),
                             sizeBadge: _size(context, issue.size, key: 'planning-issue-size ${issue.id}'),
                             correction: planningCorrectionOffer(
                               board: board,

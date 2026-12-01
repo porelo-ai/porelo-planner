@@ -85,7 +85,7 @@ class PlanningIssueView extends StatelessWidget {
     );
   }
 
-  /// The id, repository, project and title; the state, size and worker as chips; the revision to copy.
+  /// The id, repository, project and title; the state, size, priority and worker as chips; the revision to copy.
   Widget _top(BuildContext context, PlanIssueDetail reply, PlanIssue issue) {
     final theme = Theme.of(context);
     final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
@@ -118,6 +118,10 @@ class PlanningIssueView extends StatelessWidget {
             Chip(key: const Key('planning-issue-state'), label: Text(planningValue(issue.state))),
             ?planningWarningMark(issue.warnings, key: const Key('planning-issue-warned')),
             Chip(label: Text('Size ${planningValue(issue.size)}')),
+            Chip(
+              key: const Key('planning-issue-priority'),
+              label: Text('Priority ${planningShown(issue.priority ?? '—', multiline: false)}'),
+            ),
             Chip(
               key: const Key('planning-issue-worker'),
               label: Wrap(

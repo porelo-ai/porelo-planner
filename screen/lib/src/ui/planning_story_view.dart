@@ -398,10 +398,22 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
     ];
   }
 
-  static const _columns = ['Issue', 'Labels', 'Title', 'Repository', 'Size', 'Left', 'Who', 'Waits on / next'];
+  /// The columns' headings; the last column, the row's menu, has none.
+  static const _columns = [
+    'Issue',
+    'Labels',
+    'Title',
+    'Repository',
+    'Priority',
+    'Size',
+    'Left',
+    'Who',
+    'Waits on / next',
+    '',
+  ];
 
   /// The fixed widths of the columns, one for each of [_columns]; the title's, null here, takes what room is left.
-  static const _fixedWidths = <double?>[180, 140, null, 160, 48, 72, 112, 176];
+  static const _fixedWidths = <double?>[140, 140, null, 136, 64, 48, 72, 96, 160, PlanningStyle.denseButton];
 
   static const double _titleWidth = 240;
   static const double _tableMargin = Space.normal;
@@ -471,6 +483,10 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
       planningLabelsLine(issue.id, issue.labels) ?? const SizedBox.shrink(),
       Text(planningValue(issue.title)),
       Text(planningValue(issue.repository)),
+      Text(
+        planningShown(issue.priority ?? '—', multiline: false),
+        key: Key('planning-issue-priority-text ${issue.id}'),
+      ),
       Text(planningValue(issue.size)),
       Text(issue.minutesLeft == null ? '—' : storyMinutesText(issue.minutesLeft!)),
       Text(row.runAgent == null ? planningWorker(issue.worker) : planningShown(row.runAgent!, multiline: false)),
@@ -487,6 +503,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
           _issueState(context, issue),
         ],
       ),
+      planningIssueMenu(detail.board, issue),
     ];
     return DataRow(cells: [for (final (index, cell) in cells.indexed) DataCell(_cell(widths[index], cell))]);
   }

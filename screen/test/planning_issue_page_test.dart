@@ -202,6 +202,7 @@ void main() {
         ],
       ),
     );
+    await tester.ensureVisible(find.byKey(const Key('planning-blocked-by PL2')));
     await tester.tap(find.byKey(const Key('planning-blocked-by PL2')));
     expect(opened, [('ST2', 'PL2')], reason: 'opened under ST2, which holds it');
   });
