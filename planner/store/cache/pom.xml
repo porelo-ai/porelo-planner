@@ -12,6 +12,12 @@
     <name>Porelo Planner Store Cache</name>
     <description>The local copy of a tracked project's board, in the planner's own terms</description>
     <packaging>jar</packaging>
+    <properties>
+        <planner.native.test>BoardCopyNativeTest</planner.native.test>
+        <planner.native.skip>false</planner.native.skip>
+        <!-- Fory's own lookups of the copy's records must be proven by the metadata too. -->
+        <planner.native.exact>org.fuin.porelo,com.fasterxml.jackson,org.apache.fory</planner.native.exact>
+    </properties>
     <dependencies>
         <dependency>
             <groupId>org.jspecify</groupId>
