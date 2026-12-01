@@ -12,6 +12,10 @@
     <name>Porelo Planner GitHub Store</name>
     <description>The planning store in GitHub Issues, read and written with the person's own GitHub access</description>
     <packaging>jar</packaging>
+    <properties>
+        <planner.native.test>GitHubStoreNativeTest</planner.native.test>
+        <planner.native.skip>false</planner.native.skip>
+    </properties>
     <dependencies>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
