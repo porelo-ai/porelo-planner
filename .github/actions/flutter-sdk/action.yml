@@ -1,0 +1,87 @@
+# The Flutter SDK, fetched as a pinned file in place of an action that reads the release manifest: the archive is
+# checked against its digest, its second source is porelo-files, and the SDK folder is kept in the cache by that
+# digest, so a warm run reaches no outside host.
+#
+# Nothing here names a repository: it is copied unchanged, and the pin comes in as a file. It needs the porelo-fetch
+# folder beside it. What `flutter precache` fetches has no digest of its own here: the SDK checks the engine's version,
+# and the artifacts are kept in the same cache entry.
+name: The pinned Flutter SDK
+description: Installs the Flutter SDK a pin file names, checked against its digest, with the platform's artifacts.
+inputs:
+    pin:
+        description: The file that holds the pin, one line "<url> <sha256>", relative to the checkout.
+        required: true
+    platform:
+        description: The desktop platform whose artifacts are fetched, linux or windows.
+        required: true
+runs:
+    using: composite
+    steps:
+        - name: The Flutter SDK's pin
+          id: pin
+          shell: bash
+          env:
+              PIN: ${{ inputs.pin }}
+              PLATFORM: ${{ inputs.platform }}
+          run: |
+              set -eu
+              case $PLATFORM in linux | windows) ;; *) echo "::error::platform is neither linux nor windows"; exit 1 ;; esac
+              [ -f "$PIN" ] || { echo "::error::there is no pin file $PIN"; exit 1; }
+              # A pin file edited on Windows may end its line with a carriage return.
+              line=$(tr -d '\r' <"$PIN")
+              [[ $line =~ ^(https://[A-Za-z0-9._/+-]+\.(tar\.xz|zip))\ ([0-9a-f]{64})$ ]] ||
+                  { echo "::error::$PIN holds no line '<url> <sha256>' of a .tar.xz or .zip archive"; exit 1; }
+              echo "url=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+              echo "sha256=${BASH_REMATCH[3]}" >> "$GITHUB_OUTPUT"
+
+        - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          id: cache
+          with:
+              path: ~/.cache/porelo-pinned/flutter
+              key: pinned-flutter-${{ inputs.platform }}-${{ steps.pin.outputs.sha256 }}
+
+        - name: Fetch the Flutter SDK
+          if: steps.cache.outputs.cache-hit != 'true'
+          shell: bash
+          env:
+              URL: ${{ steps.pin.outputs.url }}
+              SHA256: ${{ steps.pin.outputs.sha256 }}
+              PLATFORM: ${{ inputs.platform }}
+          run: |
+              set -eu
+              . "$GITHUB_ACTION_PATH/../porelo-fetch/pinned.sh"
+              sdk="$HOME/.cache/porelo-pinned/flutter"
+              temp=$RUNNER_TEMP
+              if command -v cygpath >/dev/null; then temp=$(cygpath -u "$temp"); fi
+              archive="$temp/${URL##*/}"
+              pinned_fetch "$URL" "$SHA256" "$archive"
+              rm -rf "$sdk"
+              mkdir -p "$sdk"
+              # The archive holds one folder, flutter; the owner it names is nobody here.
+              case $archive in
+                  *.zip) unzip -q "$archive" -d "$sdk" ;;
+                  *) tar -xJf "$archive" -C "$sdk" --no-same-owner ;;
+              esac
+              rm -f "$archive"
+              git config --global --add safe.directory "$sdk/flutter"
+              case $PLATFORM in linux) other=windows ;; *) other=linux ;; esac
+              pinned_retry --attempt 600 "flutter precache" "$sdk/flutter/bin/flutter" --suppress-analytics precache \
+                  "--$PLATFORM" "--no-$other" --no-android --no-ios --no-web --no-macos --no-fuchsia
+
+        # Only a whole SDK: the step before ended red otherwise.
+        - if: steps.cache.outputs.cache-hit != 'true'
+          uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          with:
+              path: ~/.cache/porelo-pinned/flutter
+              key: pinned-flutter-${{ inputs.platform }}-${{ steps.pin.outputs.sha256 }}
+
+        - name: The Flutter SDK on the path
+          shell: bash
+          run: |
+              set -eu
+              sdk="$HOME/.cache/porelo-pinned/flutter/flutter"
+              [ -f "$sdk/bin/flutter" ] || { echo "::error::the cache holds no Flutter SDK at $sdk"; exit 1; }
+              git config --global --add safe.directory "$sdk"
+              if command -v cygpath >/dev/null; then sdk=$(cygpath -w "$sdk"); fi
+              echo "FLUTTER_ROOT=$sdk" >> "$GITHUB_ENV"
+              case $sdk in *\\*) echo "$sdk\\bin" ;; *) echo "$sdk/bin" ;; esac >> "$GITHUB_PATH"

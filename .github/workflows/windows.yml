@@ -120,10 +120,10 @@ jobs:
               shell: bash
               run: |
                   set -eu
-                  . .github/actions/pinned-jdk/pinned.sh
+                  . .github/actions/porelo-fetch/pinned.sh
                   [ -n "${JAVA_HOME_25_X64:-}" ] || { echo "::error::this runner has no Java 25"; exit 1; }
                   export JAVA_HOME="$JAVA_HOME_25_X64"
-                  pinned_retry "the wrapper's Maven" ./mvnw -B -q --version >/dev/null
+                  bash .github/actions/porelo-fetch/wrapper-dist.sh maven
                   sha256=$(./mvnw -B -q -U -s settings.xml -N exec:exec@machines -Dmachines.args="jdk --print-sha256") \
                       || {
                           echo "::error::porelo-machines could not name the pinned digest (exit $?)"
@@ -272,7 +272,7 @@ jobs:
             needs.changed.outputs.publish == 'true'
             && needs.windows.result == 'success' && needs.screen-windows.result == 'success'
         runs-on: ubuntu-24.04
-        timeout-minutes: 20
+        timeout-minutes: 45
         env:
             SNAPSHOT_RUN: ${{ needs.changed.outputs.snapshot-run }}
         steps:
@@ -358,7 +358,7 @@ jobs:
             # A release's files are each asked for before the first goes up, so none is replaced; a snapshot's version
             # carries its run, so no run overwrites another's.
             - name: Publish the Windows packages
-              timeout-minutes: 5
+              timeout-minutes: 20
               env:
                   JF_URL: ${{ vars.JF_URL }}
                   JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
@@ -421,21 +421,55 @@ jobs:
         needs: changed
         if: needs.changed.outputs.run == 'true'
         runs-on: windows-2025
-        timeout-minutes: 30
+        timeout-minutes: 60
         steps:
+            # Bash reads the shared scripts, and the pins and the lists are read by line.
+            - name: Check out with LF line ends
+              run: git config --global core.autocrlf false
+
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
-            - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+            - name: The pinned Flutter SDK
+              uses: ./.github/actions/flutter-sdk
               with:
-                  flutter-version-file: screen/pubspec.yaml
-                  cache: true
+                  pin: tool/pins/flutter-windows
+                  platform: windows
+
+            # pub.dev has no second source: what a build resolved is kept by both lock files.
+            - name: pub's cache in one place
+              shell: bash
+              run: |
+                  set -eu
+                  cache="$HOME/.cache/porelo-pub"
+                  mkdir -p "$cache"
+                  if command -v cygpath >/dev/null; then cache="$(cygpath -w "$cache")"; fi
+                  echo "PUB_CACHE=$cache" >> "$GITHUB_ENV"
+            - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              id: pub-cache
+              with:
+                  path: ~/.cache/porelo-pub
+                  key: pub-${{ runner.os }}-${{ hashFiles('screen/pubspec.lock', 'screen-app/pubspec.lock') }}
+
+            - name: The screen's packages
+              timeout-minutes: 25
+              shell: bash
+              working-directory: screen
+              run: |
+                  set -eu
+                  . ../.github/actions/porelo-fetch/pinned.sh
+                  pinned_retry --attempt 300 "pub get" flutter pub get
+
+            # Saved here, not at the job's end, so a red test after it loses nothing.
+            - if: steps.pub-cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ~/.cache/porelo-pub
+                  key: pub-${{ runner.os }}-${{ hashFiles('screen/pubspec.lock', 'screen-app/pubspec.lock') }}
 
             - name: The screen's tests tagged windows
               timeout-minutes: 15
               shell: bash
               working-directory: screen
-              run: |
-                  flutter pub get
-                  flutter test --tags windows
+              run: flutter test --tags windows

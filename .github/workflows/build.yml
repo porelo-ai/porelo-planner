@@ -31,7 +31,7 @@ jobs:
         name: Build, packages and publish
         # Pinned, not ubuntu-latest: the packages' C library floor is measured on what this builds.
         runs-on: ubuntu-24.04
-        timeout-minutes: 45
+        timeout-minutes: 75
         steps:
             # Every commit, so the pushed range can be read.
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,32 +43,20 @@ jobs:
               id: pinned-jdk
               uses: ./.github/actions/pinned-jdk
 
-            # The runner image's own packages, kept per image, so the Ubuntu archive being down does not stop a build.
-            - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              with:
-                  path: ~/.cache/porelo-apt/rpm
-                  key: apt-rpm-${{ env.ImageVersion }}
-
             # check-package-version reads the built .rpm with rpm, which the runner is not promised to have.
-            - name: rpm, to read the built package
+            - name: rpm's pinned packages
+              id: rpm
               run: |
-                  set -eu
-                  cache="$HOME/.cache/porelo-apt/rpm"
-                  if compgen -G "$cache/*.deb" >/dev/null && sudo dpkg -i "$cache"/*.deb; then
-                      exit 0
-                  fi
-                  rm -rf "$cache"
-                  mkdir -p "$cache"
-                  if sudo apt-get update -qq \
-                      && packages="$(LC_ALL=C apt-get -s install rpm | awk '/^Inst / {print $2}')" \
-                      && [ -n "$packages" ] \
-                      && (cd "$cache" && apt-get download $packages) \
-                      && compgen -G "$cache/*.deb" >/dev/null \
-                      && sudo dpkg -i "$cache"/*.deb; then
-                      exit 0
-                  fi
-                  rm -rf "$cache"
-                  sudo apt-get update -qq && sudo apt-get install -y -qq rpm
+                  set -euo pipefail
+                  {
+                      echo 'packages<<END'
+                      cat tool/packages/build-ubuntu-24.04
+                      echo END
+                  } >> "$GITHUB_OUTPUT"
+            - name: rpm, to read the built package
+              uses: ./.github/actions/porelo-fetch/packages
+              with:
+                  packages: ${{ steps.rpm.outputs.packages }}
 
             # Not -DskipTests: the native start test needs the executable, and the dist profile's checks need it and
             # the packages it is packed into - the C library and zlib both declare, and the version both carry.
@@ -157,7 +145,7 @@ jobs:
             # properties is stored and never indexed.
             - name: Publish the packages
               id: publish
-              timeout-minutes: 5
+              timeout-minutes: 20
               if: ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
               env:
                   JF_URL: ${{ vars.JF_URL }}
@@ -222,6 +210,7 @@ jobs:
                   CHANNEL: ${{ steps.channel.outputs.channel }}
               run: |
                   set -euo pipefail
+                  . tool/artifactory.sh
                   index="${JF_URL%/}/artifactory/porelo-dist-deb/dists/${CHANNEL}/main/binary-amd64/Packages"
                   set -- planner/app/target/*.deb
                   [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected one package, matched: $*"; exit 1; }
@@ -229,7 +218,7 @@ jobs:
                   tries=0
                   indexed=false
                   while [ "$tries" -lt 20 ]; do
-                      if packages="$(curl -sSfL --proto =https --proto-redir =https --max-time 10 "$index" 2>"$RUNNER_TEMP/index-error")"; then
+                      if packages="$(index_read 10 "$index" 2>"$RUNNER_TEMP/index-error")"; then
                           if grep -qxF "Filename: pool/main/p/porelo-planner/$DEB" <<< "$packages"; then
                               echo "  OK    the Debian index lists $DEB"
                               indexed=true
@@ -254,11 +243,11 @@ jobs:
                   tries=0
                   indexed=false
                   while [ "$tries" -lt 20 ]; do
-                      if repomd="$(curl -sSfL --proto =https --proto-redir =https --max-time 10 "$rpmrepo/repodata/repomd.xml" 2>"$RUNNER_TEMP/index-error")"; then
+                      if repomd="$(index_read 10 "$rpmrepo/repodata/repomd.xml" 2>"$RUNNER_TEMP/index-error")"; then
                           primary="$(grep -o 'repodata/[^"]*primary\.xml\.gz' <<< "$repomd" | head -1)"
                           if [ -z "$primary" ]; then
                               last="repomd.xml names no primary list"
-                          elif curl -sSfL --proto =https --proto-redir =https --max-time 30 -o "$RUNNER_TEMP/primary.xml.gz" "$rpmrepo/$primary" 2>"$RUNNER_TEMP/index-error"; then
+                          elif index_read 30 "$rpmrepo/$primary" "$RUNNER_TEMP/primary.xml.gz" 2>"$RUNNER_TEMP/index-error"; then
                               if gunzip -c "$RUNNER_TEMP/primary.xml.gz" | grep -qF "<location href=\"$RPM\""; then
                                   echo "  OK    the RPM index lists $RPM"
                                   indexed=true
@@ -329,26 +318,86 @@ jobs:
               with:
                   key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
 
-    # The window's planning screen, a Flutter package: analysed and tested as the window's build does it, with the
-    # Flutter its pubspec pins, and the screen's test app with it. Only those modules: the Java build is the job above.
-    screen:
-        name: The planning screen
+    # The pins downloads.yml names, copied to porelo-files for the day a first source fails. A job of its own after the
+    # publishing, so neither a release nor a snapshot waits on an outside archive, and only here does the token stand
+    # beside the release tool.
+    mirror:
+        name: The second copies
+        needs: build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         runs-on: ubuntu-24.04
-        timeout-minutes: 30
+        timeout-minutes: 45
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
-            - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+            - name: The pinned GraalVM
+              uses: ./.github/actions/pinned-jdk
+
+            # The tool is fetched before the token stands in the environment.
+            - name: The release tool
+              run: ./mvnw -B -q -U -s settings.xml -N exec:exec@release -Drelease.args=check-fetches
+
+            - name: The pins into porelo-files
+              env:
+                  JF_URL: ${{ vars.JF_URL }}
+                  JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
+              run: ./mvnw -B -q -o -s settings.xml -N exec:exec@release -Drelease.args=pinned-mirror
+
+    # The window's planning screen, a Flutter package: analysed and tested as the window's build does it, with the
+    # Flutter its pubspec pins, and the screen's test app with it. Only those modules: the Java build is the job above.
+    screen:
+        name: The planning screen
+        runs-on: ubuntu-24.04
+        timeout-minutes: 75
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  flutter-version-file: screen/pubspec.yaml
-                  cache: true
+                  persist-credentials: false
+
+            - name: The pinned Flutter SDK
+              uses: ./.github/actions/flutter-sdk
+              with:
+                  pin: tool/pins/flutter-linux
+                  platform: linux
+
+            # pub.dev has no second source: what a build resolved is kept by both lock files.
+            - name: pub's cache in one place
+              shell: bash
+              run: |
+                  set -eu
+                  cache="$HOME/.cache/porelo-pub"
+                  mkdir -p "$cache"
+                  if command -v cygpath >/dev/null; then cache="$(cygpath -w "$cache")"; fi
+                  echo "PUB_CACHE=$cache" >> "$GITHUB_ENV"
+            - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              id: pub-cache
+              with:
+                  path: ~/.cache/porelo-pub
+                  key: pub-${{ runner.os }}-${{ hashFiles('screen/pubspec.lock', 'screen-app/pubspec.lock') }}
 
             # Maven drives Flutter, so the runner needs a JDK as well: the pinned one. Its Maven cache is only restored
             # here: the build job of the same run saves under the same key, and the first save of a key is the only one.
             - name: The pinned GraalVM
               uses: ./.github/actions/pinned-jdk
+
+            # Maven's own 'flutter pub get' then finds everything; on pub.dev's hiccup this step asks again.
+            - name: The screen's packages
+              timeout-minutes: 45
+              run: |
+                  set -eu
+                  . .github/actions/porelo-fetch/pinned.sh
+                  for module in screen screen-app; do
+                      pinned_retry --attempt 300 "pub get in $module" flutter pub get --directory "$module"
+                  done
+
+            # Saved here, not at the job's end, so a red test after it loses nothing.
+            - if: steps.pub-cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ~/.cache/porelo-pub
+                  key: pub-${{ runner.os }}-${{ hashFiles('screen/pubspec.lock', 'screen-app/pubspec.lock') }}
 
             - name: The screen's analysis and tests
               run: ./mvnw -B -U -s settings.xml -Pall -pl screen,screen-app verify

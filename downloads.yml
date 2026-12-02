@@ -1,0 +1,77 @@
+# Every outside host this repository's builds, tests and runners fetch from, how each is fetched, and where the pins
+# live. What the checks let through is named last, with its reason.
+hosts:
+  # shfmt and the GraalVM: pinned in the pinned-jdk action and in porelo-machines, and copied by porelo-buildtools.
+  - host: github.com
+    kind: file
+    mechanism: pinned_fetch
+    reason: The pins of shfmt and the GraalVM live in porelo-buildtools, whose Publish job copies them to porelo-files.
+
+  # The actions, the checkouts, the window's scripts for the MSIX at a pinned commit, and the project's repositories the
+  # clean-up clones.
+  - host: github.com
+    kind: api
+    mechanism: none
+    reason: GitHub holds the checkout itself; a Build without it does not start.
+
+  # The runs the manual clean-up of runs lists and deletes.
+  - host: api.github.com
+    kind: api
+    mechanism: none
+    reason: GitHub's own interface for this repository's runs; nothing is fetched to build with.
+
+  - host: storage.googleapis.com
+    kind: file
+    mechanism: pinned_fetch
+    pins:
+      - file: tool/pins/flutter-linux
+      - file: tool/pins/flutter-windows
+
+  # What 'flutter precache' fetches after unpacking, kept in the cache by the archive's digest.
+  - host: storage.googleapis.com
+    kind: file
+    mechanism: pinned_retry
+
+  # rpm on the Ubuntu runner, by the shared mirror list.
+  - host: archive.ubuntu.com
+    kind: package
+    mechanism: porelo-packages
+
+  - host: repo.maven.apache.org
+    kind: file
+    mechanism: pinned_fetch
+    pins:
+      - file: .mvn/wrapper/maven-wrapper.properties
+        url: distributionUrl
+        sha256: distributionSha256Sum
+
+  - host: repo.maven.apache.org
+    kind: registry
+    mechanism: none
+    reason: GitHub's cache holds what a build resolved; no second source exists.
+
+  - host: central.sonatype.com
+    kind: registry
+    mechanism: none
+    reason: GitHub's cache holds what a build resolved; no second source exists.
+
+  - host: pub.dev
+    kind: registry
+    mechanism: none
+    reason: GitHub's cache holds what a build resolved; no second source exists.
+
+  # The publish target itself, and the clean-up's listing and deletes there.
+  - host: fuinorg.jfrog.io
+    kind: api
+    mechanism: pinned_retry
+
+check:
+  - tool
+
+exempt:
+  - file: tool/artifactory.sh
+    reason: Its calls run inside functions handed to pinned_retry, or in a caller's own loop of tries.
+  - file: tool/planner-sign.sh
+    reason: Asks only the planner on this computer, never an outside host.
+  - file: .github/workflows/publishing-preconditions.yml
+    reason: Started by hand without a checkout, so the shared scripts are not there; it asks only the publish target.
