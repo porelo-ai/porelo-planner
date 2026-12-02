@@ -1,0 +1,2 @@
+title: Each library module of the planner brings the native-image metadata it needs and proves it in a native test of its own, so the executable registers hints only for its own types.
+type: changed
