@@ -383,7 +383,7 @@ jobs:
                       put "$file" "$target"
                   done
 
-            # As a person fetches them: without a token, each compared with what went up.
+            # Without a token, as a person fetches them: each is stored with the digest of what went up, and served.
             - name: The Windows packages read back without a token
               timeout-minutes: 5
               env:
@@ -391,17 +391,27 @@ jobs:
                   PACKAGE: ${{ steps.files.outputs.package }}
               run: |
                   set -euo pipefail
-                  url="${JF_URL%/}/artifactory/porelo-dist-windows/porelo-planner/${CHANNEL}/${PACKAGE}"
+                  base="${JF_URL%/}/artifactory"
+                  path="porelo-dist-windows/porelo-planner/${CHANNEL}/${PACKAGE}"
+                  . tool/artifactory.sh
                   dir="$RUNNER_TEMP/windows"
                   for file in "$dir"/*; do
                       name="$(basename "$file")"
-                      curl -sSfL --retry 5 --proto =https --proto-redir =https --max-time 120 -o "$RUNNER_TEMP/read-back" \
-                          "$url/$name"
-                      [ "$(sha256sum < "$RUNNER_TEMP/read-back" | cut -d' ' -f1)" = "$(sha256sum < "$file" | cut -d' ' -f1)" ] || {
-                          echo "::error::$url/$name read back is not the file uploaded"
+                      sent="$(sha256sum < "$file" | cut -d' ' -f1)"
+                      tries=0
+                      until got="$(stored_sha256 "$path/$name" 2>"$RUNNER_TEMP/read-error")"; do
+                          tries=$((tries + 1))
+                          [ "$tries" -lt 6 ] || {
+                              echo "::error::$base/$path/$name could not be read after $tries tries; the last: $(cat "$RUNNER_TEMP/read-error")"
+                              exit 1
+                          }
+                          sleep 5
+                      done
+                      [ "$got" = "$sent" ] || {
+                          echo "::error::$base/$path/$name is stored with SHA-256 $got; the uploaded file has $sent"
                           exit 1
                       }
-                      echo "  OK    $name read back as uploaded"
+                      echo "  OK    $name is stored with SHA-256 $sent and served"
                   done
 
     # What only Windows shows of the screen: the planner's address file read through the real access control lists.

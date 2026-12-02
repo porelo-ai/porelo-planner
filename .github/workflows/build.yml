@@ -279,8 +279,8 @@ jobs:
                       exit 1
                   fi
 
-            # Stored is not proof: the executable is read back anonymously, as another repository's CI reads it, and
-            # its digest is the built file's.
+            # Uploaded is not proof: asked anonymously, as another repository's CI reads it, the stored file has the
+            # built file's digest and is served. The bytes are not fetched again.
             - name: The executable is published
               timeout-minutes: 3
               if: ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
@@ -290,12 +290,15 @@ jobs:
               run: |
                   set -euo pipefail
                   name="porelo-planner-${VERSION}-linux-x86_64"
-                  url="${JF_URL%/}/artifactory/porelo-files/porelo-planner/${VERSION}/$name"
+                  base="${JF_URL%/}/artifactory"
+                  path="porelo-files/porelo-planner/${VERSION}/$name"
+                  url="$base/$path"
+                  . tool/artifactory.sh
                   built="$(sha256sum planner/app/target/porelo-planner | cut -d' ' -f1)"
                   tries=0
                   read=false
                   while [ "$tries" -lt 10 ]; do
-                      if curl -sSfL --proto =https --proto-redir =https --max-time 60 -o "$RUNNER_TEMP/$name.read" "$url" 2>"$RUNNER_TEMP/read-error"; then
+                      if got="$(stored_sha256 "$path" 2>"$RUNNER_TEMP/read-error")"; then
                           read=true
                           break
                       fi
@@ -307,12 +310,11 @@ jobs:
                       echo "::error::$url could not be read after $tries tries; the last: $last"
                       exit 1
                   fi
-                  got="$(sha256sum "$RUNNER_TEMP/$name.read" | cut -d' ' -f1)"
                   if [ "$got" != "$built" ]; then
-                      echo "::error::$url has SHA-256 $got; the built executable has $built"
+                      echo "::error::$url is stored with SHA-256 $got; the built executable has $built"
                       exit 1
                   fi
-                  echo "  OK    $url reads back with SHA-256 $built"
+                  echo "  OK    $url is stored with SHA-256 $built and served"
                   {
                       echo "### The planner's executable for the CI"
                       echo

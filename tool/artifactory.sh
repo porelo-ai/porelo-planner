@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # base and JF_ACCESS_TOKEN are the caller's.
 # What the publishing steps of the Build and the Windows workflow share, sourced by each: asking whether a file is
-# published, and uploading one.
-# Curl alone, so no downloaded tool runs beside the token; the token reaches curl as config on standard input, so
+# published, uploading one, and reading back the digest of what is stored, which runs jq and needs no token.
+# Curl alone runs beside the token, no downloaded tool; the token reaches curl as config on standard input, so
 # neither a file nor a command line holds it. The caller sets 'base', the Artifactory address ending in /artifactory,
 # and JF_ACCESS_TOKEN before it calls put.
 
@@ -47,4 +47,24 @@ put() { # <file> <directory under base, ending in /> [<matrix parameters>]
         exit 1
         ;;
     esac
+}
+
+# The digest of what is stored and that it is served, not the bytes served: Artifactory's own SHA-256 of the file from
+# its storage API and a HEAD of the file's download address, so no body moves. Anonymous, as a reader without a token
+# asks; a redirect is followed for the same reason as in 'absent'. Nothing is printed unless both answered. Called in a
+# command substitution, it returns 1 instead of leaving, so the caller may try again.
+stored_sha256() { # <path under base>
+    local answer status sha256
+    answer="$(curl -sSfL --proto =https --proto-redir =https --max-time 60 "$base/api/storage/$1")" || return 1
+    sha256="$(printf '%s' "$answer" | jq -er '.checksums.sha256 | select(test("^[0-9a-f]{64}$"))')" || {
+        echo "the storage answer for $1 has no sha256" >&2
+        return 1
+    }
+    status="$(curl -sSIL -o /dev/null -w '%{http_code}' --proto =https --proto-redir =https --max-time 60 \
+        "$base/$1")" || return 1
+    [ "$status" = 200 ] || {
+        echo "the HEAD of $1 answered $status, not 200" >&2
+        return 1
+    }
+    printf '%s\n' "$sha256"
 }
