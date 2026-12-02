@@ -455,11 +455,7 @@ jobs:
             - name: The screen's packages
               timeout-minutes: 25
               shell: bash
-              working-directory: screen
-              run: |
-                  set -eu
-                  . ../.github/actions/porelo-fetch/pinned.sh
-                  pinned_retry --attempt 300 "pub get" flutter pub get
+              run: bash tool/pub_get.sh screen
 
             # Saved here, not at the job's end, so a red test after it loses nothing.
             - if: steps.pub-cache.outputs.cache-hit != 'true'
@@ -472,4 +468,4 @@ jobs:
               timeout-minutes: 15
               shell: bash
               working-directory: screen
-              run: flutter test --tags windows
+              run: flutter test --no-pub --tags windows

@@ -382,15 +382,10 @@ jobs:
             - name: The pinned GraalVM
               uses: ./.github/actions/pinned-jdk
 
-            # Maven's own 'flutter pub get' then finds everything; on pub.dev's hiccup this step asks again.
+            # In Maven's place, whose own 'flutter pub get' asks pub.dev even with a full cache.
             - name: The screen's packages
               timeout-minutes: 45
-              run: |
-                  set -eu
-                  . .github/actions/porelo-fetch/pinned.sh
-                  for module in screen screen-app; do
-                      pinned_retry --attempt 300 "pub get in $module" flutter pub get --directory "$module"
-                  done
+              run: bash tool/pub_get.sh screen screen-app
 
             # Saved here, not at the job's end, so a red test after it loses nothing.
             - if: steps.pub-cache.outputs.cache-hit != 'true'
@@ -400,5 +395,5 @@ jobs:
                   key: pub-${{ runner.os }}-${{ hashFiles('screen/pubspec.lock', 'screen-app/pubspec.lock') }}
 
             - name: The screen's analysis and tests
-              run: ./mvnw -B -U -s settings.xml -Pall -pl screen,screen-app verify
+              run: ./mvnw -B -U -s settings.xml -Pall -pl screen,screen-app -Dflutter.pub.skip=true verify
 

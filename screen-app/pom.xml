@@ -17,6 +17,8 @@
     <properties>
         <!-- Declared so -DskipTests resolves here as it does for surefire. -->
         <skipTests>false</skipTests>
+        <!-- True only where tool/pub_get.sh has just taken the packages: pub get asks pub.dev even with a full cache. -->
+        <flutter.pub.skip>false</flutter.pub.skip>
     </properties>
 
     <build>
@@ -47,6 +49,7 @@
                             <goal>exec</goal>
                         </goals>
                         <configuration>
+                            <skip>${flutter.pub.skip}</skip>
                             <executable>flutter</executable>
                             <arguments>
                                 <argument>pub</argument>
@@ -99,6 +102,7 @@
                             <executable>flutter</executable>
                             <arguments>
                                 <argument>test</argument>
+                                <argument>--no-pub</argument>
                                 <argument>--file-reporter=json:build/test-results.json</argument>
                             </arguments>
                         </configuration>

@@ -31,6 +31,7 @@ review. Porelo itself knows no stories or issues; the window starts tasks with P
   out from the window's repository at a pinned commit and never keeps a copy of. **`tool/windows-planner-ready.ps1` is
   PowerShell, not Java**: the window's install check runs it as the planner's part, its `planner.json` and `/health`.
   **`tool/artifactory.sh` is bash**: the publishing steps run curl alone beside the token, with no JVM.
+  **`tool/pub_get.sh` is bash**: it runs Flutter under the shared rule for pinned downloads, on Windows too.
 - **Each library module ships its own native-image metadata and tests it natively itself**, as each Porelo
   library does; the executable's `check-serialization` reads back what the app binds by its own hints, and drops a
   library's types once that library carries them.
