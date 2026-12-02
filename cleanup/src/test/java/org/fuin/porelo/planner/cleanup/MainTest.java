@@ -9,9 +9,6 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -26,9 +23,8 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class MainTest {
 
-    /** The day the choice is made; every fixture's times are read against it. */
-    private static final Clock NOW =
-            Clock.fixed(Instant.parse("2026-11-13T00:00:00Z"), ZoneOffset.UTC);
+    /** The time the pins were read; every fixture's times are read against it. */
+    private static final String PINS_READ = "2026-11-13T00:00:00Z";
 
     private static final String PREFIX = "porelo-files/porelo-planner/";
 
@@ -48,10 +44,10 @@ class MainTest {
     }
 
     @Test
-    void theNewestTenStayEvenWhenAllAreOld() throws Exception {
+    void theNewestThreeStayEvenWhenAllAreOld() throws Exception {
         // Harm: the builds every repository's next pin is taken from deleted, leaving none to pin.
         assertThat(choose("old-builds.json"))
-                .as("of 13 builds older than 30 days only the three oldest go")
+                .as("of 6 builds older than 7 days only the three oldest go")
                 .containsExactly(
                         PREFIX + "0.1.0~snapshot.3/",
                         PREFIX + "0.1.0~snapshot.2/",
@@ -59,11 +55,10 @@ class MainTest {
     }
 
     @Test
-    void aBuildYoungerThanThirtyDaysStays() throws Exception {
-        // Harm: a build a repository may pin today, within the seven days it is new, deleted.
+    void aBuildYoungerThanSevenDaysAsThePinsWereReadStays() throws Exception {
+        // Harm: a build a repository may pin while the pins are read, deleted under its CI.
         assertThat(choose("young-builds.json"))
-                .as(
-                        "13 builds of the last 29 days all stay, though three are not among the newest 10")
+                .as("7 builds all stay, the oldest 6 days and 23 hours old as the pins were read")
                 .isEmpty();
     }
 
@@ -151,7 +146,7 @@ class MainTest {
 
     @Test
     void aListingCutShortChoosesNothing() throws Exception {
-        // Harm: a listing missing its newest builds counts old ones among the newest 10 wrongly,
+        // Harm: a listing missing its newest builds counts old ones among the newest 3 wrongly,
         // and deletes builds that should stay.
         assertThat(run("cut-short.json")).as("a cut listing is refused").isEqualTo(Main.UNREADABLE);
         assertThat(answer()).as("a refused listing leaves nothing to delete").doesNotExist();
@@ -168,16 +163,35 @@ class MainTest {
                 resource("listings/old-builds.json")
                         .replaceFirst("\"lastModified\": \"[^\"]*\"", "\"lastModified\": null"));
         assertThat(
-                        new Main(NOW, quiet(), new PrintStream(err, true, StandardCharsets.UTF_8))
+                        new Main(quiet(), new PrintStream(err, true, StandardCharsets.UTF_8))
                                 .run(
                                         "choose",
                                         dir.resolve("no-time.json").toString(),
                                         project().toString(),
                                         checkouts.toString(),
+                                        pinsRead().toString(),
                                         answer().toString()))
                 .as("a file without a time is refused")
                 .isEqualTo(Main.UNREADABLE);
         assertThat(answer()).as("a refused listing leaves nothing to delete").doesNotExist();
+    }
+
+    @Test
+    void anUnreadableTimeOfThePinsChoosesNothing() throws Exception {
+        // Harm: a time guessed instead lets a build go that a repository may pin meanwhile.
+        Files.writeString(dir.resolve("pins-read.txt"), "yesterday\n");
+        assertThat(
+                        new Main(quiet(), quiet())
+                                .run(
+                                        "choose",
+                                        path("listings/old-builds.json").toString(),
+                                        project().toString(),
+                                        checkouts.toString(),
+                                        dir.resolve("pins-read.txt").toString(),
+                                        answer().toString()))
+                .as("a file without a UTC time is refused")
+                .isEqualTo(Main.UNREADABLE);
+        assertThat(answer()).as("a refused time leaves nothing to delete").doesNotExist();
     }
 
     @Test
@@ -203,7 +217,7 @@ class MainTest {
         // deleted.
         final Path out = dir.resolve("repositories.txt");
         assertThat(
-                        new Main(NOW, quiet(), quiet())
+                        new Main(quiet(), quiet())
                                 .run("repositories", project().toString(), out.toString()))
                 .as("the project file reads")
                 .isZero();
@@ -221,12 +235,13 @@ class MainTest {
     }
 
     private int run(final String listing) throws Exception {
-        return new Main(NOW, quiet(), new PrintStream(err, true, StandardCharsets.UTF_8))
+        return new Main(quiet(), new PrintStream(err, true, StandardCharsets.UTF_8))
                 .run(
                         "choose",
                         path("listings/" + listing).toString(),
                         project().toString(),
                         checkouts.toString(),
+                        pinsRead().toString(),
                         answer().toString());
     }
 
@@ -235,6 +250,10 @@ class MainTest {
         final Path path = checkouts.resolve(repository).resolve(file);
         Files.createDirectories(path.getParent());
         Files.writeString(path, text);
+    }
+
+    private Path pinsRead() throws IOException {
+        return Files.writeString(dir.resolve("pins-read.txt"), PINS_READ + "\n");
     }
 
     private Path answer() {

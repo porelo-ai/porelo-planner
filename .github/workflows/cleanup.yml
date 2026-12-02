@@ -1,14 +1,15 @@
 # Deletes the planner's old snapshot executables from Artifactory's porelo-files/porelo-planner/, by the rule the
-# clean-up module holds: a snapshot build goes only when it is older than 30 days, not among the newest 10, and its
-# version is written on no default branch of a repository the project file names. A release, a path outside the
-# prefix and a version not x.y.z~snapshot.N never go; a listing that cannot be read whole deletes nothing. A repository
-# sets or moves its planner pin only to a build younger than 7 days, so reading the pins and deleting need no lock.
+# clean-up module holds: a snapshot build goes only when it is older than 7 days, not among the newest 3, and its
+# version is written on no default branch of a repository the project file names. Three stay so that a new pin has a
+# build to name. A release, a path outside the prefix and a version not x.y.z~snapshot.N never go; a listing that cannot
+# be read whole deletes nothing. A repository sets or moves its planner pin only to a build younger than 7 days, and the
+# age is measured against the time the pins were read, so reading the pins and deleting need no lock.
 name: Clean-up of old snapshot executables
 
-# Mondays at 04:41 UTC, outside the hours the repositories are worked in, and by hand.
+# Daily at 04:41 UTC, outside the hours the repositories are worked in, and by hand.
 on:
     schedule:
-        - cron: '41 4 * * 1'
+        - cron: '41 4 * * *'
     workflow_dispatch:
 
 permissions:
@@ -49,6 +50,8 @@ jobs:
                   work="$RUNNER_TEMP/cleanup"
                   rm -rf "$work"
                   mkdir -p "$work/checkouts"
+                  # Before the first clone, so a pin moved while the pins are read names a build younger than 7 days then.
+                  date -u +%Y-%m-%dT%H:%M:%SZ > "$work/pins-read.txt"
                   git clone --quiet --depth 1 --no-tags -- "$PROJECT" "$work/project"
                   ./mvnw -B -q -s settings.xml -pl cleanup exec:exec@cleanup \
                       -Dcleanup.args="repositories $work/project/project.yml $work/repositories.txt"
@@ -87,7 +90,7 @@ jobs:
                   set -euo pipefail
                   work="$RUNNER_TEMP/cleanup"
                   ./mvnw -B -q -s settings.xml -pl cleanup exec:exec@cleanup \
-                      -Dcleanup.args="choose $work/listing.json $work/project/project.yml $work/checkouts $work/chosen.txt"
+                      -Dcleanup.args="choose $work/listing.json $work/project/project.yml $work/checkouts $work/pins-read.txt $work/chosen.txt"
 
             # Each chosen folder is checked against the rule's shape once more, deleted, and named. Only a 2xx is a
             # delete, and no redirect is followed with the token.

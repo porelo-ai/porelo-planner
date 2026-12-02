@@ -49,62 +49,6 @@
       "folder": false,
       "sha1": "0f5ca1570efe8cc3d0239e2b7ae0fa5d838307d4",
       "sha2": "0f5ca1570efe8cc3d0239e2b7ae0fa5d838307d4b9b1b35941e1c657f0ce9515"
-    },
-    {
-      "uri": "/0.1.0~snapshot.7/porelo-planner-0.1.0~snapshot.7-linux-x86_64",
-      "size": 77072640,
-      "lastModified": "2026-08-07T10:00:00.000+0000",
-      "folder": false,
-      "sha1": "4f77d4befc5ed499e3198099a7b33f32b36bffc6",
-      "sha2": "4f77d4befc5ed499e3198099a7b33f32b36bffc62b8aa0bd4bb811f919125ece"
-    },
-    {
-      "uri": "/0.1.0~snapshot.8/porelo-planner-0.1.0~snapshot.8-linux-x86_64",
-      "size": 77072640,
-      "lastModified": "2026-08-08T12:00:00.000+02:00",
-      "folder": false,
-      "sha1": "a7be4a11faabb285e04232f112e3b8f38afcb031",
-      "sha2": "a7be4a11faabb285e04232f112e3b8f38afcb0318cdc6dff51955c768ec8acee"
-    },
-    {
-      "uri": "/0.1.0~snapshot.9/porelo-planner-0.1.0~snapshot.9-linux-x86_64",
-      "size": 77072640,
-      "lastModified": "2026-08-09T10:00:00.000Z",
-      "folder": false,
-      "sha1": "9e2c648060f4472dcd83c3313c853b682c6cb39e",
-      "sha2": "9e2c648060f4472dcd83c3313c853b682c6cb39eeadf8c61da575244e786d44a"
-    },
-    {
-      "uri": "/0.1.0~snapshot.10/porelo-planner-0.1.0~snapshot.10-linux-x86_64",
-      "size": 77072640,
-      "lastModified": "2026-08-10T10:00:00.000+0000",
-      "folder": false,
-      "sha1": "8f92b3016d47b4599f5c48524676d7382bac6368",
-      "sha2": "8f92b3016d47b4599f5c48524676d7382bac636844e2c1198170d58615952b46"
-    },
-    {
-      "uri": "/0.1.0~snapshot.11/porelo-planner-0.1.0~snapshot.11-linux-x86_64",
-      "size": 77072640,
-      "lastModified": "2026-08-11T12:00:00.000+02:00",
-      "folder": false,
-      "sha1": "3de6b7f125b08121416094b1c4b24601566b9471",
-      "sha2": "3de6b7f125b08121416094b1c4b24601566b94718ccf25c126b647700f2306e6"
-    },
-    {
-      "uri": "/0.1.0~snapshot.12/porelo-planner-0.1.0~snapshot.12-linux-x86_64",
-      "size": 77072640,
-      "lastModified": "2026-08-12T10:00:00.000Z",
-      "folder": false,
-      "sha1": "122ff9a44b1b6385bbb184e8f68883736a01c366",
-      "sha2": "122ff9a44b1b6385bbb184e8f68883736a01c3661bb89a0e996cc1b34a2e5f51"
-    },
-    {
-      "uri": "/0.1.0~snapshot.13/porelo-planner-0.1.0~snapshot.13-linux-x86_64",
-      "size": 77072640,
-      "lastModified": "2026-08-13T10:00:00.000+0000",
-      "folder": false,
-      "sha1": "d26db9bd289b929a699cbf03edd49db5aa9110ee",
-      "sha2": "d26db9bd289b929a699cbf03edd49db5aa9110ee1f84c42afddccb40c4108f89"
     }
   ]
 }

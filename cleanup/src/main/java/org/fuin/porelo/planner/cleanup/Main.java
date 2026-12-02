@@ -6,7 +6,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.time.Clock;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -19,8 +20,9 @@ import org.fuin.porelo.planner.store.git.Project;
  * <ul>
  *   <li>{@code repositories <project.yml> <out>}: one line {@code <name> <https clone URL>} per
  *       repository the project file names, its own included.
- *   <li>{@code choose <listing.json> <project.yml> <checkouts> <out>}: one line {@code
- *       porelo-files/porelo-planner/<version>/} per snapshot build to delete.
+ *   <li>{@code choose <listing.json> <project.yml> <checkouts> <pins-read> <out>}: one line {@code
+ *       porelo-files/porelo-planner/<version>/} per snapshot build to delete. {@code <pins-read>}
+ *       is a file with the UTC time the first checkout was begun.
  * </ul>
  */
 public final class Main {
@@ -31,8 +33,6 @@ public final class Main {
     /** The exit code of a wrong command line. */
     public static final int USAGE = 2;
 
-    private final Clock clock;
-
     private final PrintStream out;
 
     private final PrintStream err;
@@ -40,12 +40,10 @@ public final class Main {
     /**
      * Constructor.
      *
-     * @param clock the time a choice is made at
      * @param out where what was chosen is logged
      * @param err where a refusal goes
      */
-    public Main(final Clock clock, final PrintStream out, final PrintStream err) {
-        this.clock = clock;
+    public Main(final PrintStream out, final PrintStream err) {
         this.out = out;
         this.err = err;
     }
@@ -56,7 +54,7 @@ public final class Main {
      * @param args the command and its arguments
      */
     public static void main(final String[] args) {
-        System.exit(new Main(Clock.systemUTC(), System.out, System.err).run(args));
+        System.exit(new Main(System.out, System.err).run(args));
     }
 
     /**
@@ -71,10 +69,14 @@ public final class Main {
                 write(Path.of(args[2]), repositories(project(Path.of(args[1]))));
                 return 0;
             }
-            if (args.length == 5 && args[0].equals("choose")) {
+            if (args.length == 6 && args[0].equals("choose")) {
                 write(
-                        Path.of(args[4]),
-                        choose(Path.of(args[1]), Path.of(args[2]), Path.of(args[3])));
+                        Path.of(args[5]),
+                        choose(
+                                Path.of(args[1]),
+                                Path.of(args[2]),
+                                Path.of(args[3]),
+                                Path.of(args[4])));
                 return 0;
             }
         } catch (final Unreadable e) {
@@ -83,7 +85,7 @@ public final class Main {
         }
         err.println(
                 "usage: repositories <project.yml> <out>"
-                        + " | choose <listing.json> <project.yml> <checkouts> <out>");
+                        + " | choose <listing.json> <project.yml> <checkouts> <pins-read> <out>");
         return USAGE;
     }
 
@@ -104,11 +106,12 @@ public final class Main {
         return lines;
     }
 
-    private List<String> choose(final Path listing, final Path projectFile, final Path checkouts)
+    private List<String> choose(
+            final Path listing, final Path projectFile, final Path checkouts, final Path pinsRead)
             throws Unreadable {
         final List<Build> files = Listing.read(text(listing));
         final Set<String> pins = Pins.read(checkouts, project(projectFile).repositories().keySet());
-        final List<String> chosen = Choice.of(files, pins, clock.instant());
+        final List<String> chosen = Choice.of(files, pins, time(pinsRead));
         final List<String> lines = new ArrayList<>();
         for (final String version : chosen) {
             lines.add(Listing.PREFIX + "/" + version + "/");
@@ -123,6 +126,14 @@ public final class Main {
                         + " build(s) chosen");
         lines.forEach(line -> out.println("  chosen  " + line));
         return lines;
+    }
+
+    private static Instant time(final Path file) throws Unreadable {
+        try {
+            return Instant.parse(text(file).strip());
+        } catch (final DateTimeParseException e) {
+            throw new Unreadable(file + " holds no UTC time", e);
+        }
     }
 
     private static Project project(final Path file) throws Unreadable {
