@@ -88,9 +88,15 @@ PlanningAction openPlanningAction(
 PlanningAction movePlanningIssueAction(PlanningBoard board, PlanIssue issue, String to) =>
     _movePlanningIssueAction(board, issue, to, board.snapshot?.revision);
 
-PlanningAction _movePlanningIssueAction(PlanningBoard board, PlanIssue issue, String to, String? revision) =>
+PlanningAction _movePlanningIssueAction(
+  PlanningBoard board,
+  PlanIssue issue,
+  String to,
+  String? revision, {
+  String? source,
+}) =>
     PlanningAction(
-      id: 'planning.moveIssue/${board.project}/${issue.id}/$to',
+      id: 'planning.moveIssue/${source == null ? '' : '$source/'}${board.project}/${issue.id}/$to',
       label: '${issue.id} → $to',
       unavailable: board.disposed || !board.live
           ? 'The planning board is not live.'
@@ -168,7 +174,13 @@ List<PlanningAction> planningActions(PlanningBoards boards, PlanningHost host) =
           onError: board.reportActionProblem,
         ),
         for (final state in board.states.where((state) => board.issueMayEnter(issue, state)))
-          movePlanningIssueAction(board, issue, state.name),
+          _movePlanningIssueAction(
+            board,
+            issue,
+            state.name,
+            board.snapshot?.revision,
+            source: boards.sourceOf(board),
+          ),
       ],
     ],
     // A wait outside the board, once however many issues wait on it.

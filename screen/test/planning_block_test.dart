@@ -10,6 +10,8 @@ import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/block/block_window.dart';
 
 import 'support/fake_planning.dart';
+import 'support/planned_orders.dart';
+import 'support/planned_window.dart';
 
 /// A window that knows the block by the contract alone.
 class _Window extends StatelessWidget {
@@ -51,23 +53,27 @@ class _Window extends StatelessWidget {
   );
 }
 
-class _Tasks implements PlanningTaskChanges {
-  @override
-  String? unavailable(PlanningBoard board, String task) => 'not known here';
+/// A provider that keeps what is reported to it.
+class _Reporting extends FakePlanningSource {
+  _Reporting(super.board);
+
+  final told = <(String, PlanningTaskEvent)>[];
 
   @override
-  void open(PlanningBoard board, String task) {}
-
-  @override
-  Future<void> stop(PlanningSource source, String project, String story, List<PlanningTaskStarted> tasks) async {}
-
-  @override
-  Future<void> started(
-    PlanningSource source,
+  Future<TaskEventResolution> taskEvent(
     String project,
-    String story,
-    List<(PlanningTaskOrder, PlanningTaskStarted)> tasks,
-  ) async {}
+    String task,
+    PlanningTaskEvent event, {
+    required String offer,
+    required String container,
+    required String machine,
+    PlanningTaskEnded? ended,
+    List<PlanningLanding> landed = const [],
+    PlanningStartRefusal? refusal,
+  }) async {
+    told.add((task, event));
+    return TaskEventResolution.from(answerOf(const []));
+  }
 }
 
 /// A provider whose saves wait until a test lets them answer.
@@ -157,7 +163,7 @@ BlockMachine _machine(
 );
 
 PlanningBlock _block(FakeBlockHost host, PlanningClient client, {String? planner}) =>
-    PlanningBlock(host, client: client, startTask: mockStartTask, taskChanges: _Tasks(), planner: planner);
+    PlanningBlock(host, client: client, planner: planner);
 
 void main() {
   late FakeBlockHost host;
@@ -246,6 +252,97 @@ void main() {
     expect(block.above(host.place!), isNull);
     expect(block.entries(null).value.map((entry) => entry.id), isNot(contains('story')));
     expect(tester.takeException(), isNull);
+  });
+
+  // Harm: a saved place, or the count of reviews, shows another project's board than the one it names.
+  testWidgets('a place shows the project it names, and a project chosen on the board stands', (tester) async {
+    final client = FakePlanningClient([
+      provider('one', FakePlanningSource(_figures(review: 0, left: 1), label: 'one'), project: 'first'),
+      provider('two', FakePlanningSource(_figures(review: 1, left: 1), label: 'two'), project: 'second'),
+    ]);
+    final block = _block(host, client);
+    addTearDown(block.dispose);
+    await tester.pumpWidget(_Window(block, host));
+    await tester.pump(const Duration(seconds: 1));
+    expect(block.boards.selected!.project, 'first');
+
+    host.go(block.badges.value.single.place);
+    await tester.pump(const Duration(seconds: 1));
+    expect(block.boards.selected!.project, 'second');
+
+    block.boards.select('first');
+    await tester.pump(const Duration(seconds: 1));
+    expect(block.boards.selected!.project, 'first', reason: 'one place is applied once');
+    host.go(BlockPlace(place: planningPlaceWritten(const PlanningPlace(project: 'first'))));
+    await tester.pump(const Duration(seconds: 1));
+    expect(block.boards.selected!.project, 'first');
+  });
+
+  // Harm: a shortcut or the finder runs a move on another provider's board than the one it was chosen for.
+  testWidgets('two providers of one project give commands of their own', (tester) async {
+    final board = _figures(review: 0, left: 1);
+    (board['stories'] as List).add({
+      'id': 'ST1',
+      'title': 'A story',
+      'state': 'Building',
+      'priority': 'High',
+      'issues': [
+        {'id': 'PI1', 'title': 'An issue', 'state': 'Building', 'size': 'S'},
+      ],
+    });
+    final client = FakePlanningClient([
+      provider('one', FakePlanningSource(board, label: 'one')),
+      provider('two', FakePlanningSource(board, label: 'two')),
+    ]);
+    final block = _block(host, client);
+    addTearDown(block.dispose);
+    await tester.pump(const Duration(seconds: 1));
+
+    final ids = block.commands(null).map((command) => command.id).toList();
+    expect(ids.toSet(), hasLength(ids.length));
+    expect(ids.where((id) => id.startsWith('planning.open/')), hasLength(4));
+    final moves = ids.where((id) => id.startsWith('planning.moveIssue/'));
+    expect(moves.where((id) => id.contains('/one/')), isNotEmpty);
+    expect(moves.where((id) => id.contains('/two/')), hasLength(moves.length ~/ 2));
+  });
+
+  // Harm: the planner never learns that a task it ordered ended, since nothing looks at the machine's list.
+  test('an end a machine lists is reported to the provider that ordered the task', () async {
+    final planned = PlannedWindow();
+    addTearDown(planned.dispose);
+    final reporting = _Reporting(_figures(review: 0, left: 1));
+    final block = _block(planned, FakePlanningClient([provider('planner', reporting)]));
+    addTearDown(block.dispose);
+    final order = (await plannedOrders()).first;
+    final started = await block.work.starts(reporting, 'demo', 'ST291', order);
+    await block.work.reports.idle;
+
+    planned.end(started.container, {'at': 'the end', 'finished': true}, declared: {'outcome': 'DONE', 'at': 'the end'});
+    await block.work.reports.idle;
+
+    expect(reporting.told, [(started.task, PlanningTaskEvent.started), (started.task, PlanningTaskEvent.ended)]);
+  });
+
+  // Harm: the person is told a task can be opened that the window cannot open, or another machine's task is opened.
+  test('a task is opened on the machine it was started on, and not where the window does not list it', () async {
+    final planned = PlannedWindow();
+    addTearDown(planned.dispose);
+    final reporting = _Reporting(_figures(review: 0, left: 1));
+    final block = _block(planned, FakePlanningClient([provider('planner', reporting)]));
+    addTearDown(block.dispose);
+    final board = block.boards.sources.single;
+    expect(block.work.unavailable(board, 'porelo'), contains('does not know task porelo on laptop'));
+
+    final started = await block.work.starts(reporting, 'demo', 'ST291', (await plannedOrders()).first);
+    planned.machines.value = [machineOf('server', kind: 'host'), ...planned.machines.value];
+    expect(block.work.unavailable(board, started.task), isNull);
+    block.work.open(board, started.task);
+    expect(
+      planned.openedTasks.single,
+      BlockTask(machine: PlannedWindow.laptop, project: 'demo', name: started.container),
+    );
+    planned.notOpen[planned.openedTasks.single] = 'It is being removed.';
+    expect(block.work.unavailable(board, started.task), 'It is being removed.');
   });
 
   // Harm: a start on a machine that does not carry the project, or with another machine's agents.

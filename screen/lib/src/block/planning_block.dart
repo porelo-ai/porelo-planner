@@ -8,27 +8,25 @@ import '../client.dart';
 import '../hooks.dart';
 import '../planning_board.dart';
 import '../story_work.dart';
+import '../story_work_order.dart';
 import '../ui/actions.dart';
 import '../ui/open_work_figures.dart';
 import '../ui/planning_view.dart';
 import 'block_place.dart';
 import 'block_window.dart';
+import 'block_work.dart';
+import 'discussion_start_dialog.dart';
+import 'task_starts.dart';
 
 /// The planning screen as one building block of the window: its pages, its entry at the rail's top with its counts,
 /// the count of reviews beside Needs you, its place and its commands. It asks the window through [BlockHost] alone.
 class PlanningBlock implements Block {
   /// Draws the boards of [client] and asks [host]; [planner] is the provider's name of this computer's planner, the
-  /// only one the window unlocks a vault or hands a token on for. A start of story work goes through [startTask], an
-  /// offered one through [startOffered], and what a run does through [taskChanges].
-  PlanningBlock(
-    this.host, {
-    required this.client,
-    required this.startTask,
-    required this.taskChanges,
-    this.startOffered,
-    this.seen,
-    String? planner,
-  }) : _planning = BlockPlanningHost(host, planner: planner) {
+  /// only one the window unlocks a vault or hands a token on for.
+  PlanningBlock(this.host, {required this.client, this.seen, String? planner})
+    : _planning = BlockPlanningHost(host, planner: planner) {
+    work.starts.chooseDiscussion = _chooseDiscussion;
+    work.reports.onProblem = _reportProblem;
     boards.addListener(_changed);
     boards.review.addListener(_changed);
     boards.open.addListener(_changed);
@@ -42,14 +40,8 @@ class PlanningBlock implements Block {
   /// The providers of planning.
   final PlanningClient client;
 
-  /// How a start of story work is made.
-  final PlanningStartTask startTask;
-
-  /// How a start the planner offers without a press is made, or null where none is.
-  final PlanningStartTask? startOffered;
-
-  /// What a run's tasks are opened, followed and stopped through.
-  final PlanningTaskChanges taskChanges;
+  /// The planned work, its tasks started, followed, stopped and reported through the window.
+  late final work = BlockWork(host, client);
 
   /// What the person marked seen, or null where nothing keeps marks.
   final PlanningSeen? seen;
@@ -62,13 +54,16 @@ class PlanningBlock implements Block {
   /// The boards, kept while the page is not shown.
   late final boards = PlanningBoards(
     client,
-    startTask: startTask,
-    startOffered: startOffered,
+    startTask: work.starts.pressed,
+    startOffered: work.starts.call,
     agents: _agents,
     wizards: _wizards,
     seen: seen,
-    taskChanges: taskChanges,
+    taskChanges: work,
   );
+
+  /// The page's context, where a form the person asked for on it is shown.
+  BuildContext? _page;
 
   final _entries = ValueNotifier<List<BlockEntry>>(const []);
   final _none = ValueNotifier<List<BlockEntry>>(const []);
@@ -77,6 +72,9 @@ class PlanningBlock implements Block {
   final _about = ValueNotifier<List<String>>(const []);
   final _tasks = ValueNotifier<int>(0);
   bool _disposed = false;
+
+  /// The place whose project was selected last; one choice is applied once, so a project chosen on a board stands.
+  String? _selectedAt;
 
   @override
   String get id => 'planning';
@@ -94,10 +92,17 @@ class PlanningBlock implements Block {
     if (_disposed) return;
     final place = planningPlaceOf((host.place ?? _planning.drawn)?.place);
     final project = place.project;
+    // The board shows the selected project, so a saved place or the count of reviews must select the one it names.
+    final at = host.place?.place;
+    if (at != _selectedAt) {
+      _selectedAt = at;
+      if (project != null && place.story == null && boards.selected?.project != project) boards.select(project);
+    }
     final entries = [
       BlockEntry(
         id: 'planning',
-        place: planningPlaceWritten(const PlanningPlace()),
+        // A text of its own: of two rows with one place the window leaves the second out.
+        place: '${planningPlaceWritten(const PlanningPlace())}?view=board',
         label: name,
         icon: Icons.view_kanban_outlined,
       ),
@@ -166,19 +171,61 @@ class PlanningBlock implements Block {
   };
 
   @override
+  List<BlockHelp> get help => const [
+    BlockHelp(
+      'What is Planning?',
+      "A project's stories in the steps of its workflow, read from its planning. Open a story to see its issues "
+          'and start work on them.',
+    ),
+  ];
+
+  @override
   Widget page(BlockPlace place, BlockPageFrame frame) {
     _planning.drawn = place;
-    return PlanningScreen(
-      boards: boards,
-      host: _planning,
-      startTask: startTask,
-      taskChanges: taskChanges,
-      agents: _agents,
-      wizards: _wizards,
-      pageButton: frame.help,
-      pageNote: frame.note,
-      chooseDirectory: _chooseDirectory,
+    return Builder(
+      builder: (context) {
+        _page = context;
+        return PlanningScreen(
+          boards: boards,
+          host: _planning,
+          startTask: work.starts.pressed,
+          taskChanges: work,
+          agents: _agents,
+          wizards: _wizards,
+          pageButton: frame.help,
+          pageNote: frame.note,
+          chooseDirectory: _chooseDirectory,
+        );
+      },
     );
+  }
+
+  /// The form for a discussion the planner ordered, shown over the page it was asked for on; without one the person
+  /// is not asked, so nothing is started.
+  Future<DiscussionChoice?> _chooseDiscussion(BlockMachine machine, String project, PlanningTaskOrder task) async {
+    final page = _page;
+    if (page == null || !page.mounted) return null;
+    return showDialog<DiscussionChoice>(
+      context: page,
+      builder: (_) => DiscussionStartDialog(
+        machine: machine.name,
+        project: project,
+        task: task,
+        agents: () => host.agents(machine.id),
+        whyNot: () => host.whyNotStart(machine.id, discussion: true),
+      ),
+    );
+  }
+
+  /// A refused report of a planned task, or a refused follow-up start: on its project's board where there is one, else
+  /// on the window's status line.
+  void _reportProblem(String? provider, String? project, Object error) {
+    if (_disposed) return;
+    if (boards.at(provider, project) case final board?) {
+      board.reportActionProblem(error);
+    } else {
+      host.say(planningFailureWords(error));
+    }
   }
 
   Future<String?> _chooseDirectory(String? initial) async {
@@ -219,7 +266,8 @@ class PlanningBlock implements Block {
   List<BlockCommand> commands(String? machine) => machine != null
       ? const []
       : [
-          for (final action in planningActions(boards, _planning)) ...[
+          // Two entries of one id are the same action, a link two stories name.
+          for (final action in {for (final each in planningActions(boards, _planning)) each.id: each}.values) ...[
             BlockCommand(
               id: action.id,
               label: action.label,
@@ -264,6 +312,7 @@ class PlanningBlock implements Block {
     host.removeListener(_changed);
     boards.removeListener(_changed);
     boards.dispose();
+    work.dispose();
     for (final each in [_entries, _none, _badges, _panels, _about, _tasks]) {
       each.dispose();
     }

@@ -88,7 +88,8 @@ What it answers:
   to start on any other address. One planner runs per account and serves every project; a second start refuses
   while the first runs.
 - **The window's planning screen is one building block of the window**: the window draws its entries, keeps its place
-  and shows its pages, and the screen asks the window through the contract `porelo_block` alone.
+  and shows its pages, and the screen asks the window through the contract `porelo_block` alone. It starts, follows and stops the planned
+  tasks, hands in what they produced and reports them to the planner.
 - **On Linux it is the system's service, not the window's.** The packages install the systemd user unit
   `/usr/lib/systemd/user/porelo-planner.service`, enabled for no account; once the person opts in, it runs always, the
   window uses it and starts none of its own, and closing the window leaves it running. The unit starts the planner

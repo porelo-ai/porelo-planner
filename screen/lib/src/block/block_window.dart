@@ -4,6 +4,7 @@ import 'package:porelo_block/porelo_block.dart';
 import '../client.dart';
 import '../hooks.dart';
 import '../http/planner_source.dart' show PlannerProject;
+import '../planning_limits.dart';
 import 'block_place.dart';
 
 /// The machine a task the planner orders for a project runs on: one of [machines] that carries the project, its host
@@ -242,4 +243,20 @@ class BlockPlanningWizards implements PlanningWizards {
     start: start,
     canCancel: canCancel,
   );
+}
+
+/// The limits of [machine] as [window] knows them, 1.0 for none or for a factor outside what the limits line allows.
+PlanningLimits limitsOf(BlockHost window, BlockMachine? machine) {
+  if (machine == null) return PlanningLimits.ones;
+  try {
+    final limits = window.limits(machine.id);
+    return PlanningLimits(
+      services: limits.services,
+      machines: limits.machines,
+      polling: limits.polling,
+      retries: limits.retries,
+    );
+  } on Object {
+    return PlanningLimits.ones;
+  }
 }

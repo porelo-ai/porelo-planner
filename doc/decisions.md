@@ -100,6 +100,11 @@ text of another version opens the board, so a saved place never stops a start.
 The screen keeps its own structured place, boards and start steps; only its edge speaks the contract. A vault unlock
 and a forge token are asked of the window for this computer's planner alone, since the vault asked is this computer's.
 
+The block starts the planned tasks through the window's general task functions and keeps in the window's store what it
+handed to Start. An offer is on disk before Start is asked, and a store that does not keep it, or whose kept starts
+cannot be read, refuses the start: an offer started twice is two agents on one piece of work. A start that got no
+answer stays pending; its task is found by the offer, its key, and never started again in that window.
+
 ## The window never sends the planner's token
 
 A planner that ended leaves its port free, and another account's process may bind it on the loopback address. So the
