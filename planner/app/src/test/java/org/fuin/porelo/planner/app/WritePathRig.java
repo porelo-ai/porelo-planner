@@ -32,6 +32,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -469,17 +471,24 @@ final class WritePathRig implements AutoCloseable {
             final @Nullable Caller caller)
             throws Exception {
         github.begins();
-        return mvc.perform(
-                        MockMvcRequestBuilders.request(
-                                        HttpMethod.valueOf(method),
-                                        "/projects/" + PROJECT + path,
-                                        ids.toArray())
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .requestAttr(
-                                        Caller.ATTRIBUTE, caller == null ? Caller.WINDOW : caller)
-                                .content(body))
-                .andReturn()
-                .getResponse();
+        final RequestAttributes before = RequestContextHolder.getRequestAttributes();
+        try {
+            return mvc.perform(
+                            MockMvcRequestBuilders.request(
+                                            HttpMethod.valueOf(method),
+                                            "/projects/" + PROJECT + path,
+                                            ids.toArray())
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .requestAttr(
+                                            Caller.ATTRIBUTE,
+                                            caller == null ? Caller.WINDOW : caller)
+                                    .content(body))
+                    .andReturn()
+                    .getResponse();
+        } finally {
+            // A call that throws leaves its request, and so its caller, on this thread.
+            RequestContextHolder.setRequestAttributes(before);
+        }
     }
 
     // ---- what is measured ----
