@@ -40,6 +40,7 @@ class SavesThroughTheQueueTest {
                     "judge",
                     "writeAlone",
                     "writeTogether",
+                    "blockTogether",
                     "readAfter");
 
     @Test

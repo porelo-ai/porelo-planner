@@ -6,7 +6,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -247,32 +246,17 @@ public class BoardChangeService {
             outcome.attempt(
                     () -> {
                         refusedKeys(outcome.blockers, refused);
-                        final String id = create(name, given, item, outcome);
-                        made.put(item.key(), id);
+                        create(name, given, item, outcome);
                     });
-            if (outcome.refused()) {
+            // One whose raise alone failed stands, so those it blocks are made.
+            final String id = outcome.item;
+            if (id != null) {
+                made.put(item.key(), id);
+            } else if (outcome.refused()) {
                 refused.add(item.key());
             }
         }
-        for (final Outcome outcome : creates) {
-            final List<BoardChanges.Target> blockers = outcome.blockers;
-            final String id = outcome.item;
-            if (!outcome.refused() && id != null && blockers != null && !blockers.isEmpty()) {
-                outcome.attempt(
-                        () ->
-                                outcome.write(
-                                        store,
-                                        "blockers",
-                                        Set.of(id),
-                                        () ->
-                                                edits.setBlockedBy(
-                                                        given,
-                                                        name,
-                                                        id,
-                                                        seen(store),
-                                                        ids(blockers, made, id))));
-            }
-        }
+        finished(name, given, change.creates(), creates, made);
         updates(
                 name,
                 given,
@@ -302,7 +286,7 @@ public class BoardChangeService {
         }
     }
 
-    /** The parts of a new issue a text edit writes after it is made: all but What must be true. */
+    /** The parts of a new issue beside What must be true. */
     private static @Nullable TextEdit restOf(final BoardChangeRequests.NewItem item) {
         final Map<TextEdit.Part, String> rest = new LinkedHashMap<>(item.parts());
         rest.remove(TextEdit.Part.WHAT_MUST_BE_TRUE);
@@ -325,8 +309,8 @@ public class BoardChangeService {
         }
     }
 
-    /** Makes one new issue in its story and state, then writes its other parts. */
-    private String create(
+    /** Makes one new issue in its story and state with all its parts, in one save. */
+    private void create(
             final String name,
             final Projects.Given given,
             final BoardChangeRequests.NewItem item,
@@ -360,39 +344,78 @@ public class BoardChangeService {
                                                 item.estimateMinutes()),
                                         // Its texts were judged with the body's confirm before
                                         // any item was written.
-                                        true));
+                                        true,
+                                        rest,
+                                        id -> outcome.item = id));
         outcome.item = added.id();
-        added.raised().stream()
-                .filter(raised -> !outcome.raised.contains(raised))
-                .forEach(outcome.raised::add);
+        added.raised().forEach(outcome::raises);
         final Set<String> targets = new java.util.HashSet<>(joined);
         targets.add(added.id());
         outcome.call.saved(added.board(), added.versions(), targets);
         outcome.stands("the new issue");
-        if (!rest.isEmpty()) {
-            outcome.write(
-                    store,
-                    "text",
-                    Set.of(added.id()),
-                    () ->
-                            edits.setText(
-                                    given,
-                                    name,
-                                    added.id(),
-                                    seen(store),
-                                    new TextEdit(
-                                            TextEdit.Kind.ISSUE,
-                                            null,
-                                            rest,
-                                            EnumSet.noneOf(TextEdit.Part.class)),
-                                    true));
+    }
+
+    /** Writes the blockers of the new issues in one save. */
+    private void finished(
+            final String name,
+            final Projects.Given given,
+            final List<BoardChangeRequests.NewItem> items,
+            final List<Outcome> outcomes,
+            final Map<String, String> made) {
+        final BoardChangeCreates writes =
+                new BoardChangeCreates(
+                        given,
+                        edits.queue(name, given.store()),
+                        new BoardChangeCreates.Progress() {
+                            @Override
+                            public void saved(
+                                    final Board before,
+                                    final Board board,
+                                    final Set<String> targets) {
+                                call(outcomes)
+                                        .saved(
+                                                board,
+                                                WrittenVersions.of(
+                                                        before, board, targets, Basis.of(before)),
+                                                targets);
+                            }
+
+                            @Override
+                            public void lost(final Set<String> targets) {
+                                call(outcomes).lost(targets);
+                            }
+
+                            @Override
+                            public void stands(final int index, final String step) {
+                                outcomes.get(index).stands(step);
+                            }
+
+                            @Override
+                            public void refused(final int index, final RuntimeException why) {
+                                outcomes.get(index).refusedBy(why);
+                            }
+                        });
+        final List<BoardChangeCreates.Blocked> blocked = new ArrayList<>();
+        for (int index = 0; index < items.size(); index++) {
+            final int at = index;
+            final Outcome outcome = outcomes.get(at);
+            final List<BoardChanges.Target> blockers = outcome.blockers;
+            final String id = outcome.item;
+            if (id != null && blockers != null && !blockers.isEmpty()) {
+                // Refuses an item after a store that stopped the call.
+                outcome.attempt(
+                        () ->
+                                blocked.add(
+                                        new BoardChangeCreates.Blocked(
+                                                at, id, ids(blockers, made, id))));
+            }
         }
-        return added.id();
+        writes.block(blocked);
     }
 
     /**
-     * Writes the existing issues: one group for each, one for each story they join or raise, then
-     * their states. The items are read once before the groups and once after them.
+     * Writes the existing issues: one group for each, one for each story they join, then their
+     * states. The items are read once before the groups and once after them.
      */
     private void updates(
             final String name,
@@ -454,7 +477,7 @@ public class BoardChangeService {
         }
     }
 
-    /** Writes each issue's group, then each story once. */
+    /** Writes each issue's group, then each story they join once. */
     private void groups(
             final List<BoardChangeRequests.Update> items,
             final List<Outcome> outcomes,
@@ -469,7 +492,6 @@ public class BoardChangeService {
             outcome.attempt(
                     () ->
                             writes.write(
-                                    at,
                                     java.util.Objects.requireNonNull(parts.get(at)),
                                     new BoardChangeWrites.Progress() {
                                         @Override
@@ -483,9 +505,7 @@ public class BoardChangeService {
                                         }
                                     }));
         }
-        final Set<String> stories = new java.util.LinkedHashSet<>(joining.keySet());
-        stories.addAll(writes.raisers().keySet());
-        for (final String story : stories) {
+        for (final String story : joining.keySet()) {
             final List<BoardChangeWrites.Joining> joins =
                     joining.getOrDefault(story, List.of()).stream()
                             .filter(
@@ -499,16 +519,7 @@ public class BoardChangeService {
                                         return !outcomes.get(each.index()).refused();
                                     })
                             .toList();
-            final Set<Integer> raisers = writes.raisers().getOrDefault(story, Set.of());
-            if (joins.isEmpty() && raisers.isEmpty()) {
-                continue;
-            }
-            // What an item raised stands only with its story's write.
-            if (call(outcomes).stopped != null) {
-                for (final int at : raisers) {
-                    outcomes.get(at).unraised(story);
-                    outcomes.get(at).attempt(() -> {});
-                }
+            if (joins.isEmpty()) {
                 continue;
             }
             final BoardChangeWrites.StoryWritten wrote =
@@ -533,10 +544,6 @@ public class BoardChangeService {
                         && (!wrote.joined().contains(at) || wrote.raising().contains(at))) {
                     outcomes.get(each.index()).refusedBy(failed);
                 }
-            }
-            for (final int at : raisers) {
-                outcomes.get(at).unraised(story);
-                outcomes.get(at).refusedBy(failed);
             }
         }
     }
@@ -861,11 +868,6 @@ public class BoardChangeService {
             }
         }
 
-        /** Notes that a story was not raised after all. */
-        void unraised(final String story) {
-            raised.remove(story);
-        }
-
         /** Refuses the item by a failure it shares with others, unless it is refused already. */
         void refusedBy(final RuntimeException failure) {
             if (problem == null) {
@@ -876,31 +878,6 @@ public class BoardChangeService {
         /** Notes that a step of the item wrote. */
         void stands(final String step) {
             stands.add(step);
-        }
-
-        /**
-         * Runs one write of the item and notes it as standing when it changed the item or its
-         * story; that is told by the versions of the targets before and after, so another call's
-         * save elsewhere on the board is no write of this item.
-         */
-        void write(
-                final PlanningStore store,
-                final String step,
-                final Set<String> targets,
-                final java.util.function.Supplier<BoardService.Saved> write) {
-            final Board before = store.board();
-            final BoardService.Saved saved = guarded(targets, write);
-            final Set<String> written = new java.util.LinkedHashSet<>(targets);
-            written.addAll(saved.raised());
-            call.saved(saved.board(), saved.versions(), written);
-            saved.raised().stream().filter(story -> !raised.contains(story)).forEach(raised::add);
-            final Basis basis = Basis.of(before);
-            final Basis after = Basis.of(saved.board());
-            if (saved.versions().isEmpty()
-                    || targets.stream()
-                            .anyMatch(id -> !Objects.equals(basis.of(id), after.of(id)))) {
-                stands(step);
-            }
         }
 
         /**

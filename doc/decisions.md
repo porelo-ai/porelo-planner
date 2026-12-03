@@ -232,7 +232,17 @@ made meanwhile is refused as changed. An issue written alone is read one request
 keeps its own read right before its write, since a person's words cannot be set again as a field can. An issue the call
 wrote itself keeps the view read before, so its own write refuses nothing; past the bound it is read again too, and one
 in which anything differs but what the call wrote is refused as changed. The read after the call shows what stands.
-Each story the issues join or raise is written once, after the issues, so an issue that was refused raises nothing.
+Each story the issues join is written once, after the issues. A story an issue's fields raise is written in that
+issue's own save, so a planner that stops between the two resumes the raise, and an issue that was refused raises
+nothing; an issue that needs no more than an earlier one raised writes none, and one that needs more writes it again. A
+new issue is made with its texts, fields, worker, story and the raise of that story in one save, then all their
+blockers are written in one save. A stop between a new issue and its raise holds the raise for the person, since the
+new issue's link moved the story; a stop before the blockers leaves the issues without them, and the same call sent
+again makes again an issue made whole under no story, since a person may want two alike. A new issue refused before
+anything was written is not kept to be sent again, since its caller sends it again. The answer names each issue made,
+refused later or not. A link to a story is a call
+of its own for each new issue, as GitHub takes one at a time, and it is what tells an earlier try's issue from a
+person's.
 A state is moved by a save of its own, with its own reads, after all other parts of the call. So the parts of an issue
 listed after one whose move fails because GitHub cannot be reached or is busy stand already, and only its state is
 refused, as PartlySaved; an issue with no state of its own is SAVED. A story whose write is refused

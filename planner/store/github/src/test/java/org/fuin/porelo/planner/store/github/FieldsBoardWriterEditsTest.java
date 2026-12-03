@@ -337,8 +337,14 @@ class FieldsBoardWriterEditsTest {
         }
 
         @Override
+        public String login(final String token) {
+            throw new AssertionError("an edit asked whose token it is");
+        }
+
+        @Override
         public FoundPage issuesCreatedSince(
                 final String token,
+                final String login,
                 final String owner,
                 final String repository,
                 final Instant since,

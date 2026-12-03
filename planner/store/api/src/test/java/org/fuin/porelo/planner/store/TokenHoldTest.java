@@ -307,4 +307,40 @@ class TokenHoldTest {
         save();
         assertThat(tokens.toString()).doesNotContain("github.com-1");
     }
+
+    @Test
+    void whatACallAsksOnceIsKeptUntilItEndsAndNoLongerUnlessItFailed() {
+        // Harm: a long call asks again for each issue it makes, or the login of one call's token
+        // is taken for another call's.
+        final AtomicLong now = new AtomicLong();
+        final AtomicInteger asks = new AtomicInteger();
+        final CallHold call = Objects.requireNonNull(CallHold.open(now::get));
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    CallHold.once(
+                                            "login",
+                                            () -> {
+                                                throw new IllegalStateException("no answer");
+                                            }))
+                    .as("a failed ask")
+                    .isInstanceOf(IllegalStateException.class);
+            assertThat(CallHold.once("login", asks::incrementAndGet)).isEqualTo(1);
+            now.addAndGet(CallHold.LONGEST.toNanos() * 10);
+            CallHold.waited(CallHold.LONG_WAIT.toNanos() * 2);
+            assertThat(CallHold.once("login", asks::incrementAndGet))
+                    .as("kept in a long call")
+                    .isEqualTo(1);
+            assertThat(CallHold.once("other", asks::incrementAndGet)).as("its own").isEqualTo(2);
+        } finally {
+            call.close();
+        }
+        assertThat(CallHold.once("login", asks::incrementAndGet)).as("outside").isEqualTo(3);
+        final CallHold next = Objects.requireNonNull(CallHold.open(now::get));
+        try {
+            assertThat(CallHold.once("login", asks::incrementAndGet)).as("next").isEqualTo(4);
+        } finally {
+            next.close();
+        }
+    }
 }

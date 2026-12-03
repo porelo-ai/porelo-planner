@@ -221,6 +221,28 @@ final class CommandGroups {
             final java.util.function.Function<String, Command> command,
             final Map<String, String> raised,
             final Basis board) {
+        return one(queue, store, command, raised, board, made -> {});
+    }
+
+    /**
+     * As {@link #one(CommandQueue, PlanningStore, java.util.function.Function, Map, Basis)},
+     * telling what the command made before a raise that was not written is thrown.
+     *
+     * @param queue the project's queue
+     * @param store the project's store
+     * @param command makes the command from the id it is given
+     * @param raised each story raised, with its new priority, written after the command
+     * @param board the versions the stories raised are judged on
+     * @param told takes what the command made, when it made something
+     * @return the board the queue answered after the group, and what the command made
+     */
+    static Written one(
+            final CommandQueue queue,
+            final PlanningStore store,
+            final java.util.function.Function<String, Command> command,
+            final Map<String, String> raised,
+            final Basis board,
+            final java.util.function.Consumer<CommandOutcome.Created> told) {
         final String group = UUID.randomUUID().toString();
         final Command made = command.apply(group + "/0");
         final List<Command> commands = new ArrayList<>(List.of(made));
@@ -240,8 +262,24 @@ final class CommandGroups {
                                     new Basis(Map.of(story, version)),
                                     Recheck.none()));
                 });
-        final CommandOutcome.Done done =
-                done(queue.submit(new CommandGroup(group, commands)), store);
+        final CommandOutcome outcome = queue.submit(new CommandGroup(group, commands));
+        if (made instanceof Command.CreateIssue
+                && outcome instanceof CommandOutcome.Refused refused
+                && refused.done().isEmpty()
+                && !refused.mayHaveWritten()) {
+            // The caller is told and makes the issue again: kept, it would be made twice.
+            queue.forget(group);
+        }
+        final Map<String, CommandOutcome.Created> created =
+                switch (outcome) {
+                    case CommandOutcome.Done done -> done.created();
+                    case CommandOutcome.Refused refused -> refused.created();
+                    case CommandOutcome.Held held -> held.created();
+                };
+        if (created.get(made.id()) instanceof CommandOutcome.Created one) {
+            told.accept(one);
+        }
+        final CommandOutcome.Done done = done(outcome, store);
         return new Written(done.board(), done.created().get(made.id()));
     }
 

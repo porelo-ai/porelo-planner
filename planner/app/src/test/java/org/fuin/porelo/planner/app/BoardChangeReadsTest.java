@@ -254,6 +254,66 @@ class BoardChangeReadsTest {
         assertThat(counts.saves()).as("three issues and their story").isEqualTo(4);
     }
 
+    @Test
+    void aStopAfterAnIssuesFieldsLeavesItsStoryRaised() throws Exception {
+        // Harm: the issue stands above its story, and nothing raises the story any more.
+        final ObjectNode body = WritePathRig.JSON.createObjectNode();
+        update(body, rig.issuesOf(9).getFirst()).put("priority", "High");
+        update(body, rig.issuesOf(9).get(1)).withArray("blockedBy").add(WritePathRig.free(0));
+
+        stopped(body, kind -> kind.equals("addBlockedBy"));
+        rig.reopen();
+
+        assertThat(priorityOfStory()).as("the story's priority").isEqualTo("High");
+    }
+
+    @Test
+    void aStopBetweenAnIssuesFieldsAndTheRaiseOfItsStoryIsResumed() throws Exception {
+        // Harm: the issue stands above its story, and nothing raises the story any more.
+        final ObjectNode body = WritePathRig.JSON.createObjectNode();
+        update(body, rig.issuesOf(9).getFirst()).put("priority", "High");
+        final java.util.concurrent.atomic.AtomicInteger writes =
+                new java.util.concurrent.atomic.AtomicInteger();
+        stopped(body, kind -> writes.incrementAndGet() == 2);
+        rig.reopen();
+
+        assertThat(priorityOfStory()).as("the story's priority").isEqualTo("High");
+        assertThat(rig.heldSaves()).as("the held saves").isEmpty();
+    }
+
+    @Test
+    void aStoryRaisedTwiceInOneCallIsThenJoinedByAnotherIssue() throws Exception {
+        // Harm: the second raise, or the join, is refused for the raise the call itself wrote.
+        final ObjectNode body = WritePathRig.JSON.createObjectNode();
+        update(body, rig.issuesOf(9).getFirst()).put("priority", "High");
+        update(body, rig.issuesOf(9).get(1)).put("priority", "Highest");
+        update(body, WritePathRig.free(0)).put("story", WritePathRig.story(9));
+
+        applied(body).forEach(BoardChangeReadsTest::saved);
+
+        assertThat(priorityOfStory()).as("the story's priority").isEqualTo("Highest");
+        assertThat(rig.issuesOf(9)).as("the story's issues").contains(WritePathRig.free(0));
+    }
+
+    /** Applies a body that the planner's stop cuts off at the write named. */
+    private void stopped(final ObjectNode body, final java.util.function.Predicate<String> write) {
+        final AtomicBoolean stopped = new AtomicBoolean();
+        rig.github.gate(
+                request -> {
+                    if (request.write() && (stopped.get() || write.test(request.kind()))) {
+                        stopped.set(true);
+                        throw new Error("the planner stops");
+                    }
+                });
+        try {
+            applied(body);
+        } catch (final Throwable cut) {
+            // The call has no answer.
+        }
+        rig.github.gate(null);
+        assertThat(stopped).as("the stop").isTrue();
+    }
+
     private static ObjectNode joins(final int story, final String... issues) {
         final ObjectNode body = WritePathRig.JSON.createObjectNode();
         for (final String issue : issues) {

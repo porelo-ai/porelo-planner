@@ -663,7 +663,12 @@ class CommandOutboxTest {
                         null,
                         "Ready",
                         List.of(),
-                        42);
+                        42,
+                        Map.of(
+                                TextEdit.Part.PLAN,
+                                "1. Build it.\n2. Try it.",
+                                TextEdit.Part.COVERS,
+                                "All of it."));
         final List<Command> all =
                 List.of(
                         close("c1", "AA1"),
@@ -725,6 +730,48 @@ class CommandOutboxTest {
                         "porelo-lib",
                         "porelo-lib",
                         "AC3");
+    }
+
+    @Test
+    void theTextsOfANewIssueLieInTheFileInTheOrderOfTheirNames() throws IOException {
+        // Harm: one save is kept as another file at each start of the planner.
+        final Map<TextEdit.Part, String> parts = new java.util.EnumMap<>(TextEdit.Part.class);
+        for (final TextEdit.Part part : TextEdit.Part.values()) {
+            if (part != TextEdit.Part.WHAT_MUST_BE_TRUE && part.isOf(TextEdit.Kind.ISSUE)) {
+                parts.put(part, "A text.");
+            }
+        }
+        final org.fuin.porelo.planner.store.NewIssue made =
+                new org.fuin.porelo.planner.store.NewIssue(
+                        "porelo-lib",
+                        "New",
+                        "It works.",
+                        null,
+                        org.fuin.porelo.planner.store.Worker.MANUAL,
+                        null,
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        null,
+                        parts);
+        final CommandOutbox outbox = outbox();
+        outbox.open(() -> BEFORE);
+        outbox.enqueue(
+                new CommandGroup(
+                        "g1",
+                        List.of(
+                                new Command.CreateIssue(
+                                        "c1", made, Basis.none(), Recheck.none()))));
+
+        final List<String> names =
+                java.util.regex.Pattern.compile("\"part ([A-Z_]+)\"")
+                        .matcher(Files.readString(file()))
+                        .results()
+                        .map(found -> found.group(1))
+                        .toList();
+
+        assertThat(names).as("the texts' names").hasSize(parts.size()).isSorted();
     }
 
     @Test

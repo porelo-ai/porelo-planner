@@ -53,6 +53,7 @@ import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
+import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedProject;
@@ -482,6 +483,8 @@ class FieldsBoardWriterTest {
         private boolean closeReleasedByValues;
         private final List<String> readIds = new ArrayList<>();
         private final Map<String, List<Found>> made = new LinkedHashMap<>();
+        private int loginAsks;
+        private int fieldAsks;
         private final Deque<String> creating = new ArrayDeque<>();
         private final List<String> added = new ArrayList<>();
         private final List<String> subIssues = new ArrayList<>();
@@ -760,8 +763,15 @@ class FieldsBoardWriterTest {
         }
 
         @Override
+        public String login(final String token) {
+            loginAsks++;
+            return "the-person";
+        }
+
+        @Override
         public FoundPage issuesCreatedSince(
                 final String token,
+                final String login,
                 final String owner,
                 final String repository,
                 final Instant since,
@@ -1182,6 +1192,7 @@ class FieldsBoardWriterTest {
 
         @Override
         public List<IssueField> issueFields(final String token, final String owner) {
+            fieldAsks++;
             return OrganizationFields.fields();
         }
 
@@ -1554,6 +1565,70 @@ class FieldsBoardWriterTest {
         assertThat(without.mutations.get(0))
                 .extracting(FieldValue::fieldId)
                 .doesNotContain("F_Estimate");
+    }
+
+    /** A new issue with every other part, made in one body. */
+    private static NewIssue everyPart(final String title) {
+        return new NewIssue(
+                "example-lib",
+                title,
+                "It holds.",
+                "S",
+                Worker.AGENT,
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                null,
+                Map.of(
+                        TextEdit.Part.COVERS,
+                        "All of it.",
+                        TextEdit.Part.PLAN,
+                        "1. Build it.",
+                        TextEdit.Part.TO_BE_CHECKED,
+                        "- A point."));
+    }
+
+    @Test
+    void aCreateWithEveryPartCutOffAfterItsIssueWasMadeIsFoundAndNotMadeAgain() {
+        // Harm: the parts beside What must be true keep an earlier try's issue from being told,
+        // so the person's retry makes it a second time.
+        final GitHub github = new GitHub().creating("unprioritized");
+        final NewIssue issue = everyPart("A new thing");
+        assertThatThrownBy(() -> github.writer().createIssue(snapshot(), SHOWN, issue))
+                .as("cut off after GitHub made it")
+                .isInstanceOf(StoreException.PartlySaved.class);
+
+        github.writer().createIssue(snapshot(), SHOWN, issue);
+
+        assertThat(held(github)).as("the one issue").hasSize(1);
+        assertThat(github.made.get("example-lib").getFirst().body())
+                .as("its body holds every part")
+                .contains("All of it.", "It holds.", "## Plan", "1. Build it.", "- A point.");
+    }
+
+    @Test
+    void theCreatesOfACallAskTheLoginAndTheFieldsOnceAndLookForAnEarlierTryEach() {
+        // Harm: a request for each new issue of a call, or a look shared by creates, which would
+        // not show the issue an earlier try of the second one left.
+        final GitHub github = new GitHub();
+        final CallHold call = Objects.requireNonNull(CallHold.open());
+        try {
+            github.writer().createIssue(snapshot(), SHOWN, newIssue("example-lib", "One"));
+            github.writer().createIssue(snapshot(), SHOWN, newIssue("example-lib", "Two"));
+        } finally {
+            call.close();
+        }
+        assertThat(github.loginAsks).as("the login").isEqualTo(1);
+        assertThat(github.fieldAsks).as("the field list").isEqualTo(1);
+        assertThat(github.calls.stream().filter("issuesCreatedSince"::equals))
+                .as("a look for each create")
+                .hasSize(2);
+
+        github.writer().createIssue(snapshot(), SHOWN, newIssue("example-lib", "Three"));
+
+        assertThat(github.loginAsks).as("asked again after the call").isEqualTo(2);
     }
 
     @Test

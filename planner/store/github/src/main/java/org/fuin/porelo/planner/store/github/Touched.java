@@ -370,13 +370,19 @@ public final class Touched {
             }
 
             @Override
+            public String login(final String token) {
+                return writes.login(token);
+            }
+
+            @Override
             public FoundPage issuesCreatedSince(
                     final String token,
+                    final String login,
                     final String owner,
                     final String repository,
                     final Instant since,
                     final int page) {
-                return writes.issuesCreatedSince(token, owner, repository, since, page);
+                return writes.issuesCreatedSince(token, login, owner, repository, since, page);
             }
 
             @Override

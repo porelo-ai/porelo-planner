@@ -12,17 +12,17 @@ import org.jspecify.annotations.Nullable;
  * @param failed what the store's call threw for the commands after those answered, or null when
  *     every command was answered or a conflict ended the list
  * @param sent how many commands after those answered the failure concerns: 1 when only the next
- *     command was sent, more when one call carried several, any of which may then stand; 0 without
- *     a failure
+ *     command was sent, more when one call carried several, any of which may then stand; 0 when the
+ *     failure came before anything of the next command was written, or without a failure
  */
 public record WrittenTogether(List<Written> written, @Nullable RuntimeException failed, int sent) {
 
-    /** Copies the outcomes; refuses a failure that concerns no command, or a count without one. */
+    /** Copies the outcomes; refuses a count without a failure, or a negative one. */
     public WrittenTogether {
         written = List.copyOf(written);
-        if (failed == null ? sent != 0 : sent < 1) {
+        if (failed == null ? sent != 0 : sent < 0) {
             throw new IllegalArgumentException(
-                    "A failure concerns one command or more, and only a failure concerns any.");
+                    "Only a failure concerns commands, and never fewer than none.");
         }
     }
 

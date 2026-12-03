@@ -2023,7 +2023,7 @@ public class BoardService {
             // The body is judged before the project is looked up, as ever.
             throw NewIssues.refused("seen", "The body names no versions seen.");
         }
-        return addIssue(name, projects.given(name), body, body.confirm());
+        return addIssue(name, projects.given(name), body, body.confirm(), Map.of(), made -> {});
     }
 
     /**
@@ -2034,13 +2034,18 @@ public class BoardService {
      * @param body the new issue
      * @param textConfirmed whether the caller confirmed the lines of its text that name who asked
      *     for them
+     * @param parts its parts beside What must be true, made with it
+     * @param told takes the new issue's id as soon as it stands, also when a raise of its story
+     *     fails then
      * @return the new issue's id and the board after the save
      */
     AddedIssue addIssue(
             final String name,
             final Projects.Given given,
             final WorkRequests.IssueRequest body,
-            final boolean textConfirmed) {
+            final boolean textConfirmed,
+            final Map<TextEdit.Part, String> parts,
+            final java.util.function.Consumer<String> told) {
         final Basis seen = body.seen();
         if (seen == null) {
             throw NewIssues.refused("seen", "The body names no versions seen.");
@@ -2050,8 +2055,18 @@ public class BoardService {
                     .withRuns(
                             runs ->
                                     createIssue(
-                                            name, given.store(), seen, body, runs, textConfirmed));
+                                            name,
+                                            given.store(),
+                                            seen,
+                                            body,
+                                            runs,
+                                            textConfirmed,
+                                            parts,
+                                            told));
         } catch (final StoreException.NotSavable e) {
+            if (e.getCause() instanceof TextEdit.Refused part) {
+                throw Edits.refused(part, "");
+            }
             throw NewIssues.refused(e.field(), String.valueOf(e.getMessage()));
         } catch (final UnsupportedOperationException e) {
             throw WorkRefusal.notOffered(name, "This planner does not add issues.");
@@ -2064,7 +2079,9 @@ public class BoardService {
             final Basis seen,
             final WorkRequests.IssueRequest body,
             final Moves.Runs runs,
-            final boolean textConfirmed) {
+            final boolean textConfirmed,
+            final Map<TextEdit.Part, String> parts,
+            final java.util.function.Consumer<String> told) {
         final Board board = store.board();
         final NewIssue issue =
                 NewIssues.check(
@@ -2077,6 +2094,9 @@ public class BoardService {
                         body.task());
         // The title and What must be true are judged as they are made, before anything is written.
         BoardTextChecks.judge(BoardTextChecks.newIssue(issue), textConfirmed);
+        if (!parts.isEmpty()) {
+            Edits.text("", new TextEdit(TextEdit.Kind.ISSUE, null, parts, Set.of()));
+        }
         final String priority = body.priority();
         if (priority != null && !Story.PRIORITIES.contains(priority)) {
             throw NewIssues.refused("priority", "The priority must be Highest to Lowest.");
@@ -2115,7 +2135,8 @@ public class BoardService {
                         story,
                         createsInState ? state : null,
                         body.labels(),
-                        body.estimateMinutes());
+                        body.estimateMinutes(),
+                        parts);
         // An open issue made above its story's priority raises the story in the same save.
         final Map<String, String> raised =
                 Edits.raisedByNewIssue(board, story, priority, createsInState ? state : null);
@@ -2125,7 +2146,8 @@ public class BoardService {
                         store,
                         id -> new Command.CreateIssue(id, asked, seen, Recheck.none()),
                         raised,
-                        Basis.of(board));
+                        Basis.of(board),
+                        made -> told.accept(made.item()));
         final Board created = written.afterCreate();
         final Set<String> targets =
                 new java.util.LinkedHashSet<>(Targets.of(board, new Operation.CreateIssue(story)));

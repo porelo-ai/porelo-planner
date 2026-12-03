@@ -1,6 +1,9 @@
 package org.fuin.porelo.planner.store;
 
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -18,6 +21,7 @@ import org.jspecify.annotations.Nullable;
  * @param labels its topic labels, in the order of {@link TopicLabels#NAMES}; none when empty
  * @param estimateMinutes its estimate in minutes, 1 to {@link Fields#MOST_ESTIMATE}, or null for
  *     none; a store that keeps estimates writes it with the issue's other values
+ * @param parts its other parts, each with its text, made with it: none is What must be true
  */
 public record NewIssue(
         String repository,
@@ -30,17 +34,25 @@ public record NewIssue(
         @Nullable String story,
         @Nullable String state,
         List<String> labels,
-        @Nullable Integer estimateMinutes) {
+        @Nullable Integer estimateMinutes,
+        Map<TextEdit.Part, String> parts) {
 
     /**
      * Checks the repository's name, so no store resolves a path from an unchecked one, and the
      * task's, so none writes a line from a malformed one, and the topic labels.
      *
-     * @throws IllegalArgumentException for a label outside the topic labels or named twice, or an
-     *     estimate out of bounds
+     * @throws IllegalArgumentException for a label outside the topic labels or named twice, an
+     *     estimate out of bounds, or a part that is no other part of an issue
      */
     public NewIssue {
         Ids.name(repository);
+        parts = parts.isEmpty() ? Map.of() : Map.copyOf(new EnumMap<>(parts));
+        for (final TextEdit.Part part : parts.keySet()) {
+            if (part == TextEdit.Part.WHAT_MUST_BE_TRUE || !part.isOf(TextEdit.Kind.ISSUE)) {
+                throw new IllegalArgumentException(
+                        "The part " + part + " is no other part of a new issue.");
+            }
+        }
         if (estimateMinutes != null
                 && (estimateMinutes < 1 || estimateMinutes > Fields.MOST_ESTIMATE)) {
             throw new IllegalArgumentException(
@@ -53,6 +65,57 @@ public record NewIssue(
         if (story != null) {
             Ids.story(story);
         }
+    }
+
+    /**
+     * The change that writes the other parts into a body holding What must be true.
+     *
+     * @return the change, naming nothing when the issue has no other part
+     */
+    public TextEdit rest() {
+        return new TextEdit(TextEdit.Kind.ISSUE, null, parts, EnumSet.noneOf(TextEdit.Part.class));
+    }
+
+    /**
+     * A new issue with no other parts.
+     *
+     * @param repository the repository it belongs to
+     * @param title its title
+     * @param mustBeTrue what must be true
+     * @param size its size, or null when unknown
+     * @param worker who works it
+     * @param task the task that proposed it, or null
+     * @param priority its priority, or null for the store's own
+     * @param story its story, or null for none
+     * @param state its initial state, or null for the first state
+     * @param labels its topic labels
+     * @param estimateMinutes its estimate in minutes, or null for none
+     */
+    public NewIssue(
+            final String repository,
+            final String title,
+            final String mustBeTrue,
+            final @Nullable String size,
+            final Worker worker,
+            final @Nullable String task,
+            final @Nullable String priority,
+            final @Nullable String story,
+            final @Nullable String state,
+            final List<String> labels,
+            final @Nullable Integer estimateMinutes) {
+        this(
+                repository,
+                title,
+                mustBeTrue,
+                size,
+                worker,
+                task,
+                priority,
+                story,
+                state,
+                labels,
+                estimateMinutes,
+                Map.of());
     }
 
     /**

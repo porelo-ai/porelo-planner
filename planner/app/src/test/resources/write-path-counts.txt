@@ -17,7 +17,11 @@ moveIssues
 
 applyBoardChange, creates
   one:  saves 1 | before issueFields 1, issues 1, user 1 | writes addProjectItems 1, createIssue 1, setFieldValues 1 | after issueBoard 1 | helpers files 1, token 1 | in lock 7 | 3350 ms | looks issuesIfChanged 8, projectItemsIfChanged 46, token 2
-  four: saves 4 | before issueFields 4, issues 4, user 4 | writes addProjectItems 4, createIssue 4, setFieldValues 4 | after issueBoard 4 | helpers files 1, token 1 | in lock 28 | 11150 ms | looks issuesIfChanged 32, projectItemsIfChanged 184, token 8
+  four: saves 4 | before issueFields 1, issues 4, user 1 | writes addProjectItems 4, createIssue 4, setFieldValues 4 | after issueBoard 4 | helpers files 1, token 1 | in lock 22 | 9950 ms | looks issuesIfChanged 32, projectItemsIfChanged 184, token 8
+
+applyBoardChange, creates of every part in a story, each blocked by the first
+  one:  saves 1 | before issueBoard 1, issueFields 1, issues 1, user 1 | writes addProjectItems 1, addSubIssue 1, createIssue 1, setFieldValues 1 | after issueBoard 1 | helpers files 1, token 1 | in lock 9 | 4250 ms | looks issuesIfChanged 8, projectItemsIfChanged 46, token 2
+  four: saves 5 | before issueBoard 6, issueFields 1, issues 4, user 1 | writes addBlockedBy 3, addProjectItems 4, addSubIssue 4, createIssue 4, setFieldValues 4 | after issueBoard 6 | helpers files 1, token 1 | in lock 37 | 16650 ms | looks issuesIfChanged 36, projectItemsIfChanged 207, token 9
 
 applyBoardChange, sizes
   one:  saves 1 | before issueBoard 1 | writes setFieldValues 1 | after issueBoard 1 | helpers files 1, token 1 | in lock 1 | 2050 ms | looks issuesIfChanged 4, projectItemsIfChanged 23, token 1
@@ -49,7 +53,7 @@ createIssue (four: 4 calls)
 
 createStory, with new issues
   one:  saves 1 | before issueFields 1, issues 1, user 1 | writes addProjectItems 2, addSubIssue 1, createIssue 2, setFieldValues 2 | after issueBoard 1 | helpers files 1, token 1 | in lock 11 | 5350 ms | looks issuesIfChanged 8, projectItemsIfChanged 46, token 2
-  four: saves 1 | before issueFields 1, issues 1, user 1 | writes addProjectItems 5, addSubIssue 4, createIssue 5, setFieldValues 5 | after issueBoard 1, issues 3, user 3 | helpers files 1, token 1 | in lock 29 | 16350 ms | looks issuesIfChanged 8, projectItemsIfChanged 46, token 2
+  four: saves 1 | before issueFields 1, issues 1, user 1 | writes addProjectItems 5, addSubIssue 4, createIssue 5, setFieldValues 5 | after issueBoard 1, issues 3 | helpers files 1, token 1 | in lock 26 | 16350 ms | looks issuesIfChanged 8, projectItemsIfChanged 46, token 2
 
 createStory, from issues
   one:  saves 1 | before issueBoard 1, issueFields 1, issues 1, user 1 | writes addProjectItems 1, addSubIssue 1, createIssue 1, setFieldValues 1 | after issueBoard 1 | helpers files 1, token 1 | in lock 9 | 4250 ms | looks issuesIfChanged 8, projectItemsIfChanged 46, token 2
@@ -200,8 +204,8 @@ the place watch, an issue freed
   four: saves 0 | before issueBoard 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | 1150 ms | looks -
 
 the report reader, an idea
-  one:  saves 1 | before issueFields 1, issues 1, user 1 | writes addProjectItems 2, addSubIssue 1, createIssue 2, createIssueComment 2, setFieldValues 2 | after issueBoard 1, issues 1, user 1 | helpers files 1, token 1 | in lock 15 | 6850 ms | looks issuesIfChanged 8, projectItemsIfChanged 46, token 2
-  four: saves 4 | before issueFields 4, issues 4, user 4 | writes addProjectItems 8, addSubIssue 4, createIssue 8, createIssueComment 8, setFieldValues 8 | after issueBoard 4, issues 4, user 4 | helpers files 1, token 1 | in lock 60 | 26000 ms | looks issuesIfChanged 32, projectItemsIfChanged 184, token 8
+  one:  saves 1 | before issueFields 1, issues 1, user 1 | writes addProjectItems 2, addSubIssue 1, createIssue 2, createIssueComment 2, setFieldValues 2 | after issueBoard 1, issues 1 | helpers files 1, token 1 | in lock 14 | 6650 ms | looks issuesIfChanged 8, projectItemsIfChanged 46, token 2
+  four: saves 4 | before issueFields 4, issues 4, user 4 | writes addProjectItems 8, addSubIssue 4, createIssue 8, createIssueComment 8, setFieldValues 8 | after issueBoard 4, issues 4 | helpers files 1, token 1 | in lock 56 | 26000 ms | looks issuesIfChanged 32, projectItemsIfChanged 184, token 8
 
 setIssueFields, its look runs inside the save
   one:  saves 1 | before issueBoard 1 | writes setFieldValues 1 | after issueBoard 2, issuesIfChanged 8, projectItemsIfChanged 46 | helpers files 1, token 1 | in lock 58 | 17850 ms | looks -

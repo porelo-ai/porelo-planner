@@ -174,8 +174,14 @@ class GitHubAddsHttpTest {
         }
 
         @Override
+        public String login(final String token) {
+            return "the-person";
+        }
+
+        @Override
         public FoundPage issuesCreatedSince(
                 final String token,
+                final String login,
                 final String owner,
                 final String repository,
                 final Instant since,

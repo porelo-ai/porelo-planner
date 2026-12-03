@@ -1626,6 +1626,95 @@ public final class GitHubStore implements PlanningStore {
                 commands.stream().<Written>map(write -> new Written.Done(null, null)).toList());
     }
 
+    /**
+     * Writes a group's blockers as one save: every rule run on one read of what it needs, every
+     * issue read in one query and checked on its own command's version, then one call per link. A
+     * refusal given before anything was written writes each command alone instead. A failure after
+     * a write began concerns every command, each of which may then stand.
+     */
+    @Override
+    public WrittenTogether blockTogether(final List<Command.SetBlockers> commands) {
+        if (commands.size() < 2) {
+            return blockEach(commands);
+        }
+        Basis basis = Basis.none();
+        final Map<String, List<String>> blockers = new LinkedHashMap<>();
+        for (final Command.SetBlockers set : commands) {
+            final Version version = set.basis().of(set.issue());
+            if (version != null) {
+                basis = basis.with(set.issue(), version);
+            }
+            blockers.put(set.issue(), set.blockedBy());
+        }
+        final Basis judged = basis;
+        final Recheck rules =
+                CommandWrites.union(new CommandGroup("blockers", List.copyOf(commands)));
+        final boolean[] ruled = new boolean[1];
+        try {
+            writing(
+                    () -> {
+                        final Snapshot held = rechecked(rules);
+                        ruled[0] = true;
+                        parts.writer().setBlockedBy(held, judged, blockers);
+                        return held;
+                    });
+        } catch (final StoreException.Busy busy) {
+            return new WrittenTogether(List.of(), busy, 1);
+        } catch (final RuntimeException failed) {
+            if (unwritten(failed, ruled[0])) {
+                return failed instanceof StoreException.Unreachable
+                        ? new WrittenTogether(List.of(), failed, 0)
+                        : blockEach(commands);
+            }
+            return new WrittenTogether(List.of(), failed, commands.size());
+        }
+        return WrittenTogether.answered(
+                commands.stream().<Written>map(set -> new Written.Done(null, null)).toList());
+    }
+
+    /** Writes each command alone, up to the first refused or failed. */
+    private WrittenTogether blockEach(final List<Command.SetBlockers> commands) {
+        final List<Written> written = new ArrayList<>();
+        for (final Command.SetBlockers set : commands) {
+            final boolean[] ruled = new boolean[1];
+            final Recheck rules = set.recheck();
+            final Command.SetBlockers told =
+                    new Command.SetBlockers(
+                            set.id(),
+                            set.issue(),
+                            set.blockedBy(),
+                            set.basis(),
+                            new Recheck(
+                                    rules.needs(),
+                                    rules.from(),
+                                    found -> {
+                                        rules.rule().accept(found);
+                                        ruled[0] = true;
+                                    }));
+            final Written one;
+            try {
+                one = writeAlone(told);
+            } catch (final RuntimeException failed) {
+                return new WrittenTogether(written, failed, unwritten(failed, ruled[0]) ? 0 : 1);
+            }
+            written.add(one);
+            if (one instanceof Written.Conflict) {
+                break;
+            }
+        }
+        return WrittenTogether.answered(written);
+    }
+
+    /**
+     * Whether blockers that failed wrote nothing: refused before writing, by a rule run before the
+     * write, or for an issue the write's plan does not find.
+     */
+    private static boolean unwritten(final RuntimeException failed, final boolean ruled) {
+        return !ruled
+                || StoreException.refusedBeforeWriting(failed)
+                || failed instanceof StoreException.NoSuchIssue;
+    }
+
     /** The writes of several targets as one, each map in the commands' order. */
     private static Writes joined(final List<Writes> each) {
         final Map<String, String> issues = new LinkedHashMap<>();

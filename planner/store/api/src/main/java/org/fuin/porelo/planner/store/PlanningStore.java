@@ -507,6 +507,30 @@ public interface PlanningStore {
     }
 
     /**
+     * Writes the blockers of several issues, each issue once, each judged on its own command's
+     * versions. A store writes them in as few calls as it can; unless it has one, each alone.
+     *
+     * @param commands the commands, each on an issue of its own
+     * @return what became of them, as of {@link #writeTogether}
+     */
+    default WrittenTogether blockTogether(final java.util.List<Command.SetBlockers> commands) {
+        final java.util.List<Written> written = new java.util.ArrayList<>();
+        for (final Command.SetBlockers command : commands) {
+            final Written one;
+            try {
+                one = writeAlone(command);
+            } catch (final RuntimeException failed) {
+                return new WrittenTogether(written, failed, 1);
+            }
+            written.add(one);
+            if (one instanceof Written.Conflict) {
+                break;
+            }
+        }
+        return WrittenTogether.answered(written);
+    }
+
+    /**
      * Reads the items a group wrote again, once after its last write.
      *
      * @param written the ids of the items written

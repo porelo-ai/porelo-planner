@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.store.github;
 
 import java.util.List;
+import java.util.Map;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Dependencies;
 import org.fuin.porelo.planner.store.Fields;
@@ -493,5 +494,19 @@ public interface BoardWriter {
             final List<String> blockedBy,
             final ReadBefore read) {
         return setBlockedBy(current, basis, issue, blockedBy);
+    }
+
+    /**
+     * Sets the whole lists of blockers of several issues in one write, every issue checked against
+     * the version the caller saw of it before the first link.
+     *
+     * @param current the snapshot the store holds
+     * @param basis the issues' versions the caller saw
+     * @param blockedBy the blockers' ids by the issue's id
+     * @return whether anything was written
+     */
+    default boolean setBlockedBy(
+            final Snapshot current, final Basis basis, final Map<String, List<String>> blockedBy) {
+        throw new UnsupportedOperationException(PlanningStore.NOT_OFFERED);
     }
 }

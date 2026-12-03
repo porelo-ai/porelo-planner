@@ -485,8 +485,33 @@ final class CommandRunner implements CommandQueue {
             final boolean answered,
             final boolean read,
             final @Nullable Naming naming) {
-        final List<Command> done = new ArrayList<>();
         final Map<String, CommandOutcome.Created> created = new LinkedHashMap<>();
+        return switch (run(group, answered, read, naming, created)) {
+            case CommandOutcome.Done done -> done;
+            case CommandOutcome.Refused refused ->
+                    new CommandOutcome.Refused(
+                            refused.refused(),
+                            refused.cause(),
+                            refused.mayHaveWritten(),
+                            refused.done(),
+                            refused.unsent(),
+                            created);
+            case CommandOutcome.Held held ->
+                    new CommandOutcome.Held(
+                            held.done(), held.unsent(), held.why(), held.mayHaveWritten(), created);
+        };
+    }
+
+    /**
+     * As {@link #run(String, boolean, boolean, Naming)}, with what it creates told as it stands.
+     */
+    private CommandOutcome run(
+            final String group,
+            final boolean answered,
+            final boolean read,
+            final @Nullable Naming naming,
+            final Map<String, CommandOutcome.Created> created) {
+        final List<Command> done = new ArrayList<>();
         final List<CommandOutbox.Told> told = outbox.told(group);
         final List<Command> left = new ArrayList<>();
         final Map<String, String> targets = new LinkedHashMap<>();
@@ -785,7 +810,8 @@ final class CommandRunner implements CommandQueue {
             final List<Command> done,
             final Set<String> written,
             final @Nullable Naming naming) {
-        final boolean may = !StoreException.refusedBeforeWriting(failed);
+        // Sent none: the store says the next command was refused before it wrote.
+        final boolean may = sent > 0 && !StoreException.refusedBeforeWriting(failed);
         // Refused before writing, only the first was refused; the call never sent the rest.
         final int reached = Math.min(batch.size(), may ? from + sent : from + 1);
         final List<Command> concerned = batch.subList(from, reached);
@@ -842,18 +868,20 @@ final class CommandRunner implements CommandQueue {
 
     /**
      * The end of the commands written together from the index given: one command, or consecutive
-     * window writes each on an item of its own, which a store writes in fewer calls than one each.
+     * window writes, or settings of blockers, each on an item of its own, which a store writes in
+     * fewer calls than one each.
      */
     private static int together(
             final List<Command> left, final int index, final Map<String, String> targets) {
         int end = index + 1;
-        if (!(left.get(index) instanceof Command.Write)) {
+        final Class<? extends Command> kind = left.get(index).getClass();
+        if (kind != Command.Write.class && kind != Command.SetBlockers.class) {
             return end;
         }
         final Set<String> items = new HashSet<>();
         items.add(java.util.Objects.requireNonNull(targets.get(left.get(index).id())));
         while (end < left.size()
-                && left.get(end) instanceof Command.Write
+                && left.get(end).getClass() == kind
                 && items.add(java.util.Objects.requireNonNull(targets.get(left.get(end).id())))) {
             end++;
         }
@@ -915,13 +943,16 @@ final class CommandRunner implements CommandQueue {
 
     /**
      * Writes commands begun together, each on the version an earlier write of this run answered for
-     * its target if any: a window's writes with the store's own call for several, any other command
-     * alone, its failure answered as the failure of that one command.
+     * its target if any: a window's writes and settings of blockers with the store's own call for
+     * several, any other command alone, its failure answered as the failure of that one command.
      */
     private WrittenTogether writtenTogether(
             final List<Command> pending, final Map<String, Version> versionsLeft) {
         final List<Command> sent =
                 pending.stream().map(command -> Rebasing.of(command, versionsLeft)).toList();
+        if (sent.getFirst() instanceof Command.SetBlockers) {
+            return store.blockTogether(sent.stream().map(Command.SetBlockers.class::cast).toList());
+        }
         if (sent.size() == 1 && !(sent.getFirst() instanceof Command.Write)) {
             try {
                 return WrittenTogether.answered(List.of(store.writeAlone(sent.getFirst())));

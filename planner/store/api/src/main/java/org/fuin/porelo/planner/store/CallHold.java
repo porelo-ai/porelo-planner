@@ -40,6 +40,8 @@ public final class CallHold {
     /** The tokens handed out in the call, for scrubbing alone. */
     private final Set<String> handed = new LinkedHashSet<>();
 
+    private final Map<Object, Object> once = new HashMap<>();
+
     private final Map<Object, Held> values = new HashMap<>();
 
     private final LongSupplier nanos;
@@ -220,6 +222,34 @@ public final class CallHold {
         return fetched;
     }
 
+    /**
+     * Answers the value asked for under the key in the call open on this thread, or fetches it and
+     * keeps it until the call ends, however long that takes: for what does not change while a call
+     * runs, such as whose token it is. With no call open it fetches anew, and a fetch that fails
+     * keeps nothing.
+     *
+     * @param key what the value is, equal only to the key of the same value; it may hold a token,
+     *     never shown
+     * @param fetch asks for the value
+     * @param <T> the value's type
+     * @return the value
+     */
+    public static <T> T once(final Object key, final Supplier<T> fetch) {
+        final CallHold hold = OPEN.get();
+        if (hold == null) {
+            return fetch.get();
+        }
+        final Object known = hold.once.get(key);
+        if (known != null) {
+            @SuppressWarnings("unchecked")
+            final T value = (T) known;
+            return value;
+        }
+        final T fetched = fetch.get();
+        hold.once.put(key, fetched);
+        return fetched;
+    }
+
     /** Drops what the call open on this thread holds under the key, if anything. */
     static void forget(final Object key) {
         final CallHold hold = OPEN.get();
@@ -239,6 +269,7 @@ public final class CallHold {
             OPEN.remove();
         }
         values.clear();
+        once.clear();
         handed.clear();
     }
 

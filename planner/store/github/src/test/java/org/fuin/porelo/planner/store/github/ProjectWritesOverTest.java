@@ -188,7 +188,8 @@ class ProjectWritesOverTest {
         // the person closed taken for the issue an unanswered call made, so the new issue is
         // never made, another one is taken as it, or every new try stops again.
         final ProjectWrites.FoundPage page =
-                writes.issuesCreatedSince(TOKEN, "example-org", "example-lib", SINCE, 1);
+                writes.issuesCreatedSince(
+                        TOKEN, writes.login(TOKEN), "example-org", "example-lib", SINCE, 1);
 
         assertThat(page.issues())
                 .as("the issues found")

@@ -343,6 +343,7 @@ class WriteBlockingTest {
                     "addUnlistedIssue (four: 4 calls)",
                     "applyBoardChange, at its target",
                     "applyBoardChange, creates",
+                    "applyBoardChange, creates of every part in a story, each blocked by the first",
                     "applyBoardChange, size and state",
                     "applyBoardChange, sizes",
                     "applyBoardChange, sizes of issues that join a story",

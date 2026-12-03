@@ -119,11 +119,6 @@ final class BoardChangeWrites {
     /** The priority the call wrote of each story, never written again over what came after it. */
     private final Map<String, String> raisedTo = new LinkedHashMap<>();
 
-    /**
-     * The issues whose fields raise a story, by the story; its command is written with the story.
-     */
-    private final Map<String, Set<Integer>> raisers = new LinkedHashMap<>();
-
     BoardChangeWrites(
             final String project,
             final Projects.Given given,
@@ -148,11 +143,6 @@ final class BoardChangeWrites {
     /** Reads what the call wrote once, or answers null when that read fails. */
     @Nullable Board readAfter() {
         return written.isEmpty() ? store.board() : queue.readAfter(Set.copyOf(written));
-    }
-
-    /** The stories a field change of the call raises, each with the items that raise it. */
-    Map<String, Set<Integer>> raisers() {
-        return raisers;
     }
 
     /**
@@ -198,10 +188,10 @@ final class BoardChangeWrites {
     }
 
     /**
-     * Writes an issue's text, fields, worker and blockers as one group. A part that is refused is
-     * refused as alone: the parts before it are written first.
+     * Writes an issue's text, fields, the stories these raise, worker and blockers as one group. A
+     * part that is refused is refused as alone: the parts before it are written first.
      */
-    void write(final int index, final Item item, final Progress progress) {
+    void write(final Item item, final Progress progress) {
         // A text that a story's write follows would else be seen there as a person's change.
         if (item.readOnce(board()) || item.text() != null && unwritten.contains(item.issue())) {
             reads.read(Set.copyOf(unwritten));
@@ -213,7 +203,7 @@ final class BoardChangeWrites {
                             final String group = UUID.randomUUID().toString();
                             final RuntimeException refusal = judge(group, item, steps);
                             if (!steps.isEmpty()) {
-                                submit(group, item, index, steps, progress);
+                                submit(group, item, steps, progress);
                             }
                             if (refusal != null) {
                                 throw refusal;
@@ -223,11 +213,11 @@ final class BoardChangeWrites {
     }
 
     /** One part of an item's group. */
-    private record Step(
-            String name, Command command, Map<String, String> raised, Set<String> above) {
+    private record Step(String name, Command command) {
 
-        Step(final String name, final Command command) {
-            this(name, command, Map.of(), Set.of());
+        /** The stories the part raises, none for a part of the issue itself. */
+        Map<String, String> raised() {
+            return command instanceof Command.Write write ? write.writes().priorities() : Map.of();
         }
     }
 
@@ -268,9 +258,12 @@ final class BoardChangeWrites {
                                 Set.of(issue),
                                 Set.of(),
                                 () -> {
+                                    Edits.fields(board(), issue, set);
+                                    readRaised(Edits.raisedByFields(board(), issue, set).keySet());
                                     final Board board = board();
-                                    Edits.fields(board, issue, set);
-                                    return steps.add(
+                                    final Map<String, String> raises =
+                                            Edits.raisedByFields(board, issue, set);
+                                    steps.add(
                                             new Step(
                                                     "fields",
                                                     new Command.SetFields(
@@ -278,11 +271,19 @@ final class BoardChangeWrites {
                                                             issue,
                                                             set,
                                                             Basis.of(board),
-                                                            Recheck.none()),
-                                                    Edits.raisedByFields(board, issue, set),
-                                                    Edits.raisedByFields(
-                                                                    board(Map.of()), issue, set)
-                                                            .keySet()));
+                                                            Recheck.none())));
+                                    // In the issue's own group, so one cut off here is resumed.
+                                    raises.forEach(
+                                            (story, priority) ->
+                                                    steps.add(
+                                                            new Step(
+                                                                    "raise",
+                                                                    raising(
+                                                                            id(group, steps),
+                                                                            board,
+                                                                            story,
+                                                                            priority))));
+                                    return Boolean.TRUE;
                                 });
             }
             final Worker worker = item.worker();
@@ -339,23 +340,44 @@ final class BoardChangeWrites {
         }
     }
 
+    /** Reads the stories the call raised already again, so it is not refused for its own raise. */
+    private void readRaised(final Set<String> stories) {
+        final Set<String> again = new LinkedHashSet<>(stories);
+        again.retainAll(raisedTo.keySet());
+        if (!again.isEmpty()) {
+            queue.readAfter(Set.copyOf(again));
+        }
+    }
+
+    private static Command raising(
+            final String id, final Board board, final String story, final String priority) {
+        final var version = Basis.of(board).of(story);
+        if (version == null) {
+            throw new StoreException.NoSuchIssue(story);
+        }
+        return new Command.Write(
+                id,
+                story,
+                new Writes(Map.of(), Map.of(), Map.of(), Map.of(story, priority)),
+                new Basis(Map.of(story, version)),
+                Recheck.none());
+    }
+
     private static String id(final String group, final List<Step> steps) {
         return group + "/" + steps.size();
     }
 
     private void submit(
-            final String group,
-            final Item item,
-            final int index,
-            final List<Step> steps,
-            final Progress progress) {
+            final String group, final Item item, final List<Step> steps, final Progress progress) {
         final CommandOutcome outcome =
                 queue.submitUnread(
                         new CommandGroup(group, steps.stream().map(Step::command).toList()));
         final int stand = done(outcome, steps.size());
         for (final Step step : steps.subList(0, stand)) {
             note(step.command());
-            progress.stands(step.name());
+            if (step.raised().isEmpty()) {
+                progress.stands(step.name());
+            }
             if (step.command() instanceof Command.SetFields set) {
                 fields.put(item.issue(), set.fields());
             } else if (step.command() instanceof Command.SetBlockers set) {
@@ -365,14 +387,9 @@ final class BoardChangeWrites {
                     .forEach(
                             (story, priority) -> {
                                 raise(story, priority);
+                                raisedTo.put(story, priority);
                                 progress.raises(story);
                             });
-            // A story another item raises too stands above this one only once it is written.
-            step.above()
-                    .forEach(
-                            story ->
-                                    raisers.computeIfAbsent(story, s -> new LinkedHashSet<>())
-                                            .add(index));
         }
         if (stand < steps.size()) {
             throw refusal(outcome, steps.get(stand).command());
@@ -447,10 +464,10 @@ final class BoardChangeWrites {
     private record Tried(StoryWritten written, @Nullable Throwable again) {}
 
     /**
-     * Writes a story once: the issues that join it and the priority it is raised to. An issue that
+     * Writes a story once: the issues that join it and the priority they raise it to. An issue that
      * may not join is left out and the others go on: a try that wrote nothing is made again without
-     * the issues its refusal names, and without all of them when it names none, so a raise that
-     * asks for no issue still stands. Each try takes the project's lock for itself.
+     * the issues its refusal names, and not at all when it names none. Each try takes the project's
+     * lock for itself.
      *
      * @param story the story's id
      * @param joining the issues that join it, in the call's order
@@ -501,7 +518,7 @@ final class BoardChangeWrites {
                 }
             }
             rest = on;
-            if (rest.isEmpty() && !raised.containsKey(story)) {
+            if (rest.isEmpty()) {
                 return new StoryWritten(refused, Set.of(), Set.of(), null);
             }
         }
@@ -529,6 +546,7 @@ final class BoardChangeWrites {
             final List<Joining> joining,
             final java.util.function.BiConsumer<Integer, String> raises,
             final Map<Integer, RuntimeException> refused) {
+        readRaised(Set.of(story));
         final Board held = store.board();
         // The priorities the members have now, the story's own still as the store has it.
         final Map<String, String> before = new LinkedHashMap<>(raised);
@@ -558,10 +576,10 @@ final class BoardChangeWrites {
                                         ignored -> Edits.raisedByStoryIssues(judged, story, with));
                 more.forEach(this::raise);
                 raisedBy.put(each.index(), more.keySet());
-                // Judged without what other items raise: a story two issues raise fails both.
+                // Judged without what other items raise by it: a story two issues raise fails both.
                 final List<String> alone = new ArrayList<>(had);
                 alone.add(each.issue());
-                if (Edits.raisedByStoryIssues(board(Map.of()), story, alone).containsKey(story)) {
+                if (Edits.raisedByStoryIssues(board(raisedTo), story, alone).containsKey(story)) {
                     above.add(each.index());
                 }
                 list.add(each.issue());
@@ -632,8 +650,7 @@ final class BoardChangeWrites {
             return new Tried(new StoryWritten(Map.of(), in, above, null), null);
         }
         final RuntimeException failure = refusal(outcome, commands.get(stand));
-        if (!joined.isEmpty()
-                && (joined.size() > 1 || raised.containsKey(story))
+        if (joined.size() > 1
                 && stand == 0
                 && outcome instanceof CommandOutcome.Refused failed
                 && !failed.mayHaveWritten()

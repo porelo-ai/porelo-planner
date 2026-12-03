@@ -792,21 +792,28 @@ class BoardChangeEndpointTest {
     }
 
     @Test
-    void aStoreThatOffersNoTextWriteRefusesTheItemAsNotOfferedAndAnswersTheIdAlreadyMade()
-            throws Exception {
-        // Harm: the ids of the issues made lost in an error, and the agent writing them twice.
+    void aBlockerTheStoreRefusesStopsItsIssueAloneAndAnswersTheIdAlreadyMade() throws Exception {
+        // Harm: the ids of the issues made lost in an error, and the agent writing them twice; or
+        // one refused issue keeping the others from their blockers.
+        blockersFailures.put("AB3", new StoreException.Changed(List.of("AB3")));
+
         change(
-                        "{\"creates\": [{\"key\": \"first\", \"repository\": \"porelo-store\","
-                                + " \"title\": \"T\", \"parts\": {\"whatMustBeTrue\": \"X.\","
-                                + " \"plan\": \"Do it.\"}},"
-                                + create("second", "")
+                        "{\"creates\": ["
+                                + create("first", "")
+                                + ", "
+                                + create("second", "\"first\"")
+                                + ", "
+                                + create("third", "\"first\"")
                                 + "], \"updates\": [{\"issue\": \"AB1\", \"size\": \"S\"}]}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].item").value("AB2"))
-                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
-                .andExpect(jsonPath("$.results[0].refusal.title").value("NotOffered"))
-                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[2].outcome").value("SAVED"));
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[1].item").value("AB3"))
+                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[1].refusal.title").value("ItemChanged"))
+                .andExpect(jsonPath("$.results[2].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[3].outcome").value("SAVED"));
+
+        assertThat(issues.get("AB4").blockedBy()).as("the other's blocker").containsExactly("AB2");
     }
 
     @Test

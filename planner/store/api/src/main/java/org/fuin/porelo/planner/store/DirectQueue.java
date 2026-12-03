@@ -56,8 +56,10 @@ public final class DirectQueue implements CommandQueue {
                 return new CommandOutcome.Refused(
                         commands.get(index),
                         refused,
+                        !StoreException.refusedBeforeWriting(refused),
                         done,
-                        commands.subList(index + 1, commands.size()));
+                        commands.subList(index + 1, commands.size()),
+                        created);
             }
             if (after != null) {
                 board = after;

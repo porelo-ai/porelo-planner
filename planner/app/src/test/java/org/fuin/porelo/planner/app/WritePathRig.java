@@ -78,6 +78,7 @@ final class WritePathRig implements AutoCloseable {
     private static final java.util.Set<String> SAVES =
             java.util.Set.of(
                     "addUnlistedIssue",
+                    "blockTogether",
                     "comment",
                     "correctLabels",
                     "createIdea",

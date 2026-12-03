@@ -134,6 +134,30 @@ final class WritePaths {
                         }));
         all.add(
                 path(
+                        "applyBoardChange, creates of every part in a story, each blocked by the first",
+                        "applyBoardChange",
+                        "WorkRun.alone WorkRun.withRuns",
+                        (rig, n) -> {
+                            final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                            for (int at = 0; at < n; at++) {
+                                final ObjectNode made = body.withArray("creates").addObject();
+                                made.put("key", "new" + at).put("repository", "example-app");
+                                made.put("title", "Made " + at).put("size", "S");
+                                made.put("worker", "MANUAL").put("estimateMinutes", 30);
+                                made.put("story", WritePathRig.story(9));
+                                made.putObject("parts")
+                                        .put("covers", "All of it.")
+                                        .put("whatMustBeTrue", "It works.")
+                                        .put("plan", "1. Build it.")
+                                        .put("acceptance", "- It is seen.");
+                                if (at > 0) {
+                                    made.withArray("blockedBy").add("new0");
+                                }
+                            }
+                            return () -> rig.call("POST", "/changes", List.of(), body.toString());
+                        }));
+        all.add(
+                path(
                         "applyBoardChange, sizes",
                         "applyBoardChange",
                         "WorkRun.aloneBeside",

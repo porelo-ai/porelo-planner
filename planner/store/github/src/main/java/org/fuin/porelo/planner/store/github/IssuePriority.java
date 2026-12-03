@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store.github;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -8,6 +9,7 @@ import org.fuin.porelo.forge.github.model.IssueField;
 import org.fuin.porelo.forge.github.model.IssueFieldValue;
 import org.fuin.porelo.forge.github.model.IssuesCreateRequestIssueFieldValuesInner;
 import org.fuin.porelo.forge.github.model.IssuesUpdateRequestIssueFieldValuesInner;
+import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.StoreException;
 import org.jspecify.annotations.Nullable;
 
@@ -50,6 +52,29 @@ final class IssuePriority {
             case "High", "Medium", "Low" -> priority;
             case null, default -> throw new StoreException.NotSavable(id, NO_OPTION);
         };
+    }
+
+    /** The organization's issue fields, asked once in a call. */
+    static List<IssueField> fields(
+            final ProjectWrites github, final ProjectConfig config, final String token) {
+        final String owner = config.project().owner();
+        return CallHold.once(
+                new FieldsKey(config.forge(), owner, token),
+                () -> github.issueFields(token, owner));
+    }
+
+    /**
+     * Whose fields are asked with whose token.
+     *
+     * @param forge the forge asked
+     * @param owner the organization
+     * @param token the token, which no text form shows
+     */
+    private record FieldsKey(URI forge, String owner, String token) {
+        @Override
+        public String toString() {
+            return "FieldsKey[" + forge + " " + owner + "]";
+        }
     }
 
     /** The option of the field an issue holds as a board read gives it, or null for none. */

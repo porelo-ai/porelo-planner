@@ -113,6 +113,19 @@ final class StandInGitHub {
         String title() {
             return title;
         }
+
+        String body() {
+            return body;
+        }
+
+        List<String> blockers() {
+            return blockedBy.stream().map(Held::id).toList();
+        }
+
+        /** A person sets an issue that blocks this one. */
+        void blockedBy(final Held blocker) {
+            blockedBy.add(blocker);
+        }
     }
 
     private final VirtualClock clock;
@@ -205,6 +218,11 @@ final class StandInGitHub {
     }
 
     // ---- what was asked ----
+
+    /** The issue made last in a repository. */
+    Held last(final String repository) {
+        return held(repository + "#" + last.get(repository));
+    }
 
     /** Takes the requests noted since the last take. */
     List<Request> take() {
@@ -985,13 +1003,18 @@ final class StandInGitHub {
         }
 
         @Override
+        public String login(final String token) {
+            return read("user", 200, () -> "the-person");
+        }
+
+        @Override
         public FoundPage issuesCreatedSince(
                 final String token,
+                final String login,
                 final String owner,
                 final String repository,
                 final Instant since,
                 final int page) {
-            read("user", 200, () -> "the person");
             return read("issues", 300, () -> new FoundPage(List.of(), false));
         }
 

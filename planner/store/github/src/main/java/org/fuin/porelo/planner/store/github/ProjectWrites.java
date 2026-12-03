@@ -307,10 +307,19 @@ public interface ProjectWrites {
     default void issueTaken(final String nodeId) {}
 
     /**
-     * Reads a page of the open issues the token's owner made in a repository at or after a moment,
-     * pull requests left out; an issue the person closed is never taken for one made.
+     * Reads the login of the token's owner.
      *
      * @param token the person's token
+     * @return the login
+     */
+    String login(String token);
+
+    /**
+     * Reads a page of the open issues a person made in a repository at or after a moment, pull
+     * requests left out; an issue the person closed is never taken for one made.
+     *
+     * @param token the person's token
+     * @param login the login of the person
      * @param owner the repository's owner
      * @param repository the repository's name
      * @param since the earliest moment an issue was made at
@@ -318,7 +327,7 @@ public interface ProjectWrites {
      * @return the page
      */
     FoundPage issuesCreatedSince(
-            String token, String owner, String repository, Instant since, int page);
+            String token, String login, String owner, String repository, Instant since, int page);
 
     /**
      * Writes an issue's title, body, open state or labels in one update; what is null is not sent,
@@ -534,13 +543,18 @@ public interface ProjectWrites {
             }
 
             @Override
+            public String login(final String token) {
+                return ProjectWrites.login(rest.user(token));
+            }
+
+            @Override
             public FoundPage issuesCreatedSince(
                     final String token,
+                    final String login,
                     final String owner,
                     final String repository,
                     final Instant since,
                     final int page) {
-                final String login = login(rest.user(token));
                 // GitHub lists by the last change, so an issue made since was changed since too.
                 final Page<Issue> issues =
                         rest.issues(

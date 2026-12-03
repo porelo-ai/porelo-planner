@@ -294,6 +294,13 @@ final class LoggedStore implements PlanningStore {
         return store.writeTogether(commands);
     }
 
+    /** The store's own write of the blockers of several issues. */
+    @Override
+    public org.fuin.porelo.planner.store.WrittenTogether blockTogether(
+            final List<org.fuin.porelo.planner.store.Command.SetBlockers> commands) {
+        return store.blockTogether(commands);
+    }
+
     /** The store's own call of several saves, which reads its items once. */
     @Override
     public <T extends @org.jspecify.annotations.Nullable Object> T together(

@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store.github;
 
+import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -18,6 +19,7 @@ import org.fuin.porelo.forge.github.GitHubException;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.forge.github.model.IssueField;
 import org.fuin.porelo.forge.github.model.IssuesUpdateRequestIssueFieldValuesInner;
+import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.StoreException;
@@ -480,7 +482,7 @@ final class NewItems {
             try {
                 field =
                         IssuePriority.field(
-                                "", github.issueFields(token, current.config().project().owner()));
+                                "", IssuePriority.fields(github, current.config(), token));
             } catch (final StoreException e) {
                 throw e;
             } catch (final RuntimeException e) {
@@ -785,6 +787,7 @@ final class NewItems {
                 read =
                         github.issuesCreatedSince(
                                 token,
+                                login(token),
                                 current.config().project().owner(),
                                 planned.repository,
                                 since,
@@ -806,6 +809,24 @@ final class NewItems {
             throw new StoreException.Unreadable(planned.repository, why);
         }
         throw partly(planned.repository, why);
+    }
+
+    /** The login the token's issues are told by, asked once in a call. */
+    private String login(final String token) {
+        return CallHold.once(new Login(current.config().forge(), token), () -> github.login(token));
+    }
+
+    /**
+     * Whose token it is.
+     *
+     * @param forge the forge the token is for
+     * @param token the token, which no text form shows
+     */
+    private record Login(URI forge, String token) {
+        @Override
+        public String toString() {
+            return "Login[" + forge + "]";
+        }
     }
 
     /** The pace of this write's calls, started by {@link #begin}. */
@@ -1067,6 +1088,7 @@ final class NewItems {
                 read =
                         github.issuesCreatedSince(
                                 token,
+                                login(token),
                                 current.config().project().owner(),
                                 planned.repository,
                                 since,

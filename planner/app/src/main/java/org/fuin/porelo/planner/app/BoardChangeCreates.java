@@ -1,0 +1,230 @@
+package org.fuin.porelo.planner.app;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.fuin.porelo.planner.core.Edits;
+import org.fuin.porelo.planner.core.Moves;
+import org.fuin.porelo.planner.core.Rules;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.CommandQueue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Version;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What a board change writes once its new issues stand: the blockers of all of them in one save.
+ */
+final class BoardChangeCreates {
+
+    /**
+     * A new issue with the blockers it gets.
+     *
+     * @param index its place among the new issues
+     * @param issue its id
+     * @param blockers the blockers' ids
+     */
+    record Blocked(int index, String issue, List<String> blockers) {}
+
+    /** Takes what became of the writes. */
+    interface Progress {
+
+        /**
+         * Notes a save.
+         *
+         * @param before the board it was judged on
+         * @param board the board after it
+         * @param targets the items written
+         */
+        void saved(Board before, Board board, Set<String> targets);
+
+        /**
+         * Notes a save that failed and may have written.
+         *
+         * @param targets the items it was to write
+         */
+        void lost(Set<String> targets);
+
+        /**
+         * Notes a step of an issue that stands.
+         *
+         * @param index the issue's place
+         * @param step the step's name
+         */
+        void stands(int index, String step);
+
+        /**
+         * Refuses an issue, unless it is refused already.
+         *
+         * @param index the issue's place
+         * @param why the refusal
+         */
+        void refused(int index, RuntimeException why);
+    }
+
+    private final Projects.Given given;
+    private final PlanningStore store;
+    private final CommandQueue queue;
+    private final Progress progress;
+
+    BoardChangeCreates(
+            final Projects.Given given, final CommandQueue queue, final Progress progress) {
+        this.given = given;
+        this.store = given.store();
+        this.queue = queue;
+        this.progress = progress;
+    }
+
+    /** The issues to be sent again alone, and the failure that keeps the rest from being sent. */
+    private record Sent(List<Blocked> again, @Nullable RuntimeException stop) {
+
+        static final Sent TOLD = new Sent(List.of(), null);
+    }
+
+    /**
+     * Writes the blockers of all issues as one group. When one is refused before it wrote, those
+     * not written are sent again, each alone, so each is refused by its own refusal only.
+     */
+    void block(final List<Blocked> blocked) {
+        if (blocked.isEmpty()) {
+            return;
+        }
+        // Sent again on the versions first judged, so what a person changed since is refused still.
+        final Basis seen = Basis.of(store.board());
+        final List<Blocked> again = sent(blocked, seen).again();
+        for (int at = 0; at < again.size(); at++) {
+            final RuntimeException stop = sent(again.subList(at, at + 1), seen).stop();
+            if (stop != null) {
+                again.subList(at + 1, again.size())
+                        .forEach(each -> progress.refused(each.index(), stop));
+                return;
+            }
+        }
+    }
+
+    private Sent sent(final List<Blocked> trying, final Basis seen) {
+        try {
+            return given.work().alone(() -> blockedOnce(trying, seen));
+        } catch (final RuntimeException failure) {
+            trying.forEach(
+                    each -> {
+                        progress.lost(Set.of(each.issue()));
+                        progress.refused(each.index(), failure);
+                    });
+            return new Sent(List.of(), failure);
+        }
+    }
+
+    /** Sends one group and tells what became of each issue but those to be sent again. */
+    private Sent blockedOnce(final List<Blocked> trying, final Basis seen) {
+        final Board before = store.board();
+        final String group = UUID.randomUUID().toString();
+        final List<Blocked> sent = new ArrayList<>();
+        final List<Command> commands = new ArrayList<>();
+        // A store answers a rule's refusal as a failure of its own; the rule's words are kept here.
+        final List<Moves.Refused> ruled = new java.util.concurrent.CopyOnWriteArrayList<>();
+        for (final Blocked each : trying) {
+            try {
+                if (Edits.blockedBy(before, each.issue(), each.blockers())) {
+                    commands.add(command(group + "/" + commands.size(), each, seen, ruled));
+                    sent.add(each);
+                }
+            } catch (final RuntimeException refused) {
+                progress.refused(each.index(), refused);
+            }
+        }
+        if (commands.isEmpty()) {
+            return Sent.TOLD;
+        }
+        final CommandOutcome outcome = queue.submit(new CommandGroup(group, commands));
+        final int stand =
+                switch (outcome) {
+                    case CommandOutcome.Done _ -> sent.size();
+                    case CommandOutcome.Refused refused -> refused.done().size();
+                    case CommandOutcome.Held held -> held.done().size();
+                };
+        final Set<String> written = new LinkedHashSet<>();
+        for (final Blocked each : sent.subList(0, stand)) {
+            written.add(each.issue());
+            progress.stands(each.index(), "blockers");
+        }
+        if (outcome instanceof CommandOutcome.Done done) {
+            final Board board = done.board();
+            progress.saved(before, board != null ? board : store.board(), written);
+            return Sent.TOLD;
+        }
+        if (!written.isEmpty()) {
+            // The queue read what stands before it answered.
+            progress.saved(before, store.board(), written);
+        }
+        final List<Blocked> left = sent.subList(stand, sent.size());
+        final RuntimeException why =
+                outcome instanceof CommandOutcome.Refused refused
+                        ? !refused.mayHaveWritten() && !ruled.isEmpty()
+                                ? ruled.getFirst()
+                                : CommandGroups.rethrown(refused.cause())
+                        : new StoreException.Busy(
+                                store.board().repositories().isEmpty()
+                                        ? ""
+                                        : store.board().repositories().getFirst().name());
+        final boolean unwritten =
+                outcome instanceof CommandOutcome.Refused refused && !refused.mayHaveWritten();
+        if (!unwritten) {
+            final Set<String> lost = new LinkedHashSet<>();
+            left.forEach(each -> lost.add(each.issue()));
+            progress.lost(lost);
+        } else if (ofOneIssue(why)) {
+            // Told here or sent again: kept, it would be sent a second time.
+            queue.forget(group);
+            if (left.size() > 1) {
+                return new Sent(left, null);
+            }
+            progress.refused(left.getFirst().index(), why);
+            return Sent.TOLD;
+        }
+        left.forEach(each -> progress.refused(each.index(), why));
+        return new Sent(List.of(), why);
+    }
+
+    /** Whether a refusal is of one issue alone, so the others may be written. */
+    private static boolean ofOneIssue(final RuntimeException why) {
+        return why instanceof StoreException.NotSavable
+                || why instanceof StoreException.Changed
+                || why instanceof StoreException.NoSuchIssue
+                || why instanceof Moves.Refused;
+    }
+
+    private static Command command(
+            final String id,
+            final Blocked each,
+            final Basis seen,
+            final List<Moves.Refused> ruled) {
+        final String issue = each.issue();
+        final Version version = seen.of(issue);
+        return new Command.SetBlockers(
+                id,
+                issue,
+                each.blockers(),
+                version == null ? Basis.none() : new Basis(Map.of(issue, version)),
+                new Recheck(
+                        Set.of(Recheck.Need.BLOCKERS),
+                        Set.of(issue),
+                        found -> {
+                            try {
+                                Rules.blockedBy(found, issue, each.blockers());
+                            } catch (final Moves.Refused refused) {
+                                ruled.add(refused);
+                                throw refused;
+                            }
+                        }));
+    }
+}

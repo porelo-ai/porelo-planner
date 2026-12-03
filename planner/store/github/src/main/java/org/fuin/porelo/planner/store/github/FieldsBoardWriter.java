@@ -1067,20 +1067,47 @@ public final class FieldsBoardWriter implements BoardWriter {
         return setBlockedBy(current, Against.of(basis), issue, blockedBy, read);
     }
 
+    @Override
+    public boolean setBlockedBy(
+            final Snapshot current, final Basis basis, final Map<String, List<String>> blockedBy) {
+        return setBlockedBy(current, Against.of(basis), blockedBy, ReadBefore.none(current));
+    }
+
     private boolean setBlockedBy(
             final Snapshot current,
             final Against against,
             final String issue,
             final List<String> blockedBy,
             final ReadBefore read) {
+        return setBlockedBy(current, against, Map.of(issue, blockedBy), read);
+    }
+
+    private boolean setBlockedBy(
+            final Snapshot current,
+            final Against against,
+            final Map<String, List<String>> blockers,
+            final ReadBefore read) {
         fresh(current, against);
+        final Plan plan = new Plan(current, against);
+        plan.readBefore = read;
+        blockers.forEach((issue, blockedBy) -> blockers(current, plan, issue, blockedBy));
+        if (plan.empty()) {
+            return false;
+        }
+        plan.write(tokens.token(current.config().forge()));
+        return true;
+    }
+
+    private static void blockers(
+            final Snapshot current,
+            final Plan plan,
+            final String issue,
+            final List<String> blockedBy) {
         final ItemView item = issueItem(current, issue);
         final Issue found =
                 current.board()
                         .issue(issue)
                         .orElseThrow(() -> new StoreException.NoSuchIssue(issue));
-        final Plan plan = new Plan(current, against);
-        plan.readBefore = read;
         for (final String id : found.blockedBy()) {
             if (!blockedBy.contains(id)) {
                 plan.link(Link.Kind.REMOVE_BLOCKER, issue, item, issueItem(current, id));
@@ -1091,11 +1118,6 @@ public final class FieldsBoardWriter implements BoardWriter {
                 plan.link(Link.Kind.ADD_BLOCKER, issue, item, issueItem(current, id));
             }
         }
-        if (plan.empty()) {
-            return false;
-        }
-        plan.write(tokens.token(current.config().forge()));
-        return true;
     }
 
     /**
@@ -1455,7 +1477,8 @@ public final class FieldsBoardWriter implements BoardWriter {
                 return;
             }
             final String owner = current.config().project().owner();
-            final IssueField field = IssuePriority.field("", github.issueFields(token, owner));
+            final IssueField field =
+                    IssuePriority.field("", IssuePriority.fields(github, current.config(), token));
             priorities.forEach(
                     (id, priority) -> {
                         final ItemView item = Objects.requireNonNull(items.get(id));

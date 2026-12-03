@@ -265,7 +265,8 @@ final class CommandOutbox implements AutoCloseable {
      * @param mustBeTrue what must be true
      * @param worker who works it
      * @param labels its topic labels
-     * @param set the values given: size, task, priority, story, state
+     * @param set the values given: size, estimate, task, priority, story, state, and each other
+     *     part by {@code part } and its name
      */
     record IssueData(
             String repository,
@@ -2045,6 +2046,9 @@ final class CommandOutbox implements AutoCloseable {
             if (issue.state() != null) {
                 set.put("state", issue.state());
             }
+            issue.parts().entrySet().stream()
+                    .sorted(java.util.Comparator.comparing(each -> each.getKey().name()))
+                    .forEach(each -> set.put(PART + each.getKey().name(), each.getValue()));
             data.add(
                     new IssueData(
                             issue.repository(),
@@ -2216,12 +2220,21 @@ final class CommandOutbox implements AutoCloseable {
         return value == null ? null : Integer.valueOf(value);
     }
 
+    /** What the name of a new issue's other part starts with among its values. */
+    private static final String PART = "part ";
+
     private static NewIssue issue(final IssueData data) {
         final Map<String, String> set = data.set();
-        if (!Set.of("size", "estimate", "task", "priority", "story", "state")
-                .containsAll(set.keySet())) {
-            throw new IllegalArgumentException("an unknown value");
-        }
+        final Map<TextEdit.Part, String> parts = new java.util.EnumMap<>(TextEdit.Part.class);
+        set.forEach(
+                (name, value) -> {
+                    if (name.startsWith(PART)) {
+                        parts.put(TextEdit.Part.valueOf(name.substring(PART.length())), value);
+                    } else if (!Set.of("size", "estimate", "task", "priority", "story", "state")
+                            .contains(name)) {
+                        throw new IllegalArgumentException("an unknown value");
+                    }
+                });
         return new NewIssue(
                 data.repository(),
                 data.title(),
@@ -2233,7 +2246,8 @@ final class CommandOutbox implements AutoCloseable {
                 set.get("story"),
                 set.get("state"),
                 data.labels(),
-                number(set.get("estimate")));
+                number(set.get("estimate")),
+                parts);
     }
 
     /**

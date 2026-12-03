@@ -6,6 +6,7 @@ import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.TextEdit;
 
 /**
  * The texts and ranks of a new story or issue, as every store that keeps GitHub's item shape writes
@@ -20,11 +21,13 @@ public final class NewItemTexts {
     /**
      * A new issue's body: what must be true as its lead's paragraph followed by the task that
      * proposed it, or, for a text the lead cannot hold, the task's paragraph followed by a section
-     * of its own; refused in fixed words when even a section cannot hold the text.
+     * of its own; then its other parts. Refused in fixed words when even a section cannot hold the
+     * text, and naming the part that cannot be held.
      *
      * @param issue what the person wrote
      * @return the body
-     * @throws StoreException.NotSavable when the text cannot be held
+     * @throws StoreException.NotSavable when the text cannot be held; for another part its cause is
+     *     the {@link TextEdit.Refused} naming it
      */
     public static String issueBody(final NewIssue issue) {
         line(issue.title(), "the title of a new issue");
@@ -58,7 +61,18 @@ public final class NewItemTexts {
             throw new StoreException.NotSavable(
                     "", "what must be true would leave the new issue's sections unclear");
         }
-        return body;
+        if (issue.parts().isEmpty()) {
+            return body;
+        }
+        try {
+            return BodySections.edited("", body, issue.rest());
+        } catch (final TextEdit.Refused e) {
+            // A store's refusal, so nothing of the issue is kept to be made later.
+            final StoreException.NotSavable refused =
+                    new StoreException.NotSavable("", String.valueOf(e.getMessage()));
+            refused.initCause(e);
+            throw refused;
+        }
     }
 
     /**
