@@ -376,7 +376,6 @@ class WriteBlockingTest {
                     "taskEvent LANDED",
                     "taskEvent STARTED",
                     "taskEvent STOPPED",
-                    "the place watch, a place left",
                     "the place watch, a place read",
                     "the place watch, an issue freed",
                     "the report reader, an idea");
@@ -387,7 +386,8 @@ class WriteBlockingTest {
                     "previewMoves",
                     "queryModel (four: 4 calls)",
                     "refreshItem (four: 4 calls)",
-                    "refreshProject, the read it starts (four: 4 calls)");
+                    "refreshProject, the read it starts (four: 4 calls)",
+                    "the place watch, a place left");
             all(
                     SAME_ITEM,
                     RECORD,

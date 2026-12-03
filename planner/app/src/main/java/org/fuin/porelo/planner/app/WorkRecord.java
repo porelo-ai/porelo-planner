@@ -531,14 +531,41 @@ public final class WorkRecord implements AutoCloseable {
          */
         @Override
         public <T extends @Nullable Object> T locked(final WorkRun.Action<T> action) {
+            return locked(action, null);
+        }
+
+        /**
+         * Runs the action only when the writer lock is free this instant, and never waits for it. A
+         * closed or closing record refuses as {@link #locked} does.
+         */
+        @Override
+        public <T extends @Nullable Object> boolean tryLocked(final WorkRun.Action<T> action) {
+            final boolean[] declined = {false};
+            locked(action, declined);
+            return !declined[0];
+        }
+
+        /**
+         * Takes the writer lock and runs the action; with {@code declined} given it does not wait
+         * for the lock but sets the flag and runs nothing when another call holds it.
+         */
+        @SuppressWarnings("NullAway") // a declined try answers nothing the caller reads
+        private <T extends @Nullable Object> T locked(
+                final WorkRun.Action<T> action, final boolean @Nullable [] declined) {
             final long started = nanos.getAsLong();
             final String caller =
                     StackWalker.getInstance()
                             .walk(
                                     frames ->
                                             frames.skip(1)
-                                                    .findFirst()
                                                     .map(StackWalker.StackFrame::getMethodName)
+                                                    // Whoever asked for the lock, not its own door.
+                                                    .filter(
+                                                            name ->
+                                                                    !name.equals("locked")
+                                                                            && !name.equals(
+                                                                                    "tryLocked"))
+                                                    .findFirst()
                                                     .orElse("unknown"));
             final CallTimes times = CallTimes.open(caller, nanos);
             // The call's writes ask Porelo's helper once for the token and the project's files.
@@ -549,7 +576,12 @@ public final class WorkRecord implements AutoCloseable {
                 // begins, and a caller already waiting looks again every step, so none waits for a
                 // save that closing gave up on.
                 final boolean within = writers.isHeldByCurrentThread();
-                if (!enter(within)) {
+                if (!enter(within, declined == null)) {
+                    if (declined != null && !closing && !closed) {
+                        declined[0] = true;
+                        counted = true;
+                        return null;
+                    }
                     toldWait(caller, started, false);
                     throw closedRefusal();
                 }
@@ -589,10 +621,13 @@ public final class WorkRecord implements AutoCloseable {
         }
 
         /** Takes the writer lock, or answers false once the record is closing. */
-        private boolean enter(final boolean within) {
+        private boolean enter(final boolean within, final boolean wait) {
             if (within) {
                 writers.lock();
                 return true;
+            }
+            if (!wait) {
+                return !closing && !closed && writers.tryLock();
             }
             while (!closing && !closed) {
                 try {

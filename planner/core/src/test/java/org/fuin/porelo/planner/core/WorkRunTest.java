@@ -3985,6 +3985,33 @@ class WorkRunTest {
     }
 
     @Test
+    void thePlaceWatchWithNoUnreadStopTakesNoLockAndOneWithAStopWaitsForNone() {
+        // Harm: the place watch of every project waits for a save at GitHub on each tick, though
+        // it has nothing to write, or waits for one when it has.
+        final PlaceRead unread =
+                new PlaceRead.Unread(RunPlace.gate(null, "task"), "task", "Porelo cannot be run");
+        final Fixture f = new Fixture();
+        waiting(f);
+        final int locks = f.record.locks;
+
+        assertThat(f.run.placesLeft()).as("nothing to end").isEmpty();
+
+        assertThat(f.record.locks).as("no lock taken for the first check").isEqualTo(locks);
+        f.run.placeRead("ST1", "AA1", unread);
+        f.store.current = inState(f.store.current, "AA1", "Review");
+        f.record.busy = true;
+
+        assertThat(f.run.placesLeft()).as("the lock held: left to the next tick").isEmpty();
+        assertThat(f.run.work("ST1").issues().get("AA1").needsYou())
+                .as("the stop stands meanwhile")
+                .isTrue();
+
+        f.record.busy = false;
+
+        assertThat(f.run.placesLeft()).as("the lock free: ended").containsExactly("ST1");
+    }
+
+    @Test
     void anUnreadPlaceStopEndsOnceTheIssueNoLongerWaitsThereAndNoOtherStopDoes() {
         // Harm: the person is asked about a place that no longer matters, and every Start of the
         // run is refused for the attention it still needs; or a stop that still matters ends.
@@ -13059,6 +13086,18 @@ class WorkRunTest {
                             .anyMatch(o -> o.status().equals("OFFERED") && o.binding().reading())) {
                 throw WorkRefusal.recordUnavailable("project", "The work record is full.");
             }
+        }
+
+        /** Whether another call holds the writer lock, so a try for it is declined. */
+        volatile boolean busy;
+
+        @Override
+        public <T extends @Nullable Object> boolean tryLocked(final WorkRun.Action<T> action) {
+            if (busy) {
+                return false;
+            }
+            locked(action);
+            return true;
         }
 
         /** Serializes actions as a disk record must. */

@@ -3211,6 +3211,56 @@ class WorkRecordTest {
         }
     }
 
+    @Test
+    void aTryForTheWriterLockNeverWaitsForAnotherCallAndRunsTheActionWhenItIsFree()
+            throws Exception {
+        // Harm: a read that only tries the lock waits for a save at GitHub all the same, so the
+        // place watch of a project stands still for as long as the save takes.
+        final var entered = new CountDownLatch(1);
+        final var release = new CountDownLatch(1);
+        try (WorkRecord records = new WorkRecord(Map.of(), true, Duration.ofSeconds(10));
+                var executor = Executors.newFixedThreadPool(1)) {
+            final WorkRecord.Entry record = entry(records);
+            final var holding =
+                    executor.submit(
+                            () ->
+                                    record.locked(
+                                            session -> {
+                                                entered.countDown();
+                                                await(release);
+                                                return null;
+                                            }));
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            final AtomicInteger ran = new AtomicInteger();
+
+            final long began = System.nanoTime();
+            final boolean taken =
+                    record.tryLocked(
+                            session -> {
+                                ran.incrementAndGet();
+                                return Boolean.TRUE;
+                            });
+
+            assertThat(taken).as("declined while another call holds the lock").isFalse();
+            assertThat(ran).as("the action did not run").hasValue(0);
+            assertThat(System.nanoTime() - began)
+                    .as("without waiting for the holder")
+                    .isLessThan(TimeUnit.SECONDS.toNanos(2));
+            release.countDown();
+            holding.get(5, TimeUnit.SECONDS);
+
+            assertThat(
+                            record.tryLocked(
+                                    session -> {
+                                        ran.incrementAndGet();
+                                        return Boolean.TRUE;
+                                    }))
+                    .as("taken once it is free")
+                    .isTrue();
+            assertThat(ran).hasValue(1);
+        }
+    }
+
     private static final String OFFER = "4f2c1d7e-8a3b-4c5d-9e6f-0a1b2c3d4e5f";
 
     private static WorkRun.Snapshot withReading(final WorkRun.Snapshot snapshot) {

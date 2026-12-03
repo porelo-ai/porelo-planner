@@ -122,6 +122,19 @@ public final class WorkRun implements RefusedEventResave {
         <T extends @Nullable Object> T locked(Action<T> action);
 
         /**
+         * Runs the action under the writer lock only when it is free at once, and never waits for
+         * it; a record that has no other writer to wait for takes it as {@link #locked} does.
+         *
+         * @param action the action
+         * @param <T> what it answers, which the caller keeps itself
+         * @return whether the action ran
+         */
+        default <T extends @Nullable Object> boolean tryLocked(final Action<T> action) {
+            locked(action);
+            return true;
+        }
+
+        /**
          * Marks a save in flight: applies {@code change} to the record as it now stands and writes
          * it, without waiting for a caller of {@link #locked}.
          *
@@ -886,6 +899,8 @@ public final class WorkRun implements RefusedEventResave {
     public WorkProposal propose(
             final String story, final String to, final @Nullable List<String> issues) {
         Ids.story(story);
+        // Under the lock though it writes nothing: the last settled generation hides a run whose
+        // save is in flight, and a proposal judged on such a run must be refused, not offered.
         return record.locked(
                 session -> {
                     final Snapshot snapshot = read(session);
@@ -931,6 +946,9 @@ public final class WorkRun implements RefusedEventResave {
                 throw WorkRefusal.invalidSettings("A Start passes over no such reason.");
             }
         }
+        // Under the lock because it replaces the run and writes its offers; a save in flight and
+        // the
+        // person's versions are judged anew here, on the record as it stands.
         return record.locked(
                 session -> {
                     final Snapshot snapshot = read(session);
@@ -2593,15 +2611,20 @@ public final class WorkRun implements RefusedEventResave {
      * @return the stories whose runs changed, none when nothing did
      */
     public Set<String> placesLeft() {
-        return record.locked(
+        // The first check reads the last settled generation, which waits for no save: with no stop
+        // that asks about an unread place the watch has nothing to write and takes no lock.
+        if (noUnreadStop(record.latest())) {
+            return Set.of();
+        }
+        final java.util.concurrent.atomic.AtomicReference<Set<String>> ended =
+                new java.util.concurrent.atomic.AtomicReference<>(Set.of());
+        // Something to write: the lock is tried and never waited for. A held lock leaves the round
+        // to the next tick, and a stop that ends one tick later harms nothing.
+        record.tryLocked(
                 session -> {
                     final Snapshot snapshot = read(session);
-                    if (snapshot.runs().values().stream()
-                            .noneMatch(
-                                    r ->
-                                            r.issues().values().stream()
-                                                    .anyMatch(WorkRun::unreadStop))) {
-                        return Set.of();
+                    if (noUnreadStop(snapshot)) {
+                        return Boolean.FALSE;
                     }
                     final Board board = store.board();
                     Snapshot next = snapshot;
@@ -2633,8 +2656,16 @@ public final class WorkRun implements RefusedEventResave {
                     if (next != snapshot) {
                         session.write(next);
                     }
-                    return Set.copyOf(stories);
+                    ended.set(Set.copyOf(stories));
+                    return Boolean.TRUE;
                 });
+        return Objects.requireNonNull(ended.get());
+    }
+
+    /** Whether no issue of any run asks the person because its place could not be read. */
+    private static boolean noUnreadStop(final Snapshot snapshot) {
+        return snapshot.runs().values().stream()
+                .noneMatch(r -> r.issues().values().stream().anyMatch(WorkRun::unreadStop));
     }
 
     /** Whether an issue asks the person only because its place could not be read. */

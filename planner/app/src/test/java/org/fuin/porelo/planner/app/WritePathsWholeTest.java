@@ -49,8 +49,11 @@ class WritePathsWholeTest {
     }
 
     private static boolean takesTheLock(final JavaAccess<?> access) {
-        return access.getTarget().getName().equals("locked")
-                && access.getTargetOwner().isAssignableTo(WorkRun.Record.class);
+        // A try for the lock is a use of it too; the record's own methods that call one another
+        // are the lock, not a user of it.
+        return Set.of("locked", "tryLocked").contains(access.getTarget().getName())
+                && access.getTargetOwner().isAssignableTo(WorkRun.Record.class)
+                && !access.getOrigin().getOwner().isAssignableTo(WorkRun.Record.class);
     }
 
     private static String user(final JavaCodeUnit origin) {
