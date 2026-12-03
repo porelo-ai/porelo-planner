@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * takes time. Lanes side by side run one at a time, always the one that wakes first, so the time
  * they take never depends on the machine.
  */
-final class VirtualClock extends Clock {
+final class VirtualClock extends Clock implements StandInClock {
 
     private static final Instant START = Instant.parse("2026-01-05T08:00:00Z");
 
@@ -48,12 +48,14 @@ final class VirtualClock extends Clock {
         return new StoreTime(this, this::nanos, this::pass, this::lanes);
     }
 
-    synchronized long nanos() {
+    @Override
+    public synchronized long nanos() {
         return now;
     }
 
     /** Lets time pass for the thread that asks; another lane whose time comes first runs first. */
-    synchronized void pass(final Duration time) {
+    @Override
+    public synchronized void pass(final Duration time) {
         final Lane lane = own.get();
         if (lane == null) {
             now += time.toNanos();

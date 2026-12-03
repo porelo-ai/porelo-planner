@@ -34,8 +34,10 @@ import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.github.ConditionalReads;
 import org.fuin.porelo.planner.store.github.FieldNames;
+import org.fuin.porelo.planner.store.github.GitHubChanges;
 import org.fuin.porelo.planner.store.github.ProjectQueries;
 import org.fuin.porelo.planner.store.github.ProjectWrites;
+import org.fuin.porelo.planner.store.github.RepositoryIssues;
 import org.fuin.porelo.planner.store.github.RepositoryLabels;
 import org.jspecify.annotations.Nullable;
 
@@ -128,7 +130,7 @@ final class StandInGitHub {
         }
     }
 
-    private final VirtualClock clock;
+    private final StandInClock clock;
     private final BooleanSupplier locked;
     private final List<String> statuses;
     private final Map<String, Held> byNode = new LinkedHashMap<>();
@@ -149,7 +151,7 @@ final class StandInGitHub {
      * @param locked whether the project's work record is locked
      */
     StandInGitHub(
-            final VirtualClock clock, final List<String> statuses, final BooleanSupplier locked) {
+            final StandInClock clock, final List<String> statuses, final BooleanSupplier locked) {
         this.clock = clock;
         this.statuses = statuses;
         this.locked = locked;
@@ -278,6 +280,26 @@ final class StandInGitHub {
         }
     }
 
+    private final Map<String, long[]> spent = new java.util.TreeMap<>();
+
+    /** Adds a request or helper of a kind, and the time it took, to what is summed. */
+    void spend(final String kind, final long nanos) {
+        synchronized (spent) {
+            final long[] sum = spent.computeIfAbsent(kind, key -> new long[2]);
+            sum[0]++;
+            sum[1] += nanos;
+        }
+    }
+
+    /** Takes what was summed per kind since the last take: the count and the nanoseconds. */
+    Map<String, long[]> takeSpent() {
+        synchronized (spent) {
+            final Map<String, long[]> taken = new java.util.TreeMap<>(spent);
+            spent.clear();
+            return taken;
+        }
+    }
+
     /** Notes that a call or a save begins. */
     void begins() {
         requests.add(BEGIN);
@@ -316,7 +338,9 @@ final class StandInGitHub {
                 return answer.get();
             }
         } finally {
-            CallTimes.forge("GitHub." + kind, 200, clock.nanos() - started);
+            final long took = clock.nanos() - started;
+            CallTimes.forge("GitHub." + kind, 200, took);
+            spend(kind, took);
         }
     }
 
@@ -613,12 +637,27 @@ final class StandInGitHub {
 
     // ---- the calls ----
 
-    StoreConfiguration.Forge forge() {
-        return new StoreConfiguration.Forge(
-                queries(), new Writes(), conditional(), this::openIssues, this::items, labels());
+    ProjectWrites writes() {
+        return new Writes();
     }
 
-    private ProjectQueries queries() {
+    ConditionalReads conditionalReads() {
+        return conditional();
+    }
+
+    RepositoryIssues.Pages issuePages() {
+        return this::openIssues;
+    }
+
+    GitHubChanges.ItemPages itemPages() {
+        return this::items;
+    }
+
+    RepositoryLabels.Forge labelForge() {
+        return labels();
+    }
+
+    ProjectQueries queries() {
         return new ProjectQueries() {
             @Override
             public GitHubGraphQl.ProjectFields projectFields(
