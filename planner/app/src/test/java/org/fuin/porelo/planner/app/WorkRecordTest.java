@@ -3112,6 +3112,105 @@ class WorkRecordTest {
         }
     }
 
+    /** The call's line of phases, and what it threw, for a call made on a thread of its own. */
+    private record Timed(String line, @org.jspecify.annotations.Nullable Throwable thrown) {}
+
+    private static Timed timed(final Runnable call, final Runnable meanwhile) throws Exception {
+        final java.util.concurrent.atomic.AtomicReference<Timed> result =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final Thread thread =
+                new Thread(
+                        () -> {
+                            final var phases =
+                                    org.fuin.porelo.planner.store.CallPhases.open(System::nanoTime);
+                            Throwable thrown = null;
+                            try {
+                                call.run();
+                            } catch (final Throwable failed) {
+                                thrown = failed;
+                            }
+                            result.set(new Timed(phases.end(), thrown));
+                        });
+        thread.start();
+        Thread.sleep(40);
+        meanwhile.run();
+        thread.join(10_000);
+        return result.get();
+    }
+
+    private static long lockMicros(final String line) {
+        final var found = java.util.regex.Pattern.compile("lock 1 in (\\d+) us").matcher(line);
+        assertThat(found.find()).as(line).isTrue();
+        return Long.parseLong(found.group(1));
+    }
+
+    @Test
+    void aWaitForASaveInFlightIsCountedAsALockNotAsOwnWork() throws Exception {
+        // Harm: a call that waits for a run's save at GitHub has the whole wait logged as the
+        // planner's own work, so a slow call looks like slow code.
+        try (WorkRecord records = new WorkRecord(Map.of(), true, Duration.ofSeconds(10))) {
+            final WorkRecord.Entry record = entry(records);
+            final WorkRecord.Mark mark = record.mark("save-1", with(run("ST1", true)));
+
+            final Timed waited =
+                    timed(() -> record.awaitEnded("save-1"), () -> record.abandon(mark));
+
+            assertThat(waited.thrown()).isNull();
+            assertThat(lockMicros(waited.line())).as(waited.line()).isGreaterThan(20_000);
+        }
+    }
+
+    @Test
+    void aWaitThatIsInterruptedIsCountedAsALockToo() throws Exception {
+        // Harm: a wait that ends by an interrupt, for a save or for the writer lock, is the only
+        // one a person asks about, and it is logged as own work.
+        try (WorkRecord records = new WorkRecord(Map.of(), true, Duration.ofSeconds(10))) {
+            final WorkRecord.Entry record = entry(records);
+            final WorkRecord.Mark mark = record.mark("save-1", with(run("ST1", true)));
+            final java.util.concurrent.atomic.AtomicReference<Thread> waiter =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+
+            final Timed save =
+                    timed(
+                            () -> {
+                                waiter.set(Thread.currentThread());
+                                record.awaitEnded("save-1");
+                            },
+                            () -> waiter.get().interrupt());
+
+            assertThat(save.thrown()).isInstanceOf(WorkRefusal.class);
+            assertThat(lockMicros(save.line())).as(save.line()).isGreaterThan(20_000);
+            record.abandon(mark);
+
+            final var entered = new CountDownLatch(1);
+            final var release = new CountDownLatch(1);
+            try (var executor = Executors.newFixedThreadPool(1)) {
+                final var holding =
+                        executor.submit(
+                                () ->
+                                        record.locked(
+                                                session -> {
+                                                    entered.countDown();
+                                                    await(release);
+                                                    return null;
+                                                }));
+                assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+                final Timed lock =
+                        timed(
+                                () -> {
+                                    waiter.set(Thread.currentThread());
+                                    record.locked(session -> null);
+                                },
+                                () -> waiter.get().interrupt());
+                release.countDown();
+                holding.get(5, TimeUnit.SECONDS);
+
+                assertThat(lock.thrown()).isInstanceOf(WorkRefusal.class);
+                assertThat(lockMicros(lock.line())).as(lock.line()).isGreaterThan(20_000);
+            }
+        }
+    }
+
     private static final String OFFER = "4f2c1d7e-8a3b-4c5d-9e6f-0a1b2c3d4e5f";
 
     private static WorkRun.Snapshot withReading(final WorkRun.Snapshot snapshot) {

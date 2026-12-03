@@ -1,0 +1,208 @@
+package org.fuin.porelo.planner.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.LoggerFactory;
+
+/**
+ * What each write path costs on a board of real size, as {@code write-path-counts.txt} says it for
+ * one item and for four side by side: the saves, the requests to GitHub by kind, the reads before
+ * and after a save's first write, the helpers asked by kind, the requests made while the work
+ * record was locked, the call's time, and what the looks asked for cost after it. A path that takes
+ * one item is called four times in a row.
+ *
+ * <p>GitHub, the helpers, the pace, the call's hold, its budget and the outbox run on one clock, so
+ * a call's time repeats exactly. These still take the machine's time, none of them in a call that
+ * no other call blocks: the store's wait for its own lock and for a read of another thread, the
+ * thread and the stamps of a whole read; the record's steps of 50 ms while its lock is held, its
+ * drain and its wait for a save in flight; the command runner's drain; the event streams; the
+ * stamps a run writes. Not run here are the helpers' processes, the HTTP client and its limits, the
+ * lock file of a project and the timers of the watches.
+ */
+class WritePathCountsTest {
+
+    private static final String EXPECTED = "write-path-counts.txt";
+
+    private static final Pattern PART = Pattern.compile("([a-z ]+) (\\d+) in (\\d+) us");
+    private static final Pattern WHOLE = Pattern.compile("took (\\d+) us");
+    private static final Pattern OWN = Pattern.compile("own work (-?\\d+) us");
+
+    @TempDir Path state;
+
+    private final ListAppender<ILoggingEvent> lines = new ListAppender<>();
+
+    @BeforeEach
+    void readTheLog() {
+        lines.start();
+        ((Logger) LoggerFactory.getLogger(CallLog.class)).addAppender(lines);
+    }
+
+    @AfterEach
+    void leaveTheLog() {
+        ((Logger) LoggerFactory.getLogger(CallLog.class)).detachAppender(lines);
+    }
+
+    static Stream<WritePaths.Entry> driven() {
+        return WritePaths.ALL.stream().filter(entry -> entry.drive() != null);
+    }
+
+    /** The rows of the file, each path's two lines by its name. */
+    private static Map<String, String> expected() throws IOException {
+        final Map<String, String> rows = new LinkedHashMap<>();
+        try (InputStream in =
+                Objects.requireNonNull(
+                        WritePathCountsTest.class.getResourceAsStream("/" + EXPECTED), EXPECTED)) {
+            String name = "";
+            for (final String line :
+                    new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().toList()) {
+                if (line.startsWith("  ")) {
+                    rows.merge(name, line, (a, b) -> a.isEmpty() ? b : a + "\n" + b);
+                } else if (!line.isBlank() && !line.startsWith("#")) {
+                    name = line;
+                    assertThat(rows.put(name, "")).as("one row of %s", name).isNull();
+                }
+            }
+        }
+        return rows;
+    }
+
+    private WritePathRig.Counts measured(final WritePaths.Entry entry, final int items)
+            throws Exception {
+        try (WritePathRig rig =
+                new WritePathRig(state.resolve(String.valueOf(System.nanoTime())))) {
+            final WritePathRig.Call call =
+                    Objects.requireNonNull(entry.drive()).prepare(rig, items);
+            lines.list.clear();
+            final WritePathRig.Counts counts = rig.measure(call);
+            holdsEverything(entry, counts);
+            return counts;
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("driven")
+    void aPathCostsWhatItsRowSaysForOneItemAndForFour(final WritePaths.Entry entry)
+            throws Exception {
+        // Harm: a write that asks GitHub or a helper once more for each item, reads the board once
+        // more, or holds the record's lock over more of it, seen only on the real board.
+        // Harm also: a wait nobody named hidden in the planner's own work, or a request the call's
+        // log line leaves out, so the line of a slow call points at the wrong part.
+        final String row = "  one:  " + measured(entry, 1) + "\n  four: " + measured(entry, 4);
+
+        assertThat(row).as(entry.name()).isEqualTo(expected().get(entry.name()));
+    }
+
+    @Test
+    void everyRowIsOfADrivenPath() throws Exception {
+        // Harm: a row nobody measures read as what a path costs.
+        assertThat(expected().keySet())
+                .as("the rows, one of each driven path, in its order")
+                .containsExactlyElementsOf(driven().map(WritePaths.Entry::name).toList())
+                .contains("saveMoves");
+    }
+
+    @Test
+    void aSavesTimeIsTheSameEveryTimeThoughItsCallsRunSideBySide() throws Exception {
+        // Harm: a path's time set by which thread the machine ran first, so a slower path passes
+        // and a good one fails by chance.
+        final WritePaths.Entry lanes = named("saveMoves, as many closed beside them");
+        final String first = measured(lanes, 4).toString();
+
+        for (int again = 0; again < 2; again++) {
+            assertThat(measured(lanes, 4)).as("run %s", again).hasToString(first);
+        }
+    }
+
+    @Test
+    void aSecondRequestOfAWriteChangesItsRow() throws Exception {
+        // Harm: a table that stays green whatever a path asks GitHub.
+        final WritePaths.Entry entry = named("moveIssues");
+        try (WritePathRig rig = new WritePathRig(state.resolve("twice"))) {
+            final WritePathRig.Call call = Objects.requireNonNull(entry.drive()).prepare(rig, 1);
+            rig.github.sendEachWriteTwice();
+
+            assertThat("  one:  " + rig.measure(call))
+                    .as("the row of a write that is sent twice")
+                    .isNotEqualTo(expected().get(entry.name()).lines().toList().getFirst())
+                    .contains("writes setFieldValues 2");
+        }
+    }
+
+    /** Every moment and every request of the calls just measured stands in their log lines. */
+    private void holdsEverything(final WritePaths.Entry entry, final WritePathRig.Counts counts) {
+        final List<String> written =
+                lines.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+        if (written.isEmpty()) {
+            // The ticks, the opening, the resume and a read beside its call are no HTTP call.
+            assertThat(entry.operations())
+                    .as("%s writes no line", entry.name())
+                    .isSubsetOf("putProject", "refreshProject");
+            return;
+        }
+        final Map<String, Integer> parts = new LinkedHashMap<>();
+        long whole = 0;
+        for (final String line : written) {
+            final Matcher took = WHOLE.matcher(line);
+            final Matcher own = OWN.matcher(line);
+            assertThat(took.find() && own.find()).as("the line's times: %s", line).isTrue();
+            long named = 0;
+            final Matcher part = PART.matcher(line);
+            while (part.find()) {
+                parts.merge(part.group(1).strip(), Integer.parseInt(part.group(2)), Integer::sum);
+                named += Long.parseLong(part.group(3));
+            }
+            assertThat(named + Long.parseLong(own.group(1)))
+                    .as("the parts add up to the whole: %s", line)
+                    .isEqualTo(Long.parseLong(took.group(1)));
+            assertThat(own.group(1))
+                    .as("the clock moves for nothing but what has a part: %s", line)
+                    .isEqualTo("0");
+            whole += Long.parseLong(took.group(1));
+        }
+        assertThat(whole).as("the lines' time").isEqualTo(counts.millis() * 1000);
+        final List<Integer> asked = new ArrayList<>();
+        asked.add(parts.get("reads before") + parts.get("reads after"));
+        asked.add(parts.get("writes"));
+        asked.add(parts.get("token helper"));
+        asked.add(parts.get("files helper"));
+        assertThat(asked)
+                .as("the reads, writes, tokens and files of %s", entry.name())
+                .containsExactly(
+                        sum(counts.before()) + sum(counts.after()),
+                        sum(counts.writes()),
+                        counts.helpers().getOrDefault("token", 0),
+                        counts.helpers().getOrDefault("files", 0));
+    }
+
+    private static int sum(final Map<String, Integer> counts) {
+        return counts.values().stream().mapToInt(Integer::intValue).sum();
+    }
+
+    private static WritePaths.Entry named(final String name) {
+        return WritePaths.ALL.stream()
+                .filter(entry -> entry.name().equals(name))
+                .findFirst()
+                .orElseThrow();
+    }
+}

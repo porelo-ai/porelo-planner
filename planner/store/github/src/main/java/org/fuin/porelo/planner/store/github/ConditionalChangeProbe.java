@@ -186,6 +186,24 @@ public final class ConditionalChangeProbe implements ChangeProbe, Pace {
                 limits.polling(WAITS_EVERY));
     }
 
+    /** Makes the opener's probe, on its monotonic clock, in nanoseconds. */
+    ConditionalChangeProbe(
+            final ConditionalReads reads,
+            final TokenSource tokens,
+            final GitHubPace pace,
+            final Executor executor,
+            final LimitFactors limits,
+            final LongSupplier nanos) {
+        this(
+                reads,
+                tokens,
+                pace,
+                executor,
+                limits.services(DEADLINE),
+                nanos,
+                limits.polling(WAITS_EVERY));
+    }
+
     /** Makes the probe with its own deadline. */
     ConditionalChangeProbe(
             final ConditionalReads reads,
@@ -486,7 +504,7 @@ public final class ConditionalChangeProbe implements ChangeProbe, Pace {
             final boolean pages,
             final int held) {
         final String owner = config.project().owner();
-        final long end = System.nanoTime() + budget(held).toNanos();
+        final long end = nanos.getAsLong() + budget(held).toNanos();
         final AtomicBoolean over = new AtomicBoolean();
         final Map<String, CompletableFuture<ConditionalReads.Answer>> issues =
                 new LinkedHashMap<>();
@@ -690,7 +708,7 @@ public final class ConditionalChangeProbe implements ChangeProbe, Pace {
         try {
             if (over.get()
                     || !inFlight.tryAcquire(
-                            Math.max(0, end - System.nanoTime()), TimeUnit.NANOSECONDS)) {
+                            Math.max(0, end - nanos.getAsLong()), TimeUnit.NANOSECONDS)) {
                 throw new IllegalStateException("GitHub did not answer the change check in time");
             }
         } catch (final InterruptedException e) {
@@ -698,7 +716,7 @@ public final class ConditionalChangeProbe implements ChangeProbe, Pace {
             throw new IllegalStateException("The change check was interrupted", e);
         }
         try {
-            if (over.get() || end - System.nanoTime() <= 0) {
+            if (over.get() || end - nanos.getAsLong() <= 0) {
                 throw new IllegalStateException("GitHub did not answer the change check in time");
             }
             return ask.get();
@@ -716,9 +734,9 @@ public final class ConditionalChangeProbe implements ChangeProbe, Pace {
                 / Math.max(1L, Objects.requireNonNull(answer.limit()));
     }
 
-    private static <T> T awaited(final CompletableFuture<T> future, final long end) {
+    private <T> T awaited(final CompletableFuture<T> future, final long end) {
         try {
-            return future.get(Math.max(0, end - System.nanoTime()), TimeUnit.NANOSECONDS);
+            return future.get(Math.max(0, end - nanos.getAsLong()), TimeUnit.NANOSECONDS);
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("The change check was interrupted", e);

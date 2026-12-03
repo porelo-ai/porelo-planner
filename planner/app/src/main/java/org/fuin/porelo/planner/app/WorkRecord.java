@@ -21,6 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
 import org.fuin.porelo.planner.app.answers.TaskEventReply;
 import org.fuin.porelo.planner.core.HandedIdeas;
@@ -83,6 +84,9 @@ public final class WorkRecord implements AutoCloseable {
     private final Replace replace;
     private final LocalPaths paths;
     private final Duration drain;
+
+    /** The monotonic clock the calls are timed by, in nanoseconds. */
+    private final LongSupplier nanos;
 
     /** Each project's record entry; changed only under the project's gate. */
     private final Map<String, Entry> entries = new ConcurrentHashMap<>();
@@ -177,6 +181,22 @@ public final class WorkRecord implements AutoCloseable {
             final PrivateFiles files,
             final Replace replace,
             final Duration drain) {
+        this(environment, memory, files, replace, drain, System::nanoTime);
+    }
+
+    /** Keeps records with the platform's private files, their calls timed by the clock given. */
+    WorkRecord(final Map<String, String> environment, final LongSupplier nanos) {
+        this(environment, false, PrivateFiles.ofSystem(), WorkRecord::moved, DRAIN, nanos);
+    }
+
+    private WorkRecord(
+            final Map<String, String> environment,
+            final boolean memory,
+            final PrivateFiles files,
+            final Replace replace,
+            final Duration drain,
+            final LongSupplier nanos) {
+        this.nanos = nanos;
         this.drain = drain;
         this.environment = Map.copyOf(environment);
         this.memory = memory;
@@ -292,6 +312,32 @@ public final class WorkRecord implements AutoCloseable {
      */
     boolean durable() {
         return !memory;
+    }
+
+    /** Whether a caller holds the writer lock of an open project's record. */
+    boolean held(final String project) {
+        final Entry entry = entries.get(project);
+        return entry != null && entry.writers.isLocked();
+    }
+
+    /** Whether a call waits for a save in flight of an open project's record to end. */
+    boolean awaitsSave(final String project) {
+        final Entry entry = entries.get(project);
+        if (entry == null) {
+            return false;
+        }
+        entry.mutex.lock();
+        try {
+            return entry.mutex.hasWaiters(entry.marksEnded);
+        } finally {
+            entry.mutex.unlock();
+        }
+    }
+
+    /** Whether a thread waits for the writer lock of an open project's record. */
+    boolean awaited(final String project, final Thread thread) {
+        final Entry entry = entries.get(project);
+        return entry != null && entry.writers.hasQueuedThread(thread);
     }
 
     /**
@@ -485,7 +531,7 @@ public final class WorkRecord implements AutoCloseable {
          */
         @Override
         public <T extends @Nullable Object> T locked(final WorkRun.Action<T> action) {
-            final long started = System.nanoTime();
+            final long started = nanos.getAsLong();
             final String caller =
                     StackWalker.getInstance()
                             .walk(
@@ -494,9 +540,10 @@ public final class WorkRecord implements AutoCloseable {
                                                     .findFirst()
                                                     .map(StackWalker.StackFrame::getMethodName)
                                                     .orElse("unknown"));
-            final CallTimes times = CallTimes.open(caller);
+            final CallTimes times = CallTimes.open(caller, nanos);
             // The call's writes ask Porelo's helper once for the token and the project's files.
-            final CallHold hold = CallHold.open();
+            final CallHold hold = CallHold.open(nanos);
+            boolean counted = false;
             try {
                 // A call within a save takes the lock it holds; any other is refused once closing
                 // begins, and a caller already waiting looks again every step, so none waits for a
@@ -513,7 +560,8 @@ public final class WorkRecord implements AutoCloseable {
                     }
                     taken = true;
                     toldWait(caller, started, true);
-                    CallTimes.waited("the work record", System.nanoTime() - started);
+                    CallTimes.waited("the work record", nanos.getAsLong() - started);
+                    counted = true;
                     if (!within) {
                         expected = stored;
                     }
@@ -529,6 +577,10 @@ public final class WorkRecord implements AutoCloseable {
                     writers.unlock();
                 }
             } finally {
+                if (!counted) {
+                    // A wait that ended refused, closed or interrupted was a wait all the same.
+                    CallTimes.waited("the work record", nanos.getAsLong() - started);
+                }
                 if (hold != null) {
                     hold.close();
                 }
@@ -703,6 +755,7 @@ public final class WorkRecord implements AutoCloseable {
         @Override
         public boolean awaitEnded(final String id) {
             final long deadline = System.nanoTime() + drain.toNanos();
+            final long started = nanos.getAsLong();
             mutex.lock();
             try {
                 while (marks.containsKey(id)) {
@@ -718,6 +771,8 @@ public final class WorkRecord implements AutoCloseable {
                 throw unavailable(project, "The wait for a save of " + project + " was stopped.");
             } finally {
                 mutex.unlock();
+                // Where a call waits for a save in flight, the wait is a lock's, ended or not.
+                CallTimes.waited("a save in flight", nanos.getAsLong() - started);
             }
         }
 
@@ -750,7 +805,7 @@ public final class WorkRecord implements AutoCloseable {
         }
 
         private void toldWait(final String caller, final long started, final boolean taken) {
-            final long waited = System.nanoTime() - started;
+            final long waited = nanos.getAsLong() - started;
             if (waited > TOLD_WAIT) {
                 LOG.info(
                         "Work record call {} of project {} waited {} ms for the writer lock and {}",

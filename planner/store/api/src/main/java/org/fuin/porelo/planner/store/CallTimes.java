@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
@@ -24,7 +25,8 @@ public final class CallTimes {
     static final int MOST_CALLS = 40;
 
     private final String call;
-    private final long started = System.nanoTime();
+    private final LongSupplier nanos;
+    private final long started;
     private final List<String> locks = new ArrayList<>();
     private final List<String> phases = new ArrayList<>();
     private final List<String> calls = new ArrayList<>();
@@ -32,8 +34,10 @@ public final class CallTimes {
     private boolean forge;
     private boolean phased;
 
-    private CallTimes(final String call) {
+    private CallTimes(final String call, final LongSupplier nanos) {
         this.call = call;
+        this.nanos = nanos;
+        this.started = nanos.getAsLong();
     }
 
     /**
@@ -44,10 +48,21 @@ public final class CallTimes {
      * @return the times opened, which the caller ends with {@link #end()}, or null
      */
     public static @Nullable CallTimes open(final String call) {
+        return open(call, System::nanoTime);
+    }
+
+    /**
+     * Opens the times as {@link #open(String)} does, on the clock given.
+     *
+     * @param call what the call is, a name the code chose
+     * @param nanos a monotonic clock in nanoseconds, as {@link System#nanoTime()}
+     * @return the times opened, which the caller ends with {@link #end()}, or null
+     */
+    public static @Nullable CallTimes open(final String call, final LongSupplier nanos) {
         if (OPEN.get() != null) {
             return null;
         }
-        final CallTimes times = new CallTimes(call);
+        final CallTimes times = new CallTimes(call, nanos);
         OPEN.set(times);
         return times;
     }
@@ -59,6 +74,7 @@ public final class CallTimes {
      * @param nanos the wait in nanoseconds
      */
     public static void waited(final String lock, final long nanos) {
+        CallPhases.locked(nanos);
         final CallTimes times = OPEN.get();
         if (times != null) {
             synchronized (times) {
@@ -72,10 +88,11 @@ public final class CallTimes {
      * so the call's line names every forge call the task makes; a task handed over outside any call
      * is left as it is. The other thread ends the task before the call ends its times.
      *
-     * @param task what the other thread runs
+     * @param given what the other thread runs
      * @return the task to run there
      */
-    public static Runnable carrying(final Runnable task) {
+    public static Runnable carrying(final Runnable given) {
+        final Runnable task = CallPhases.carrying(given);
         final @Nullable CallTimes times = OPEN.get();
         if (times == null) {
             return task;
@@ -109,7 +126,7 @@ public final class CallTimes {
         if (times == null) {
             return work.get();
         }
-        final long start = System.nanoTime();
+        final long start = times.nanos.getAsLong();
         boolean ended = false;
         try {
             final T answer = work.get();
@@ -119,7 +136,10 @@ public final class CallTimes {
             synchronized (times) {
                 times.phased = true;
                 times.phases.add(
-                        phase + " " + millis(System.nanoTime() - start) + (ended ? "" : " failed"));
+                        phase
+                                + " "
+                                + millis(times.nanos.getAsLong() - start)
+                                + (ended ? "" : " failed"));
             }
         }
     }
@@ -132,6 +152,7 @@ public final class CallTimes {
      * @param nanos how long it took, in nanoseconds
      */
     public static void forge(final String what, final int status, final long nanos) {
+        CallPhases.requested(what, nanos);
         final CallTimes times = OPEN.get();
         if (times == null) {
             return;
@@ -161,7 +182,7 @@ public final class CallTimes {
             return null;
         }
         final StringBuilder line = new StringBuilder(call);
-        line.append(" took ").append(millis(System.nanoTime() - started));
+        line.append(" took ").append(millis(nanos.getAsLong() - started));
         if (!locks.isEmpty()) {
             line.append("; waited for ").append(String.join(", ", locks));
         }
@@ -175,7 +196,7 @@ public final class CallTimes {
             line.append(calls.size() + callsLeftOut).append(" calls: ");
             line.append(String.join(", ", calls));
             if (callsLeftOut > 0) {
-                line.append(", ").append(callsLeftOut).append(" more");
+                line.append(", other ").append(callsLeftOut);
             }
         }
         return line.toString();

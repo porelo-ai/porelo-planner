@@ -2,16 +2,22 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.AppenderBase;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.apache.catalina.Context;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.tomcat.TomcatWebServer;
@@ -110,6 +116,36 @@ class AccessThroughServerTest {
         assertRefused(
                 call("/health", "Bearer " + address.token(), "application/json"),
                 "the right token as a bearer");
+    }
+
+    @Test
+    void theServerLogsACallThatProvedItselfAndNoOther() throws Exception {
+        // Harm: the log filter not reached or placed ahead of the check, so no call has its line,
+        // or a stranger's call writes one.
+        final RuntimeDirectories.Address address = RuntimeDirectories.read(RUNTIME);
+        final Logger logger = (Logger) LoggerFactory.getLogger(CallLog.class);
+        final List<String> lines = new CopyOnWriteArrayList<>();
+        final AppenderBase<ILoggingEvent> kept =
+                new AppenderBase<>() {
+                    @Override
+                    protected void append(final ILoggingEvent event) {
+                        lines.add(event.getFormattedMessage());
+                    }
+                };
+        kept.start();
+        logger.addAppender(kept);
+        try {
+            call("/projects/alpha/stories", null, "application/json");
+            Signing.sign(address, "GET", "/health", null, null).send();
+            // The line is written once the answer is, which may reach the caller first.
+            for (int tries = 0; lines.isEmpty() && tries < 500; tries++) {
+                Thread.sleep(10);
+            }
+        } finally {
+            logger.detachAppender(kept);
+        }
+
+        assertThat(lines).singleElement().asString().startsWith("Call GET /health answered 200: ");
     }
 
     private static void assertRefused(final HttpResponse<String> answer, final String what) {

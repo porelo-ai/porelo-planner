@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.function.Predicate;
 import jdk.net.ExtendedSocketOptions;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.varlink.TasksContract;
@@ -52,7 +53,8 @@ final class PoreloConnection implements PoreloCalls {
     @Override
     public Map<String, Object> call(
             final String method, final Map<String, Object> parameters, final Duration limit) {
-        try (VarlinkClient client = connected()) {
+        try (CallPhases.Span under = CallPhases.begin(CallPhases.Part.PORELO);
+                VarlinkClient client = connected()) {
             return client.call(named(method), parameters, limits.services(limit));
         } catch (final VarlinkException ex) {
             throw failed(method, ex);

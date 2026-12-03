@@ -16,12 +16,14 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CallHold;
+import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
@@ -93,6 +95,7 @@ public final class GitHubStore implements PlanningStore {
      * @param changes tells what changed on the board since its copy's last look
      * @param labels the repositories' labels, read at the project's first read and at each refresh
      * @param copyWrites runs each write of the copy, the newest board waiting the one written
+     * @param nanos the monotonic clock of what a save holds and waits for, in nanoseconds
      */
     public record Parts(
             BoardReader reader,
@@ -104,7 +107,8 @@ public final class GitHubStore implements PlanningStore {
             @Nullable BoardCopies copies,
             TrackerChanges changes,
             RepositoryLabels labels,
-            Executor copyWrites) {
+            Executor copyWrites,
+            LongSupplier nanos) {
 
         /**
          * Parts that only read, knowing no change probe and no stage numbers.
@@ -124,7 +128,8 @@ public final class GitHubStore implements PlanningStore {
                     null,
                     TrackerChanges.NONE,
                     RepositoryLabels.NONE,
-                    Runnable::run);
+                    Runnable::run,
+                    System::nanoTime);
         }
 
         /**
@@ -144,7 +149,8 @@ public final class GitHubStore implements PlanningStore {
                     copies,
                     changes,
                     labels,
-                    copyWrites);
+                    copyWrites,
+                    nanos);
         }
 
         /**
@@ -164,7 +170,8 @@ public final class GitHubStore implements PlanningStore {
                     copies,
                     changes,
                     labels,
-                    copyWrites);
+                    copyWrites,
+                    nanos);
         }
 
         /**
@@ -184,7 +191,8 @@ public final class GitHubStore implements PlanningStore {
                     copies,
                     changes,
                     labels,
-                    copyWrites);
+                    copyWrites,
+                    nanos);
         }
 
         /**
@@ -204,7 +212,8 @@ public final class GitHubStore implements PlanningStore {
                     copies,
                     changes,
                     labels,
-                    copyWrites);
+                    copyWrites,
+                    nanos);
         }
 
         /**
@@ -224,7 +233,8 @@ public final class GitHubStore implements PlanningStore {
                     other,
                     changes,
                     labels,
-                    copyWrites);
+                    copyWrites,
+                    nanos);
         }
 
         /**
@@ -244,7 +254,8 @@ public final class GitHubStore implements PlanningStore {
                     copies,
                     other,
                     labels,
-                    copyWrites);
+                    copyWrites,
+                    nanos);
         }
 
         /**
@@ -264,7 +275,8 @@ public final class GitHubStore implements PlanningStore {
                     copies,
                     changes,
                     other,
-                    copyWrites);
+                    copyWrites,
+                    nanos);
         }
 
         /**
@@ -284,6 +296,28 @@ public final class GitHubStore implements PlanningStore {
                     copies,
                     changes,
                     labels,
+                    other,
+                    nanos);
+        }
+
+        /**
+         * The same parts with another monotonic clock for what a save holds.
+         *
+         * @param other the clock, in nanoseconds
+         * @return the parts
+         */
+        public Parts nanos(final LongSupplier other) {
+            return new Parts(
+                    reader,
+                    writer,
+                    probe,
+                    refusals,
+                    metrics,
+                    storyStates,
+                    copies,
+                    changes,
+                    labels,
+                    copyWrites,
                     other);
         }
     }
@@ -615,7 +649,7 @@ public final class GitHubStore implements PlanningStore {
      */
     private Board loaded(final PlanningStore.@Nullable BoardWait wait) {
         final CompletableFuture<Board> read = firstRead();
-        try {
+        try (CallPhases.Span under = CallPhases.begin(CallPhases.Part.BOARD)) {
             if (wait == null) {
                 return read.get();
             }
@@ -1819,7 +1853,9 @@ public final class GitHubStore implements PlanningStore {
                                 () -> {
                                     // A stage runs for minutes, so its issues are read as they
                                     // stand now before the result is written into them.
-                                    final Snapshot now = withResultsIssues(result);
+                                    final Snapshot now =
+                                            CallTimes.phase(
+                                                    "recheck", () -> withResultsIssues(result));
                                     for (final String id : result.ids()) {
                                         now.board()
                                                 .issue(id)
@@ -1832,7 +1868,12 @@ public final class GitHubStore implements PlanningStore {
                                                             .stage(result.ids().getFirst(), result)
                                                             .orElse(null)
                                                     : null;
-                                    parts.writer().saveResult(now, result, stage);
+                                    CallTimes.phase(
+                                            "write",
+                                            () -> {
+                                                parts.writer().saveResult(now, result, stage);
+                                                return now;
+                                            });
                                     return readAfterWriting();
                                 })
                         .board());
@@ -2688,7 +2729,7 @@ public final class GitHubStore implements PlanningStore {
     private Snapshot readAlone(final java.util.function.Supplier<Snapshot> read) {
         if (saving()) {
             final boolean taken;
-            try {
+            try (CallPhases.Span wait = CallPhases.begin(CallPhases.Part.BOARD)) {
                 taken = reads.tryLock(lockWait.toMillis(), TimeUnit.MILLISECONDS);
             } catch (final InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -2698,7 +2739,7 @@ public final class GitHubStore implements PlanningStore {
                 throw new StoreException.Busy(config.own());
             }
         } else {
-            try {
+            try (CallPhases.Span wait = CallPhases.begin(CallPhases.Part.BOARD)) {
                 reads.lockInterruptibly();
             } catch (final InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -2856,7 +2897,7 @@ public final class GitHubStore implements PlanningStore {
      * the read ends, which its own silence limit bounds.
      */
     private Snapshot awaitRead(final CompletableFuture<Snapshot> read, final boolean save) {
-        try {
+        try (CallPhases.Span wait = CallPhases.begin(CallPhases.Part.BOARD)) {
             return save ? read.get(lockWait.toMillis(), TimeUnit.MILLISECONDS) : read.get();
         } catch (final TimeoutException e) {
             throw new StoreException.Busy(config.own());
@@ -3183,7 +3224,7 @@ public final class GitHubStore implements PlanningStore {
             final java.util.concurrent.locks.Lock hold, final Supplier<Snapshot> work) {
         // A save asks Porelo's helper once for the token and the project's files, unless the call
         // it runs in holds them already.
-        final CallHold call = CallHold.open();
+        final CallHold call = CallHold.open(parts.nanos());
         try {
             return writingHeld(hold, work);
         } finally {
@@ -3519,14 +3560,14 @@ public final class GitHubStore implements PlanningStore {
             final java.util.concurrent.locks.Lock held, final Supplier<T> work) {
         refuseRetired();
         final boolean taken;
-        final long waiting = System.nanoTime();
+        final long waiting = parts.nanos().getAsLong();
         try {
             taken = held.tryLock(lockWait.toMillis(), TimeUnit.MILLISECONDS);
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new StoreException.Busy(config.own());
         }
-        CallTimes.waited("the project", System.nanoTime() - waiting);
+        CallTimes.waited("the project", parts.nanos().getAsLong() - waiting);
         if (!taken) {
             throw new StoreException.Busy(config.own());
         }

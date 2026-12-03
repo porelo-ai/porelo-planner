@@ -9,7 +9,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TokenSource;
@@ -51,6 +53,9 @@ public final class GitHubStoreOpener implements TrackedStores {
 
     /** Runs the change probe's look right after a read or save. */
     private final Executor looks;
+
+    /** The monotonic clock of what a save holds, in nanoseconds. */
+    private final LongSupplier nanos;
 
     /** Gives the place a project's board copy is kept, checked as each project is opened. */
     private final @Nullable Supplier<BoardCopies> copies;
@@ -97,12 +102,7 @@ public final class GitHubStoreOpener implements TrackedStores {
                                 writes::issueFields,
                                 // No pace of the token: a rate limit holds only this read.
                                 ItemsBoardReader.RateHolds.NONE),
-                writers(
-                        writes,
-                        tokens,
-                        InstantSource.system(),
-                        Thread::sleep,
-                        LimitFactors.DEFAULT),
+                writers(writes, tokens, StoreTime.SYSTEM, LimitFactors.DEFAULT),
                 () -> ChangeProbe.ALWAYS_CHANGED,
                 lockWait,
                 SETTLE_LOOKS);
@@ -182,6 +182,47 @@ public final class GitHubStoreOpener implements TrackedStores {
                 issuePages,
                 executor,
                 new GitHubPace(clock, limits),
+                StoreTime.SYSTEM,
+                lockWait,
+                readSilence,
+                limits);
+    }
+
+    /**
+     * Makes the opener above on a time of its own.
+     *
+     * @param tokens gives the person's token for the forge
+     * @param queries the GraphQL reads of a project
+     * @param writes the calls a write to a project is made of
+     * @param conditional the conditional reads that ask whether a project changed
+     * @param issuePages the pages of a repository's open issues
+     * @param executor runs a project's conditional reads side by side, and a look after a read or
+     *     save beside the caller
+     * @param time the time every read and write runs on
+     * @param lockWait how long a call waits for another on the same project
+     * @param readSilence how long GitHub may leave a project's read without an answer
+     * @param limits the factors every other limit of a project's reads, writes and looks follows
+     */
+    public GitHubStoreOpener(
+            final TokenSource tokens,
+            final ProjectQueries queries,
+            final ProjectWrites writes,
+            final ConditionalReads conditional,
+            final RepositoryIssues.Pages issuePages,
+            final Executor executor,
+            final StoreTime time,
+            final Duration lockWait,
+            final Duration readSilence,
+            final LimitFactors limits) {
+        this(
+                tokens,
+                queries,
+                writes,
+                conditional,
+                issuePages,
+                executor,
+                new GitHubPace(time.clock(), limits),
+                time,
                 lockWait,
                 readSilence,
                 limits);
@@ -195,6 +236,7 @@ public final class GitHubStoreOpener implements TrackedStores {
             final RepositoryIssues.Pages issuePages,
             final Executor executor,
             final GitHubPace pace,
+            final StoreTime time,
             final Duration lockWait,
             final Duration readSilence,
             final LimitFactors limits) {
@@ -203,23 +245,28 @@ public final class GitHubStoreOpener implements TrackedStores {
                 states ->
                         new ItemsBoardReader(
                                 pace.answering(queries),
-                                pace.answering(issuePages),
-                                pace.answering(writes::issueFields),
                                 tokens,
                                 new ForgeAccessRefusals(GITHUB),
                                 states,
+                                time.clock(),
                                 readSilence,
+                                time.sleeper()::sleep,
+                                pace.answering(issuePages),
                                 limits,
+                                pace.answering(writes::issueFields),
                                 pace::spent),
-                writers(writes, tokens, InstantSource.system(), Thread::sleep, limits),
-                () -> new ConditionalChangeProbe(conditional, tokens, pace, executor, limits),
+                writers(writes, tokens, time, limits),
+                () ->
+                        new ConditionalChangeProbe(
+                                conditional, tokens, pace, executor, limits, time.nanos()),
                 lockWait,
                 executor,
                 null,
                 () -> TrackerChanges.NONE,
                 pace,
                 null,
-                GitHubStore.LOAD_WAIT);
+                GitHubStore.LOAD_WAIT,
+                time.nanos());
     }
 
     /**
@@ -229,21 +276,23 @@ public final class GitHubStoreOpener implements TrackedStores {
     private static Function<Touched, BoardWriter> writers(
             final ProjectWrites writes,
             final TokenSource tokens,
-            final InstantSource clock,
-            final WritePace.Sleeper sleeper,
+            final StoreTime time,
             final LimitFactors limits) {
         final Map<String, WritePace> paces = new ConcurrentHashMap<>();
+        final WritePace.Sleeper sleeper = time.sleeper()::sleep;
         return touched ->
                 new FieldsBoardWriter(
                         touched.recording(writes),
                         tokens,
                         new ForgeAccessRefusals(GITHUB),
-                        clock,
+                        time.clock(),
                         sleeper,
                         limits,
                         token ->
                                 paces.computeIfAbsent(
-                                        token, key -> new WritePace(clock, sleeper, key, limits)));
+                                        token,
+                                        key -> new WritePace(time.clock(), sleeper, key, limits)),
+                        time.lanes());
     }
 
     /** Makes an opener with its own reader and waits, sharing writes by their actual token. */
@@ -258,7 +307,12 @@ public final class GitHubStoreOpener implements TrackedStores {
         this(
                 tokens,
                 readers,
-                writers(writes, tokens, clock, sleeper, limits),
+                writers(
+                        writes,
+                        tokens,
+                        new StoreTime(
+                                clock, System::nanoTime, sleeper::sleep, StoreTime.SYSTEM.lanes()),
+                        limits),
                 () -> ChangeProbe.ALWAYS_CHANGED,
                 lockWait,
                 Runnable::run);
@@ -326,7 +380,8 @@ public final class GitHubStoreOpener implements TrackedStores {
                 () -> TrackerChanges.NONE,
                 null,
                 null,
-                GitHubStore.LOAD_WAIT);
+                GitHubStore.LOAD_WAIT,
+                System::nanoTime);
     }
 
     private GitHubStoreOpener(
@@ -340,7 +395,9 @@ public final class GitHubStoreOpener implements TrackedStores {
             final Supplier<TrackerChanges> changes,
             final @Nullable GitHubPace pace,
             final RepositoryLabels.@Nullable Forge labels,
-            final Duration loadWait) {
+            final Duration loadWait,
+            final LongSupplier nanos) {
+        this.nanos = nanos;
         this.loadWait = loadWait;
         this.labels = labels;
         this.pace = pace;
@@ -374,7 +431,8 @@ public final class GitHubStoreOpener implements TrackedStores {
                 changes,
                 pace,
                 labels,
-                loadWait);
+                loadWait,
+                nanos);
     }
 
     /**
@@ -404,7 +462,8 @@ public final class GitHubStoreOpener implements TrackedStores {
                 () -> new GitHubChanges(paced, watched),
                 pace,
                 labels,
-                loadWait);
+                loadWait,
+                nanos);
     }
 
     /**
@@ -427,7 +486,8 @@ public final class GitHubStoreOpener implements TrackedStores {
                 changes,
                 pace,
                 Objects.requireNonNull(forge, "forge"),
-                loadWait);
+                loadWait,
+                nanos);
     }
 
     /**
@@ -449,7 +509,8 @@ public final class GitHubStoreOpener implements TrackedStores {
                 changes,
                 pace,
                 labels,
-                Objects.requireNonNull(wait, "wait"));
+                Objects.requireNonNull(wait, "wait"),
+                nanos);
     }
 
     @Override
@@ -463,7 +524,8 @@ public final class GitHubStoreOpener implements TrackedStores {
         return new GitHubStore(
                 first,
                 () -> {
-                    final TrackedProject now = again.current();
+                    final TrackedProject now =
+                            CallPhases.during(CallPhases.Part.FILES, again::current);
                     final ProjectConfig config = config(now);
                     latest.set(now);
                     return config;
@@ -479,6 +541,7 @@ public final class GitHubStoreOpener implements TrackedStores {
                                         Thread.ofVirtual()
                                                 .name("planner-board-copy")
                                                 .start(command))
+                        .nanos(nanos)
                         .changes(changes.get())
                         .labels(new RepositoryLabels(labels)),
                 tokens,

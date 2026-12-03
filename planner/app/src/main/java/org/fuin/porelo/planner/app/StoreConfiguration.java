@@ -9,12 +9,16 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 import org.fuin.porelo.forge.github.GitHubClient;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.mock.MockStore;
 import org.fuin.porelo.planner.store.CallHold;
+import org.fuin.porelo.planner.store.CallPhases;
+import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedStores;
 import org.fuin.porelo.planner.store.cache.BoardCopies;
 import org.fuin.porelo.planner.store.cache.CopyFiles;
@@ -30,6 +34,7 @@ import org.fuin.porelo.planner.store.github.ProjectQueries;
 import org.fuin.porelo.planner.store.github.ProjectWrites;
 import org.fuin.porelo.planner.store.github.RepositoryIssues;
 import org.fuin.porelo.planner.store.github.RepositoryLabels;
+import org.fuin.porelo.planner.store.github.StoreTime;
 import org.fuin.porelo.planner.store.local.ItemsDirectories;
 import org.fuin.porelo.planner.store.local.LocalDirectoryStores;
 import org.fuin.porelo.wire.LimitFactors;
@@ -75,6 +80,22 @@ public class StoreConfiguration {
         final org.springframework.boot.web.servlet.FilterRegistrationBean<BoardWaits> registration =
                 new org.springframework.boot.web.servlet.FilterRegistrationBean<>(new BoardWaits());
         registration.addUrlPatterns("/projects/*");
+        registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 2);
+        return registration;
+    }
+
+    /**
+     * Logs where the time of each call went, inside the token check, so a call it refuses writes no
+     * line.
+     *
+     * @return its registration
+     */
+    @Bean
+    public org.springframework.boot.web.servlet.FilterRegistrationBean<CallLog> callLog() {
+        final org.springframework.boot.web.servlet.FilterRegistrationBean<CallLog> registration =
+                new org.springframework.boot.web.servlet.FilterRegistrationBean<>(
+                        new CallLog(System::nanoTime));
+        registration.addUrlPatterns("/*");
         registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 1);
         return registration;
     }
@@ -195,26 +216,20 @@ public class StoreConfiguration {
         final GitHubGraphQl graphQl = new GitHubGraphQl(GITHUB_API, http);
         final GitHubClient rest = new GitHubClient(GITHUB_API, http);
         final TrackedStores github =
-                new GitHubStoreOpener(
-                                // Asked once per forge within a call, and anew by the next.
-                                CallHold.tokens(origin -> tokens.token(origin, origin.getHost())),
+                github(
+                        new Forge(
                                 ProjectQueries.over(graphQl),
                                 ProjectWrites.over(graphQl, rest),
                                 ConditionalReads.over(rest),
                                 RepositoryIssues.Pages.over(rest),
-                                task -> Thread.ofVirtual().name("github-probe").start(task),
-                                Clock.systemUTC(),
-                                // A save waits for a whole read under way rather than being refused
-                                // as busy.
-                                limits.services(Duration.ofMinutes(2)),
-                                readSilence,
-                                limits)
-                        .keepingCopies(() -> boardCopies(environment))
-                        .lookingForChanges(
-                                GitHubChanges.ItemPages.over(rest), ProjectQueries.over(graphQl))
-                        .keepingLabels(RepositoryLabels.Forge.over(rest))
-                        // A reader is told the board loads rather than waiting for a whole read.
-                        .answeringLoadWithin(limits.services(GitHubStore.LOAD_WAIT));
+                                GitHubChanges.ItemPages.over(rest),
+                                RepositoryLabels.Forge.over(rest)),
+                        origin -> tokens.token(origin, origin.getHost()),
+                        task -> Thread.ofVirtual().name("github-probe").start(task),
+                        StoreTime.SYSTEM,
+                        readSilence,
+                        limits,
+                        () -> boardCopies(environment));
         return TrackedStores.byKind(
                 Map.of(
                         GitHubStoreOpener.KIND,
@@ -225,6 +240,61 @@ public class StoreConfiguration {
                                 environment,
                                 Clock.systemUTC(),
                                 itemsDirectories(environment))));
+    }
+
+    /** The calls to GitHub a project's reads and writes are made of. */
+    record Forge(
+            ProjectQueries queries,
+            ProjectWrites writes,
+            ConditionalReads conditional,
+            RepositoryIssues.Pages issues,
+            GitHubChanges.ItemPages items,
+            RepositoryLabels.Forge labels) {}
+
+    /**
+     * Opens the projects GitHub keeps.
+     *
+     * @param forge the calls to GitHub
+     * @param tokens asks Porelo's helper for the person's token
+     * @param executor runs what goes beside a call
+     * @param time the time the reads and writes run on
+     * @param readSilence how long GitHub may leave a read without an answer
+     * @param limits the factors every limit follows
+     * @param copies gives the place of the boards' copies, or null to keep none
+     * @return the opener
+     */
+    static TrackedStores github(
+            final Forge forge,
+            final TokenSource tokens,
+            final Executor executor,
+            final StoreTime time,
+            final Duration readSilence,
+            final LimitFactors limits,
+            final @Nullable Supplier<BoardCopies> copies) {
+        final GitHubStoreOpener opener =
+                new GitHubStoreOpener(
+                                // Asked once per forge within a call, and anew by the next.
+                                CallHold.tokens(
+                                        origin ->
+                                                CallPhases.during(
+                                                        CallPhases.Part.TOKEN,
+                                                        () -> tokens.token(origin))),
+                                forge.queries(),
+                                forge.writes(),
+                                forge.conditional(),
+                                forge.issues(),
+                                executor,
+                                time,
+                                // A save waits for a whole read under way rather than being refused
+                                // as busy.
+                                limits.services(Duration.ofMinutes(2)),
+                                readSilence,
+                                limits)
+                        .lookingForChanges(forge.items(), forge.queries())
+                        .keepingLabels(forge.labels())
+                        // A reader is told the board loads rather than waiting for a whole read.
+                        .answeringLoadWithin(limits.services(GitHubStore.LOAD_WAIT));
+        return copies == null ? opener : opener.keepingCopies(copies);
     }
 
     /**

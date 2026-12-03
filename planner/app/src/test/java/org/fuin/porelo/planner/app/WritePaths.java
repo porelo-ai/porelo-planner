@@ -1,0 +1,1075 @@
+package org.fuin.porelo.planner.app;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.planner.core.NewIdeas;
+import org.fuin.porelo.planner.core.PlaceRead;
+import org.fuin.porelo.planner.core.ReportTaking;
+import org.fuin.porelo.planner.core.RunPlace;
+import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.TaskReport;
+import org.fuin.porelo.planner.core.TaskReports;
+import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.store.StoreException;
+import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Every write path: each operation of the API that is not a read and each user of the work record's
+ * lock, with how the test drives it, or why it cannot reach GitHub.
+ */
+final class WritePaths {
+
+    /** Makes ready what a path needs and answers the call to measure. */
+    @FunctionalInterface
+    interface Drive {
+        WritePathRig.Call prepare(WritePathRig rig, int items) throws Exception;
+    }
+
+    /**
+     * A write path.
+     *
+     * @param name its name, the row's in the expected counts
+     * @param operations the operations of the API it covers
+     * @param lockUsers the methods of the planner that take the record's lock it covers
+     * @param drive drives it, or null for a path that is not driven
+     * @param reason why it is not driven, or empty
+     */
+    record Entry(
+            String name,
+            Set<String> operations,
+            Set<String> lockUsers,
+            @Nullable Drive drive,
+            String reason) {
+
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    /** Every entry. */
+    static final List<Entry> ALL = List.copyOf(all());
+
+    private static final String LANDING =
+            "{\"branch\":\"porelo/build\",\"ref\":\"refs/landed/build/porelo/build\","
+                    + "\"remote\":\"origin/landed/build/porelo/build\","
+                    + "\"commit\":\"0123456789abcdef0123456789abcdef01234567\"}";
+
+    private WritePaths() {}
+
+    private static List<Entry> all() {
+        final List<Entry> all = new ArrayList<>();
+        all.add(
+                path(
+                        "saveMoves",
+                        "saveMoves",
+                        "WorkRun.moves",
+                        (rig, n) -> {
+                            final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                            frees(n).forEach(
+                                            id ->
+                                                    body.withArray("moves")
+                                                            .addObject()
+                                                            .put("issue", id)
+                                                            .put("to", "Analyzed"));
+                            final JsonNode preview =
+                                    rig.call("POST", "/moves/preview", List.of(), body.toString());
+                            final String save =
+                                    Previewed.moves(body.toString(), preview.toString());
+                            return () -> rig.call("POST", "/moves", List.of(), save);
+                        }));
+        all.add(
+                path(
+                        "saveMoves, as many closed beside them",
+                        "saveMoves",
+                        "WorkRun.moves",
+                        (rig, n) -> {
+                            final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                            for (int at = 0; at < n; at++) {
+                                for (final String to : List.of("Analyzed", "Finished")) {
+                                    final ObjectNode move = body.withArray("moves").addObject();
+                                    move.put(
+                                            "issue",
+                                            WritePathRig.free(
+                                                    to.equals("Finished") ? 10 + at : at));
+                                    move.put("to", to);
+                                }
+                            }
+                            final JsonNode preview =
+                                    rig.call("POST", "/moves/preview", List.of(), body.toString());
+                            final String save =
+                                    Previewed.moves(body.toString(), preview.toString());
+                            return () -> rig.call("POST", "/moves", List.of(), save);
+                        }));
+        all.add(
+                path(
+                        "moveIssues",
+                        "moveIssues",
+                        "WorkRun.afterFlight",
+                        (rig, n) -> {
+                            final String body = moves(frees(n));
+                            return () -> rig.call("POST", "/states", List.of(), body);
+                        }));
+        all.add(
+                path(
+                        "applyBoardChange, creates",
+                        "applyBoardChange",
+                        "WorkRun.withRuns",
+                        (rig, n) -> {
+                            final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                            for (int at = 0; at < n; at++) {
+                                final ObjectNode made = body.withArray("creates").addObject();
+                                made.put("key", "new" + at).put("repository", "example-app");
+                                made.put("title", "Made " + at).put("size", "S");
+                                made.putObject("parts").put("whatMustBeTrue", "It works.");
+                            }
+                            return () -> rig.call("POST", "/changes", List.of(), body.toString());
+                        }));
+        all.add(
+                path(
+                        "applyBoardChange, sizes",
+                        "applyBoardChange",
+                        "WorkRun.aloneBeside",
+                        (rig, n) -> {
+                            final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                            frees(n).forEach(
+                                            id ->
+                                                    body.withArray("updates")
+                                                            .addObject()
+                                                            .put("issue", id)
+                                                            .put("size", "L"));
+                            return () -> rig.call("POST", "/changes", List.of(), body.toString());
+                        }));
+        all.add(
+                path(
+                        "applyBoardChange, title, worker, blockers, story and state",
+                        "applyBoardChange",
+                        "WorkRun.worker WorkRun.alone WorkRun.storyIssues",
+                        (rig, n) -> {
+                            final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                            for (final String id : frees(n)) {
+                                final ObjectNode update = body.withArray("updates").addObject();
+                                update.put("issue", id)
+                                        .put("title", "Another")
+                                        .put("worker", "MANUAL");
+                                update.putArray("blockedBy").add(WritePathRig.free(20));
+                                update.put("story", WritePathRig.story(9));
+                                update.put("state", "Analyzed");
+                            }
+                            return () -> rig.call("POST", "/changes", List.of(), body.toString());
+                        }));
+        all.add(
+                path(
+                        "setFieldsOfMany",
+                        "setFieldsOfMany",
+                        "WorkRun.movingIssuesBeside",
+                        (rig, n) -> {
+                            final String body = sizes(frees(n));
+                            return () -> rig.call("PUT", "/fields", List.of(), body);
+                        }));
+        all.add(
+                each(
+                        "createIssue",
+                        "createIssue",
+                        "WorkRun.withRuns",
+                        (rig, n) ->
+                                () -> {
+                                    for (int at = 0; at < n; at++) {
+                                        rig.call(
+                                                "POST",
+                                                "/issues",
+                                                List.of(),
+                                                "{\"repository\":\"example-app\",\"title\":\"Made\",\"mustBeTrue\":"
+                                                        + "\"It works.\",\"size\":\"S\",\"seen\":{}}");
+                                    }
+                                }));
+        all.add(
+                path(
+                        "createStory, with new issues",
+                        "createStory",
+                        "WorkRun.newStory",
+                        (rig, n) -> {
+                            final ObjectNode idea = WritePathRig.JSON.createObjectNode();
+                            story(idea.putObject("story"));
+                            for (int at = 0; at < n; at++) {
+                                final ObjectNode issue = idea.withArray("issues").addObject();
+                                issue.put("repository", WritePathRig.REPOSITORIES.get(at))
+                                        .put("title", "Made " + at);
+                                issue.put("mustBeTrue", "It works.")
+                                        .put("size", "S")
+                                        .put("worker", "Agent");
+                            }
+                            final String body = "{\"idea\":" + idea + ",\"seen\":{}}";
+                            return () -> rig.call("POST", "/stories", List.of(), body);
+                        }));
+        all.add(
+                path(
+                        "createStory, from issues",
+                        "createStory",
+                        "WorkRun.newStory",
+                        (rig, n) -> {
+                            final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                            story(body.putObject("story"));
+                            frees(n).forEach(body.putArray("existing")::add);
+                            body.set("seen", WritePathRig.JSON.readTree(rig.seen(frees(n))));
+                            return () -> rig.call("POST", "/stories", List.of(), body.toString());
+                        }));
+        all.add(
+                path(
+                        "setStoryIssues",
+                        "setStoryIssues",
+                        "WorkRun.storyIssues",
+                        (rig, n) -> {
+                            final String story = WritePathRig.story(9);
+                            final List<String> issues = new ArrayList<>(rig.issuesOf(9));
+                            issues.addAll(frees(n));
+                            final List<String> seen = new ArrayList<>(issues);
+                            seen.add(story);
+                            final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                            issues.forEach(body.putArray("issues")::add);
+                            body.set("seen", WritePathRig.JSON.readTree(rig.seen(seen)));
+                            return () ->
+                                    rig.call(
+                                            "PUT",
+                                            "/stories/{id}/issues",
+                                            List.of(story),
+                                            body.toString());
+                        }));
+        all.add(
+                item(
+                        "setStoryText",
+                        "WorkRun.aloneBeside",
+                        "/stories/{id}/text",
+                        true,
+                        "\"title\":\"Another\""));
+        all.add(
+                item(
+                        "setIssueText",
+                        "WorkRun.aloneBeside",
+                        "/issues/{id}/text",
+                        false,
+                        "\"title\":\"Another\""));
+        all.add(
+                item(
+                        "setIssueFields",
+                        "WorkRun.aloneBeside",
+                        "/issues/{id}/fields",
+                        false,
+                        "\"size\":\"L\""));
+        all.add(
+                item(
+                        "setPriority",
+                        "WorkRun.aloneBeside",
+                        "/stories/{id}/priority",
+                        true,
+                        "\"priority\":\"High\""));
+        all.add(
+                item(
+                        "setWorker",
+                        "WorkRun.worker",
+                        "/issues/{id}/worker",
+                        false,
+                        "\"worker\":\"MANUAL\""));
+        all.add(
+                path(
+                        "setBlockedBy",
+                        "setBlockedBy",
+                        "WorkRun.alone",
+                        (rig, n) -> {
+                            final String id = WritePathRig.free(20);
+                            final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                            frees(n).forEach(body.putArray("blockedBy")::add);
+                            body.set("seen", WritePathRig.JSON.readTree(rig.seen(List.of(id))));
+                            return () ->
+                                    rig.call(
+                                            "PUT",
+                                            "/issues/{id}/blockedBy",
+                                            List.of(id),
+                                            body.toString());
+                        }));
+        all.add(
+                each(
+                        "comment",
+                        "comment",
+                        "WorkRun.alone",
+                        (rig, n) ->
+                                () -> {
+                                    for (final String id : frees(n)) {
+                                        rig.call(
+                                                "POST",
+                                                "/issues/{id}/comments",
+                                                List.of(id),
+                                                "{\"text\":\"A note.\"}");
+                                    }
+                                }));
+        all.add(
+                each(
+                        "addUnlistedIssue",
+                        "addUnlistedIssue",
+                        "WorkRun.alone",
+                        (rig, n) -> {
+                            final List<String> ids = new ArrayList<>();
+                            final List<String> bodies = new ArrayList<>();
+                            for (int at = 0; at < n; at++) {
+                                final String id = rig.unlisted(at);
+                                ids.add(id);
+                                bodies.add(
+                                        "{\"issue\":\""
+                                                + id
+                                                + "\",\"seen\":"
+                                                + rig.seen(List.of(id))
+                                                + "}");
+                            }
+                            return () -> {
+                                for (final String body : bodies) {
+                                    rig.call("POST", "/items", List.of(), body);
+                                }
+                            };
+                        }));
+        all.add(
+                each(
+                        "saveCorrection, a priority",
+                        "saveCorrection",
+                        "WorkRun.correction",
+                        (rig, n) -> {
+                            final List<String> bodies = new ArrayList<>();
+                            for (int at = 0; at < n; at++) {
+                                bodies.add(corrected(rig, unprioritized(at)));
+                            }
+                            return () -> {
+                                for (final String body : bodies) {
+                                    rig.call("POST", "/corrections", List.of(), body);
+                                }
+                            };
+                        }));
+        all.add(
+                each(
+                        "saveCorrection, labels",
+                        "saveCorrection",
+                        "WorkRun.labels",
+                        (rig, n) -> {
+                            final List<String> bodies = new ArrayList<>();
+                            for (int at = 0; at < n; at++) {
+                                bodies.add(corrected(rig, unlabeled(at)));
+                            }
+                            return () -> {
+                                for (final String body : bodies) {
+                                    rig.call("POST", "/corrections", List.of(), body);
+                                }
+                            };
+                        }));
+        all.add(
+                path(
+                        "resendSave, of a call",
+                        "resendSave",
+                        "WorkRun.afterFlight",
+                        (rig, n) -> {
+                            final String save = heldSave(rig, n);
+                            return () -> rig.call("POST", "/saves/{id}/resend", List.of(save), "");
+                        }));
+        all.add(
+                path(
+                        "resendSave, of a run",
+                        "resendSave",
+                        "WorkRun.resave WorkRun.keptUnder",
+                        (rig, n) -> {
+                            final String offer = started(rig, "Building", n);
+                            rig.github.gate(WritePaths::busy);
+                            rig.send(
+                                    "POST",
+                                    "/tasks/build/events",
+                                    List.of(),
+                                    event(offer, "ENDED", "Built"),
+                                    null);
+                            rig.github.gate(null);
+                            final String save = rig.heldSaves().getFirst();
+                            return () -> rig.call("POST", "/saves/{id}/resend", List.of(save), "");
+                        }));
+        all.add(
+                path(
+                        "taskEvent STARTED",
+                        "taskEvent",
+                        "WorkRun.report",
+                        (rig, n) -> {
+                            final String offer = ordered(rig, "Building", n);
+                            return () -> report(rig, "build", event(offer, "STARTED", ""));
+                        }));
+        all.add(
+                path(
+                        "taskEvent ENDED",
+                        "taskEvent",
+                        "WorkRun.report",
+                        (rig, n) -> {
+                            final String offer = started(rig, "Building", n);
+                            return () -> report(rig, "build", event(offer, "ENDED", "Built"));
+                        }));
+        all.add(
+                path(
+                        "taskEvent STOPPED",
+                        "taskEvent",
+                        "WorkRun.report",
+                        (rig, n) -> {
+                            final String offer = started(rig, "Building", n);
+                            return () -> report(rig, "build", event(offer, "STOPPED", ""));
+                        }));
+        all.add(
+                path(
+                        "taskEvent LANDED",
+                        "taskEvent",
+                        "WorkRun.landed",
+                        (rig, n) -> {
+                            final String offer = started(rig, "Building", n);
+                            report(rig, "build", unlanded(offer));
+                            return () -> report(rig, "build", event(offer, "LANDED", ""));
+                        }));
+        all.add(
+                each(
+                        "chooseReading",
+                        "chooseReading",
+                        "WorkRun.choose",
+                        (rig, n) -> {
+                            final String offer = started(rig, "Building", n);
+                            final JsonNode readers =
+                                    report(rig, "build", event(offer, "ENDED", "Built"))
+                                            .path("tasks");
+                            for (final JsonNode reader : readers) {
+                                final String reading = reader.path("offer").asString();
+                                final String task = "read" + reading.substring(0, 8);
+                                report(rig, task, event(reading, "STARTED", ""));
+                                report(
+                                        rig,
+                                        task,
+                                        event(
+                                                reading,
+                                                "ENDED",
+                                                "Findings:\\n1. blocking | - | - | Keep it"));
+                            }
+                            final List<String> issues = rig.issuesOf(storyOf(n));
+                            return () -> {
+                                for (final String id : issues) {
+                                    rig.call(
+                                            "POST",
+                                            "/issues/{id}/reading",
+                                            List.of(id),
+                                            "{\"story\":\""
+                                                    + WritePathRig.story(storyOf(n))
+                                                    + "\",\"round\":1,\"choice\":\"REVIEW_ANYWAY\",\"comment\":\"\","
+                                                    + "\"seen\":"
+                                                    + rig.seen(List.of(id))
+                                                    + "}");
+                                }
+                            };
+                        }));
+        all.add(
+                path(
+                        "handStageResult",
+                        "handStageResult",
+                        "WorkRun.result",
+                        (rig, n) -> {
+                            final String offer = started(rig, "In analysis", n);
+                            final ObjectNode body =
+                                    WritePathRig.JSON.createObjectNode().put("offer", offer);
+                            final ObjectNode result = body.putObject("result");
+                            result.put("format", "porelo-stage-result-1").put("kind", "ANALYSIS");
+                            for (final String id : rig.issuesOf(storyOf(n))) {
+                                final ObjectNode issue = result.withArray("issues").addObject();
+                                issue.put("id", id).put("plan", "Read it.").put("size", "L");
+                                issue.put("sizeWhy", "Two modules.")
+                                        .putArray("toBeChecked")
+                                        .add("The bound.");
+                            }
+                            return () ->
+                                    rig.call(
+                                            "POST",
+                                            "/tasks/build/result",
+                                            List.of(),
+                                            body.toString());
+                        }));
+        all.add(
+                path(
+                        "orderStoryWork",
+                        "orderStoryWork",
+                        "WorkRun.order",
+                        (rig, n) -> {
+                            final String body = order(rig, "Building", n);
+                            return () ->
+                                    rig.call(
+                                            "POST",
+                                            "/stories/{id}/work",
+                                            List.of(WritePathRig.story(storyOf(n))),
+                                            body);
+                        }));
+        all.add(
+                path(
+                        "stopStoryWork",
+                        "stopStoryWork",
+                        "WorkRun.stop",
+                        (rig, n) -> {
+                            final String offer = started(rig, "Building", n);
+                            return () ->
+                                    rig.call(
+                                            "POST",
+                                            "/stories/{id}/work/stop",
+                                            List.of(WritePathRig.story(storyOf(n))),
+                                            "{}");
+                        }));
+        all.add(
+                path(
+                        "proposeStoryWork",
+                        "proposeStoryWork",
+                        "WorkRun.propose",
+                        (rig, n) ->
+                                () ->
+                                        rig.call(
+                                                "POST",
+                                                "/stories/{id}/proposal",
+                                                List.of(WritePathRig.story(storyOf(n))),
+                                                "{\"to\":\"Building\"}")));
+        all.add(
+                each(
+                        "discussIdea",
+                        "discussIdea",
+                        "WorkRun.discussed",
+                        (rig, n) ->
+                                () -> {
+                                    for (int at = 0; at < n; at++) {
+                                        rig.call(
+                                                "POST",
+                                                "/ideas/discussion",
+                                                List.of(),
+                                                "{\"idea\":\"Tag stories\"}");
+                                    }
+                                }));
+        all.add(
+                each(
+                        "previewCorrection, a priority",
+                        "previewCorrection",
+                        "WorkRun.correctionPreview",
+                        (rig, n) ->
+                                () -> {
+                                    for (int at = 0; at < n; at++) {
+                                        rig.call(
+                                                "POST",
+                                                "/corrections/preview",
+                                                List.of(),
+                                                unprioritized(at));
+                                    }
+                                }));
+        all.add(
+                each(
+                        "previewCorrection, labels",
+                        "previewCorrection",
+                        "WorkRun.labelsPreview",
+                        (rig, n) ->
+                                () -> {
+                                    for (int at = 0; at < n; at++) {
+                                        rig.call(
+                                                "POST",
+                                                "/corrections/preview",
+                                                List.of(),
+                                                unlabeled(at));
+                                    }
+                                }));
+        all.add(
+                path(
+                        "previewMoves",
+                        "previewMoves",
+                        "",
+                        (rig, n) -> {
+                            final String body = moves(frees(n));
+                            return () -> rig.call("POST", "/moves/preview", List.of(), body);
+                        }));
+        all.add(
+                each(
+                        "queryModel",
+                        "queryModel",
+                        "",
+                        (rig, n) ->
+                                () -> {
+                                    for (int at = 0; at < n; at++) {
+                                        rig.call(
+                                                "POST",
+                                                "/query",
+                                                List.of(),
+                                                "{\"text\":\"select id from issues\"}");
+                                    }
+                                }));
+        all.add(
+                path(
+                        "dropSave",
+                        "dropSave",
+                        "",
+                        (rig, n) -> {
+                            final String save = heldSave(rig, n);
+                            return () -> rig.call("DELETE", "/saves/{id}", List.of(save), "");
+                        }));
+        // The call answers the board held at once and reads on a thread of its own, so what it
+        // reads
+        // is driven without it.
+        all.add(
+                each(
+                        "refreshProject, the read it starts",
+                        "refreshProject",
+                        "",
+                        (rig, n) ->
+                                () -> {
+                                    for (int at = 0; at < n; at++) {
+                                        rig.projects.store(WritePathRig.PROJECT).refresh();
+                                    }
+                                }));
+        all.add(
+                each(
+                        "refreshItem",
+                        "refreshItem",
+                        "",
+                        (rig, n) ->
+                                () -> {
+                                    for (final String id : frees(n)) {
+                                        rig.call("POST", "/items/{id}/refresh", List.of(id), "");
+                                    }
+                                }));
+        all.add(
+                path(
+                        "opening, nothing waits, and the first read",
+                        "putProject",
+                        "Projects.replace WorkRun.repair",
+                        (rig, n) -> rig::giveAnew));
+        all.add(
+                path(
+                        "opening, a group waits",
+                        "",
+                        "WorkRun.afterFlight",
+                        (rig, n) -> {
+                            stopped(rig, n, StandInGitHub.Request::write, null);
+                            return rig::reopen;
+                        }));
+        all.add(
+                path(
+                        "opening, a task's group stopped at the record of its caller",
+                        "",
+                        "",
+                        (rig, n) -> {
+                            stopped(
+                                    rig,
+                                    n,
+                                    request -> request.kind().equals("createIssueComment"),
+                                    new Caller("task:walk:coord"));
+                            return rig::reopen;
+                        }));
+        all.add(
+                path(
+                        "the place watch, a place read",
+                        "",
+                        "WorkRun.placeRead",
+                        (rig, n) -> {
+                            final String offer = started(rig, "Building", n);
+                            report(rig, "build", unlanded(offer));
+                            return () -> placesUnread(rig, n);
+                        }));
+        all.add(
+                path(
+                        "the place watch, a place left",
+                        "",
+                        "WorkRun.placesLeft",
+                        (rig, n) -> {
+                            final String offer = started(rig, "Building", n);
+                            report(rig, "build", unlanded(offer));
+                            placesUnread(rig, n);
+                            return () -> rig.work().placesLeft();
+                        }));
+        all.add(
+                path(
+                        "the place watch, an issue freed",
+                        "",
+                        "WorkRun.freed",
+                        (rig, n) -> {
+                            final List<String> held = rig.issuesOf(9).subList(0, n);
+                            for (final String id : held) {
+                                blocked(rig, id, List.of(WritePathRig.free(20)));
+                            }
+                            rig.call(
+                                    "POST",
+                                    "/stories/{id}/work",
+                                    List.of(WritePathRig.story(9)),
+                                    order(rig, "Building", 9));
+                            for (final String id : held) {
+                                blocked(rig, id, List.of());
+                            }
+                            return () -> rig.work().freed();
+                        }));
+        all.add(
+                path(
+                        "the report reader, an idea",
+                        "",
+                        "ReportTaking.take ReportTaking.drain",
+                        (rig, n) -> {
+                            final Reports reports = new Reports();
+                            for (int at = 0; at < n; at++) {
+                                reports.add(
+                                        "porelo-planner_idea" + at,
+                                        rig.call(
+                                                        "POST",
+                                                        "/ideas/discussion",
+                                                        List.of(),
+                                                        "{\"idea\":\"Tag stories\"}")
+                                                .path("offer")
+                                                .asString());
+                            }
+                            return () ->
+                                    rig.work()
+                                            .takeReports(
+                                                    WritePathRig.PROJECT,
+                                                    reports,
+                                                    reports,
+                                                    text -> idea());
+                        }));
+        all.add(
+                path(
+                        "setIssueFields, its look runs inside the save",
+                        "setIssueFields",
+                        "WorkRun.aloneBeside",
+                        (rig, n) -> {
+                            rig.lookInside();
+                            final List<String> bodies = new ArrayList<>();
+                            for (final String id : frees(n)) {
+                                bodies.add(
+                                        "{\"size\":\"L\",\"seen\":" + rig.seen(List.of(id)) + "}");
+                            }
+                            return () -> {
+                                for (int at = 0; at < n; at++) {
+                                    rig.call(
+                                            "PUT",
+                                            "/issues/{id}/fields",
+                                            List.of(WritePathRig.free(at)),
+                                            bodies.get(at));
+                                }
+                            };
+                        }));
+        all.add(
+                undriven(
+                        "setItemsDirectory",
+                        "Only a project whose items lie in a directory on this computer"
+                                + " has one; a GitHub project's is refused before anything is opened."));
+        all.add(
+                undriven(
+                        "deleteProject",
+                        "It closes the record and the store and asks GitHub nothing."));
+        all.add(
+                undriven(
+                        "proveToken",
+                        "It answers the window's challenge from the planner's own token."));
+        all.add(undriven("putLogLevel", "It sets a logger of the running planner."));
+        all.add(
+                undriven(
+                        "resetMock",
+                        "It is served only in the mock mode, which reaches no store."));
+        all.add(
+                undriven(
+                        "offerMockReviewer",
+                        "It is served only in the mock mode, which reaches no store."));
+        all.add(
+                undriven(
+                        "holdMockSave",
+                        "It is served only in the mock mode, which reaches no store."));
+        return all;
+    }
+
+    /** The planner stopped, which nothing on the way catches. */
+    private static final class Stopped extends Error {
+        private static final long serialVersionUID = 1L;
+    }
+
+    /** Porelo's records and reports: each task reported one idea. */
+    private static final class Reports implements TaskRecords, TaskReports {
+
+        private final Map<String, String> offers = new LinkedHashMap<>();
+
+        private void add(final String task, final String offer) {
+            offers.put(task, offer);
+        }
+
+        @Override
+        public List<TaskRecord> since(final String project, final Instant from) {
+            return offers.entrySet().stream()
+                    .map(
+                            each ->
+                                    new TaskRecord(
+                                            each.getKey(),
+                                            project,
+                                            null,
+                                            List.of(),
+                                            Instant.now(),
+                                            null,
+                                            null,
+                                            List.of(),
+                                            each.getValue()))
+                    .toList();
+        }
+
+        @Override
+        public Page after(final String container, final long after) {
+            return new Page(
+                    after > 0
+                            ? List.of()
+                            : List.of(new TaskReport(1, "idea", "An idea", "2026-01-05T08:00:00Z")),
+                    1,
+                    false);
+        }
+    }
+
+    private static ReportTaking.Read idea() {
+        return new ReportTaking.Read(
+                new NewIdeas.Idea(
+                        new NewIdeas.Story("Tag stories", "People find them.", "Tag one.", "High"),
+                        List.of(
+                                new NewIdeas.Issue(
+                                        "example-app",
+                                        "Tags",
+                                        "It can be tagged.",
+                                        "S",
+                                        "Manual"))),
+                List.of());
+    }
+
+    // ---- entries ----
+
+    private static Set<String> names(final String all) {
+        return all.isEmpty() ? Set.of() : Set.of(all.split(" "));
+    }
+
+    private static Entry path(
+            final String name, final String operations, final String lockUsers, final Drive drive) {
+        return new Entry(name, names(operations), names(lockUsers), drive, "");
+    }
+
+    /** A path that takes one item, so four of them are four calls. */
+    private static Entry each(
+            final String name, final String operations, final String lockUsers, final Drive drive) {
+        return path(name + " (four: 4 calls)", operations, lockUsers, drive);
+    }
+
+    private static Entry undriven(final String operation, final String reason) {
+        return new Entry(operation, Set.of(operation), Set.of(), null, reason);
+    }
+
+    private static Entry item(
+            final String operation,
+            final String lockUsers,
+            final String path,
+            final boolean story,
+            final String member) {
+        return each(
+                operation,
+                operation,
+                lockUsers,
+                (rig, n) -> {
+                    final Map<String, String> bodies = new LinkedHashMap<>();
+                    for (int at = 0; at < n; at++) {
+                        final String id =
+                                story ? WritePathRig.story(50 + at) : WritePathRig.free(at);
+                        bodies.put(id, "{" + member + ",\"seen\":" + rig.seen(List.of(id)) + "}");
+                    }
+                    return () -> {
+                        for (final Map.Entry<String, String> each : bodies.entrySet()) {
+                            rig.call("PUT", path, List.of(each.getKey()), each.getValue());
+                        }
+                    };
+                });
+    }
+
+    // ---- bodies ----
+
+    static List<String> frees(final int n) {
+        final List<String> ids = new ArrayList<>();
+        for (int at = 0; at < n; at++) {
+            ids.add(WritePathRig.free(at));
+        }
+        return ids;
+    }
+
+    private static String moves(final List<String> ids) {
+        final ObjectNode body = WritePathRig.JSON.createObjectNode();
+        ids.forEach(
+                id -> body.withArray("moves").addObject().put("issue", id).put("to", "Analyzed"));
+        return body.toString();
+    }
+
+    private static String sizes(final List<String> ids) {
+        final ObjectNode body = WritePathRig.JSON.createObjectNode();
+        ids.forEach(id -> body.withArray("issues").addObject().put("issue", id).put("size", "L"));
+        return body.toString();
+    }
+
+    private static void story(final ObjectNode story) {
+        story.put("title", "Tag stories").put("gain", "People find them.");
+        story.put("test", "Tag one.").put("priority", "High");
+    }
+
+    private static String unprioritized(final int at) {
+        return "{\"story\":\""
+                + WritePathRig.story(100 + at)
+                + "\",\"warning\":\"NoPriority\",\"choice\":\"High\"}";
+    }
+
+    private static String unlabeled(final int at) {
+        return "{\"repository\":\""
+                + WritePathRig.REPOSITORIES.get(at)
+                + "\",\"warning\":\"TopicLabels\"}";
+    }
+
+    /** The correction as it is saved after its preview. */
+    private static String corrected(final WritePathRig rig, final String asked) throws Exception {
+        final JsonNode preview = rig.call("POST", "/corrections/preview", List.of(), asked);
+        final ObjectNode body = (ObjectNode) WritePathRig.JSON.readTree(asked);
+        body.put("digest", preview.path("digest").asString());
+        body.set("seen", Previewed.seen(preview));
+        return body.toString();
+    }
+
+    private static void blocked(
+            final WritePathRig rig, final String id, final List<String> blockers) throws Exception {
+        final ObjectNode body = WritePathRig.JSON.createObjectNode();
+        blockers.forEach(body.putArray("blockedBy")::add);
+        body.set("seen", WritePathRig.JSON.readTree(rig.seen(List.of(id))));
+        rig.call("PUT", "/issues/{id}/blockedBy", List.of(id), body.toString());
+    }
+
+    private static void busy(final StandInGitHub.Request request) {
+        if (request.write()) {
+            throw new StoreException.Busy("");
+        }
+    }
+
+    /** A save GitHub answered nothing to before its first write, held for the person. */
+    private static String heldSave(final WritePathRig rig, final int n) throws Exception {
+        rig.github.gate(WritePaths::busy);
+        rig.send("PUT", "/fields", List.of(), sizes(frees(n)), null);
+        rig.github.gate(null);
+        return rig.heldSaves().getFirst();
+    }
+
+    /** A save during which the planner stopped, at the request named. */
+    private static void stopped(
+            final WritePathRig rig,
+            final int n,
+            final java.util.function.Predicate<StandInGitHub.Request> at,
+            final @Nullable Caller caller)
+            throws Exception {
+        rig.github.gate(
+                request -> {
+                    if (at.test(request)) {
+                        throw new Stopped();
+                    }
+                });
+        try {
+            rig.send("PUT", "/fields", List.of(), sizes(frees(n)), caller);
+        } catch (final jakarta.servlet.ServletException | Stopped stopped) {
+            rig.github.gate(null);
+            return;
+        }
+        throw new AssertionError("The planner was not stopped");
+    }
+
+    // ---- a run ----
+
+    /** The story of one issue or of four, or the one of that number. */
+    private static int storyOf(final int items) {
+        return items == 1 ? 1 : items == 4 ? 2 : items;
+    }
+
+    private static String order(final WritePathRig rig, final String to, final int n) {
+        final String story = WritePathRig.story(storyOf(n));
+        final List<String> seen = new ArrayList<>(rig.issuesOf(storyOf(n)));
+        seen.add(story);
+        return "{\"project\":\""
+                + WritePathRig.PROJECT
+                + "\",\"story\":\""
+                + story
+                + "\",\"to\":\""
+                + to
+                + "\",\"mode\":\"AGENT\",\"readingRounds\":1,\"seen\":"
+                + rig.seen(seen)
+                + "}";
+    }
+
+    private static String ordered(final WritePathRig rig, final String to, final int n)
+            throws Exception {
+        return ordered(rig, to, n, true);
+    }
+
+    private static String ordered(
+            final WritePathRig rig, final String to, final int n, final boolean offered)
+            throws Exception {
+        final JsonNode answer =
+                rig.call(
+                        "POST",
+                        "/stories/{id}/work",
+                        List.of(WritePathRig.story(storyOf(n))),
+                        order(rig, to, n));
+        if (offered && answer.path("tasks").size() != 1) {
+            throw new AssertionError("One task holds every issue, but: " + answer);
+        }
+        return answer.at("/tasks/0/offer").asString("");
+    }
+
+    private static String started(final WritePathRig rig, final String to, final int n)
+            throws Exception {
+        final String offer = ordered(rig, to, n);
+        report(rig, "build", event(offer, "STARTED", ""));
+        return offer;
+    }
+
+    private static JsonNode report(final WritePathRig rig, final String task, final String event)
+            throws Exception {
+        return rig.call("POST", "/tasks/" + task + "/events", List.of(), event);
+    }
+
+    private static String event(final String offer, final String event, final String answer) {
+        return "{\"offer\":\""
+                + offer
+                + "\",\"event\":\""
+                + event
+                + "\",\"container\":\"box-"
+                + offer
+                + "\",\"machine\":\"workstation\""
+                + (event.equals("ENDED")
+                        ? ",\"ended\":{\"at\":\"2026-01-05T08:00:00Z\",\"finished\":true,\"why\":\"\","
+                                + "\"answer\":\""
+                                + answer
+                                + "\",\"unpushed\":0,\"landed\":["
+                                + LANDING
+                                + "]}"
+                        : "")
+                + (event.equals("LANDED") ? ",\"landed\":[" + LANDING + "]" : "")
+                + "}";
+    }
+
+    /** An end whose work waits at the gate. */
+    private static String unlanded(final String offer) {
+        return event(offer, "ENDED", "Built").replace(",\"landed\":[" + LANDING + "]", "");
+    }
+
+    private static void placesUnread(final WritePathRig rig, final int n) {
+        for (final String id : rig.issuesOf(storyOf(n))) {
+            final WorkRun.PlaceOutcome outcome =
+                    rig.work()
+                            .placeRead(
+                                    WritePathRig.story(storyOf(n)),
+                                    id,
+                                    new PlaceRead.Unread(
+                                            RunPlace.gate(null, "build"),
+                                            "build",
+                                            "It did not answer."));
+            if (outcome != WorkRun.PlaceOutcome.NEEDS_YOU) {
+                throw new AssertionError("The place's read was not kept: " + outcome);
+            }
+        }
+    }
+}

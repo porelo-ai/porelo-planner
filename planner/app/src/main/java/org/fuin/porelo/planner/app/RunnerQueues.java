@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.app;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,18 @@ final class RunnerQueues implements ProjectQueues {
 
     private static final Logger LOG = LoggerFactory.getLogger(RunnerQueues.class);
 
+    private final Clock clock;
+
+    /** Makes the queues on the system's clock. */
+    RunnerQueues() {
+        this(Clock.systemUTC());
+    }
+
+    /** Makes the queues on the clock their saves are timed by. */
+    RunnerQueues(final Clock clock) {
+        this.clock = clock;
+    }
+
     @Override
     public ProjectQueue queue(final Place place, final PlanningStore store, final Runnable saved) {
         final CommandOutbox outbox =
@@ -31,7 +44,8 @@ final class RunnerQueues implements ProjectQueues {
                         place.project(),
                         place.repository(),
                         place.branch(),
-                        place.files());
+                        new DurableFile(place.files()),
+                        clock);
         return new Runner(outbox, new CommandRunner(outbox, store), saved);
     }
 

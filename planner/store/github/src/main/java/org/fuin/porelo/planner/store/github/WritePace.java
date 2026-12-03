@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.function.Supplier;
 import org.fuin.porelo.forge.github.Delivery;
 import org.fuin.porelo.forge.github.GitHubException;
+import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -468,7 +469,7 @@ final class WritePace {
     }
 
     private void sleep(final Duration wait, final @Nullable GitHubException failure) {
-        try {
+        try (CallPhases.Span pace = CallPhases.begin(CallPhases.Part.PACE)) {
             sleeper.sleep(wait);
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();

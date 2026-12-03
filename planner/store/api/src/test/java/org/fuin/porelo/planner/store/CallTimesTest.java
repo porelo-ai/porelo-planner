@@ -96,6 +96,6 @@ class CallTimesTest {
                 .as(
                         "a save of many items keeps its line bounded and still says how many calls it made")
                 .contains("GitHub " + (CallTimes.MOST_CALLS + 3) + " calls")
-                .endsWith(", 3 more");
+                .endsWith(", other 3");
     }
 }

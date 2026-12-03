@@ -99,6 +99,9 @@ public final class FieldsBoardWriter implements BoardWriter {
 
     private final WritePace.Sleeper sleeper;
 
+    /** Runs the calls a save makes side by side. */
+    private final StoreTime.Lanes lanes;
+
     /** The factors a write's tries and their waits follow. */
     private final LimitFactors limits;
 
@@ -169,7 +172,7 @@ public final class FieldsBoardWriter implements BoardWriter {
             final InstantSource clock,
             final WritePace.Sleeper sleeper,
             final LimitFactors limits) {
-        this(github, tokens, refusals, clock, sleeper, limits, null);
+        this(github, tokens, refusals, clock, sleeper, limits, null, StoreTime.SYSTEM.lanes());
     }
 
     /** Makes a writer using the opener's token paces, or its own when no lookup is given. */
@@ -180,7 +183,9 @@ public final class FieldsBoardWriter implements BoardWriter {
             final InstantSource clock,
             final WritePace.Sleeper sleeper,
             final LimitFactors limits,
-            final @Nullable Function<String, WritePace> paces) {
+            final @Nullable Function<String, WritePace> paces,
+            final StoreTime.Lanes lanes) {
+        this.lanes = lanes;
         this.github = github;
         this.tokens = tokens;
         this.refusals = refusals;
@@ -1948,27 +1953,8 @@ public final class FieldsBoardWriter implements BoardWriter {
                                             }
                                         }
                                     }));
-            final List<Thread> lanes = new ArrayList<>();
-            boolean interrupted = false;
-            try {
-                for (int at = 0; at < Math.min(MOST_AT_ONCE, tasks.size()); at++) {
-                    lanes.add(Thread.ofVirtual().name("planner-write-" + at).start(lane));
-                }
-            } finally {
-                for (final Thread each : lanes) {
-                    while (true) {
-                        try {
-                            each.join();
-                            break;
-                        } catch (final InterruptedException e) {
-                            // The calls in flight end first; no task starts after them.
-                            interrupted = true;
-                            halted.set(true);
-                            lanes.forEach(Thread::interrupt);
-                        }
-                    }
-                }
-            }
+            final boolean interrupted =
+                    lanes.run(Math.min(MOST_AT_ONCE, tasks.size()), lane, () -> halted.set(true));
             if (interrupted) {
                 Thread.currentThread().interrupt();
                 if (failures.isEmpty()) {
