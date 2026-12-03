@@ -2,7 +2,7 @@
 library;
 
 import 'package:porelo_planning/planning_fake.dart' show MockPlanningSource;
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 
 /// A role as a project's work rules define it: its [name], how its task ends and the parts of a start.
 Map<String, dynamic> plannedRole(

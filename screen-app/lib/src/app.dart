@@ -1,9 +1,11 @@
+// The test app shows the screen without a window.
+// ignore_for_file: implementation_imports
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 
 import 'mock_address.dart';
 import 'window_stand_in.dart';

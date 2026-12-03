@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 import 'package:porelo_planning/src/block/kept_starts.dart';
 import 'package:porelo_planning/src/block/planner_stage_results.dart';
 import 'package:porelo_planning/src/block/task_reports.dart';

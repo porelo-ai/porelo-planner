@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 
 const _kept = '/home/person/.local/share/porelo-planner/demo';
 const _chosen = '/home/person/planning';

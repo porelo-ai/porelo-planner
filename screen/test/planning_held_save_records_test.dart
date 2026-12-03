@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 
 const _save = '11111111-1111-4111-8111-111111111111';
 const _older = '22222222-2222-4222-8222-222222222222';

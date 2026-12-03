@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 
 Future<List<Uri>> _show(WidgetTester tester, String text, {String format = 'MARKDOWN', Object? refusal}) async {
   final opened = <Uri>[];

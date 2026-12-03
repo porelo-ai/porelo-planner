@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 
 /// A source whose fetches the test answers one by one and whose every watch it holds.
 class _Source extends Fake implements PlanningSource {

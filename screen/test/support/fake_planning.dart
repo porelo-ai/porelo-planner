@@ -11,7 +11,7 @@ import 'package:porelo_planning/planning_fake.dart'
         mockItemVersions,
         mockVersionedStories,
         previewPlanningCorrection;
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 
 /// A small board: one waiting, one working and one closed state, and two stories with an issue each.
 Map<String, dynamic> smallBoard({String revision = 'r1'}) => {

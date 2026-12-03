@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/block/block_window.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
@@ -416,6 +416,15 @@ void main() {
     host.machines.value = [_machine('shown', current: true), _machine('planner', watched: false)];
     await BlockPlanningAgents(host, client, project: () => null).on(source);
     expect(asked.last, 'planner', reason: 'a provider named as a machine stands for it');
+
+    // Harm: with no project chosen, the agents of a machine that plans nothing of this planner are offered.
+    host.machines.value = [
+      _machine('shown', current: true),
+      _machine('laptop', projects: [BlockProject(client.providers.single.projects.first)]),
+    ];
+    final unnamed = MockPlanningClient.of(source, name: 'planner on the path');
+    await BlockPlanningAgents(host, unnamed, project: () => null).on(source);
+    expect(asked.last, 'laptop', reason: 'it carries a project the provider lists');
   });
 
   test('a window that lists no agents is said as not offering them, its refusal with its name', () async {

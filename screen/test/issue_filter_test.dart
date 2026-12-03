@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 
 PlanIssue _issue(String id, {String title = '', String repository = '', String state = '', String size = ''}) =>
     PlanIssue.from({'id': id, 'title': title, 'repository': repository, 'state': state, 'size': size});

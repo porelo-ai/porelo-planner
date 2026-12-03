@@ -276,7 +276,13 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
       );
     }
     for (final old in _rows.values) {
-      if (!rows.containsKey(old.id) && _stays(old)) rows[old.id] = old;
+      if (rows.containsKey(old.id)) continue;
+      if (_stays(old)) {
+        rows[old.id] = old;
+      } else if (old case NeedsYouWork(row: PlanningAttention(:final reason))) {
+        // The window's own line names the row's title alone; the planner's code says why it stood.
+        host.log(BlockLogLevel.info, planningShown('Needs you: resolved ${old.id}: $reason', multiline: false));
+      }
     }
     _rows = rows;
     final now = rows.values.toList();

@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/planning_fake.dart' show MockPlanningSource;
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 import 'package:porelo_planning/src/block/kept_starts.dart';
 import 'package:porelo_planning/src/block/task_starts.dart';
 
@@ -649,6 +649,48 @@ void main() {
         expect((offer.offer, kept == 'Reader' ? offer.role : offer.result), ('o-1', null));
         expect(kept == 'Reader' ? offer.result : offer.role, kept == 'Reader' ? 'analysis.json' : 'Reader');
       }
+    });
+
+    // Harm: one entry the window cannot read loses the tasks beside it, whose ends are then never reported.
+    test('an entry that cannot be read is skipped, and an older one beside it is kept as it is', () async {
+      final store = FakeBlockStore();
+      store.values[KeptStarts.key] = jsonEncode({
+        'planningOffers': [
+          'no entry',
+          {'machine': 'laptop', 'container': 7, 'offer': 'o-0'},
+          {'machine': 'laptop', 'container': 'porelo-old', 'offer': 'o-1'},
+          {
+            'machine': 'laptop',
+            'container': 'porelo-ill',
+            'offer': 'o-2',
+            'provider': 'p',
+            'project': 'demo',
+            'story': 'ST1',
+            'task': 't',
+            'role': 5,
+            'endKind': 'no kind',
+            'issues': ['PI1', 3],
+          },
+          {
+            'machine': 'laptop',
+            'container': 'porelo-new',
+            'offer': 'o-3',
+            'provider': 'p',
+            'project': 'demo',
+            'story': 'ST1',
+            'task': 't',
+            'role': 'Reader',
+            'issues': ['PI1'],
+          },
+        ],
+        'planningStartsPending': ['no entry'],
+      });
+      final kept = KeptStarts(store);
+      expect(kept.plannedOffers.map((each) => each.offer), ['o-1', 'o-2', 'o-3']);
+      final [old, ill, good] = kept.plannedOffers.toList();
+      expect((old.role, old.issues.length, old.endKind), (null, 0, null));
+      expect((ill.role, ill.issues.length, ill.endKind, ill.story), (null, 0, null, 'ST1'));
+      expect((good.role, good.issues.single), ('Reader', 'PI1'));
     });
 
     // Harm: a planned task starts on a machine the person is not at, or on one that does not carry its project.

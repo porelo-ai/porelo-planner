@@ -5,7 +5,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_block/testing.dart';
+import 'package:porelo_planning/src/planning.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
 import 'package:porelo_planning/src/block/report_at_planner.dart';
@@ -260,6 +261,36 @@ void main() {
       await local.forgetProject('demo'),
       'The planner no longer plans demo; a save of its planning had not ended and goes on alone.',
     );
+  });
+
+  // Harm: the planning of a project another machine of the window still lists is removed from the planner.
+  test('a project another watched machine still lists is kept at the planner, and removed once none does', () async {
+    final running = await planner();
+    await running.announce(runtime.path);
+    final local = client();
+    await local.reach();
+    BlockMachine carrier(String id, {bool watched = true}) => BlockMachine(
+      id: id,
+      name: id,
+      kind: 'vm',
+      isThisComputer: false,
+      current: false,
+      watched: watched,
+      reached: true,
+      reach: '',
+      projects: const [BlockProject('demo')],
+    );
+    final host = FakeBlockHost()..machines.value = [carrier('a'), carrier('b')];
+    addTearDown(host.dispose);
+    final block = PlanningBlock(host, client: local);
+    addTearDown(block.dispose);
+    Iterable<String> removed() => running.calls.where((call) => call.$1 == 'DELETE').map((call) => call.$2);
+
+    expect(await block.forgetProject('a', 'demo'), isNull);
+    expect(removed(), isEmpty);
+    host.machines.value = [carrier('a'), carrier('b', watched: false)];
+    expect(await block.forgetProject('a', 'demo'), isNull);
+    expect(removed(), ['/projects/demo']);
   });
 
   // Harm: a removal is taken for done where no planner heard it, and the planner opens the project again at its start.

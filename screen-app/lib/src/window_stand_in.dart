@@ -1,8 +1,10 @@
+// The test app shows the screen without a window.
+// ignore_for_file: implementation_imports
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 
 import 'hook_log.dart';
 

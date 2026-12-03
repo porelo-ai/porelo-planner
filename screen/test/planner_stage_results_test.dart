@@ -7,7 +7,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/block/planner_stage_results.dart';
-import 'package:porelo_planning/porelo_planning.dart' show PlannerProject;
+import 'package:porelo_planning/src/planning.dart' show PlannerProject;
 
 import 'support/window_signed_planner.dart';
 

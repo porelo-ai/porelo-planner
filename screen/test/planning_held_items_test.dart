@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 
 const _outside = 'Its state is none of the workflow\'s states, so no work starts on it.';
 const _twice = 'Its id names another item too, so it can be neither worked nor moved until one id is changed.';

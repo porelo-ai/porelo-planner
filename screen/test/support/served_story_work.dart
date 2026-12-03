@@ -1,5 +1,5 @@
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/planning.dart';
 
 /// A proposal with the author's main task and a helper that builds the sub-issue, served by the planner.
 Map<String, dynamic> servedProposal() => {
