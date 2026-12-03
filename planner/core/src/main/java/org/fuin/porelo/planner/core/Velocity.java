@@ -38,7 +38,8 @@ public final class Velocity {
      * @param repository the repository's name
      * @param size the size
      * @return the median minutes, or empty when no finished issue of the size has a record
-     * @throws IllegalArgumentException when two records name one task
+     * @throws IllegalArgumentException when one record is given twice, the same task name with the
+     *     same start
      */
     public static Optional<Double> median(
             final List<TaskRecord> records,
@@ -59,7 +60,8 @@ public final class Velocity {
      * @param records Porelo's records of the project's tasks
      * @param board the board that says each issue's repository, size and state
      * @return the sorted samples by repository, then size, in the board's order of first sight
-     * @throws IllegalArgumentException when two records name one task
+     * @throws IllegalArgumentException when one record is given twice, the same task name with the
+     *     same start
      */
     public static Map<String, Map<String, List<Double>>> samples(
             final List<TaskRecord> records, final Board board) {
@@ -113,11 +115,17 @@ public final class Velocity {
 
     /** The minutes every ended task gave each issue it worked, summed over the tasks. */
     private static Map<String, Double> minutes(final List<TaskRecord> records) {
-        final Set<String> tasks = new HashSet<>();
+        final Set<List<Object>> tasks = new HashSet<>();
         final Map<String, Double> minutes = new LinkedHashMap<>();
         for (final TaskRecord record : records) {
-            if (!tasks.add(record.task())) {
-                throw new IllegalArgumentException("Task " + record.task() + " is recorded twice");
+            // A task name may run again later; the name and the start together name one record.
+            if (!tasks.add(List.of(record.task(), record.startedAt()))) {
+                throw new IllegalArgumentException(
+                        "Task "
+                                + record.task()
+                                + " from "
+                                + record.startedAt()
+                                + " is recorded twice");
             }
             final Instant ended = record.endedAt();
             if (ended == null) {

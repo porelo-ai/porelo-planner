@@ -233,6 +233,22 @@ class VelocityTest {
                 .hasMessageContaining("t1");
     }
 
+    // A task name run again must not make the whole durations query fail.
+    @Test
+    void recordsOfOneTaskNameWithDifferentStartsAreEachCounted() {
+        issue("EX1", "own", "M", "Finished");
+
+        assertThat(
+                        velocity(
+                                List.of(
+                                        task("t1", "EX1", 0, 10, List.of()),
+                                        task("t1", "EX1", 20, 50, List.of())),
+                                "own",
+                                "M"))
+                .as("the two runs add up")
+                .hasValueSatisfying(minutes -> assertThat(minutes).isCloseTo(40.0, within(1e-9)));
+    }
+
     // The median, not the mean, so one runaway task does not move every estimate.
     @Test
     void theMedianOfAnEvenNumberOfSamplesIsTheMeanOfTheMiddleTwo() {
