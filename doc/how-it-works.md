@@ -90,6 +90,10 @@ What it answers:
 - **The window's planning screen is one building block of the window**: the window draws its entries, keeps its place
   and shows its pages, and the screen asks the window through the contract `porelo_block` alone. It starts, follows and stops the planned
   tasks, hands in what they produced and reports them to the planner.
+- **The block reaches this account's planner itself**: it reads the address file, follows it to a new address, and
+  until one answers says whether the unit is missing, stopped, failed or coming up. It starts or restarts the unit
+  through the window's `runHere`, a start only after the person confirmed it, and has the install line typed into the
+  window's terminal, never run. It gives the planner's version, log file and log level to the window.
 - **On Linux it is the system's service, not the window's.** The packages install the systemd user unit
   `/usr/lib/systemd/user/porelo-planner.service`, enabled for no account; once the person opts in, it runs always, the
   window uses it and starts none of its own, and closing the window leaves it running. The unit starts the planner

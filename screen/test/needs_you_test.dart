@@ -296,6 +296,26 @@ void main() {
     expect(tester.widget<ButtonStyleButton>(resend).enabled, isTrue);
   });
 
+  // Harm: a panel higher than the window gives it hides what it asks, its buttons too.
+  for (final width in [390.0, 975.0]) {
+    testWidgets('a panel higher than it is given scrolls to its last button, $width wide', (tester) async {
+      final env = await _open(tester, _Planning({..._snapshot('held'), 'heldSaves': _heldSaves}));
+      await tester.runAsync(_turn);
+      final panel = env.block.panels.value.single;
+      Widget given(Widget drawn) => MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(width: width, height: 120, child: drawn),
+          ),
+        ),
+      );
+      await tester.pumpWidget(given(Builder(builder: panel.build)));
+      await tester.ensureVisible(find.byKey(const Key('held-save-drop group-1')));
+      await tester.pumpWidget(given(Builder(builder: (context) => panel.resolved(context)!)));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   // Harm: failed work reads silently end an outcome that still needs the person.
   test('an ended story stays while its work cannot be read, and ends once the story waits again', () async {
     final planning = _Planning(_snapshot('initial', working: true))..status = _endedAt('instant');

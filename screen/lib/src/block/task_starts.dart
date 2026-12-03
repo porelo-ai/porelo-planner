@@ -326,7 +326,9 @@ class PlannedTaskStarts {
             final String label when label.isNotEmpty => label,
             _ => agent,
           });
-      final told = offered ? '$words Needs you offers its sign-in.' : words;
+      // The window may have said so in its own words.
+      const offers = 'Needs you offers its sign-in.';
+      final told = offered && !words.endsWith(offers) ? '$words $offers' : words;
       // The planner is told what Porelo refused, never what the window refused before it asked.
       if (refused.byMachine) {
         await _keepRefused(source, project, story, task, machine, refused.name, refused.parameters, words);

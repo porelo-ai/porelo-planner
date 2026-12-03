@@ -8,6 +8,7 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/porelo_planning.dart';
 import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/block/block_window.dart';
+import 'package:porelo_planning/src/block/local_planner.dart';
 
 import 'support/fake_planning.dart';
 import 'support/planned_orders.dart';
@@ -73,6 +74,22 @@ class _Reporting extends FakePlanningSource {
   }) async {
     told.add((task, event));
     return TaskEventResolution.from(answerOf(const []));
+  }
+}
+
+/// A planner that answered a board and is not reached any more, its board still kept.
+class _NotReached extends FakePlanningClient implements PlanningReach {
+  _NotReached(super.providers);
+
+  @override
+  String? notReached;
+
+  @override
+  Future<void> reach() async {}
+
+  void gone(String words) {
+    notReached = words;
+    notifyListeners();
   }
 }
 
@@ -175,6 +192,18 @@ void main() {
     addTearDown(host.dispose);
   });
 
+  // Harm: the board of another project than the one chosen in the window is worked on.
+  test('a block that reaches its planner itself follows the project chosen in the window', () async {
+    final block = PlanningBlock(host);
+    addTearDown(block.dispose);
+    expect(block.client.chosenProject, isNull);
+    var told = 0;
+    block.client.addListener(() => told++);
+    host.chosenProject.value = 'demo';
+    expect(block.client.chosenProject, 'demo');
+    expect(told, 1, reason: 'a board that is open must follow the choice');
+  });
+
   // Harm: an unknown figure shown as "nothing left to do".
   testWidgets('the count of open work is unknown until a board answers, and never 0 in its place', (tester) async {
     final silentOne = PlanningProvider(name: 'mock', connected: false, projects: const ['demo'], source: source);
@@ -193,6 +222,20 @@ void main() {
     final badge = block.badges.value.single;
     expect((badge.count, planningPlaceOf(badge.place.place).filter), (2, PlanningFilter.review));
     expect(block.entries('a machine').value, isEmpty);
+  });
+
+  // Harm: the counts of a planner that is gone stand as what is left to do now.
+  testWidgets('a planner not reached any more counts nothing', (tester) async {
+    final client = _NotReached([provider('local', FakePlanningSource(_figures(review: 2, left: 3)))]);
+    final block = _block(host, client);
+    addTearDown(block.dispose);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    int? count() => block.entries(null).value.singleWhere((entry) => entry.id == 'openWork').count;
+    expect((count(), block.badges.value.length), (3, 1));
+
+    client.gone('gone');
+    expect((count(), block.badges.value.length), (null, 0));
   });
 
   // Harm: a place of another version breaks the start of the window.
@@ -252,6 +295,14 @@ void main() {
     expect(block.above(host.place!), isNull);
     expect(block.entries(null).value.map((entry) => entry.id), isNot(contains('story')));
     expect(tester.takeException(), isNull);
+
+    // Harm: the list of the review count stands under no row, so the window selects and unfolds none.
+    final filtered = BlockPlace(
+      place: planningPlaceWritten(const PlanningPlace(project: 'demo', filter: PlanningFilter.review)),
+    );
+    final under = planningPlaceOf(block.above(filtered)!.place);
+    expect((under.project, under.filter, under.view), ('demo', null, PlanningView.board));
+    expect(block.above(block.above(filtered)!), isNull);
   });
 
   // Harm: a saved place, or the count of reviews, shows another project's board than the one it names.
@@ -446,6 +497,30 @@ void main() {
     ];
     expect(plannerProjectOf(machines, 'p').repository, 'https://forge.example/r.git');
     expect(plannerProjectOf([machines[1]], 'p').repository, 'file:///srv/r.git');
+    const another = BlockProject('p', upstream: 'https://forge.example/another.git');
+    const other = BlockProject('q', ownRepository: 'q', upstream: 'https://forge.example/q.git');
+    const scp = BlockProject('p', ownRepository: 'r', upstream: 'git@forge.example:r.git');
+    expect(
+      plannerProjectOf([
+        _machine('a', projects: const [another, other, local]),
+      ], 'p').repository,
+      'file:///srv/r.git',
+      reason: 'neither a repository it only uses nor another project\'s',
+    );
+    expect(
+      plannerProjectOf([
+        _machine('a', projects: const [remote]),
+        _machine('b', current: true, projects: const [scp]),
+      ], 'p').repository,
+      'git@forge.example:r.git',
+      reason: 'the machine shown first',
+    );
+    expect(
+      () => plannerProjectOf([
+        _machine('a', projects: const [another]),
+      ], 'p'),
+      throwsA(isA<PlanningRefusal>().having((each) => each.description, 'words', contains('repository'))),
+    );
     expect(
       () => plannerProjectOf([
         _machine('c', watched: false, projects: const [remote]),

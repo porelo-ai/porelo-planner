@@ -103,20 +103,24 @@ class NeedsYouWork extends NeedsYouPanel {
   );
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      StoryWorkAttentionView(row: row, machine: provider, resolved: false),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton(key: ValueKey('story-seen $id'), onPressed: onSeen, child: const Text('Seen')),
-      ),
-    ],
+  Widget build(BuildContext context) => SingleChildScrollView(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        StoryWorkAttentionView(row: row, machine: provider, resolved: false),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(key: ValueKey('story-seen $id'), onPressed: onSeen, child: const Text('Seen')),
+        ),
+      ],
+    ),
   );
 
   @override
-  Widget? resolved(BuildContext context) => StoryWorkAttentionView(row: row, machine: provider, resolved: true);
+  Widget? resolved(BuildContext context) => SingleChildScrollView(
+    child: StoryWorkAttentionView(row: row, machine: provider, resolved: true),
+  );
 }
 
 /// The saves one project's planner holds for the person.
@@ -172,41 +176,45 @@ class NeedsYouHeldSaves extends NeedsYouPanel {
   Object get shown => (id, machine, since, title, Object.hashAll(saves.map(identityHashCode)));
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: boards,
-    builder: (context, _) {
-      if (live case final board?) return PlanningHeldSavesView(board: board, machine: provider, openLink: openLink);
-      // The screen's own read-only form, so a kept row says what the live one says, without Resend and Drop.
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          PlanningKeptHeldSavesView(saves: saves, project: project, machine: provider),
-          Padding(
-            padding: const EdgeInsets.all(Space.normal),
-            child: Text(
-              planningShown(
-                'The planning board of $project on $provider is not read; Resend and Drop return when it is.',
-                multiline: false,
+  Widget build(BuildContext context) => SingleChildScrollView(
+    child: ListenableBuilder(
+      listenable: boards,
+      builder: (context, _) {
+        if (live case final board?) return PlanningHeldSavesView(board: board, machine: provider, openLink: openLink);
+        // The screen's own read-only form, so a kept row says what the live one says, without Resend and Drop.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PlanningKeptHeldSavesView(saves: saves, project: project, machine: provider),
+            Padding(
+              padding: const EdgeInsets.all(Space.normal),
+              child: Text(
+                planningShown(
+                  'The planning board of $project on $provider is not read; Resend and Drop return when it is.',
+                  multiline: false,
+                ),
+                key: ValueKey('held-saves-kept-why $project'),
               ),
-              key: ValueKey('held-saves-kept-why $project'),
             ),
-          ),
-        ],
-      );
-    },
+          ],
+        );
+      },
+    ),
   );
 
   @override
-  Widget? resolved(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(Space.normal),
-    child: Text(
-      planningShown(
-        'Held saves · $project on $provider: none held any more '
-        '(${saves.length} ${saves.length == 1 ? 'was' : 'were'} held)',
-        multiline: false,
+  Widget? resolved(BuildContext context) => SingleChildScrollView(
+    child: Padding(
+      padding: const EdgeInsets.all(Space.normal),
+      child: Text(
+        planningShown(
+          'Held saves · $project on $provider: none held any more '
+          '(${saves.length} ${saves.length == 1 ? 'was' : 'were'} held)',
+          multiline: false,
+        ),
+        key: ValueKey('held-saves-resolved $project'),
       ),
-      key: ValueKey('held-saves-resolved $project'),
     ),
   );
 }

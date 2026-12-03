@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/planning_fake.dart' show MockPlanningSource;
 import 'package:porelo_planning/porelo_planning.dart';
 import 'package:porelo_planning/src/block/kept_starts.dart';
@@ -614,6 +615,65 @@ void main() {
       store.fails = false;
       await hook(MockPlanningSource('planner'), 'demo', 'ST291', order);
       expect(machine.started, hasLength(1));
+    });
+
+    // Harm: a path in a result's name reads a file outside the task's hand-back, and a role's control or direction
+    // characters turn the words shown around them; kept, they come back at each start of the window.
+    test('a path as a result and a role that turns the text are never kept nor read from disk', () async {
+      Future<void> keep(KeptStarts kept, {String? result, String? role}) => kept.rememberPlanningOffer(
+        machine: 'laptop',
+        container: 'porelo-demo',
+        offer: 'o-1',
+        provider: 'p',
+        project: 'demo',
+        story: 'ST1',
+        task: 't',
+        result: result,
+        role: role,
+      );
+      for (final name in ['../secret', '/etc/passwd', '.hidden', 'a/b', r'a\b', 'a\nb', '']) {
+        await expectLater(keep(KeptStarts(FakeBlockStore()), result: name), throwsArgumentError, reason: name);
+      }
+      for (final role in ['Re\u202eader', 'Rea\u0007der', 'Rea\nder', 'Rea\u2066der']) {
+        final kept = KeptStarts(FakeBlockStore());
+        await keep(kept, role: role);
+        expect(kept.plannedOffer('laptop', 'porelo-demo')!.role, isNull);
+      }
+
+      final store = FakeBlockStore();
+      await keep(KeptStarts(store), result: 'analysis.json', role: 'Reader');
+      final good = store.values[KeptStarts.key]!;
+      for (final (kept, read) in [('analysis.json', r'../analysis.json'), ('Reader', r'Rea\u202eder')]) {
+        store.values[KeptStarts.key] = good.replaceAll('"$kept"', '"$read"');
+        final offer = KeptStarts(store).plannedOffer('laptop', 'porelo-demo')!;
+        expect((offer.offer, kept == 'Reader' ? offer.role : offer.result), ('o-1', null));
+        expect(kept == 'Reader' ? offer.result : offer.role, kept == 'Reader' ? 'analysis.json' : 'Reader');
+      }
+    });
+
+    // Harm: a planned task starts on a machine the person is not at, or on one that does not carry its project.
+    test('the current machine that carries the project comes first, and the current one stands in where none does', () {
+      BlockMachine carrier(String id, {bool current = false, bool watched = true, String project = 'demo'}) =>
+          BlockMachine(
+            id: id,
+            name: id,
+            kind: 'vm',
+            isThisComputer: false,
+            current: current,
+            watched: watched,
+            reached: true,
+            reach: '',
+            projects: [BlockProject(project)],
+          );
+      final hook = starts();
+      machine.machines.value = [carrier('a'), carrier('b', current: true)];
+      expect(hook.machineFor('demo')?.id, 'b');
+      machine.machines.value = [carrier('a'), carrier('b', current: true, watched: false)];
+      expect(hook.machineFor('demo')?.id, 'a');
+      machine.machines.value = [carrier('a'), carrier('b', current: true, project: 'other')];
+      expect(hook.machineFor('demo')?.id, 'a');
+      machine.machines.value = [carrier('a', project: 'other'), carrier('b', current: true, project: 'other')];
+      expect(hook.machineFor('demo')?.id, 'b');
     });
 
     // Harm: an offer whose keeping failed is on disk as handed by the next one's write, and after a restart its task

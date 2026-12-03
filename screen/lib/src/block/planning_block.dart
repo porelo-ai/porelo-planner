@@ -21,15 +21,28 @@ import 'kept_starts.dart';
 import 'needs_you.dart';
 import 'seen_marks.dart';
 import 'task_role_field.dart';
+import 'local_planner.dart';
+import 'planner_service.dart';
+import 'planner_service_page.dart';
 import 'task_starts.dart';
 
 /// The planning screen as one building block of the window: its pages, its entry at the rail's top with its counts,
 /// the count of reviews beside Needs you, its place and its commands. It asks the window through [BlockHost] alone.
 class PlanningBlock implements Block {
   /// Draws the boards of [client] and asks [host]; [planner] is the provider's name of this computer's planner, the
-  /// only one the window unlocks a vault or hands a token on for.
-  PlanningBlock(this.host, {required this.client, String? planner})
+  /// only one the window unlocks a vault or hands a token on for. Without a [client] the block reaches this account's
+  /// planner itself, and lets go of it in [dispose].
+  PlanningBlock(BlockHost host, {PlanningClient? client, String? planner})
+    : this._(
+        host,
+        client ?? _ownPlanner(host),
+        own: client == null,
+        planner: planner ?? (client == null ? LocalPlanner.name : null),
+      );
+
+  PlanningBlock._(this.host, this.client, {required this._own, required String? planner})
     : _planning = BlockPlanningHost(host, planner: planner) {
+    if (client case final LocalPlanner local) local.reports = work.reports.report;
     work.starts.chooseDiscussion = _chooseDiscussion;
     work.reports.onProblem = _reportProblem;
     boards.addListener(_changed);
@@ -39,8 +52,42 @@ class PlanningBlock implements Block {
     work.starts.kept.changes.addListener(_tasksChanged);
     host.machines.addListener(_tasksChanged);
     _needsYou;
+    client.addListener(_changed);
     _changed();
+    if (_own) unawaited(_reach());
   }
+
+  /// This account's planner, reached through [host] alone.
+  static LocalPlanner _ownPlanner(BlockHost host) => LocalPlanner(
+    projects: () => plannedProjects(host.machines.value),
+    repositories: (project) => plannerProjectOf(host.machines.value, project),
+    changes: Listenable.merge([host.machines, host.chosenProject]),
+    chosen: () => host.chosenProject.value,
+    service: PlannerService(run: host.runHere),
+    runtimeDirectory: host.runtimeDirectory,
+    limits: () => limitsOf(host, host.machines.value.where((machine) => machine.isThisComputer).firstOrNull),
+    limitsAsked: () => host.limitsAsked,
+    logLevel: host.logLevel,
+    log: host.log,
+  );
+
+  /// Looks for the planner where none is reached; a look that fails is said in the window's log.
+  Future<void> _reach() async {
+    try {
+      if (client case final PlanningReach planner when planner.notReached != null) await planner.reach();
+    } on Object catch (error) {
+      if (!_disposed) host.log(BlockLogLevel.error, 'The planner could not be looked for: $error');
+    }
+  }
+
+  /// Whether the block made [client] itself.
+  final bool _own;
+
+  /// Whether a planner is reached, so its counts can be said.
+  bool get _reached => switch (client) {
+    PlanningReach(notReached: _?) => false,
+    _ => true,
+  };
 
   /// The window.
   final BlockHost host;
@@ -107,6 +154,9 @@ class PlanningBlock implements Block {
   void _changed() {
     if (_disposed) return;
     _preferences.keep();
+    if (client case final LocalPlanner planner when _about.value.firstOrNull != planner.about) {
+      _about.value = [planner.about];
+    }
     final place = planningPlaceOf((host.place ?? _planning.drawn)?.place);
     final project = place.project;
     // The board shows the selected project, so a saved place or the count of reviews must select the one it names.
@@ -134,7 +184,7 @@ class PlanningBlock implements Block {
             PlanningView.board => Icons.view_column_outlined,
             PlanningView.openWork => Icons.checklist_outlined,
           },
-          count: view == PlanningView.openWork ? boards.open.value : null,
+          count: view == PlanningView.openWork && _reached ? boards.open.value : null,
         ),
         if (host.place != null && place.story != null && place.view == view)
           BlockEntry(
@@ -148,7 +198,7 @@ class PlanningBlock implements Block {
     ];
     // The boards notify on every step of a read; the window draws its rail anew only where a row changed.
     if (!listEquals(_entries.value.map(_row).toList(), entries.map(_row).toList())) _entries.value = entries;
-    final review = boards.review.value;
+    final review = _reached ? boards.review.value : null;
     final badges = [
       if (review != null)
         BlockBadge(
@@ -203,7 +253,7 @@ class PlanningBlock implements Block {
     return Builder(
       builder: (context) {
         _page = context;
-        return PlanningScreen(
+        Widget screen() => PlanningScreen(
           boards: boards,
           host: _planning,
           startTask: work.starts.pressed,
@@ -214,6 +264,16 @@ class PlanningBlock implements Block {
           pageNote: frame.note,
           chooseDirectory: _chooseDirectory,
         );
+        return switch (client) {
+          final OffersThePlannerService service => PlannerServicePage(
+            service: service,
+            host: host,
+            title: name,
+            frame: frame,
+            screen: screen,
+          ),
+          _ => screen(),
+        };
       },
     );
   }
@@ -260,7 +320,14 @@ class PlanningBlock implements Block {
   @override
   BlockPlace? above(BlockPlace place) {
     final at = planningPlaceOf(place.place);
-    if (at.story == null) return null;
+    if (at.story == null) {
+      // A filtered list stands under its view, whose row the window selects for it.
+      if (at.filter == null) return null;
+      return BlockPlace(
+        machine: place.machine,
+        place: planningPlaceWritten(at.copyWith(filter: () => null)),
+      );
+    }
     final up = at.issue == null ? at.copyWith(story: () => null) : at.copyWith(issue: () => null);
     return BlockPlace(machine: place.machine, place: planningPlaceWritten(up));
   }
@@ -329,11 +396,16 @@ class PlanningBlock implements Block {
   ValueListenable<List<String>> get about => _about;
 
   @override
-  List<String> get logFiles => const [];
+  List<String> get logFiles => switch (client) {
+    LocalPlanner(:final log?) => [log],
+    _ => const [],
+  };
 
   @override
-  Future<BlockLevelAnswer> level(BlockLogLevel level) async =>
-      const BlockLevelAnswer(null, whyNot: 'The planner that answers takes no log level from this window.');
+  Future<BlockLevelAnswer> level(BlockLogLevel level) async => switch (client) {
+    final LocalPlanner planner => await planner.level(level),
+    _ => const BlockLevelAnswer(null, whyNot: 'The planner that answers takes no log level from this window.'),
+  };
 
   @override
   Future<bool> mayLeave(BuildContext context) async =>
@@ -343,11 +415,22 @@ class PlanningBlock implements Block {
   bool get asksToLeave => boards.hasPendingMoves;
 
   @override
-  Future<String?> forgetProject(String machine, String project) async => null;
+  Future<String?> forgetProject(String machine, String project) async {
+    // The planner keeps planning a project another watched machine still lists.
+    final others = host.machines.value.where((each) => each.id != machine);
+    if (plannedProjects(others).contains(project)) return null;
+    return switch (client) {
+      final LocalPlanner planner => await planner.forgetProject(project),
+      _ => null,
+    };
+  }
 
   @override
   Future<void> refresh() async {
-    await Future.wait([for (final board in boards.sources) board.reloadPlanning()]);
+    await Future.wait([
+      if (client case final LocalPlanner planner) planner.refresh() else _reach(),
+      for (final board in boards.sources) board.reloadPlanning(),
+    ]);
   }
 
   @override
@@ -359,10 +442,15 @@ class PlanningBlock implements Block {
     host.machines.removeListener(_tasksChanged);
     work.starts.kept.changes.removeListener(_tasksChanged);
     _needsYou.dispose();
+    client.removeListener(_changed);
     boards.removeListener(_changed);
     boards.dispose();
     seen.dispose();
     work.dispose();
+    if (client case final LocalPlanner planner) {
+      planner.reports = null;
+      if (_own) planner.dispose();
+    }
     for (final each in [_entries, _none, _badges, _about, _tasks]) {
       each.dispose();
     }

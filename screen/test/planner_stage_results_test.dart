@@ -67,7 +67,12 @@ void main() {
     'format': 'porelo-stage-result-1',
     'kind': 'ANALYSIS',
     'issues': [
-      {'id': 'PI68', 'plan': 'Read the docs against the code.', 'size': 'S', 'sizeWhy': 'One module.'},
+      {
+        'id': 'PI68', // not-a-citation
+        'plan': 'Read the docs against the code.',
+        'size': 'S',
+        'sizeWhy': 'One module.',
+      },
     ],
   };
   late Directory runtime;

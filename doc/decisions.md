@@ -109,6 +109,10 @@ Its rows in Needs you are whole panels of the block, since the window cannot tel
 read while its board is gone, not live or not read whole, and ends only on a whole board that no longer says it. What
 the person marked seen and the board's view choices are in the window's store; losing them says a row again, no more.
 
+The block finds, starts and follows this account's planner itself, so the window knows no planner. It asks the window
+only to run a command, type a line and name the runtime directory; where none is named it looks for none, so it never
+reaches a planner the window did not mean.
+
 ## The window never sends the planner's token
 
 A planner that ended leaves its port free, and another account's process may bind it on the loopback address. So the

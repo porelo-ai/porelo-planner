@@ -10,6 +10,9 @@ its entries with their counts and the count of reviews, keeps its place, an opaq
 and runs its commands, and the block asks the window through `BlockHost` alone. A window that does not offer a function
 leaves out what needs it and nothing else.
 
+Given no client, the block makes its own, `LocalPlanner`: this account's planner, found by its address file, with its
+user unit's start and restart and the install line. A test gives the block a client and no process is run.
+
 A window client can mix in `PlanningTaskReports` to route `taskEvent` through the offer's original source, project
 and story. Start returns only `PlanningTaskStarted(task, container)`; the first STARTED report binds the visible
 machine name verbatim. Later reports must agree with that binding. The report keeps Porelo's
