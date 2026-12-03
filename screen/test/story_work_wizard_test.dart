@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/porelo_planning.dart';
 import 'package:porelo_planning/src/ui/story_work_wizard.dart' show showStoryWork;
@@ -70,14 +71,14 @@ Map<String, dynamic> _twoRepositories() {
 
 /// A window's wizard that keeps the steps it was handed and never closes on its own.
 class _Wizards implements PlanningWizards {
-  List<PlanningWizardStep> steps = const [];
+  List<BlockWizardStep> steps = const [];
   final closed = Completer<bool>();
 
   @override
   Future<bool> show(
     BuildContext context, {
     required String title,
-    required List<PlanningWizardStep> steps,
+    required List<BlockWizardStep> steps,
     required Listenable changes,
     required String Function() startLabel,
     required Future<bool> Function() start,
@@ -107,13 +108,13 @@ Future<(MockPlanningSource, PlanningBoard)> _open(WidgetTester tester, {List<Str
 class _HeldAgents implements PlanningAgents {
   _HeldAgents(this.agents);
 
-  final List<PlanningAgent> agents;
+  final List<BlockAgent> agents;
   final held = Completer<void>();
 
   @override
-  Future<PlanningAgentList> on(PlanningSource source) async {
+  Future<BlockAgents> on(PlanningSource source) async {
     await held.future;
-    return PlanningAgentList(agents);
+    return BlockAgents(agents);
   }
 }
 
@@ -154,7 +155,7 @@ class _MovedWhileRefused extends MockPlanningSource {
 
 const _stale = 'The board changed or is no longer live. Cancel and open Start work again.';
 
-StoryWork _work(PlanningBoard board, List<PlanningAgent> agents) {
+StoryWork _work(PlanningBoard board, List<BlockAgent> agents) {
   final work = planningStoryWork(board, board.stories.single, 'Implementing', agents: FakeAgents(agents));
   addTearDown(work.dispose);
   return work;
@@ -185,7 +186,7 @@ void main() {
     tester,
   ) async {
     final (_, board) = await _open(tester, modes: ['UNATTENDED']);
-    final work = _work(board, const [PlanningAgent('codex')]);
+    final work = _work(board, const [BlockAgent('codex', choice: Text('codex'))]);
     final wizards = _Wizards();
     late BuildContext context;
     await tester.pumpWidget(
@@ -236,7 +237,7 @@ void main() {
         board.dispose();
         await tester.runAsync(source.end);
       });
-      final work = _work(board, const [PlanningAgent('codex')]);
+      final work = _work(board, const [BlockAgent('codex', choice: Text('codex'))]);
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
       await _answered(tester);
       expect(board.snapshot?.revision, 'r2', reason: 'the board moved while the proposal was asked');
@@ -259,7 +260,7 @@ void main() {
   // Harm: work starts on a proposal the board has moved past without the person seeing that it went stale.
   testWidgets('a proposal given and then passed by the board still says the board changed', (tester) async {
     final (source, board) = await _open(tester);
-    final work = _work(board, const [PlanningAgent('codex')]);
+    final work = _work(board, const [BlockAgent('codex', choice: Text('codex'))]);
     final wizards = _Wizards();
     late BuildContext context;
     await tester.pumpWidget(
@@ -295,7 +296,8 @@ void main() {
     tester,
   ) async {
     final (source, board) = await _open(tester);
-    final agents = FakeAgents(const [PlanningAgent('codex')])..failures = {'claude': 'Its models could not be read.'};
+    final agents = FakeAgents(const [BlockAgent('codex', choice: Text('codex'))])
+      ..failures = {'claude': 'Its models could not be read.'};
     final work = planningStoryWork(board, board.stories.single, 'Implementing', agents: agents);
     addTearDown(work.dispose);
     final wizards = _Wizards();
@@ -341,7 +343,7 @@ void main() {
       board.stories.single,
       'Implementing',
       machines: {board: 'first machine', other: 'second machine'},
-      agents: FakeAgents(const [PlanningAgent('codex')]),
+      agents: FakeAgents(const [BlockAgent('codex', choice: Text('codex'))]),
     );
     addTearDown(work.dispose);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
@@ -368,9 +370,9 @@ void main() {
   testWidgets('choosing another agent starts its model and effort again from the proposal', (tester) async {
     final (_, board) = await _open(tester);
     final work = _work(board, const [
-      PlanningAgent('codex', efforts: ['low', 'high']),
-      PlanningAgent('other-agent', efforts: ['low']),
-      PlanningAgent('third-agent'),
+      BlockAgent('codex', choice: Text('codex'), efforts: ['low', 'high']),
+      BlockAgent('other-agent', choice: Text('other-agent'), efforts: ['low']),
+      BlockAgent('third-agent', choice: Text('third-agent')),
     ]);
     await tester.runAsync(work.load);
     final sub = work.proposal!.repositories.single.subAgents.single;
@@ -403,7 +405,10 @@ void main() {
       {'agent': 'codex', 'model': 'proposed-model'},
       {'agent': 'claude', 'model': 'claude-model'},
     ]);
-    final work = _work(board, const [PlanningAgent('codex', unready: 'Not signed in here.'), PlanningAgent('claude')]);
+    final work = _work(board, const [
+      BlockAgent('codex', choice: Text('codex'), unready: 'Not signed in here.'),
+      BlockAgent('claude', choice: Text('claude')),
+    ]);
     await tester.runAsync(work.load);
     final main = work.repositories['repo']!;
     expect((main.agent, main.model), ('claude', 'claude-model'), reason: 'the first offered agent ready there');
@@ -430,8 +435,8 @@ void main() {
       {'agent': 'claude', 'model': 'claude-model'},
     ]);
     final work = _work(board, const [
-      PlanningAgent('codex', unready: 'Not signed in here.'),
-      PlanningAgent('claude', unready: 'Not installed here.'),
+      BlockAgent('codex', choice: Text('codex'), unready: 'Not signed in here.'),
+      BlockAgent('claude', choice: Text('claude'), unready: 'Not installed here.'),
     ]);
     await tester.runAsync(work.load);
     expect(work.repositories['repo']!.agent, isEmpty, reason: 'no agent is preselected');
@@ -450,7 +455,10 @@ void main() {
       {'agent': 'codex', 'model': 'proposed-model'},
       {'agent': 'claude', 'model': 'claude-model'},
     ]);
-    final work = _work(board, const [PlanningAgent('codex', unready: 'Not signed in here.'), PlanningAgent('claude')]);
+    final work = _work(board, const [
+      BlockAgent('codex', choice: Text('codex'), unready: 'Not signed in here.'),
+      BlockAgent('claude', choice: Text('claude')),
+    ]);
     await tester.runAsync(work.load);
     work.chooseMain('repo', agent: 'codex');
     work.chooseMode('AGENT');
@@ -477,7 +485,7 @@ void main() {
       {'agent': 'codex', 'model': 'proposed-model'},
       {'agent': 'claude', 'model': 'claude-model'},
     ]);
-    final work = _work(board, const [PlanningAgent('claude')]);
+    final work = _work(board, const [BlockAgent('claude', choice: Text('claude'))]);
     await tester.runAsync(work.load);
     work.chooseMode('AGENT');
     expect(work.repositories['repo']!.agent, 'claude', reason: 'the main passes over the agent the window lacks');
@@ -499,7 +507,10 @@ void main() {
       {'agent': 'codex', 'model': 'proposed-model'},
       {'agent': 'claude', 'model': 'claude-model'},
     ]);
-    final agents = _HeldAgents(const [PlanningAgent('codex', unready: 'Not signed in here.'), PlanningAgent('claude')]);
+    final agents = _HeldAgents(const [
+      BlockAgent('codex', choice: Text('codex'), unready: 'Not signed in here.'),
+      BlockAgent('claude', choice: Text('claude')),
+    ]);
     final work = planningStoryWork(board, board.stories.single, 'Implementing', agents: agents);
     addTearDown(work.dispose);
     final wizards = _Wizards();
@@ -554,7 +565,10 @@ void main() {
   // Prevents an older planner's proposal, without the offered agents, from losing its agent or being refused.
   testWidgets('a proposal without offered agents keeps its agent as before', (tester) async {
     final (_, board) = await _open(tester);
-    final work = _work(board, const [PlanningAgent('codex', unready: 'Not signed in here.'), PlanningAgent('claude')]);
+    final work = _work(board, const [
+      BlockAgent('codex', choice: Text('codex'), unready: 'Not signed in here.'),
+      BlockAgent('claude', choice: Text('claude')),
+    ]);
     await tester.runAsync(work.load);
     expect(work.problem, isNull, reason: 'the proposal is read');
     expect(work.repositories['repo']!.agent, 'codex', reason: 'the proposal\'s agent stays preselected');
@@ -564,7 +578,10 @@ void main() {
   // Prevents a kept sub-agent's task from starting on an agent that cannot work on that machine.
   testWidgets('a kept sub-agent on an agent that cannot work there is refused', (tester) async {
     final (source, board) = await _open(tester);
-    final work = _work(board, const [PlanningAgent('codex', unready: 'Not signed in.'), PlanningAgent('ok-agent')]);
+    final work = _work(board, const [
+      BlockAgent('codex', choice: Text('codex'), unready: 'Not signed in.'),
+      BlockAgent('ok-agent', choice: Text('ok-agent')),
+    ]);
     await tester.runAsync(work.load);
     work.chooseMain('repo', agent: 'ok-agent', model: 'a-model');
     expect(work.choices[('repo', _sub)]!.choice, 'KEEP', reason: 'the sub-agent is kept on the proposed agent');
@@ -594,7 +611,7 @@ void main() {
         {'issue': 7, 'reason': 'not a text'},
       ],
     };
-    final work = _work(board, const [PlanningAgent('codex')]);
+    final work = _work(board, const [BlockAgent('codex', choice: Text('codex'))]);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
     await _answered(tester);
     await nextUntil(tester, find.byKey(const Key('story-work-held')));
@@ -614,7 +631,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
 
     source.work.proposals['ST1'] = proposal;
-    final plain = _work(board, const [PlanningAgent('codex')]);
+    final plain = _work(board, const [BlockAgent('codex', choice: Text('codex'))]);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(plain))));
     await _answered(tester);
     await nextUntil(tester, find.byKey(const Key('story-work-coordinator')));
@@ -632,7 +649,7 @@ void main() {
       await tester.runAsync(source.end);
     });
     final work = _work(board, const [
-      PlanningAgent('codex', efforts: ['low', 'high']),
+      BlockAgent('codex', choice: Text('codex'), efforts: ['low', 'high']),
     ]);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
     await _answered(tester);
@@ -649,11 +666,12 @@ void main() {
   testWidgets('a model chosen from the agent\'s list or typed reaches the start', (tester) async {
     final (source, board) = await _open(tester);
     final work = _work(board, const [
-      PlanningAgent(
+      BlockAgent(
         'codex',
+        choice: Text('codex'),
         models: [
-          PlanningModel('model-one', label: 'Model one'),
-          PlanningModel('proposed-model'),
+          BlockModel('model-one', label: 'Model one'),
+          BlockModel('proposed-model'),
         ],
       ),
     ]);
@@ -697,7 +715,10 @@ void main() {
   // Prevents a task from starting with no model, or on an agent that cannot work on that machine.
   testWidgets('the Who step refuses an empty model and an agent that cannot work there', (tester) async {
     final (_, board) = await _open(tester);
-    final work = _work(board, const [PlanningAgent('codex'), PlanningAgent('broken', unready: 'Not signed in.')]);
+    final work = _work(board, const [
+      BlockAgent('codex', choice: Text('codex')),
+      BlockAgent('broken', choice: Text('broken'), unready: 'Not signed in.'),
+    ]);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
     await _answered(tester);
     await _next(tester);
@@ -727,7 +748,7 @@ void main() {
     tester,
   ) async {
     final (source, board) = await _open(tester);
-    final work = _work(board, const [PlanningAgent('codex')]);
+    final work = _work(board, const [BlockAgent('codex', choice: Text('codex'))]);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
     await _answered(tester);
     await _next(tester);

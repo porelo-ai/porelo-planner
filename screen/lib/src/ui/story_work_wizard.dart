@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_block/porelo_block.dart';
 
 import '../hooks.dart';
 import '../models.dart';
@@ -73,8 +74,8 @@ class _StoryWorkSteps {
 
   final StoryWork work;
 
-  late final List<PlanningWizardStep> steps = [
-    PlanningWizardStep(
+  late final List<BlockWizardStep> steps = [
+    BlockWizardStep(
       title: 'Where',
       words: 'The machine the work runs on and the planner’s proposal for it.',
       panel: _where,
@@ -82,7 +83,7 @@ class _StoryWorkSteps {
       summary: () => [if (_machineChoice) 'Runs on ${_said(_machine)}', 'Working state: ${_said(work.to)}'],
       shown: () => _machineChoice || _targets.length > 1 || _whereProblem() != null,
     ),
-    PlanningWizardStep(
+    BlockWizardStep(
       title: 'How',
       words: 'Whether the agents work unattended or with you.',
       panel: (context) => _proposed(context, _how),
@@ -90,14 +91,14 @@ class _StoryWorkSteps {
       summary: () => [if (_modes(work).contains(work.mode)) _modeName(work.mode!) else 'No mode chosen'],
       shown: () => _modes(work).length > 1 || _howProblem() != null,
     ),
-    PlanningWizardStep(
+    BlockWizardStep(
       title: 'Who',
       words: 'The agent, model and effort of each task, and its sub-agents.',
       panel: (context) => _proposed(context, _who),
       check: () => work.whoProblem,
       summary: _whoSummary,
     ),
-    PlanningWizardStep(
+    BlockWizardStep(
       title: 'Reading',
       words: 'How often the work is read, and why a sub-agent changed.',
       panel: (context) => _proposed(context, _reading),
@@ -563,7 +564,7 @@ class StoryWorkWizard extends StatefulWidget {
 class _StoryWorkWizardState extends State<StoryWorkWizard> {
   StoryWork get work => widget.work;
   late final _parts = _StoryWorkSteps(work);
-  late final List<PlanningWizardStep> _steps = _parts.steps;
+  late final List<BlockWizardStep> _steps = _parts.steps;
   late final VoidCallback _stopFollowing;
 
   /// The step shown, or the steps' count for the review.
@@ -824,7 +825,7 @@ class PlanningModelField extends StatefulWidget {
   final bool enabled;
 
   /// The models the agent lists, offered beside the input; none offers no list.
-  final List<PlanningModel> models;
+  final List<BlockModel> models;
 
   /// The model the proposal names, marked in the list.
   final String? proposed;

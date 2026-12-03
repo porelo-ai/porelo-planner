@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:porelo_block/porelo_block.dart';
 
 import 'client.dart';
 import 'hooks.dart';
@@ -99,7 +100,7 @@ class StoryWork extends ChangeNotifier {
   final Map<(String, String), StoryWorkChoice> choices = {};
 
   /// Installed agents reported by the chosen machine.
-  List<PlanningAgent> agents = [];
+  List<BlockAgent> agents = [];
 
   /// Per repository, why the agent preselected is not the proposal's, in words shown above the choice.
   final Map<String, String> passedOver = {};
@@ -157,7 +158,7 @@ class StoryWork extends ChangeNotifier {
   bool get needsComment => choices.values.any((each) => each.choice != 'KEEP');
 
   /// The agent the window listed by [name], or null when it listed none by that name.
-  PlanningAgent? _listed(String name) => agents.where((each) => each.name == name).firstOrNull;
+  BlockAgent? _listed(String name) => agents.where((each) => each.name == name).firstOrNull;
 
   /// Why the window says [name] cannot work on the machine, or null when it does not say so.
   String? _unready(String name) => switch (_listed(name)) {

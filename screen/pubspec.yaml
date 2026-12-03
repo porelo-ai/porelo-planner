@@ -13,6 +13,12 @@ dependencies:
     flutter:
         sdk: flutter
     markdown: ^7.3.1
+    # What the window offers a building block and a block offers the window.
+    porelo_block:
+        git:
+            url: https://github.com/porelo-ai/porelo-frontend.git
+            ref: 3649c9db308525d8552c78fe9796ebb1485c9106
+            path: packages/porelo_block
 
 dev_dependencies:
     fake_async: ^1.3.3

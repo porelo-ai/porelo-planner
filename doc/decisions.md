@@ -89,6 +89,17 @@ answers, so every store has it alike. Every repository's issues are checked agai
 which issue prefixes a repository owns stays in `project.yml`, since the prefixes mark the project and not only its
 issues.
 
+## The planning screen is a building block of the window
+
+The window hosts building blocks by one contract and knows none by its function. The planning screen implements that
+contract, so planning changes without a change of the window, and a window without planning carries nothing of it.
+
+The place of a page is the block's own text: the window keeps it and never reads it. It starts with a version, and a
+text of another version opens the board, so a saved place never stops a start.
+
+The screen keeps its own structured place, boards and start steps; only its edge speaks the contract. A vault unlock
+and a forge token are asked of the window for this computer's planner alone, since the vault asked is this computer's.
+
 ## The window never sends the planner's token
 
 A planner that ended leaves its port free, and another account's process may bind it on the loopback address. So the

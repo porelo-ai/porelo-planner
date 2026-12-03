@@ -5,6 +5,11 @@ story's work and the reading choice, read from the planner through a client the 
 by a Git ref and the path `screen`; it is no part of the planner's native executable, and Maven builds it only under
 the root's profile `all`.
 
+`PlanningBlock` is the screen as one building block of the window, over the contract `porelo_block`: the window draws
+its entries with their counts and the count of reviews, keeps its place, an opaque text with a version, shows its pages
+and runs its commands, and the block asks the window through `BlockHost` alone. A window that does not offer a function
+leaves out what needs it and nothing else.
+
 A window client can mix in `PlanningTaskReports` to route `taskEvent` through the offer's original source, project
 and story. Start returns only `PlanningTaskStarted(task, container)`; the first STARTED report binds the visible
 machine name verbatim. Later reports must agree with that binding. The report keeps Porelo's

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_planning/porelo_planning.dart';
 
 import 'support/fake_planning.dart';
@@ -46,7 +47,8 @@ class _Tasks implements PlanningTaskChanges {
 
 class _Agents implements PlanningAgents {
   @override
-  Future<PlanningAgentList> on(PlanningSource source) async => const PlanningAgentList([PlanningAgent('agent')]);
+  Future<BlockAgents> on(PlanningSource source) async =>
+      const BlockAgents([BlockAgent('agent', choice: Text('agent'))]);
 }
 
 void main() {

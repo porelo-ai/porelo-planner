@@ -1,0 +1,415 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_block/testing.dart';
+import 'package:porelo_planning/planning_fake.dart';
+import 'package:porelo_planning/porelo_planning.dart';
+import 'package:porelo_planning/src/block/block_place.dart';
+import 'package:porelo_planning/src/block/block_window.dart';
+
+import 'support/fake_planning.dart';
+
+/// A window that knows the block by the contract alone.
+class _Window extends StatelessWidget {
+  const _Window(this.block, this.host);
+
+  final Block block;
+  final FakeBlockHost host;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    home: Scaffold(
+      body: Column(
+        children: [
+          ValueListenableBuilder(
+            valueListenable: block.entries(null),
+            builder: (context, entries, _) => Wrap(
+              children: [
+                for (final entry in entries)
+                  TextButton(
+                    key: ValueKey('entry ${entry.id}'),
+                    onPressed: () => host.go(BlockPlace(place: entry.place)),
+                    child: Text(entry.count == null ? entry.label : '${entry.label} ${entry.count}'),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListenableBuilder(
+              listenable: host,
+              builder: (context, _) => block.page(
+                host.place ?? const BlockPlace(place: ''),
+                const BlockPageFrame(note: SizedBox(), help: SizedBox()),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _Tasks implements PlanningTaskChanges {
+  @override
+  String? unavailable(PlanningBoard board, String task) => 'not known here';
+
+  @override
+  void open(PlanningBoard board, String task) {}
+
+  @override
+  Future<void> stop(PlanningSource source, String project, String story, List<PlanningTaskStarted> tasks) async {}
+
+  @override
+  Future<void> started(
+    PlanningSource source,
+    String project,
+    String story,
+    List<(PlanningTaskOrder, PlanningTaskStarted)> tasks,
+  ) async {}
+}
+
+/// A provider whose saves wait until a test lets them answer.
+class _HeldSource extends FakePlanningSource {
+  _HeldSource(super.board);
+
+  final gate = Completer<void>();
+
+  @override
+  Future<PlanningMoveResult> saveMoves(
+    String project,
+    List<PlanningMove> moves,
+    Map<String, String> seen, {
+    required String digest,
+    bool confirm = false,
+  }) async {
+    await gate.future;
+    return super.saveMoves(project, moves, seen, digest: digest, confirm: confirm);
+  }
+}
+
+/// A board that says what is open, with as many stories waiting for review as [review].
+Map<String, dynamic> _figures({required int review, required int left}) => {
+  'revision': 'r1',
+  'states': [
+    {'name': 'Backlog', 'kind': 'WAITING'},
+    {'name': 'Building', 'kind': 'WORKING'},
+    {'name': 'Review', 'kind': 'WAITING'},
+    {'name': 'Finished', 'kind': 'CLOSED'},
+  ],
+  'phases': [
+    {
+      'name': 'All',
+      'states': ['Backlog', 'Building', 'Review', 'Finished'],
+    },
+  ],
+  'work': [
+    {
+      'state': 'Building',
+      'from': ['Backlog'],
+      'done': 'Review',
+      'per': 'story',
+      'modes': ['UNATTENDED'],
+      'order': 'Build {story}',
+      'models': {'codex': 'gpt'},
+    },
+  ],
+  'faults': <Object>[],
+  'repositories': ['repo'],
+  'stories': [
+    for (var n = 0; n < review; n++)
+      {'id': 'R$n', 'title': 'A story', 'state': 'Review', 'priority': 'High', 'issues': <Object>[]},
+  ],
+  'open': {
+    'states': [
+      {'name': 'Backlog', 'issues': left},
+    ],
+    'blocked': 0,
+    'sizes': [
+      {'name': 'S', 'issues': left},
+    ],
+    'unsized': 0,
+    'left': left,
+    'minutes': null,
+    'unestimated': 0,
+    'review': review,
+  },
+};
+
+BlockMachine _machine(
+  String id, {
+  String kind = 'local',
+  bool here = false,
+  bool current = false,
+  bool watched = true,
+  List<BlockProject>? projects,
+}) => BlockMachine(
+  id: id,
+  name: id,
+  kind: kind,
+  isThisComputer: here,
+  current: current,
+  watched: watched,
+  reached: watched,
+  reach: '',
+  projects: projects,
+);
+
+PlanningBlock _block(FakeBlockHost host, PlanningClient client, {String? planner}) =>
+    PlanningBlock(host, client: client, startTask: mockStartTask, taskChanges: _Tasks(), planner: planner);
+
+void main() {
+  late FakeBlockHost host;
+  late MockPlanningSource source;
+
+  setUp(() {
+    host = FakeBlockHost();
+    source = MockPlanningSource();
+    addTearDown(host.dispose);
+  });
+
+  // Harm: an unknown figure shown as "nothing left to do".
+  testWidgets('the count of open work is unknown until a board answers, and never 0 in its place', (tester) async {
+    final silentOne = PlanningProvider(name: 'mock', connected: false, projects: const ['demo'], source: source);
+    final silent = MockPlanningClient(() => [silentOne], currentProvider: () => 'mock');
+    final unknown = _block(host, silent);
+    addTearDown(unknown.dispose);
+    expect(unknown.entries(null).value.singleWhere((entry) => entry.id == 'openWork').count, isNull);
+    expect(unknown.badges.value, isEmpty);
+
+    final answering = FakePlanningSource(_figures(review: 2, left: 3));
+    final block = _block(host, FakePlanningClient([provider('local', answering)]));
+    addTearDown(block.dispose);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(block.entries(null).value.singleWhere((entry) => entry.id == 'openWork').count, 3);
+    final badge = block.badges.value.single;
+    expect((badge.count, planningPlaceOf(badge.place.place).filter), (2, PlanningFilter.review));
+    expect(block.entries('a machine').value, isEmpty);
+  });
+
+  // Harm: a place of another version breaks the start of the window.
+  test('a place of another version, and one that is no place, opens the board', () {
+    for (final text in [
+      '',
+      '2?story=ST1',
+      'board',
+      '1?story=%E0%A4%A',
+      '1?story=%zz',
+      '1?view=gone&filter=gone',
+      '?',
+    ]) {
+      final place = planningPlaceOf(text);
+      expect((place.story, place.view, place.filter), (null, PlanningView.board, null), reason: text);
+    }
+    expect(planningPlaceOf(null), const PlanningPlace());
+  });
+
+  test('a place is read back as it was written', () {
+    for (final place in const [
+      PlanningPlace(),
+      PlanningPlace(project: 'a&b=c d', source: 'mü?', story: 'r#1', issue: 'r#2', view: PlanningView.openWork),
+      PlanningPlace(project: 'p', filter: PlanningFilter.review),
+    ]) {
+      expect(planningPlaceOf(planningPlaceWritten(place)), place);
+    }
+  });
+
+  testWidgets('a window of the contract alone opens the board, a story and an issue, 390 wide', (tester) async {
+    tester.view.physicalSize = const Size(390, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final block = _block(host, MockPlanningClient.of(source));
+    addTearDown(block.dispose);
+    await tester.pumpWidget(_Window(block, host));
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+
+    final board = block.boards.sources.single;
+    final story = board.stories.firstWhere((each) => each.issues.isNotEmpty);
+    final issue = story.issues.first;
+    final open = block.commands(null).where((command) => command.unavailable == null);
+    await open.firstWhere((command) => command.label.contains(issue.id)).run();
+    await tester.pump(const Duration(seconds: 1));
+    expect(planningPlaceOf(host.place!.place).issue, issue.id);
+    expect(find.textContaining(issue.id), findsWidgets);
+
+    host.go(block.above(host.place!)!);
+    await tester.pump(const Duration(seconds: 1));
+    final at = planningPlaceOf(host.place!.place);
+    expect((at.story, at.issue), (story.id, null));
+    expect(block.entries(null).value.map((entry) => entry.id), contains('story'));
+
+    host.go(block.above(host.place!)!);
+    await tester.pump(const Duration(seconds: 1));
+    expect(block.above(host.place!), isNull);
+    expect(block.entries(null).value.map((entry) => entry.id), isNot(contains('story')));
+    expect(tester.takeException(), isNull);
+  });
+
+  // Harm: a start on a machine that does not carry the project, or with another machine's agents.
+  test('the agents are those of the machine that carries the project, its host first', () async {
+    host.machines.value = [
+      _machine('shown', current: true),
+      _machine('laptop', projects: const [BlockProject('demo')]),
+      _machine('server', kind: 'host', projects: const [BlockProject('demo')]),
+      _machine('asleep', kind: 'host', watched: false, projects: const [BlockProject('demo')]),
+    ];
+    final asked = <String>[];
+    host.listing = (machine) async {
+      asked.add(machine);
+      return const BlockAgents([]);
+    };
+    final client = MockPlanningClient.of(source, name: 'planner');
+    await BlockPlanningAgents(host, client, project: () => 'demo').on(source);
+    expect(asked, ['server']);
+
+    host.machines.value = [_machine('shown', current: true), _machine('planner', watched: false)];
+    await BlockPlanningAgents(host, client, project: () => null).on(source);
+    expect(asked.last, 'planner', reason: 'a provider named as a machine stands for it');
+  });
+
+  test('a window that lists no agents is said as not offering them, its refusal with its name', () async {
+    host.machines.value = [_machine('mock')];
+    final agents = BlockPlanningAgents(host, MockPlanningClient.of(source), project: () => 'demo');
+    await expectLater(agents.on(source), throwsA(isA<PlanningUnsupported>()));
+    host.listing = (_) => throw const BlockRefusal('Gone', 'It is gone.', parameters: {'why': 'x'});
+    await expectLater(
+      agents.on(source),
+      throwsA(
+        isA<PlanningRefusal>().having((refusal) => (refusal.name, refusal.parameters['why']), 'it', ('Gone', 'x')),
+      ),
+    );
+    await expectLater(agents.on(MockPlanningSource('other')), throwsStateError);
+  });
+
+  // Harm: the person's token or vault offered to a planner that is not this computer's.
+  test('a token and an unlock are asked only for this computer\'s planner and an https origin alone', () async {
+    final handed = <(String, String)>[];
+    final unlocked = <String>[];
+    host
+      ..machines.value = [_machine('away', current: true), _machine('here', here: true)]
+      ..handingOn = (machine, origin) async {
+        handed.add((machine, origin));
+        return true;
+      }
+      ..unlocking = (machine) async {
+        unlocked.add(machine);
+        return true;
+      };
+    final window = BlockPlanningHost(host, planner: 'planner');
+
+    expect(await window.handOnForgeToken(provider: 'other', address: 'https://forge.example'), isFalse);
+    expect(await window.unlockVault(provider: 'other'), isFalse);
+    for (final address in [
+      'http://forge.example',
+      'https://u@forge.example',
+      'https://forge.example:443',
+      'https://forge.example/x',
+      'https://forge.example?x',
+      'https://',
+    ]) {
+      expect(
+        await window.handOnForgeToken(provider: 'planner', address: address),
+        isFalse,
+        reason: address,
+      );
+    }
+    expect([...handed, ...unlocked], isEmpty);
+
+    expect(await window.handOnForgeToken(provider: 'planner', address: 'https://forge.example/'), isTrue);
+    expect(await window.unlockVault(provider: 'planner'), isTrue);
+    expect((handed.single, unlocked.single), (('here', 'https://forge.example'), 'here'));
+
+    final waits = Completer<bool>();
+    var asked = 0;
+    host.unlocking = (_) {
+      asked++;
+      return waits.future;
+    };
+    final first = window.unlockVault(provider: 'planner');
+    final second = window.unlockVault(provider: 'planner');
+    expect(await window.unlockVault(provider: 'other'), isFalse);
+    waits.complete(false);
+    expect((await first, await second, asked), (false, false, 1));
+
+    host.handingOn = (_, _) => throw const BlockRefusal('Refused', 'secret words');
+    expect(await window.handOnForgeToken(provider: 'planner', address: 'https://forge.example'), isFalse);
+    expect(host.logged.map((entry) => entry.$2).join(), isNot(contains('secret words')));
+  });
+
+  // Harm: a project planned from a repository only one machine can reach, or from none.
+  test('a project is planned from the first remote upstream of its own repository', () {
+    const local = BlockProject('p', ownRepository: 'r', upstream: 'file:///srv/r.git');
+    const remote = BlockProject('p', ownRepository: 'r', upstream: ' https://forge.example/r.git ');
+    final machines = [
+      _machine('a', projects: const [remote]),
+      _machine('b', current: true, projects: const [local]),
+    ];
+    expect(plannerProjectOf(machines, 'p').repository, 'https://forge.example/r.git');
+    expect(plannerProjectOf([machines[1]], 'p').repository, 'file:///srv/r.git');
+    expect(
+      () => plannerProjectOf([
+        _machine('c', watched: false, projects: const [remote]),
+      ], 'p'),
+      throwsA(isA<PlanningRefusal>()),
+    );
+    expect(
+      plannedProjects([
+        _machine('a', projects: const [BlockProject('own', isDefault: true), remote]),
+        _machine('b', projects: const [remote]),
+        _machine('c', watched: false, projects: const [BlockProject('q')]),
+      ]),
+      ['p'],
+    );
+  });
+
+  // Harm: a start the window's wizard never confirmed.
+  testWidgets('the wizard is the window\'s, and its start is asked only through it', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    var ran = 0;
+    Future<bool> show({String? problem}) => BlockPlanningWizards(host).show(
+      tester.element(find.byType(SizedBox)),
+      title: 'Start work',
+      steps: [
+        BlockWizardStep(title: 'One', panel: (_) => const SizedBox(), check: () => problem, summary: () => const []),
+      ],
+      changes: host,
+      startLabel: () => 'Start',
+      start: () async => ++ran > 0,
+      canCancel: () => true,
+    );
+    expect(await show(problem: 'Choose one.'), isFalse);
+    expect(ran, 0);
+    expect(await show(), isTrue);
+    expect(ran, 1);
+    expect(host.wizards, ['Start work', 'Start work']);
+  });
+
+  // Harm: an unsaved move lost by leaving unasked.
+  testWidgets('leaving is asked while a move is unsaved, and not otherwise', (tester) async {
+    final held = _HeldSource(smallBoard());
+    final block = _block(host, FakePlanningClient([provider('local', held)]));
+    addTearDown(block.dispose);
+    await tester.pumpWidget(_Window(block, host));
+    await tester.pump(const Duration(seconds: 1));
+    final context = tester.element(find.byType(Scaffold));
+    expect(block.asksToLeave, isFalse);
+    expect(await block.mayLeave(context), isTrue);
+
+    final moving = block.boards.selected!.move('S1', 'Finished');
+    await tester.pump();
+    expect(block.asksToLeave, isTrue);
+    final leaving = block.mayLeave(context);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(const Key('planning-leave')), findsNothing, reason: 'a save is out: it is waited for');
+    await tester.tap(find.byKey(const Key('planning-stay')));
+    await tester.pump(const Duration(seconds: 1));
+    expect(await leaving, isFalse);
+    held.gate.complete();
+    await moving;
+    await tester.pump();
+    expect(block.asksToLeave, isFalse);
+  });
+}

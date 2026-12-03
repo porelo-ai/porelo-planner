@@ -8,6 +8,7 @@
 /// nothing of the window and opens no dialog of the desktop's own; its colors come from the window's theme.
 library;
 
+export 'src/block/planning_block.dart';
 export 'src/client.dart';
 export 'src/forge_access_offer.dart';
 export 'src/hooks.dart';

@@ -1,16 +1,22 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show Key, Widget;
+import 'package:flutter/widgets.dart' show Key, Text, Widget;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/porelo_planning.dart';
 
 /// The agents a test's machine offers a start, and what it could not read.
 class FakeAgents implements PlanningAgents {
   /// Offers [agents], two by default as a machine with two agents installed does.
-  FakeAgents([this.agents = const [PlanningAgent('an-agent'), PlanningAgent('other-agent')]]);
+  FakeAgents([
+    this.agents = const [
+      BlockAgent('an-agent', choice: Text('an-agent')),
+      BlockAgent('other-agent', choice: Text('other-agent')),
+    ],
+  ]);
 
   /// The agents offered.
-  final List<PlanningAgent> agents;
+  final List<BlockAgent> agents;
 
   /// What could not be read, by agent, in the window's words.
   Map<String, String> failures = {};
@@ -19,9 +25,9 @@ class FakeAgents implements PlanningAgents {
   final List<PlanningSource> asked = [];
 
   @override
-  Future<PlanningAgentList> on(PlanningSource source) async {
+  Future<BlockAgents> on(PlanningSource source) async {
     asked.add(source);
-    return PlanningAgentList(agents, failures);
+    return BlockAgents(agents, failures);
   }
 }
 

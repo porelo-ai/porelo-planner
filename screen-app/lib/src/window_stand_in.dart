@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/porelo_planning.dart';
 
@@ -317,8 +318,8 @@ class RecordingAgents implements PlanningAgents {
   final WindowStandIn window;
 
   @override
-  Future<PlanningAgentList> on(PlanningSource source) async {
+  Future<BlockAgents> on(PlanningSource source) async {
     window.log.add('agents.on', {'source': source.label});
-    return PlanningAgentList([for (final agent in window.agents) PlanningAgent(agent)]);
+    return BlockAgents([for (final agent in window.agents) BlockAgent(agent, choice: Text(agent))]);
   }
 }
