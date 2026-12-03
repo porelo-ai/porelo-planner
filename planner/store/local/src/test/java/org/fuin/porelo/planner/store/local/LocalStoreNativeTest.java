@@ -21,7 +21,6 @@ import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -31,7 +30,6 @@ import org.junit.jupiter.api.io.TempDir;
  * The local store's item files read and written in a native image that holds no metadata but the
  * jars' own, run by {@code -Pnative}.
  */
-@Tag("linux")
 @EnabledOnOs(OS.LINUX)
 class LocalStoreNativeTest {
 
@@ -61,7 +59,7 @@ class LocalStoreNativeTest {
                         "files",
                         states -> states.isEmpty() ? "Idea" : states.getFirst());
         final Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
-        final PrivateFiles files = PrivateFiles.of(Map.of());
+        final PrivateFiles files = PrivateFiles.ofSystem();
         final LocalDirectoryStore store =
                 new LocalDirectoryStore(
                         items, files, project, () -> project, StageMetrics.NONE, clock);

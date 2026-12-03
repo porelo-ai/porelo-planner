@@ -20,13 +20,11 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Tracker;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.github.FieldNames;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
-@Tag("linux")
 @EnabledOnOs(OS.LINUX)
 class LocalDirectoryStoresTest {
 
@@ -51,13 +49,13 @@ class LocalDirectoryStoresTest {
 
     private ItemsDirectories directories(final Path data) {
         final Map<String, String> environment = environment(data);
-        return new ItemsDirectories(PrivateFiles.of(environment), environment);
+        return new ItemsDirectories(PrivateFiles.ofSystem(), environment);
     }
 
     private LocalDirectoryStores stores(final Path data) {
         final Map<String, String> environment = environment(data);
         return new LocalDirectoryStores(
-                PrivateFiles.of(environment), environment, Clock.systemUTC(), directories(data));
+                PrivateFiles.ofSystem(), environment, Clock.systemUTC(), directories(data));
     }
 
     private static PlanningStore openKept(final LocalDirectoryStores stores) {

@@ -38,11 +38,6 @@ public final class PosixPrivateFiles implements PrivateFiles {
     private static final Path RUN_USER = Path.of("/run/user");
 
     @Override
-    public boolean windows() {
-        return false;
-    }
-
-    @Override
     public Path base(final Kind kind, final Map<String, String> environment) {
         return switch (kind) {
             case RUNTIME -> runtime(environment);

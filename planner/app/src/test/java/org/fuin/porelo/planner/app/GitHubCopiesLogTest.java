@@ -63,7 +63,7 @@ class GitHubCopiesLogTest {
                         .keepingCopies(
                                 () -> {
                                     throw new IllegalStateException(
-                                            "LOCALAPPDATA is 'C:\\Users\\a-person\\AppData'\n"
+                                            "XDG_CACHE_HOME is '/home/a-person/cache'\n"
                                                     + "forged line");
                                 });
         final TrackedProject project =
@@ -90,7 +90,7 @@ class GitHubCopiesLogTest {
                                         .contains("copies cannot be kept")
                                         .contains("IllegalStateException"))
                 .noneSatisfy(line -> assertThat(line).contains("a-person"))
-                .noneSatisfy(line -> assertThat(line).contains("LOCALAPPDATA"))
+                .noneSatisfy(line -> assertThat(line).contains("XDG_CACHE_HOME"))
                 .noneSatisfy(line -> assertThat(line).contains("forged"));
     }
 }

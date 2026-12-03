@@ -10,7 +10,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.MediaType;
@@ -46,12 +45,7 @@ class GivenProjectsRestartTest {
                             projects,
                             Duration.ofHours(1),
                             Executors.newSingleThreadScheduledExecutor());
-            kept =
-                    GivenProjects.kept(
-                            PrivateFiles.of(project.environment()),
-                            project.environment(),
-                            "",
-                            LimitFactors.DEFAULT);
+            kept = GivenProjects.kept(PrivateFiles.ofSystem(), project.environment(), "");
             kept.keepEachGiven(projects);
             mvc =
                     MockMvcBuilders.standaloneSetup(

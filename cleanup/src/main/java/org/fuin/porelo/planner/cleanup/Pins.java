@@ -102,7 +102,7 @@ public final class Pins {
             } else if (attrs.isRegularFile()) {
                 final byte[] bytes = Files.readAllBytes(file);
                 // ISO-8859-1 maps every byte, so no file fails to decode; UTF-16 for a script
-                // written so, such as PowerShell's, in either byte order, with or without a BOM.
+                // written so, in either byte order, with or without a BOM.
                 scan(new String(bytes, StandardCharsets.ISO_8859_1), pins);
                 scan(new String(bytes, StandardCharsets.UTF_16LE), pins);
                 scan(new String(bytes, StandardCharsets.UTF_16BE), pins);

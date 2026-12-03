@@ -74,12 +74,5 @@
                 </plugins>
             </build>
         </profile>
-        <!-- Its native test makes an owner-only directory as Linux does; the Windows job leaves it out. -->
-        <profile>
-            <id>windows</id>
-            <properties>
-                <planner.native.skip>true</planner.native.skip>
-            </properties>
-        </profile>
     </profiles>
 </project>

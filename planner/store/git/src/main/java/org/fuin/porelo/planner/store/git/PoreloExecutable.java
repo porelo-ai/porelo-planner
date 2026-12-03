@@ -6,15 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.regex.Pattern;
 import org.fuin.porelo.planner.store.files.PosixPrivateFiles;
-import org.fuin.porelo.planner.store.files.WindowsAccess;
-import org.fuin.porelo.planner.store.files.WindowsPrivateFiles;
-import org.fuin.porelo.wire.LimitFactors;
 
 /**
  * Checks the program {@code PORELO_EXECUTABLE} names before Git may run it with a login: an
@@ -35,49 +28,12 @@ interface PoreloExecutable {
     String checked(String value);
 
     /**
-     * The platform's own check.
+     * The check by owner and mode.
      *
-     * @param environment the planner's environment
-     * @param windows whether this is Windows
      * @return the check
      */
-    static PoreloExecutable of(final Map<String, String> environment, final boolean windows) {
-        return of(environment, windows, LimitFactors.DEFAULT);
-    }
-
-    /**
-     * The platform's own check, its PowerShell call given as long as the factor {@code machines}
-     * says.
-     *
-     * @param environment the planner's environment
-     * @param windows whether this is Windows
-     * @param limits the factors
-     * @return the check
-     */
-    static PoreloExecutable of(
-            final Map<String, String> environment,
-            final boolean windows,
-            final LimitFactors limits) {
-        return windows
-                ? new OnWindows(
-                        new OnWindows.Paths() {
-                            @Override
-                            public String real(final String path) throws IOException {
-                                return Path.of(path).toRealPath().toString();
-                            }
-
-                            @Override
-                            public boolean executable(final String path) {
-                                return Files.isExecutable(Path.of(path));
-                            }
-                        },
-                        (protect, paths) ->
-                                WindowsPrivateFiles.answer(
-                                        WindowsPrivateFiles.powershellCall(
-                                                environment, protect, paths),
-                                        "powershell",
-                                        limits.machines(Duration.ofSeconds(60))))
-                : new OnPosix(new OnPosix.RealNodes());
+    static PoreloExecutable ofSystem() {
+        return new OnPosix(new OnPosix.RealNodes());
     }
 
     /**
@@ -121,7 +77,7 @@ interface PoreloExecutable {
         return primary && named;
     }
 
-    /** The check on Linux, by owner and mode, over what {@link Nodes} reads. */
+    /** The check by owner and mode, over what {@link Nodes} reads. */
     final class OnPosix implements PoreloExecutable {
 
         /** What the file system says of a path, so the rules can be proven over a fake. */
@@ -293,91 +249,6 @@ interface PoreloExecutable {
                         (Integer) Files.getAttribute(path, "unix:mode", LinkOption.NOFOLLOW_LINKS),
                         Files.isExecutable(path));
             }
-        }
-    }
-
-    /**
-     * The check on Windows, by owner and access control list as {@link WindowsAccess} reads them,
-     * every entry counted, inherited ones and groups too.
-     */
-    final class OnWindows implements PoreloExecutable {
-
-        /** A drive's absolute path, never a UNC, device or {@code \\?\} path. */
-        private static final Pattern DRIVE_PATH = Pattern.compile("[A-Za-z]:\\\\[^\\x00-\\x1f]*");
-
-        /** What Java says of a Windows path, so the rules can be proven over a fake. */
-        interface Paths {
-
-            /**
-             * A path's real path, every link and junction followed.
-             *
-             * @param path the path
-             * @return the real path
-             * @throws IOException when it cannot be read
-             */
-            String real(String path) throws IOException;
-
-            /**
-             * Whether this account may run the file.
-             *
-             * @param path the path
-             * @return whether it may
-             */
-            boolean executable(String path);
-        }
-
-        private final Paths paths;
-
-        private final WindowsPrivateFiles.Shell shell;
-
-        OnWindows(final Paths paths, final WindowsPrivateFiles.Shell shell) {
-            this.paths = paths;
-            this.shell = shell;
-        }
-
-        @Override
-        public String checked(final String value) {
-            final List<String> steps = List.of(value.split("\\\\", -1));
-            if (!DRIVE_PATH.matcher(value).matches()
-                    || steps.contains("..")
-                    || steps.contains(".")
-                    || steps.subList(1, steps.size()).contains("")) {
-                throw new IllegalStateException(
-                        value + " is not a drive's absolute path in plain form");
-            }
-            try {
-                if (!paths.real(value).equals(value)) {
-                    throw new IllegalStateException(
-                            value + " is reached through a link or junction");
-                }
-            } catch (final IOException e) {
-                throw new UncheckedIOException(value + " cannot be checked: " + e.getMessage(), e);
-            }
-            if (!paths.executable(value)) {
-                throw new IllegalStateException(value + " is not a file this account may run");
-            }
-            final List<String> above = new ArrayList<>();
-            String dir = steps.getFirst() + "\\";
-            above.add(dir);
-            for (int i = 1; i < steps.size() - 1; i++) {
-                dir = (i == 1 ? dir : dir + "\\") + steps.get(i);
-                above.add(dir);
-            }
-            final StringBuilder asked = new StringBuilder();
-            for (final String path : above) {
-                asked.append(path).append('\n');
-            }
-            asked.append(value).append('\n');
-            final WindowsAccess access =
-                    WindowsAccess.parse(
-                            WindowsPrivateFiles.timed(
-                                    "Porelo's executable", () -> shell.run("", asked.toString())),
-                            above.size() + 1);
-            for (int i = 0; i < above.size(); i++) {
-                access.requireSafeAncestor(above.get(i), i);
-            }
-            access.requireSafeProgram(value, above.size());
-            return value;
         }
     }
 }

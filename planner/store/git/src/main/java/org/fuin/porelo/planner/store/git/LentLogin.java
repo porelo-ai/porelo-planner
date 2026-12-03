@@ -17,7 +17,6 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.files.HostSystem;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -149,8 +148,7 @@ final class LentLogin {
      * @return the login lent, none without the variable; a refused one when the check refuses
      */
     static LentLogin of(final Map<String, String> environment, final LimitFactors limits) {
-        return of(
-                environment, PoreloExecutable.of(environment, HostSystem.WINDOWS, limits), limits);
+        return of(environment, PoreloExecutable.ofSystem(), limits);
     }
 
     /**
@@ -418,7 +416,7 @@ final class LentLogin {
     }
 
     /**
-     * The helper's line, run by the shell Git runs helpers in, Git for Windows' too.
+     * The helper's line, run by the shell Git runs helpers in.
      *
      * @param executable the checked executable
      * @param address the central, as {@link CloneUrl} checked it
@@ -430,8 +428,8 @@ final class LentLogin {
     }
 
     /**
-     * The helper's line, run by the shell Git runs helpers in, Git for Windows' too, handing the
-     * helper the factors before its verb.
+     * The helper's line, run by the shell Git runs helpers in, handing the helper the factors
+     * before its verb.
      *
      * @param executable the checked executable
      * @param limits the factors; their line holds nothing a shell reads specially
@@ -458,17 +456,8 @@ final class LentLogin {
         return "'" + value + "'";
     }
 
-    /** The variable's value; Windows reads a variable's name in any case. */
+    /** The variable's value. */
     static @Nullable String variable(final Map<String, String> environment) {
-        final String value = environment.get(VARIABLE);
-        if (value != null || !HostSystem.WINDOWS) {
-            return value;
-        }
-        for (final Map.Entry<String, String> variable : environment.entrySet()) {
-            if (variable.getKey().equalsIgnoreCase(VARIABLE)) {
-                return variable.getValue();
-            }
-        }
-        return null;
+        return environment.get(VARIABLE);
     }
 }

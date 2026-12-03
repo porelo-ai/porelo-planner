@@ -187,7 +187,7 @@ class LentLoginTest {
                 new GitRunner(Duration.ofSeconds(20), 1 << 20),
                 1 << 16,
                 // Linux's own check, as the production entry takes it on this test's platform.
-                LentLogin.of(person, PoreloExecutable.of(person, false, limits), limits));
+                LentLogin.of(person, PoreloExecutable.ofSystem(), limits));
     }
 
     private String requests() throws IOException {

@@ -17,14 +17,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Where the window finds the planner: {@code porelo-planner/planner.json} in the account's runtime
- * directory on Linux, in {@code %LOCALAPPDATA%} on Windows, with the port and the token, readable
- * by the account alone.
+ * directory, with the port and the token, readable by the account alone.
  *
  * <p>One planner per account: it holds a lock on {@code planner.lock} beside the file for as long
  * as it runs, which the kernel lets go when it dies, so a file found while holding the lock is a
@@ -55,9 +53,6 @@ public final class AddressFile implements AutoCloseable {
 
     private final PrivateFiles files;
 
-    /** The factors of the planner whose file this is, which its refused file steps follow. */
-    private final LimitFactors limits;
-
     /** Deletes the file at the process's end, before Spring waits for the calls in flight. */
     private final Thread atEnd;
 
@@ -71,10 +66,8 @@ public final class AddressFile implements AutoCloseable {
             final Path lockFile,
             final FileChannel lockChannel,
             final FileLock lock,
-            final PrivateFiles files,
-            final LimitFactors limits) {
+            final PrivateFiles files) {
         this.files = files;
-        this.limits = limits;
         this.directory = directory;
         this.lockFile = lockFile;
         this.lockChannel = lockChannel;
@@ -94,7 +87,7 @@ public final class AddressFile implements AutoCloseable {
             return;
         }
         try {
-            SharedFiles.whileShared(() -> Files.deleteIfExists(directory.resolve(FILE)), limits);
+            Files.deleteIfExists(directory.resolve(FILE));
         } catch (final IOException | RuntimeException e) {
             // Close tries again, if Spring gets to it.
         }
@@ -104,13 +97,13 @@ public final class AddressFile implements AutoCloseable {
      * Checks the runtime directory and takes this account's one planner lock.
      *
      * @param runtimeDirectory The account's runtime directory, {@code XDG_RUNTIME_DIR}; may be
-     *     empty when it is not set, and is then {@code %LOCALAPPDATA%} on Windows.
+     *     empty when it is not set.
      * @return The address file, not yet written.
      * @throws IllegalStateException When the directory is not the account's alone, or a planner
      *     already runs.
      */
     public static AddressFile open(final String runtimeDirectory) {
-        return open(runtimeDirectory, Path.of("/run/user"), PrivateFiles.of(System.getenv()));
+        return open(runtimeDirectory, Path.of("/run/user"), PrivateFiles.ofSystem());
     }
 
     /**
@@ -121,7 +114,7 @@ public final class AddressFile implements AutoCloseable {
      * @return The address file, not yet written.
      */
     static AddressFile open(final String runtimeDirectory, final Path runUser) {
-        return open(runtimeDirectory, runUser, PrivateFiles.of(System.getenv()));
+        return open(runtimeDirectory, runUser, PrivateFiles.ofSystem());
     }
 
     /**
@@ -133,33 +126,11 @@ public final class AddressFile implements AutoCloseable {
      * @throws IllegalStateException when none is given or it is the account's own
      */
     static void requireApartFromTheAccount(final String runtimeDirectory, final Path runUser) {
-        requireApartFromTheAccount(
-                runtimeDirectory, runUser, PrivateFiles.of(System.getenv()), System.getenv());
-    }
-
-    /**
-     * Refuses the account's own runtime directory on the platform the files are of.
-     *
-     * @param runtimeDirectory The runtime directory given; may be empty when it is not set.
-     * @param runUser Where the system makes each account's runtime directory on Linux.
-     * @param files The platform's private files.
-     * @param environment The planner's environment, for {@code LOCALAPPDATA} on Windows.
-     * @throws IllegalStateException when none is given or it is the account's own
-     */
-    static void requireApartFromTheAccount(
-            final String runtimeDirectory,
-            final Path runUser,
-            final PrivateFiles files,
-            final Map<String, String> environment) {
         final Path own;
-        if (files.windows()) {
-            own = files.base(PrivateFiles.Kind.RUNTIME, environment);
-        } else {
-            try {
-                own = runUser.resolve(String.valueOf(ownUid()));
-            } catch (IOException e) {
-                throw new IllegalStateException("this account's uid cannot be read: " + e, e);
-            }
+        try {
+            own = runUser.resolve(String.valueOf(ownUid()));
+        } catch (IOException e) {
+            throw new IllegalStateException("this account's uid cannot be read: " + e, e);
         }
         if (runtimeDirectory.isBlank() || same(Path.of(runtimeDirectory), own)) {
             throw new IllegalStateException(
@@ -181,29 +152,9 @@ public final class AddressFile implements AutoCloseable {
      */
     static AddressFile open(
             final String runtimeDirectory, final Path runUser, final PrivateFiles files) {
-        return open(runtimeDirectory, runUser, files, LimitFactors.DEFAULT);
-    }
-
-    /**
-     * Checks the runtime directory and takes the lock as above, a refused file step tried as often
-     * as the factor {@code retries} of {@code limits} says.
-     *
-     * @param runtimeDirectory The account's runtime directory; may be empty when it is not set.
-     * @param runUser Where the system makes each account's runtime directory, named by its uid.
-     * @param files The platform's private files.
-     * @param limits The factors of the planner that opens it.
-     * @return The address file, not yet written.
-     */
-    static AddressFile open(
-            final String runtimeDirectory,
-            final Path runUser,
-            final PrivateFiles files,
-            final LimitFactors limits) {
         final Path runtime;
         if (!runtimeDirectory.isBlank()) {
             runtime = Path.of(runtimeDirectory);
-        } else if (files.windows()) {
-            runtime = files.base(PrivateFiles.Kind.RUNTIME, System.getenv());
         } else {
             // The window reads the same place when XDG_RUNTIME_DIR is unset; the checks below
             // still hold for it.
@@ -237,9 +188,8 @@ public final class AddressFile implements AutoCloseable {
                     throw alreadyRuns(directory);
                 }
                 // Held, so a file here is a dead planner's; gone before a window reads its port.
-                SharedFiles.whileShared(
-                        () -> Files.deleteIfExists(directory.resolve(FILE)), limits);
-                return new AddressFile(directory, lockFile, channel, lock, files, limits);
+                Files.deleteIfExists(directory.resolve(FILE));
+                return new AddressFile(directory, lockFile, channel, lock, files);
             } catch (IOException | RuntimeException e) {
                 HELD.remove(lockFile);
                 throw e;
@@ -289,25 +239,17 @@ public final class AddressFile implements AutoCloseable {
                 }
             }
             final Path written = temporary;
-            SharedFiles.whileShared(
-                    () ->
-                            Files.move(
-                                    written,
-                                    directory.resolve(FILE),
-                                    StandardCopyOption.ATOMIC_MOVE,
-                                    StandardCopyOption.REPLACE_EXISTING),
-                    limits);
+            Files.move(
+                    written,
+                    directory.resolve(FILE),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
             throw new IllegalStateException(
                     "the address file " + directory.resolve(FILE) + " cannot be written: " + e, e);
         } finally {
             deleteQuietly(temporary);
         }
-    }
-
-    /** The factors its refused file steps follow. */
-    LimitFactors limits() {
-        return limits;
     }
 
     /** The file the window reads. */
@@ -333,7 +275,7 @@ public final class AddressFile implements AutoCloseable {
         org.slf4j.LoggerFactory.getLogger(AddressFile.class)
                 .info("The planner ends; its address file {} is removed", directory.resolve(FILE));
         try {
-            SharedFiles.whileShared(() -> Files.deleteIfExists(directory.resolve(FILE)), limits);
+            Files.deleteIfExists(directory.resolve(FILE));
         } catch (IOException e) {
             throw new IllegalStateException(
                     "the address file " + directory.resolve(FILE) + " cannot be deleted: " + e, e);
@@ -350,8 +292,8 @@ public final class AddressFile implements AutoCloseable {
     }
 
     /**
-     * Whether two paths name one directory: by the file system where both exist, so a short name, a
-     * link or another spelling of the account's own directory is told for what it is.
+     * Whether two paths name one directory: by the file system where both exist, so a link or
+     * another spelling of the account's own directory is told for what it is.
      */
     private static boolean same(final Path given, final Path own) {
         final Path plain = given.toAbsolutePath().normalize();

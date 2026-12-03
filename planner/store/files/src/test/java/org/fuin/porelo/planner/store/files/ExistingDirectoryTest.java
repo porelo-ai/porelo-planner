@@ -8,17 +8,15 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
-@Tag("linux")
 @EnabledOnOs(OS.LINUX)
 class ExistingDirectoryTest {
     @TempDir Path temp;
-    private final PrivateFiles files = PrivateFiles.of(java.util.Map.of());
+    private final PrivateFiles files = PrivateFiles.ofSystem();
 
     // Harm: Opening a chosen directory must not create a missing destination for lost items.
     @Test

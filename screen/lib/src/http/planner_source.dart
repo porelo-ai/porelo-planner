@@ -13,7 +13,6 @@ import '../story_work_order.dart';
 import '../task_runs.dart';
 import '../work_reply.dart';
 import 'planner_link.dart';
-import 'windows_access.dart';
 
 export 'planner_link.dart' show PlannerNotProven, PlannerProofFailure;
 
@@ -74,32 +73,12 @@ class PlannerAddress {
   /// runtime directory belongs to root or this account, one others may write being sticky as `/tmp` is; the runtime
   /// directory, its `porelo-planner` directory and `planner.json` are this account's, no symbolic link, and closed to
   /// group and others. [stat] answers each path's owner and mode, the link itself for a link.
-  ///
-  /// On Windows, [windows] by default, the base is [runtimeDirectory], `LOCALAPPDATA` of [environment] when null, and
-  /// the file is held to the planner's own rules there, as [WindowsAccess] states them: every directory from the
-  /// drive's root down to the base safe from other accounts, the base, `porelo-planner` and `planner.json` the
-  /// account's alone. [access] answers the paths in [WindowsAccess]'s form, or null when it cannot; by default
-  /// [WindowsAccess.ask] does, and it and the read of the file are given as long as [limits]' `machines` says.
   static Future<PlannerAddress> read({
     String? runtimeDirectory,
     String runUser = '/run/user',
     Future<int?> Function() uid = _ownUid,
     Future<List<({int owner, int mode})>?> Function(List<String> paths) stat = _stat,
-    bool? windows,
-    Map<String, String>? environment,
-    Future<String?> Function(List<String> paths, String systemRoot)? access,
-    Future<String?> Function(String path) realPath = _realPath,
-    PlanningLimits limits = PlanningLimits.ones,
   }) async {
-    if (windows ?? Platform.isWindows) {
-      return _readOnWindows(
-        runtimeDirectory,
-        environment ?? Platform.environment,
-        access ?? (paths, systemRoot) => WindowsAccess.ask(paths, systemRoot: systemRoot, limits: limits),
-        realPath,
-        limits.machinesOf(_windowsRead),
-      );
-    }
     var runtime = runtimeDirectory ?? Platform.environment['XDG_RUNTIME_DIR'] ?? '';
     if (runtime.trim().isEmpty) {
       final own = await uid();
@@ -136,92 +115,6 @@ class PlannerAddress {
     _ownOnly(path, entries[above.length + 2], own, _fileType);
     return _readBounded(path);
   }
-
-  static Future<PlannerAddress> _readOnWindows(
-    String? runtimeDirectory,
-    Map<String, String> environment,
-    Future<String?> Function(List<String> paths, String systemRoot) access,
-    Future<String?> Function(String path) realPath,
-    Duration readLimit,
-  ) async {
-    final base = runtimeDirectory ?? _variable(environment, 'LOCALAPPDATA');
-    if (base.trim().isEmpty) {
-      throw const PlanningRefusal('NoAddress', {}, 'LOCALAPPDATA is not set');
-    }
-    _drivePath(base, 'LOCALAPPDATA');
-    final systemRoot = _variable(environment, 'SystemRoot');
-    _drivePath(systemRoot, 'SystemRoot');
-    // As the planner holds it: a base reached through a link, a substituted drive or a mapped share is not where the
-    // checks below look.
-    final real = await realPath(base);
-    if (real == null) {
-      throw PlanningRefusal('NoAddress', const {}, 'no planner runs: $base cannot be resolved');
-    }
-    if (real != base) {
-      throw PlanningRefusal('BadAddress', const {}, '$base is reached through a link or another drive, as $real');
-    }
-    final steps = base.split('\\').where((step) => step.isNotEmpty).toList();
-    // The drive's root down to the base, each held to the rules of a way there, as the planner holds them.
-    final above = [
-      '${steps.first}\\',
-      for (var count = 2; count <= steps.length; count++) steps.take(count).join('\\'),
-    ];
-    final own = '${above.last}\\$directory';
-    final path = '$own\\$file';
-    final paths = [...above, own, path];
-    final answer = await access(paths, systemRoot);
-    if (answer == null) {
-      throw PlanningRefusal('NoAddress', const {}, 'no planner runs: Windows could not say who may change $path');
-    }
-    final WindowsAccess read;
-    try {
-      read = WindowsAccess.parse(answer, paths.length);
-    } on FormatException catch (error) {
-      throw PlanningRefusal('BadAddress', const {}, error.message);
-    }
-    final faults = [
-      for (var index = 0; index < above.length; index++) read.notSafeAncestor(above[index], index),
-      read.notOwnersAlone(above.last, above.length - 1, directory: true, inheriting: false),
-      read.notOwnersAlone(own, above.length, directory: true, inheriting: true),
-      read.notOwnersAlone(path, above.length + 1, directory: false, inheriting: false),
-    ].nonNulls;
-    if (faults.isNotEmpty) throw PlanningRefusal('BadAddress', const {}, faults.first);
-    return _readBounded(path).timeout(
-      readLimit,
-      onTimeout: () => throw PlanningRefusal('NoAddress', const {}, 'no planner runs: $path was not read in time'),
-    );
-  }
-
-  /// How long the address file may take to read on Windows, before the factor `machines`.
-  static const _windowsRead = Duration(seconds: 10);
-
-  /// [path] with every link and substituted drive resolved, or null when it cannot be.
-  static Future<String?> _realPath(String path) async {
-    try {
-      return await Directory(path).resolveSymbolicLinks();
-    } on FileSystemException {
-      return null;
-    }
-  }
-
-  /// A variable of [environment], its name in any case, as Windows reads it; empty when unset.
-  static String _variable(Map<String, String> environment, String name) =>
-      environment[name] ??
-      environment.entries
-          .firstWhere((entry) => entry.key.toLowerCase() == name.toLowerCase(), orElse: () => const MapEntry('', ''))
-          .value;
-
-  /// Refuses all but a drive's absolute path in its plain form below the drive's root: no UNC, device or `\\?\`
-  /// path, no `/`, no empty, `.` or `..` step, no `:` past the drive, which would name a file's stream, and no control
-  /// character.
-  static void _drivePath(String value, String name) {
-    final steps = value.split('\\');
-    if (!_drive.hasMatch(value) || steps.contains('.') || steps.contains('..')) {
-      throw PlanningRefusal('BadAddress', const {}, '$name is \'$value\', not an absolute path on a drive');
-    }
-  }
-
-  static final _drive = RegExp(r'^[A-Za-z]:(\\[^\\\x00-\x1f/:]+)+$');
 
   /// Reads [path], refusing more than the planner ever writes.
   static Future<PlannerAddress> _readBounded(String path) async {
@@ -365,7 +258,7 @@ class PlannerAnswer {
 /// answered as it is.
 ///
 /// [timeout], 30 s, and [proofTimeout], 60 s, are times [limits]' `services` unless given; the back-off after a
-/// failed proof follows its `retries`, and the address file's read its `machines`.
+/// failed proof follows its `retries`.
 Future<PlannerAnswer> callPlanner(
   String method,
   List<String> segments, {
@@ -379,7 +272,7 @@ Future<PlannerAnswer> callPlanner(
 }) async {
   final limit = timeout ?? limits.servicesOf(HttpPlanningSource.defaultTimeout);
   final link = PlannerLink(
-    address ?? () => PlannerAddress.read(runtimeDirectory: runtimeDirectory, limits: limits),
+    address ?? () => PlannerAddress.read(runtimeDirectory: runtimeDirectory),
     timeout: limit,
     proofTimeout: proofTimeout ?? limits.servicesOf(HttpPlanningSource.defaultProofTimeout),
     backoff: limits.retryPauseOf(HttpPlanningSource.defaultBackoff),
@@ -521,14 +414,14 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
     String label = 'planner',
     PlanningLimits limits = PlanningLimits.ones,
   }) async {
-    final first = await PlannerAddress.read(runtimeDirectory: runtimeDirectory, limits: limits);
+    final first = await PlannerAddress.read(runtimeDirectory: runtimeDirectory);
     return HttpPlanningSource(
       first.base,
       first.token,
       projects,
       label: label,
       limits: limits,
-      address: () => PlannerAddress.read(runtimeDirectory: runtimeDirectory, limits: limits),
+      address: () => PlannerAddress.read(runtimeDirectory: runtimeDirectory),
     );
   }
 

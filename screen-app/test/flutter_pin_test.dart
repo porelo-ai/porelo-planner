@@ -11,12 +11,11 @@ void main() {
     };
     expect(versions, hasLength(1), reason: 'screen and screen-app name one Flutter version');
     final version = versions.single;
-    for (final (pin, archive) in [
-      ('linux', 'linux/flutter_linux_$version-stable.tar.xz'),
-      ('windows', 'windows/flutter_windows_$version-stable.zip'),
-    ]) {
-      final url = File('../tool/pins/flutter-$pin').readAsStringSync().split(' ').first;
-      expect(url, endsWith('/stable/$archive'), reason: 'the $pin pin is the archive of Flutter $version');
-    }
+    final url = File('../tool/pins/flutter-linux').readAsStringSync().split(' ').first;
+    expect(
+      url,
+      endsWith('/stable/linux/flutter_linux_$version-stable.tar.xz'),
+      reason: 'the pin is the archive of Flutter $version',
+    );
   });
 }

@@ -35,7 +35,6 @@ import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -58,8 +57,7 @@ class CommandOutboxTest {
                 "planning",
                 "porelo-lib",
                 branch,
-                PrivateFiles.of(environment()),
-                LimitFactors.DEFAULT);
+                PrivateFiles.ofSystem());
     }
 
     private CommandOutbox outbox() {
@@ -90,15 +88,14 @@ class CommandOutboxTest {
     }
 
     private CommandOutbox timed(final Clock clock) {
-        final PrivateFiles files = PrivateFiles.of(environment());
+        final PrivateFiles files = PrivateFiles.ofSystem();
         return new CommandOutbox(
                 environment(),
                 directory,
                 "planning",
                 "porelo-lib",
                 "main",
-                files,
-                new DurableFile(files, LimitFactors.DEFAULT),
+                new DurableFile(files),
                 clock);
     }
 
@@ -225,7 +222,7 @@ class CommandOutboxTest {
         // Harm: a command told begun in memory or on disk when its write never reached the file,
         // or a half-written file left in place of the one before.
         final AtomicInteger moves = new AtomicInteger();
-        final PrivateFiles files = PrivateFiles.of(environment());
+        final PrivateFiles files = PrivateFiles.ofSystem();
         final DurableFile failing =
                 new DurableFile(
                         files,
@@ -238,11 +235,10 @@ class CommandOutboxTest {
                                     target,
                                     java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                        },
-                        LimitFactors.DEFAULT);
+                        });
         final CommandOutbox outbox =
                 new CommandOutbox(
-                        environment(), directory, "planning", "porelo-lib", "main", files, failing);
+                        environment(), directory, "planning", "porelo-lib", "main", failing);
         outbox.open(() -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         final String before = Files.readString(file());
@@ -876,7 +872,7 @@ class CommandOutboxTest {
     void aSyncFailureAfterTheMoveKeepsMemoryWithTheFileAndSaysTheGroupMayStand() {
         // Harm: a group told "not queued" that the file holds, so it is run after a restart while
         // the caller made the save again.
-        final PrivateFiles files = PrivateFiles.of(environment());
+        final PrivateFiles files = PrivateFiles.ofSystem();
         final AtomicInteger syncs = new AtomicInteger();
         final DurableFile unsynced =
                 new DurableFile(
@@ -887,7 +883,6 @@ class CommandOutboxTest {
                                         target,
                                         java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                                         java.nio.file.StandardCopyOption.REPLACE_EXISTING),
-                        LimitFactors.DEFAULT,
                         dir -> {
                             if (syncs.incrementAndGet() == 1) {
                                 throw new IOException("the disk did not answer");
@@ -895,13 +890,7 @@ class CommandOutboxTest {
                         });
         final CommandOutbox outbox =
                 new CommandOutbox(
-                        environment(),
-                        directory,
-                        "planning",
-                        "porelo-lib",
-                        "main",
-                        files,
-                        unsynced);
+                        environment(), directory, "planning", "porelo-lib", "main", unsynced);
         outbox.open(() -> BEFORE);
 
         assertThatThrownBy(

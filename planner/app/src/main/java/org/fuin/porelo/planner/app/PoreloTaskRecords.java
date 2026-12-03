@@ -28,7 +28,6 @@ import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Role;
-import org.fuin.porelo.planner.store.files.HostSystem;
 import org.fuin.porelo.planner.store.files.Seconds;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
@@ -50,39 +49,15 @@ public final class PoreloTaskRecords implements TaskRecords {
             List.of("PATH", "HOME", "LANG", "XDG_STATE_HOME", "XDG_RUNTIME_DIR");
 
     /**
-     * What Windows also needs to find its state and run: the profile and application folders, the
-     * system root and the temporary folders. Never a token or secret.
-     */
-    static final List<String> PASSED_ON_WINDOWS =
-            List.of("LOCALAPPDATA", "APPDATA", "USERPROFILE", "SYSTEMROOT", "TEMP", "TMP");
-
-    /**
      * The part of the planner's environment a child of Porelo gets.
      *
      * @param source the planner's environment
-     * @return the named variables found; on Windows also its own, each found in any case, as
-     *     Windows reads a variable's name
+     * @return the named variables found
      */
     static Map<String, String> passed(final Map<String, String> source) {
-        return passed(source, HostSystem.WINDOWS);
-    }
-
-    static Map<String, String> passed(final Map<String, String> source, final boolean windows) {
         final Map<String, String> passed = new LinkedHashMap<>();
-        final List<String> names = new java.util.ArrayList<>(PASSED);
-        if (windows) {
-            names.addAll(PASSED_ON_WINDOWS);
-        }
-        for (final String name : names) {
-            String value = source.get(name);
-            if (value == null && windows) {
-                for (final Map.Entry<String, String> variable : source.entrySet()) {
-                    if (variable.getKey().equalsIgnoreCase(name)) {
-                        value = variable.getValue();
-                        break;
-                    }
-                }
-            }
+        for (final String name : PASSED) {
+            final String value = source.get(name);
             if (value != null) {
                 passed.put(name, value);
             }

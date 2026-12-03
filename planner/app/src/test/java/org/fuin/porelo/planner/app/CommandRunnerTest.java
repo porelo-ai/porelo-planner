@@ -38,7 +38,6 @@ import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.Written;
 import org.fuin.porelo.planner.store.WrittenTogether;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -188,8 +187,7 @@ class CommandRunnerTest {
                         "planning",
                         "porelo-lib",
                         "main",
-                        PrivateFiles.of(environment),
-                        LimitFactors.DEFAULT);
+                        PrivateFiles.ofSystem());
         outbox.open(() -> BEFORE);
         return outbox;
     }
@@ -750,7 +748,7 @@ class CommandRunnerTest {
 
     private CommandOutbox brokenWhen(final AtomicBoolean broken) {
         final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
-        final PrivateFiles files = PrivateFiles.of(environment);
+        final PrivateFiles files = PrivateFiles.ofSystem();
         final DurableFile durable =
                 new DurableFile(
                         files,
@@ -763,11 +761,10 @@ class CommandRunnerTest {
                                     target,
                                     java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                        },
-                        LimitFactors.DEFAULT);
+                        });
         final CommandOutbox outbox =
                 new CommandOutbox(
-                        environment, directory, "planning", "porelo-lib", "main", files, durable);
+                        environment, directory, "planning", "porelo-lib", "main", durable);
         outbox.open(() -> BEFORE);
         return outbox;
     }
@@ -1380,8 +1377,7 @@ class CommandRunnerTest {
                         "planning",
                         "porelo-lib",
                         "main",
-                        PrivateFiles.of(environment),
-                        LimitFactors.DEFAULT);
+                        PrivateFiles.ofSystem());
         final Map<String, State> settled = again.open(() -> store.board);
         assertThat(settled)
                 .as("each begun command settled against the board on its own")
@@ -1439,8 +1435,7 @@ class CommandRunnerTest {
                         "planning",
                         "porelo-lib",
                         "main",
-                        PrivateFiles.of(environment),
-                        LimitFactors.DEFAULT);
+                        PrivateFiles.ofSystem());
         again.open(() -> store.board);
         store.onWrite = command -> new Written.Done(null, null);
 
@@ -1505,8 +1500,7 @@ class CommandRunnerTest {
                         "planning",
                         "porelo-lib",
                         "main",
-                        PrivateFiles.of(environment),
-                        LimitFactors.DEFAULT);
+                        PrivateFiles.ofSystem());
         again.open(() -> store.board);
         return again;
     }
@@ -1679,8 +1673,7 @@ class CommandRunnerTest {
                         "planning",
                         "porelo-lib",
                         "main",
-                        PrivateFiles.of(environment),
-                        LimitFactors.DEFAULT);
+                        PrivateFiles.ofSystem());
 
         final Map<String, State> settled = again.open(() -> store.board);
 
@@ -1694,8 +1687,7 @@ class CommandRunnerTest {
                         "planning",
                         "porelo-lib",
                         "main",
-                        PrivateFiles.of(environment),
-                        LimitFactors.DEFAULT);
+                        PrivateFiles.ofSystem());
         assertThat(third.open(() -> store.board)).as("the file reads again").isEmpty();
     }
 }

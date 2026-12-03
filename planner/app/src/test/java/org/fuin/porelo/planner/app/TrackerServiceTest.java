@@ -22,7 +22,6 @@ import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.local.ItemsDirectories;
 import org.fuin.porelo.planner.store.local.LocalDirectoryStores;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -32,7 +31,6 @@ import org.junit.jupiter.api.io.TempDir;
  * Where a local project's items are kept as a use case, over a local store in a directory of the
  * test's own and without HTTP.
  */
-@Tag("linux")
 @EnabledOnOs(OS.LINUX)
 class TrackerServiceTest {
 
@@ -71,10 +69,10 @@ class TrackerServiceTest {
                         data.toString(),
                         "XDG_STATE_HOME",
                         temp.resolve("state").toString());
-        directories = new ItemsDirectories(PrivateFiles.of(environment), environment);
+        directories = new ItemsDirectories(PrivateFiles.ofSystem(), environment);
         final LocalDirectoryStores local =
                 new LocalDirectoryStores(
-                        PrivateFiles.of(environment), environment, Clock.systemUTC(), directories);
+                        PrivateFiles.ofSystem(), environment, Clock.systemUTC(), directories);
         final Projects projects =
                 new Projects(
                         (project, repository, branch) -> {

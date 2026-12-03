@@ -18,7 +18,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -127,8 +126,7 @@ class GivenProjectsStartTest {
 
     /** The kept projects' file through an object of its own, as another call reads it. */
     private GivenProjects sameFile() {
-        return GivenProjects.kept(
-                PrivateFiles.of(environment), environment, "", LimitFactors.DEFAULT);
+        return GivenProjects.kept(PrivateFiles.ofSystem(), environment, "");
     }
 
     private GivenProjectsStart start(final Duration pause, final Duration stopWait) {

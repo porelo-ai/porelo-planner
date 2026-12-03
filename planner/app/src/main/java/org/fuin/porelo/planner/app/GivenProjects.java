@@ -18,7 +18,6 @@ import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.git.CloneUrl;
 import org.fuin.porelo.planner.store.git.GitProjects;
-import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -91,16 +90,12 @@ public final class GivenProjects {
 
     private final PrivateFiles files;
 
-    private final LimitFactors limits;
-
     private final DurableFile durable;
 
-    private GivenProjects(
-            final @Nullable Path file, final PrivateFiles files, final LimitFactors limits) {
+    private GivenProjects(final @Nullable Path file, final PrivateFiles files) {
         this.file = file;
         this.files = files;
-        this.limits = limits;
-        this.durable = new DurableFile(files, limits);
+        this.durable = new DurableFile(files);
     }
 
     /**
@@ -109,14 +104,10 @@ public final class GivenProjects {
      * @param files the planner's private files
      * @param environment the planner's environment
      * @param base a base for the state directory instead of the platform's, or blank
-     * @param limits the planner's factors
      * @return the kept projects
      */
     public static GivenProjects kept(
-            final PrivateFiles files,
-            final Map<String, String> environment,
-            final String base,
-            final LimitFactors limits) {
+            final PrivateFiles files, final Map<String, String> environment, final String base) {
         final Path directory =
                 files.directories(
                         base.isBlank()
@@ -125,7 +116,7 @@ public final class GivenProjects {
                         true,
                         PrivateFiles.Kind.STATE,
                         files.steps(PrivateFiles.Kind.STATE));
-        return new GivenProjects(directory.resolve(FILE), files, limits);
+        return new GivenProjects(directory.resolve(FILE), files);
     }
 
     /**
@@ -135,7 +126,7 @@ public final class GivenProjects {
      * @return projects that keep nothing and read none
      */
     public static GivenProjects none(final PrivateFiles files) {
-        return new GivenProjects(null, files, LimitFactors.DEFAULT);
+        return new GivenProjects(null, files);
     }
 
     /**
@@ -156,8 +147,7 @@ public final class GivenProjects {
     /**
      * Reads the file; what it holds is refused in the answer.
      *
-     * @throws IOException when what the file holds cannot be told, as while another program has it
-     *     open
+     * @throws IOException when what the file holds cannot be told
      */
     private Read loaded() throws IOException {
         final Path kept = file;
@@ -167,20 +157,12 @@ public final class GivenProjects {
         if (!own(kept)) {
             return refused(NOT_OWN);
         }
-        final byte[][] read = {new byte[0]};
-        try {
-            SharedFiles.whileShared(
-                    () -> {
-                        try (InputStream input =
-                                Files.newInputStream(kept, LinkOption.NOFOLLOW_LINKS)) {
-                            read[0] = input.readNBytes(MOST_BYTES + 1);
-                        }
-                    },
-                    limits);
+        final byte[] bytes;
+        try (InputStream input = Files.newInputStream(kept, LinkOption.NOFOLLOW_LINKS)) {
+            bytes = input.readNBytes(MOST_BYTES + 1);
         } catch (final NoSuchFileException e) {
             return new Read(List.of(), null);
         }
-        final byte[] bytes = read[0];
         if (bytes.length > MOST_BYTES) {
             return refused("the kept projects' file is larger than " + MOST_BYTES + " bytes");
         }

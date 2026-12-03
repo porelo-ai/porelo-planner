@@ -26,7 +26,6 @@ import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -93,8 +92,7 @@ class HeldChangesTest {
                         "planning",
                         "porelo-lib",
                         "main",
-                        PrivateFiles.of(environment),
-                        LimitFactors.DEFAULT);
+                        PrivateFiles.ofSystem());
         outbox.open(() -> BOARD);
         outbox.enqueue(new CommandGroup("g1", List.of(command)));
         final CommandOutbox.Told told = outbox.told("g1").getFirst();

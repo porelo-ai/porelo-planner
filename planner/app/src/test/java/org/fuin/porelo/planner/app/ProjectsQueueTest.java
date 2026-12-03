@@ -236,8 +236,7 @@ class ProjectsQueueTest {
                         place.project(),
                         place.repository(),
                         place.branch(),
-                        place.files(),
-                        place.limits());
+                        place.files());
         outbox.open(() -> opening);
         final Command.Write written = finish(flight);
         outbox.enqueue(new CommandGroup(flight, List.of(written)));
@@ -449,8 +448,7 @@ class ProjectsQueueTest {
                         place.project(),
                         place.repository(),
                         place.branch(),
-                        place.files(),
-                        place.limits());
+                        place.files());
         outbox.open(() -> opening);
         for (final CommandGroup group : groups) {
             outbox.enqueue(group);

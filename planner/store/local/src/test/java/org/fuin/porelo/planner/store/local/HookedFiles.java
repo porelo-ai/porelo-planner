@@ -20,7 +20,7 @@ final class HookedFiles implements PrivateFiles {
         void run() throws Exception;
     }
 
-    private final PrivateFiles files = PrivateFiles.of(Map.of());
+    private final PrivateFiles files = PrivateFiles.ofSystem();
 
     /** How often the directory was checked. */
     final AtomicInteger directoryChecks = new AtomicInteger();
@@ -57,11 +57,6 @@ final class HookedFiles implements PrivateFiles {
         newFiles.set(0);
         newFileCall = call;
         onNewFile = step;
-    }
-
-    @Override
-    public boolean windows() {
-        return files.windows();
     }
 
     @Override

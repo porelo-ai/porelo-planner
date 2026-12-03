@@ -81,7 +81,6 @@ public final class WorkRecord implements AutoCloseable {
     private final PrivateFiles files;
     private final boolean memory;
     private final Replace replace;
-    private final LimitFactors limits;
     private final LocalPaths paths;
     private final Duration drain;
 
@@ -118,7 +117,7 @@ public final class WorkRecord implements AutoCloseable {
 
     /** Keeps mock records in memory and resolves real state paths only when a project is used. */
     public WorkRecord(final Map<String, String> environment, final boolean memory) {
-        this(environment, memory, PrivateFiles.of(environment));
+        this(environment, memory, PrivateFiles.ofSystem());
     }
 
     /** Keeps records with the given platform's private files. */
@@ -128,8 +127,8 @@ public final class WorkRecord implements AutoCloseable {
     }
 
     /**
-     * Keeps records with the given platform's private files, a refused replacement tried as often
-     * as the factor {@code retries} of the planner's factors says.
+     * Keeps records with the given platform's private files, a close waiting as long as the factor
+     * {@code services} of the planner's factors says.
      */
     WorkRecord(
             final Map<String, String> environment,
@@ -141,13 +140,7 @@ public final class WorkRecord implements AutoCloseable {
 
     /** Keeps records with the platform's private files, a close waiting at most {@code drain}. */
     WorkRecord(final Map<String, String> environment, final boolean memory, final Duration drain) {
-        this(
-                environment,
-                memory,
-                PrivateFiles.of(environment),
-                WorkRecord::moved,
-                LimitFactors.DEFAULT,
-                drain);
+        this(environment, memory, PrivateFiles.ofSystem(), WorkRecord::moved, drain);
     }
 
     private static void moved(final Path written, final Path target) throws IOException {
@@ -174,24 +167,22 @@ public final class WorkRecord implements AutoCloseable {
             final PrivateFiles files,
             final Replace replace,
             final LimitFactors limits) {
-        this(environment, memory, files, replace, limits, limits.services(DRAIN));
+        this(environment, memory, files, replace, limits.services(DRAIN));
     }
 
-    /** Keeps records with the given private files and factors, a close waiting at most drain. */
+    /** Keeps records with the given private files, a close waiting at most drain. */
     WorkRecord(
             final Map<String, String> environment,
             final boolean memory,
             final PrivateFiles files,
             final Replace replace,
-            final LimitFactors limits,
             final Duration drain) {
         this.drain = drain;
         this.environment = Map.copyOf(environment);
         this.memory = memory;
         this.files = files;
         this.replace = replace;
-        this.limits = limits;
-        this.paths = LocalPaths.of(environment, files.windows());
+        this.paths = LocalPaths.of(environment);
     }
 
     /**
@@ -215,11 +206,6 @@ public final class WorkRecord implements AutoCloseable {
             entry.start(record);
             return true;
         }
-    }
-
-    /** The factors a refused replacement of a record follows. */
-    LimitFactors limits() {
-        return limits;
     }
 
     /** The versioned on-disk envelope binds runs to their planning source. */
@@ -332,13 +318,7 @@ public final class WorkRecord implements AutoCloseable {
                 throw new IllegalStateException("The work record of the project is not open.");
             }
             return new ProjectQueues.Place(
-                    environment,
-                    entry.opened(),
-                    project,
-                    entry.repository,
-                    entry.branch,
-                    files,
-                    limits);
+                    environment, entry.opened(), project, entry.repository, entry.branch, files);
         }
     }
 
@@ -1383,16 +1363,12 @@ public final class WorkRecord implements AutoCloseable {
                 }
                 final Path written = temporary;
                 step = "The work record cannot be put in place";
-                SharedFiles.whileShared(() -> replace.move(written, target), limits);
+                replace.move(written, target);
                 temporary = null;
-                // Windows opens no directory as a file; its move is durable once it returns.
-                if (!files.windows()) {
-                    step = "The work record's directory cannot be synced";
-                    try (FileChannel channel =
-                            FileChannel.open(
-                                    dir, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-                        channel.force(true);
-                    }
+                step = "The work record's directory cannot be synced";
+                try (FileChannel channel =
+                        FileChannel.open(dir, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+                    channel.force(true);
                 }
                 // Only a generation in place and synced is held, so a failed write leaves memory
                 // at the last one on the disk.

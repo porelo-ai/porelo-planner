@@ -289,38 +289,6 @@ class PoreloTaskRecordsTest {
     }
 
     @Test
-    void onWindowsPoreloAlsoGetsItsStateFoldersAndPathInAnyCaseButNeverASecret() {
-        // Harm: Porelo run with a cleared environment on Windows cannot find its state folder or
-        // start; or a token of the planner's environment reaches it.
-        final Map<String, String> source =
-                Map.of(
-                        "Path", "C:\\Windows",
-                        "LocalAppData", "C:\\Users\\p\\AppData\\Local",
-                        "APPDATA", "C:\\Users\\p\\AppData\\Roaming",
-                        "USERPROFILE", "C:\\Users\\p",
-                        "SystemRoot", "C:\\Windows",
-                        "TEMP", "C:\\Temp",
-                        "TMP", "C:\\Temp",
-                        "GITHUB_TOKEN", "ghp_SECRET123");
-
-        final Map<String, String> passed = PoreloTaskRecords.passed(source, true);
-
-        assertThat(passed)
-                .containsEntry("PATH", "C:\\Windows")
-                .containsEntry("LOCALAPPDATA", "C:\\Users\\p\\AppData\\Local")
-                .containsEntry("APPDATA", "C:\\Users\\p\\AppData\\Roaming")
-                .containsEntry("USERPROFILE", "C:\\Users\\p")
-                .containsEntry("SYSTEMROOT", "C:\\Windows")
-                .containsEntry("TEMP", "C:\\Temp")
-                .containsEntry("TMP", "C:\\Temp")
-                .doesNotContainKey("GITHUB_TOKEN")
-                .hasSize(7);
-        assertThat(PoreloTaskRecords.passed(source, false))
-                .as("elsewhere none of them, and the name is read as it is")
-                .isEmpty();
-    }
-
-    @Test
     void porelosIsHandedThePlannersLimitsLineBeforeItsVerb() {
         // Harm: Porelo waiting on its records with the default limits while the planner waits for
         // it as long as the person's factors say.

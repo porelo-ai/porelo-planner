@@ -31,8 +31,7 @@ final class RunnerQueues implements ProjectQueues {
                         place.project(),
                         place.repository(),
                         place.branch(),
-                        place.files(),
-                        place.limits());
+                        place.files());
         return new Runner(outbox, new CommandRunner(outbox, store), saved);
     }
 

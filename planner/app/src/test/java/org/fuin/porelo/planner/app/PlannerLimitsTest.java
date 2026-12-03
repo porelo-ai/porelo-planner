@@ -41,31 +41,9 @@ class PlannerLimitsTest {
             assertThat(planner.getBean(LimitFactors.class))
                     .as("the factors the beans are given")
                     .isEqualTo(SLOW);
-            assertThat(planner.getBean(AddressFile.class).limits())
-                    .as("the factors of the address file's steps")
-                    .isEqualTo(SLOW);
-            assertThat(planner.getBean(WorkRecord.class).limits())
-                    .as("the factors of the work record's replacement")
-                    .isEqualTo(SLOW);
-        }
-    }
-
-    @Test
-    void aSecondStartInOneProcessLeavesTheFirstItsFactors() {
-        // Harm: a planner started beside, or after, another in one process taking that one's
-        // factors for its own file steps, so a locked file is tried for hours or not at all.
-        try (ConfigurableApplicationContext slow = start(SLOW, first)) {
-            try (ConfigurableApplicationContext plain = start(LimitFactors.DEFAULT, second)) {
-                assertThat(slow.getBean(AddressFile.class).limits())
-                        .as("the first planner's factors, after the second started")
-                        .isEqualTo(SLOW);
-                assertThat(plain.getBean(AddressFile.class).limits())
-                        .as("the second planner's own factors")
-                        .isEqualTo(LimitFactors.DEFAULT);
-                assertThat(plain.getBean(WorkRecord.class).limits())
-                        .as("the second planner's work record")
-                        .isEqualTo(LimitFactors.DEFAULT);
-            }
+            assertThat(planner.getBean(WorkRecord.class).drainBound())
+                    .as("how long a close waits for its save in flight")
+                    .isEqualTo(SLOW.services(WorkRecord.DRAIN));
         }
     }
 

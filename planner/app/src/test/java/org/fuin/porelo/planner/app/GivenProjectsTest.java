@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assumptions.assumeThat;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -17,7 +16,6 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -43,11 +41,11 @@ class GivenProjectsTest {
                         PosixFilePermissions.asFileAttribute(
                                 PosixFilePermissions.fromString("rwx------")));
         environment = Map.of("XDG_STATE_HOME", state.toString(), "HOME", dir.toString());
-        kept = kept(PrivateFiles.of(environment));
+        kept = kept(PrivateFiles.ofSystem());
     }
 
     private GivenProjects kept(final PrivateFiles files) {
-        return GivenProjects.kept(files, environment, "", LimitFactors.DEFAULT);
+        return GivenProjects.kept(files, environment, "");
     }
 
     private Path file() {
@@ -75,7 +73,6 @@ class GivenProjectsTest {
     @Test
     void theFileIsTheOwnersAlone() throws Exception {
         // Another account that reads it learns which repositories the person plans in.
-        assumeThat(RuntimeDirectories.WINDOWS).isFalse();
         kept.keep(new GivenProjects.Project("alpha", SOURCE, null));
         assertThat(Files.getPosixFilePermissions(file()))
                 .containsExactlyInAnyOrder(
@@ -154,7 +151,6 @@ class GivenProjectsTest {
     void aLinkInPlaceOfTheFileOpensNoProjectAndIsNeverWrittenThrough() throws Exception {
         // A link would make the planner open the projects of, and later replace, a file
         // another account chose.
-        assumeThat(RuntimeDirectories.WINDOWS).isFalse();
         final String other =
                 "{\"version\":1,\"projects\":[{\"name\":\"other\",\"repository\":\""
                         + SOURCE
@@ -188,7 +184,7 @@ class GivenProjectsTest {
         kept.keep(alpha);
         kept.keep(beta);
         final AtomicBoolean held = new AtomicBoolean(true);
-        final PrivateFiles real = PrivateFiles.of(environment);
+        final PrivateFiles real = PrivateFiles.ofSystem();
         final PrivateFiles files =
                 (PrivateFiles)
                         Proxy.newProxyInstance(
@@ -221,7 +217,7 @@ class GivenProjectsTest {
 
     @Test
     void theMockModeKeepsNothing() {
-        final GivenProjects none = GivenProjects.none(PrivateFiles.of(Map.of()));
+        final GivenProjects none = GivenProjects.none(PrivateFiles.ofSystem());
         none.keep(new GivenProjects.Project("alpha", SOURCE, null));
         assertThat(none.read().projects()).isEmpty();
     }

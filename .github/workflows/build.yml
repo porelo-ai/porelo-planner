@@ -1,7 +1,7 @@
 # Builds the planner on every change to it: compiled, its tests run, its native executable built, held to x86-64 v1,
 # started once and packed as a .deb and an .rpm, which put it where the window finds it, with the planning screen's
 # tests. A push to main publishes them to the snapshots channel, a tag v<version> to the releases channel; a release
-# depends only on releases. Windows is the Windows workflow's, which waits on nothing here.
+# depends only on releases.
 name: Build
 
 on:

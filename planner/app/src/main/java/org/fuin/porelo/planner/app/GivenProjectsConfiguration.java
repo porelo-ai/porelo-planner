@@ -27,7 +27,6 @@ public class GivenProjectsConfiguration {
      * @param projects the projects the window gives
      * @param base a base for the state directory instead of the platform's, or blank
      * @param files the planner's private files
-     * @param limits the factors from the command line
      * @return the kept projects
      */
     @Bean
@@ -35,17 +34,11 @@ public class GivenProjectsConfiguration {
             final ObjectProvider<MockMode> mode,
             final Projects projects,
             @Value("${planner.state.base:}") final String base,
-            final PrivateFiles files,
-            final ObjectProvider<LimitFactors> limits) {
+            final PrivateFiles files) {
         if (mode.getIfAvailable() != null) {
             return GivenProjects.none(files);
         }
-        final GivenProjects kept =
-                GivenProjects.kept(
-                        files,
-                        System.getenv(),
-                        base,
-                        limits.getIfAvailable(() -> LimitFactors.DEFAULT));
+        final GivenProjects kept = GivenProjects.kept(files, System.getenv(), base);
         kept.keepEachGiven(projects);
         return kept;
     }

@@ -11,7 +11,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.Map;
 import org.fuin.porelo.wire.LimitFactors;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,7 +22,6 @@ import org.springframework.context.ConfigurableApplicationContext;
  * A planner started as the system's service: with no limits line on its command line, and beside
  * another planner of the account.
  */
-@Tag("linux")
 class PlannerServiceStartTest {
 
     @TempDir Path folder;

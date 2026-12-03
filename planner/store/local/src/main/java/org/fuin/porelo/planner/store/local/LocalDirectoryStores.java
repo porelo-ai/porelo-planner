@@ -20,12 +20,11 @@ import org.jspecify.annotations.Nullable;
 /**
  * Opens the store of a project whose {@code planner.yml} names a tracker of the kind {@code local}:
  * its items lie in the directory the person chose for it, kept by {@link ItemsDirectories}, or by
- * default in {@code $XDG_DATA_HOME/porelo-planner/items/<project>/} on Linux and {@code
- * %LOCALAPPDATA%\porelo-planner\items\<project>\} on Windows. Only that default directory is ever
- * made, at the project's first opening, as the account's alone; a directory chosen elsewhere must
- * exist and is never made. A chosen directory that cannot be used, or a kept choice that cannot be
- * read, opens a store whose every read is refused, naming the directory where it can: the default
- * is never read meanwhile.
+ * default in {@code $XDG_DATA_HOME/porelo-planner/items/<project>/}. Only that default directory is
+ * ever made, at the project's first opening, as the account's alone; a directory chosen elsewhere
+ * must exist and is never made. A chosen directory that cannot be used, or a kept choice that
+ * cannot be read, opens a store whose every read is refused, naming the directory where it can: the
+ * default is never read meanwhile.
  */
 public final class LocalDirectoryStores implements TrackedStores {
 

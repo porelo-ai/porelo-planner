@@ -54,7 +54,6 @@
         <!-- The JSON schema validator the build tools' stories tests are written against. -->
         <json-schema-validator.version>1.5.9</json-schema-validator.version>
         <archunit.version>1.4.2</archunit.version>
-        <jimfs.version>1.3.0</jimfs.version>
         <!-- porelo's version of its native-image checks; the build tools publish older copies at higher versions. -->
         <porelo.checks.version>0.5.1-SNAPSHOT</porelo.checks.version>
         <!-- Every surefire and failsafe fork is capped, so several agents' test runs fit the host's memory together. -->
@@ -120,11 +119,6 @@
                 <groupId>com.tngtech.archunit</groupId>
                 <artifactId>archunit</artifactId>
                 <version>${archunit.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.google.jimfs</groupId>
-                <artifactId>jimfs</artifactId>
-                <version>${jimfs.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -366,32 +360,6 @@
                         <version>${spring-boot.version}</version>
                     </plugin>
                 </plugins>
-            </build>
-        </profile>
-        <!-- The Windows workflow, with -Pnative: of the unit tests only those tagged windows, since the rest were
-             never sorted into what Linux alone can run and the Linux job runs them; of the native tests all but those
-             tagged linux, which need what only Linux has. -->
-        <profile>
-            <id>windows</id>
-            <build>
-                <pluginManagement>
-                    <plugins>
-                        <plugin>
-                            <groupId>org.apache.maven.plugins</groupId>
-                            <artifactId>maven-surefire-plugin</artifactId>
-                            <configuration>
-                                <groups>windows</groups>
-                            </configuration>
-                        </plugin>
-                        <plugin>
-                            <groupId>org.apache.maven.plugins</groupId>
-                            <artifactId>maven-failsafe-plugin</artifactId>
-                            <configuration>
-                                <excludedGroups>linux</excludedGroups>
-                            </configuration>
-                        </plugin>
-                    </plugins>
-                </pluginManagement>
             </build>
         </profile>
     </profiles>

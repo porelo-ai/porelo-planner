@@ -1208,26 +1208,16 @@ bool planningDirectory(String path) => planningDirectoryFault(path) == null;
 /// Why [path] is no directory the planner takes, in the planner's own words, or null when it is one: an absolute path
 /// in normal form of at most 4095 bytes in UTF-8, with no `.` or `..` segment, no empty segment and no trailing
 /// separator but the root's; no control character (C0, C1), line or paragraph separator, bidirectional control or
-/// unpaired surrogate; no white space at either end, which is refused, never trimmed. On Linux it starts with `/`, on
-/// Windows it is a drive path `X:\` with `\` alone as its separator; a UNC or device path is refused.
+/// unpaired surrogate; no white space at either end, which is refused, never trimmed. It starts with `/`.
 String? planningDirectoryFault(String path) {
   if (utf8.encode(path).length > planningDirectoryMostBytes) return planningDirectoryTooLong;
   if (path.isEmpty || path.runes.any(_unplain) || _blank(path.runes.first) || _blank(path.runes.last)) {
     return planningDirectoryNotNormal;
   }
-  final String rest;
-  final String separator;
-  if (path.startsWith('/')) {
-    rest = path.substring(1);
-    separator = '/';
-  } else if (RegExp(r'^[A-Za-z]:\\').hasMatch(path) && !path.contains('/')) {
-    rest = path.substring(3);
-    separator = r'\';
-  } else {
-    return planningDirectoryNotNormal;
-  }
+  if (!path.startsWith('/')) return planningDirectoryNotNormal;
+  final rest = path.substring(1);
   if (rest.isEmpty) return null;
-  final normal = rest.split(separator).every((step) => step.isNotEmpty && step != '.' && step != '..');
+  final normal = rest.split('/').every((step) => step.isNotEmpty && step != '.' && step != '..');
   return normal ? null : planningDirectoryNotNormal;
 }
 

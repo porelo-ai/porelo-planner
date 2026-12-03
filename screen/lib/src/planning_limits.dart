@@ -37,7 +37,7 @@ class PlanningLimits {
   /// The factor for an answer from the planner.
   final double services;
 
-  /// The factor for a program the screen runs, such as Windows PowerShell.
+  /// The factor for a program the screen runs.
   final double machines;
 
   /// The factor for how long until something is looked at again.

@@ -5,45 +5,21 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.LimitFactors;
 
 /**
  * The planner's directories and files that only its account may read or change - the address file
- * with its token, the work record, the clones and the log - made and checked the way the platform
- * keeps them to one account: by mode on Linux, by owner and access control list on Windows.
+ * with its token, the work record, the clones and the log - made and checked by owner and mode.
  */
 public interface PrivateFiles {
 
     /**
-     * The platform's own.
+     * The system's own.
      *
-     * @param environment the planner's environment
-     * @return POSIX modes where the file system has them, access control lists otherwise
+     * @return owner and mode, as Linux keeps files to one account
      */
-    static PrivateFiles of(final Map<String, String> environment) {
-        return of(environment, LimitFactors.DEFAULT);
+    static PrivateFiles ofSystem() {
+        return new PosixPrivateFiles();
     }
-
-    /**
-     * The platform's own, a Windows PowerShell call given as long as the factor {@code machines}
-     * says.
-     *
-     * @param environment the planner's environment
-     * @param limits the factors
-     * @return POSIX modes where the file system has them, access control lists otherwise
-     */
-    static PrivateFiles of(final Map<String, String> environment, final LimitFactors limits) {
-        return !HostSystem.WINDOWS
-                ? new PosixPrivateFiles()
-                : WindowsPrivateFiles.of(environment, limits);
-    }
-
-    /**
-     * Whether this is the Windows form, which keeps every kind under {@code %LOCALAPPDATA%}.
-     *
-     * @return true on Windows
-     */
-    boolean windows();
 
     /**
      * The base the planner's directories of a kind lie under, before any is made or checked.
@@ -72,45 +48,13 @@ public interface PrivateFiles {
      *
      * @param base the base, absolute and in its plain form
      * @param create whether a missing base is made; otherwise it must exist
-     * @param kind which of them, as each platform holds the base of each kind to its own rule
+     * @param kind which of them, as the base of each kind is held to its own rule
      * @param steps the names below it, each made if missing
      * @return the deepest directory
      * @throws IllegalStateException when the base, a directory above it or a step could be read,
      *     changed or swapped by another account
      */
     Path directories(Path base, boolean create, Kind kind, List<String> steps);
-
-    /**
-     * One call of {@link #directories}, asked for ahead of it.
-     *
-     * @param base the base
-     * @param create whether a missing base is made
-     * @param kind which of them
-     * @param steps the names below it
-     */
-    record Request(Path base, boolean create, Kind kind, List<String> steps) {
-
-        /** Keeps its own copy of the steps. */
-        public Request {
-            steps = List.copyOf(steps);
-        }
-    }
-
-    /**
-     * Checks several calls of {@link #directories} in one go ahead of them, where each check is
-     * slow; each call that passed then answers once without checking again, until {@link #forget}.
-     * A call that did not pass, or was not asked for, checks on its own as before.
-     *
-     * @param requests the calls to come
-     */
-    default void prepare(final List<Request> requests) {
-        // A check here is quick, so each call makes its own.
-    }
-
-    /** Drops what {@link #prepare} kept, so every later call checks anew. */
-    default void forget() {
-        // Nothing is kept here.
-    }
 
     /**
      * The attributes a new file of the planner's own is made with, inside a directory of {@link

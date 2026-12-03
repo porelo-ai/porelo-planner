@@ -21,7 +21,7 @@ import org.slf4j.LoggerFactory;
 
 class LogFileTest {
 
-    private static final PrivateFiles FILES = PrivateFiles.of(System.getenv());
+    private static final PrivateFiles FILES = PrivateFiles.ofSystem();
 
     private static final Logger LOG = LoggerFactory.getLogger(LogFileTest.class);
 

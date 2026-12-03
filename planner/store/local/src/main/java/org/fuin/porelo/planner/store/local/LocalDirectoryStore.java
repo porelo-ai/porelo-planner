@@ -1162,9 +1162,8 @@ public final class LocalDirectoryStore implements PlanningStore {
             for (final Map.Entry<String, Path> file : temporary.entrySet()) {
                 final String id = file.getKey();
                 try {
-                    // An atomic move replaces the file in place: rename(2) on POSIX, MoveFileEx
-                    // with MOVEFILE_REPLACE_EXISTING on Windows. With ATOMIC_MOVE, Files.move
-                    // ignores every other option, so REPLACE_EXISTING would add nothing.
+                    // An atomic move replaces the file in place, by rename(2). With ATOMIC_MOVE,
+                    // Files.move ignores every other option, so REPLACE_EXISTING would add nothing.
                     Files.move(file.getValue(), target(id), StandardCopyOption.ATOMIC_MOVE);
                 } catch (final IOException e) {
                     final List<Path> left = new ArrayList<>(temporary.values());

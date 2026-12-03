@@ -7,8 +7,7 @@ executable `porelo-planner` with `-Pnative`. It wires the [core](../core/README.
 and starts no server;
 `exec:exec@planner -Dplanner.args=...` runs it on the JVM after an install. Its answer records are generated from
 `openapi/planner.yaml` into `target/generated-sources` when it is built; the controllers and the bodies they read stay
-written by hand. On Windows, `-Pnative,windows` builds `porelo-planner.exe` and packs it with its licenses and notices
-into a ZIP in `target/windows`.
+written by hand.
 
 Run from the source with restarts on every compile, from the repository's root:
 `./mvnw -s settings.xml -Pdev -pl planner/app -am compile spring-boot:run`. A second terminal compiles a changed module

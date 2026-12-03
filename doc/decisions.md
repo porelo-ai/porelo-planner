@@ -17,7 +17,7 @@ What holds and why: one row per decision, and its full text below.
 | Access | [The planner ends with the window that started it](#the-planner-ends-with-the-window-that-started-it) |
 | Work | [A reported idea is saved once per task and report number, not per read](#a-reported-idea-is-saved-once-per-task-and-report-number-not-per-read) |
 | Work | [A story is the sum of its issues](#a-story-is-the-sum-of-its-issues) |
-| Build | [Windows ships beside Linux, never holding it back](#windows-ships-beside-linux-never-holding-it-back) |
+| Build | [The planner is built for Linux alone](#the-planner-is-built-for-linux-alone) |
 | Work | [A move is saved at once, warned where it can do harm](#a-move-is-saved-at-once-warned-where-it-can-do-harm) |
 | Screen | [A store's text is shown in its own format, never reaching out](#a-stores-text-is-shown-in-its-own-format-never-reaching-out) |
 
@@ -137,19 +137,12 @@ it or to reopen it once closed. A story is set Finished only once every issue of
 takes no issue along, so a story is never closed over open work; only a person sets it. An issue move in a story
 whose run has started is refused as `WorkRunning` unless the person confirms stopping that run.
 
-## Windows ships beside Linux, never holding it back
+## The planner is built for Linux alone
 
-The Windows executable is built and tested by a workflow of its own, apart from the Build, so a red or lost Windows
-runner never holds back or reddens the Linux packages: once a night when main changed since its last green run there, by
-hand, and for every tag. Its own publishing job needs its Windows jobs alone; a tag publishes the Windows release, a
-night or a dispatch on main a snapshot under the run number of the Build of the same commit, and none when that commit
-has no green Build. A rerun of the failed jobs publishes the Windows files of the same run. Only the tests tagged
-`windows` run there, since they name what only Windows shows; the rest of the suite runs on Linux. The MSIX is packed,
-signed and install-checked by the window's own scripts, checked out at a pinned commit, never by a copy kept here.
-
-Accepted risk: two runs of one release version at once, such as a tag made again while its first build still runs,
-can both find a file absent and both upload it, since the check comes before the upload, which carries no condition.
-The Linux publish has the same exposure. A publishing token that cannot overwrite a stored file would close it.
+There is no native Windows executable: a person on Windows uses the planner of the WSL distribution, whose packages
+are the Linux ones. The planner's files are kept to the account by owner and mode alone, and no second way to read
+owners and access lists has to be kept in step with it. A native Windows build would carry its own signing key, its own
+installer and its own checks for one platform that WSL already serves.
 
 ## A move is saved at once, warned where it can do harm
 

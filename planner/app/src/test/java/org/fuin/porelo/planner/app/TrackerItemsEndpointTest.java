@@ -29,7 +29,6 @@ import org.fuin.porelo.planner.store.local.LocalDirectoryStores;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -44,7 +43,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
  * Where a local project's items are kept, as the window shows and chooses it: over a local store in
  * a directory of the test's own, beside a Git and a GitHub project.
  */
-@Tag("linux")
 @EnabledOnOs(OS.LINUX)
 class TrackerItemsEndpointTest {
 
@@ -105,10 +103,10 @@ class TrackerItemsEndpointTest {
                         "XDG_STATE_HOME",
                         temp.resolve("state").toString());
         final ItemsDirectories directories =
-                new ItemsDirectories(PrivateFiles.of(environment), environment);
+                new ItemsDirectories(PrivateFiles.ofSystem(), environment);
         final LocalDirectoryStores local =
                 new LocalDirectoryStores(
-                        PrivateFiles.of(environment), environment, Clock.systemUTC(), directories);
+                        PrivateFiles.ofSystem(), environment, Clock.systemUTC(), directories);
         final Projects projects =
                 new Projects(
                         (project, repository, branch) -> {

@@ -211,7 +211,7 @@ public class StoreConfiguration {
                                 limits.services(Duration.ofMinutes(2)),
                                 readSilence,
                                 limits)
-                        .keepingCopies(() -> boardCopies(environment, limits))
+                        .keepingCopies(() -> boardCopies(environment))
                         .lookingForChanges(
                                 GitHubChanges.ItemPages.over(rest), ProjectQueries.over(graphQl))
                         .keepingLabels(RepositoryLabels.Forge.over(rest))
@@ -223,10 +223,10 @@ public class StoreConfiguration {
                         github,
                         LocalDirectoryStores.KIND,
                         new LocalDirectoryStores(
-                                PrivateFiles.of(environment, limits),
+                                PrivateFiles.ofSystem(),
                                 environment,
                                 Clock.systemUTC(),
-                                itemsDirectories(environment, limits))));
+                                itemsDirectories(environment))));
     }
 
     /**
@@ -237,30 +237,15 @@ public class StoreConfiguration {
     static final String BOARDS = "_boards";
 
     /**
-     * The tracked boards' copies, under {@code $XDG_CACHE_HOME/porelo-planner/_boards/} on Linux
-     * and {@code %LOCALAPPDATA%\porelo-planner\cache\_boards\} on Windows, the directory made or
-     * checked as the person's alone each time a project is opened.
+     * The tracked boards' copies, under {@code $XDG_CACHE_HOME/porelo-planner/_boards/}, the
+     * directory made or checked as the person's alone each time a project is opened.
      *
      * @param environment the planner's environment
      * @return the copies
      * @throws IllegalStateException when the directory, or one on its way, is not the person's own
      */
     static BoardCopies boardCopies(final Map<String, String> environment) {
-        return boardCopies(environment, LimitFactors.DEFAULT);
-    }
-
-    /**
-     * The tracked boards' copies as above, a Windows PowerShell call given as long as the factor
-     * {@code machines} says.
-     *
-     * @param environment the planner's environment
-     * @param limits the factors
-     * @return the copies
-     * @throws IllegalStateException when the directory, or one on its way, is not the person's own
-     */
-    static BoardCopies boardCopies(
-            final Map<String, String> environment, final LimitFactors limits) {
-        final PrivateFiles files = PrivateFiles.of(environment, limits);
+        final PrivateFiles files = PrivateFiles.ofSystem();
         final List<String> steps = new ArrayList<>(files.steps(PrivateFiles.Kind.CACHE));
         steps.add(BOARDS);
         final Path directory =
@@ -334,7 +319,7 @@ public class StoreConfiguration {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         return reading(
                 mode.getIfAvailable() != null,
-                () -> PoreloProgram.of(System.getenv(), factors),
+                () -> PoreloProgram.of(System.getenv()),
                 projects,
                 changes,
                 factors);
@@ -403,7 +388,7 @@ public class StoreConfiguration {
                             Thread.ofVirtual().name("place-poll-", 0).factory());
             PlaceWatch made;
             try {
-                final Path porelo = PoreloProgram.checked(System.getenv(), factors);
+                final Path porelo = PoreloProgram.checked(System.getenv());
                 made =
                         new PlaceWatch(
                                 project -> PlaceWatch.Places.of(projects.work(project)),
@@ -450,7 +435,7 @@ public class StoreConfiguration {
         }
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         try {
-            final java.nio.file.Path executable = PoreloProgram.of(System.getenv(), factors);
+            final java.nio.file.Path executable = PoreloProgram.of(System.getenv());
             return executable == null
                     ? QueryRecords.none()
                     : new QueryRecords(new PoreloTaskRecords(executable, factors));
@@ -535,24 +520,21 @@ public class StoreConfiguration {
      * The directories the person chose for local projects' items, kept in the planner's state
      * directory; nothing is made or read until a project asks.
      *
-     * @param limits the factors from the command line
      * @return the choices
      */
     @Bean
-    public ItemsDirectories itemsDirectories(final ObjectProvider<LimitFactors> limits) {
-        return itemsDirectories(System.getenv(), limits.getIfAvailable(() -> LimitFactors.DEFAULT));
+    public ItemsDirectories itemsDirectories() {
+        return itemsDirectories(System.getenv());
     }
 
     /**
      * The directories the person chose, kept under the environment's state directory.
      *
      * @param environment the planner's environment
-     * @param limits the factors
      * @return the choices
      */
-    static ItemsDirectories itemsDirectories(
-            final Map<String, String> environment, final LimitFactors limits) {
-        return new ItemsDirectories(PrivateFiles.of(environment, limits), environment);
+    static ItemsDirectories itemsDirectories(final Map<String, String> environment) {
+        return new ItemsDirectories(PrivateFiles.ofSystem(), environment);
     }
 
     /**
@@ -585,10 +567,7 @@ public class StoreConfiguration {
         final Map<String, String> environment = System.getenv();
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         return new WorkRecord(
-                environment,
-                mode.getIfAvailable() != null,
-                PrivateFiles.of(environment, factors),
-                factors);
+                environment, mode.getIfAvailable() != null, PrivateFiles.ofSystem(), factors);
     }
 
     /**

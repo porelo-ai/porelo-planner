@@ -35,7 +35,6 @@ import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.Written;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -617,13 +616,7 @@ class HeldSavesEndpointTest {
     private CommandOutbox outbox() {
         final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
         return new CommandOutbox(
-                environment,
-                directory,
-                "alpha",
-                "porelo-store",
-                "main",
-                PrivateFiles.of(environment),
-                LimitFactors.DEFAULT);
+                environment, directory, "alpha", "porelo-store", "main", PrivateFiles.ofSystem());
     }
 
     private static final String OLDER = "a0000000-0000-4000-8000-000000000001";

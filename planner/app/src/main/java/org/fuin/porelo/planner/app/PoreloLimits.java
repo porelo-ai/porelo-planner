@@ -37,7 +37,7 @@ final class PoreloLimits {
     static @Nullable LimitFactors asked(final Map<String, String> environment) {
         final Path porelo;
         try {
-            porelo = PoreloProgram.of(environment, LimitFactors.DEFAULT);
+            porelo = PoreloProgram.of(environment);
         } catch (final IllegalStateException refused) {
             throw refusal(PoreloProgram.scrubbed(refused.getMessage()));
         }
@@ -122,8 +122,7 @@ final class PoreloLimits {
     }
 
     private static java.io.File nullDevice() {
-        return new java.io.File(
-                System.getProperty("os.name", "").startsWith("Windows") ? "NUL" : "/dev/null");
+        return new java.io.File("/dev/null");
     }
 
     private static IllegalArgumentException refusal(final String why) {

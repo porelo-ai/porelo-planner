@@ -228,11 +228,10 @@ public final class FileProjectLock implements ProjectLock {
 
     /**
      * The system's own lock, which Java's own file lock also keeps to: an open file's {@code fcntl}
-     * lock on Linux, {@code LockFileEx} on Windows.
+     * lock.
      */
     enum Platform {
         LINUX,
-        WINDOWS,
         OTHER;
 
         /** The system the lock is taken on, told once. */
@@ -243,7 +242,7 @@ public final class FileProjectLock implements ProjectLock {
             if (HostSystem.LINUX) {
                 return LINUX;
             }
-            return HostSystem.WINDOWS ? WINDOWS : OTHER;
+            return OTHER;
         }
 
         /** The lock's token, or none while another holds it and no wait was asked. */
@@ -253,22 +252,17 @@ public final class FileProjectLock implements ProjectLock {
                     final int fd = LinuxFiles.lock(file, wait);
                     yield fd < 0 ? OptionalLong.empty() : OptionalLong.of(fd);
                 }
-                case WINDOWS -> {
-                    final long handle = WindowsFiles.lock(file, wait);
-                    yield handle == 0 ? OptionalLong.empty() : OptionalLong.of(handle);
-                }
                 case OTHER ->
                         throw new IllegalStateException(
                                 "The project's lock cannot be taken on this system ("
                                         + System.getProperty("os.name", "unknown")
-                                        + "); only Linux and Windows are supported");
+                                        + "); only Linux is supported");
             };
         }
 
         static void release(final long token) throws IOException {
             switch (CURRENT) {
                 case LINUX -> LinuxFiles.unlock((int) token);
-                case WINDOWS -> WindowsFiles.unlock(token);
                 case OTHER -> throw new IllegalStateException("No lock is taken on this system");
             }
         }

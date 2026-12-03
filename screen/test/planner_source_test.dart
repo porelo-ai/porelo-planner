@@ -4330,6 +4330,8 @@ void main() {
             '/a\u202eb',
             '/a\u2067b',
             'C:/a',
+            'C:\\',
+            'C:\\Users\\person',
             'C:\\a\\',
             'C:\\a/b',
             '\\\\server\\share',
@@ -4344,7 +4346,7 @@ void main() {
           expect(refusal.description, words, reason: 'the planner\'s words for $directory');
           expect(refusal.parameters, isNot(contains('directory')), reason: 'a path it cannot take is not named');
         }
-        for (final directory in ['/', '/${'d' * 4094}', 'C:\\', 'C:\\Users\\person\\Planung ä']) {
+        for (final directory in ['/', '/${'d' * 4094}', '/home/person/Planung ä']) {
           expect(planningDirectoryFault(directory), isNull, reason: 'taken: $directory');
         }
         expect(planner.targets.where((target) => target.contains('tracker')), isEmpty);

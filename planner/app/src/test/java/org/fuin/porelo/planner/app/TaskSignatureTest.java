@@ -9,7 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.HexFormat;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
@@ -112,7 +111,6 @@ class TaskSignatureTest {
     }
 
     @Test
-    @Tag("linux")
     void aSignatureMadeForAnotherRunIsRefusedBySshKeygen(@TempDir final Path dir) throws Exception {
         // Harm: the planner hands Porelo the bytes of its own run; a signature made for another
         // run must fail there, or the run field binds nothing. ssh-keygen is what Porelo runs.

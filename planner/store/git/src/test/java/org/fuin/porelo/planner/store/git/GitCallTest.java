@@ -80,7 +80,8 @@ class GitCallTest {
                 .as("the person's ssh-agent and configuration are used")
                 .containsEntry("SSH_AUTH_SOCK", "/run/user/1000/agent")
                 .containsEntry("HOME", "/home/person")
-                .containsEntry("LC_ALL", "C");
+                .containsEntry("LC_ALL", "C")
+                .containsEntry("LANGUAGE", "C");
     }
 
     @Test

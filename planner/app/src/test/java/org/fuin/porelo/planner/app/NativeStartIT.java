@@ -7,7 +7,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -16,32 +15,18 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
 import org.fuin.porelo.planner.store.git.ServedRepositories;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/**
- * The native executable, started and called as the window will; run by {@code -Pnative verify}. A
- * test tagged {@code linux} needs the test's Git server, which serves over Linux paths alone.
- */
+/** The native executable, started and called as the window will; run by {@code -Pnative verify}. */
 class NativeStartIT {
 
     private static final Duration START = Duration.ofSeconds(10);
-
-    /** How long the planner lets one PowerShell call take before it refuses to start. */
-    private static final Duration POWERSHELL_LIMIT = Duration.ofSeconds(60);
-
-    /** The PowerShell calls of a start: the runtime, log and state directories. */
-    private static final int PLANNER_CALLS = 3;
-
-    /** The PowerShell calls of a start with --mock: the runtime directory alone. */
-    private static final int MOCK_CALLS = 1;
 
     /**
      * How long a stop may take: well within the user unit's {@code TimeoutStopSec=30}, so systemd
@@ -86,7 +71,7 @@ class NativeStartIT {
             first.environment().putAll(RuntimeDirectories.environment(runtime));
             final Process planner = first.start();
             try {
-                addressWithin(runtime, planner, output, PLANNER_CALLS);
+                addressWithin(runtime, planner, output);
                 final ProcessBuilder again =
                         new ProcessBuilder(executable.toString())
                                 .redirectOutput(out.toFile())
@@ -122,7 +107,6 @@ class NativeStartIT {
     }
 
     @Test
-    @Tag("linux")
     void theNativeExecutableServesAProjectReadFromItsRepositoryAndItsItems(@TempDir final Path dir)
             throws Exception {
         // Reading Git, YAML, the local items and answering JSON reach code only a native run
@@ -140,8 +124,7 @@ class NativeStartIT {
             builder.environment().put("XDG_RUNTIME_DIR", runtime.toString());
             final Process planner = builder.start();
             try {
-                final RuntimeDirectories.Address address =
-                        addressWithin(runtime, planner, output, PLANNER_CALLS);
+                final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
                 final String log = "; the planner wrote:%n" + Files.readString(output);
                 assertThat(call(address, "PUT", "/projects/alpha", project.source()))
                         .as("the project given" + log)
@@ -188,7 +171,6 @@ class NativeStartIT {
     }
 
     @Test
-    @Tag("linux")
     void theNativeExecutableReadsALocalProjectThroughTheCLibrary(@TempDir final Path dir)
             throws Exception {
         // The local store opens, judges, locks and reads its files through the C library's own
@@ -215,8 +197,7 @@ class NativeStartIT {
             builder.environment().put("XDG_RUNTIME_DIR", runtime.toString());
             final Process planner = builder.start();
             try {
-                final RuntimeDirectories.Address address =
-                        addressWithin(runtime, planner, output, PLANNER_CALLS);
+                final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
                 assertThat(call(address, "PUT", "/projects/alpha", project.source()))
                         .as("the project given; the planner wrote:%n" + Files.readString(output))
                         .startsWith("204 ");
@@ -256,7 +237,6 @@ class NativeStartIT {
     }
 
     @Test
-    @Tag("linux")
     void theNativeExecutablePersistsOffersAndReportsAgainstARealStore(@TempDir final Path dir)
             throws Exception {
         // Prevents missing native JSON bindings from losing offers, task bindings or accepted ends.
@@ -275,8 +255,7 @@ class NativeStartIT {
             builder.environment().put("XDG_RUNTIME_DIR", runtime.toString());
             final Process planner = builder.start();
             try {
-                final RuntimeDirectories.Address address =
-                        addressWithin(runtime, planner, output, PLANNER_CALLS);
+                final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
                 assertThat(call(address, "PUT", "/projects/alpha", project.source()))
                         .as("the test's own planning store")
                         .startsWith("204 ");
@@ -408,8 +387,6 @@ class NativeStartIT {
         // told of neither starts and leaves the window's tests without a board.
         final Path executable = Path.of(System.getProperty("planner.executable", "missing"));
         final Path runtime = RuntimeDirectories.create();
-        // On Windows the account's own base is LOCALAPPDATA, which --mock must be apart from.
-        final @Nullable Path own = RuntimeDirectories.WINDOWS ? RuntimeDirectories.create() : null;
         final Path output = Files.createTempFile("porelo-planner-mock", ".log");
         try {
             final ProcessBuilder builder =
@@ -418,22 +395,10 @@ class NativeStartIT {
                             .redirectOutput(output.toFile());
             builder.environment().clear();
             builder.environment().putAll(RuntimeDirectories.system());
-            if (own != null) {
-                // An account's start always has these; PowerShell without them is the one start
-                // seen to miss its bound, so the start is tested as an account makes it.
-                for (final String name : List.of("TEMP", "TMP", "USERPROFILE", "APPDATA")) {
-                    final String value = System.getenv(name);
-                    if (value != null && !value.isBlank()) {
-                        builder.environment().put(name, value);
-                    }
-                }
-                builder.environment().put("LOCALAPPDATA", own.toString());
-            }
             builder.environment().put("XDG_RUNTIME_DIR", runtime.toString());
             final Process planner = builder.start();
             try {
-                final RuntimeDirectories.Address address =
-                        addressWithin(runtime, planner, output, MOCK_CALLS);
+                final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
                 final String log = "; the planner wrote:%n" + Files.readString(output);
                 assertThat(
                                 call(
@@ -464,15 +429,11 @@ class NativeStartIT {
         } finally {
             Files.deleteIfExists(output);
             RuntimeDirectories.delete(runtime);
-            if (own != null) {
-                RuntimeDirectories.delete(own);
-            }
         }
     }
 
     /** The image binds both the complete baseline and a sparse change through Spring MVC. */
     @Test
-    @Tag("linux")
     void theNativeExecutableStreamsAChangeMadeElsewhere(@TempDir final Path dir) throws Exception {
         // Harm: the image can bind a filled Board but cannot send a sparse delta through MVC.
         final Path executable = Path.of(System.getProperty("planner.executable", "missing"));
@@ -488,8 +449,7 @@ class NativeStartIT {
             builder.environment().put("XDG_RUNTIME_DIR", runtime.toString());
             final Process planner = builder.start();
             try {
-                final RuntimeDirectories.Address address =
-                        addressWithin(runtime, planner, output, PLANNER_CALLS);
+                final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
                 final String log = "; the planner wrote:%n" + Files.readString(output);
                 assertThat(call(address, "PUT", "/projects/alpha", project.source()))
                         .as("the project given" + log)
@@ -750,7 +710,7 @@ class NativeStartIT {
             final Process planner = builder.start();
             final RuntimeDirectories.Address address;
             try {
-                address = addressWithin(runtime, planner, output, PLANNER_CALLS);
+                address = addressWithin(runtime, planner, output);
                 // An executable without its build resource fails to start or names another build.
                 assertThat(health(address.port(), address.token()))
                         .as(
@@ -769,13 +729,9 @@ class NativeStartIT {
             } finally {
                 stop(planner);
             }
-            // A stop on Windows is TerminateProcess, which runs no shutdown hook; the next start
-            // removes the file under its lock.
-            if (!RuntimeDirectories.WINDOWS) {
-                assertThat(runtime.resolve(AddressFile.DIRECTORY).resolve(AddressFile.FILE))
-                        .as("the address file after the planner stopped")
-                        .doesNotExist();
-            }
+            assertThat(runtime.resolve(AddressFile.DIRECTORY).resolve(AddressFile.FILE))
+                    .as("the address file after the planner stopped")
+                    .doesNotExist();
             return address.token();
         } finally {
             Files.deleteIfExists(output);
@@ -792,34 +748,13 @@ class NativeStartIT {
         assertThat(stopped).as("the planner stopped within %s of being asked", STOP).isTrue();
     }
 
-    /**
-     * The address the planner wrote once it listens, or a failure saying why there is none.
-     *
-     * @param calls the PowerShell calls the start makes on Windows
-     */
+    /** The address the planner wrote once it listens, or a failure saying why there is none. */
     private static RuntimeDirectories.Address addressWithin(
-            final Path runtime, final Process planner, final Path output, final int calls)
-            throws Exception {
+            final Path runtime, final Process planner, final Path output) throws Exception {
         final Path file = runtime.resolve(AddressFile.DIRECTORY).resolve(AddressFile.FILE);
-        // On Windows each call may take its whole limit twice, a silent one started once more,
-        // before the planner refuses to start itself, so the planner's own verdict, not this
-        // bound, ends a slow start.
-        final Duration bound =
-                RuntimeDirectories.WINDOWS
-                        ? POWERSHELL_LIMIT.multipliedBy(2L * calls).plus(Duration.ofSeconds(30))
-                        : START;
-        final long end = System.nanoTime() + bound.toNanos();
+        final long end = System.nanoTime() + START.toNanos();
         while (System.nanoTime() < end && planner.isAlive()) {
             if (Files.exists(file)) {
-                if (RuntimeDirectories.WINDOWS) {
-                    // A passing start shows its PowerShell and slow start step lines too, so any
-                    // Build measures them.
-                    // Read leniently: a console line in another code page must not fail a passing
-                    // start.
-                    timingLines(new String(Files.readAllBytes(output), StandardCharsets.UTF_8))
-                            .forEach(
-                                    line -> System.out.println(output.getFileName() + ": " + line));
-                }
                 return RuntimeDirectories.read(runtime);
             }
             Thread.sleep(100);
@@ -827,28 +762,10 @@ class NativeStartIT {
         final String wrote = Files.readString(output);
         throw new AssertionError(
                 (planner.isAlive()
-                                ? "no address file within " + bound
+                                ? "no address file within " + START
                                 : "the planner ended with exit code " + planner.exitValue())
-                        + "; its last PowerShell line: "
-                        + lastPowerShellLine(wrote)
                         + "; it wrote:\n"
                         + wrote);
-    }
-
-    /** The last line the planner logged of a PowerShell call, or that it logged none. */
-    private static String lastPowerShellLine(final String wrote) {
-        return powerShellLines(wrote).reduce((first, second) -> second).orElse("none");
-    }
-
-    /** The lines the planner logged of its PowerShell calls, in order. */
-    private static Stream<String> powerShellLines(final String wrote) {
-        return wrote.lines().filter(line -> line.contains("PowerShell "));
-    }
-
-    /** The lines the planner logged of its PowerShell calls and slow start steps, in order. */
-    private static Stream<String> timingLines(final String wrote) {
-        return wrote.lines()
-                .filter(line -> line.contains("PowerShell ") || line.contains("Start step "));
     }
 
     /** The health answer of this build, from the version and commit the build computed. */

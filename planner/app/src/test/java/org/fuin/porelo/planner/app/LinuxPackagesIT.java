@@ -11,7 +11,6 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
@@ -20,7 +19,6 @@ import org.junit.jupiter.api.io.TempDir;
  * The .deb and the .rpm the profile {@code dist} packs, read with the system's own {@code dpkg-deb}
  * and {@code rpm}, as an installation would put them down; run by its verify.
  */
-@Tag("linux")
 @EnabledIfSystemProperty(named = "planner.deb", matches = ".+")
 class LinuxPackagesIT {
 

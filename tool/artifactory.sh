@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # base and JF_ACCESS_TOKEN are the caller's.
-# What the publishing steps of the Build and the Windows workflow share, sourced by each: asking whether a file is
+# What the publishing steps of the Build share, sourced by each: asking whether a file is
 # published, uploading one, and reading back the digest of what is stored, which runs jq and needs no token.
 # Curl alone runs beside the token, no downloaded tool; the token reaches curl as config on standard input, so
 # neither a file nor a command line holds it. The caller sets 'base', the Artifactory address ending in /artifactory,

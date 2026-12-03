@@ -3,8 +3,6 @@ package org.fuin.porelo.planner.store.git;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.Map;
-import org.fuin.porelo.planner.store.files.HostSystem;
-import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -19,13 +17,11 @@ public final class PoreloProgram {
      * The checked executable.
      *
      * @param environment the planner's environment
-     * @param limits the factors
      * @return its path, or null without the variable
      * @throws IllegalStateException when the check refuses it or cannot run, its words scrubbed
      */
-    public static @Nullable Path of(
-            final Map<String, String> environment, final LimitFactors limits) {
-        return of(environment, PoreloExecutable.of(environment, HostSystem.WINDOWS, limits));
+    public static @Nullable Path of(final Map<String, String> environment) {
+        return of(environment, PoreloExecutable.ofSystem());
     }
 
     static @Nullable Path of(final Map<String, String> environment, final PoreloExecutable check) {
@@ -56,13 +52,12 @@ public final class PoreloProgram {
      * Answers the executable the variable names, checked.
      *
      * @param environment the planner's environment
-     * @param limits the factors
      * @return the executable's path
      * @throws IllegalStateException without the variable, or when the check refuses the program or
      *     cannot run, saying why in words free of secrets
      */
-    public static Path checked(final Map<String, String> environment, final LimitFactors limits) {
-        return checked(environment, PoreloExecutable.of(environment, HostSystem.WINDOWS, limits));
+    public static Path checked(final Map<String, String> environment) {
+        return checked(environment, PoreloExecutable.ofSystem());
     }
 
     /**

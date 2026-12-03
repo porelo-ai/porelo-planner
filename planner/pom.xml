@@ -63,10 +63,6 @@
                                         <!-- JVM test tools no native test uses; Jimfs's provider breaks the image. -->
                                         <exclusions>
                                             <exclusion>
-                                                <groupId>com.google.jimfs</groupId>
-                                                <artifactId>jimfs</artifactId>
-                                            </exclusion>
-                                            <exclusion>
                                                 <groupId>com.tngtech.archunit</groupId>
                                                 <artifactId>archunit</artifactId>
                                             </exclusion>
@@ -135,9 +131,6 @@
                                 <configuration>
                                     <skip>${planner.native.skip}</skip>
                                     <test>${planner.native.test}</test>
-                                    <!-- The group filter is cleared, so the module's native test runs on every system; the
-                                         Windows job's 'windows' group selects only its JVM tests. -->
-                                    <groups combine.self="override"></groups>
                                     <properties>
                                         <configurationParameters>junit.platform.listeners.uid.tracking.enabled=true</configurationParameters>
                                     </properties>

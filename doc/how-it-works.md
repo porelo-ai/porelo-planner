@@ -92,8 +92,7 @@ What it answers:
   window uses it and starts none of its own, and closing the window leaves it running. The unit starts the planner
   with `PORELO_EXECUTABLE=/usr/bin/porelo`, restarts it after a failure, and never after exit code 64 (no limits line)
   or 75 (another planner already runs for the account, which a start beside it says on its standard error). On a stop
-  the planner deletes its address file before it ends. On Windows the window starts a planner of its own, which
-  stays running after the window and serves the next one through its address file.
+  the planner deletes its address file before it ends.
 - **While the Porelo-Vault is locked** the planner starts and stays up: it serves each board it last read from its
   copy on disk, with `vaultLocked` and a fault saying so, and refuses a call that needs the tracker, a save among them,
   with VaultLocked (503, `Retry-After` and `parameters.retryAfter`). It asks the vault again at each poll, about every
@@ -162,8 +161,7 @@ account's line; a line on the command line comes first, before the mode or work 
   `--end-with-input` is no option any more and ends a start with exit code 64. A bad line, the option
   anywhere but first, given twice or written as `--limits=<line>` ends the planner with exit code 64 and
   `--limits: <what is wrong>` before anything starts.
-- **`services`**: an answer from GitHub, a Git host or Porelo's own executable; **`machines`**: a git or PowerShell
-  call and a save's wait for the project; **`polling`**: how often a followed project is fetched or asked whether it
+- **`services`**: an answer from GitHub, a Git host or Porelo's own executable; **`machines`**: a git call and a save's wait for the project; **`polling`**: how often a followed project is fetched or asked whether it
   changed; **`retries`**: how often a failed read, write or push is made again, and the pause before each try.
 - **The duration properties follow their factor too**: `planner.github.read-silence` times `services`,
   `planner.poll-interval` and `planner.github.poll-interval` times `polling`; a value of zero or less of these, or of
@@ -175,31 +173,20 @@ account's line; a line on the command line comes first, before the mode or work 
 
 ## Where it keeps its files
 
-| What | Linux | Windows |
-|---|---|---|
-| The address file and its lock | `$XDG_RUNTIME_DIR/porelo-planner/planner.json` | `%LOCALAPPDATA%\porelo-planner\planner.json` |
-| The work record | `$XDG_STATE_HOME/porelo-planner/<project>/` | `%LOCALAPPDATA%\porelo-planner\state\<project>\` |
-| The kept projects | `$XDG_STATE_HOME/porelo-planner/projects.json` | `%LOCALAPPDATA%\porelo-planner\state\projects.json` |
-| The clones | `$XDG_CACHE_HOME/porelo-planner/<project>/` | `%LOCALAPPDATA%\porelo-planner\cache\<project>\` |
-| The copies of tracked boards | `$XDG_CACHE_HOME/porelo-planner/_boards/` | `%LOCALAPPDATA%\porelo-planner\cache\_boards\` |
-| The log, beside the window's | `$XDG_STATE_HOME/porelo/logs/planner.log` | `%LOCALAPPDATA%\porelo\logs\planner.log` |
+| What | Where |
+|---|---|
+| The address file and its lock | `$XDG_RUNTIME_DIR/porelo-planner/planner.json` |
+| The work record | `$XDG_STATE_HOME/porelo-planner/<project>/` |
+| The kept projects | `$XDG_STATE_HOME/porelo-planner/projects.json` |
+| The clones | `$XDG_CACHE_HOME/porelo-planner/<project>/` |
+| The copies of tracked boards | `$XDG_CACHE_HOME/porelo-planner/_boards/` |
+| The log, beside the window's | `$XDG_STATE_HOME/porelo/logs/planner.log` |
 
-- Every base is an absolute path read from the environment; a relative path, `..` or, on Windows, a UNC path is
-  refused. The property `planner.runtime-directory` overrides the base of the address file, `planner.log.base`
+- Every base is an absolute path read from the environment; a relative path or `..` is refused. The property `planner.runtime-directory` overrides the base of the address file, `planner.log.base`
   the base of the log, and `planner.state.base` the base of the kept log level and the kept projects.
 - **Only the account reads or writes them.**
-  - **On Linux** each directory is the account's own, of mode `0700`.
-  - **On Windows** each directory the planner makes gets one access entry, full control for the account, inherited
-    by what is made in it and by nothing from above.
-  - **A directory of the planner's own, and `%LOCALAPPDATA%`,** is accepted only when its owner is the account,
-    `SYSTEM` or the local Administrators, no entry grants another principal a right, and it is no link, junction or
-    mount; every directory above it only when no other principal may delete, rename or re-permission it.
-  - **Owners and entries are read by security identifier**, never by name; a file system without access lists, such
-    as FAT32, makes the planner refuse to start.
-- **The window's planning screen reads the address file by the same rules** on both systems before it signs a call
-  under the token: on Windows it asks Windows PowerShell of the system's own directory for the owners and entries from the
-  drive's root down to `planner.json`, and refuses a `%LOCALAPPDATA%` reached through a link, a substituted drive or a
-  mapped share.
+  - Each directory is the account's own, of mode `0700`, reached through no link.
+- **The window's planning screen reads the address file by the same rules** before it signs a call under the token.
 
 ### The log
 
@@ -226,8 +213,8 @@ account's line; a line on the command line comes first, before the mode or work 
   - `store/git`, the store in Git;
   - `app`, the Spring Boot application serving the REST API.
 - **The OpenAPI description is the contract with the window.**
-- **Whether the Build may publish and sign** is read by starting the workflow *Publishing preconditions* by hand: one
-  pass or fail line for every secret and variable the publish and signing steps use, for reading, uploading and
-  deleting in Artifactory's `porelo-files`, and for the Windows signing key opening as the pinned signer.
+- **Whether the Build may publish** is read by starting the workflow *Publishing preconditions* by hand: one
+  pass or fail line for every secret and variable the publish steps use, for reading, uploading and
+  deleting in Artifactory's `porelo-files`.
 
 See the [decisions](decisions.md) for what holds and why.

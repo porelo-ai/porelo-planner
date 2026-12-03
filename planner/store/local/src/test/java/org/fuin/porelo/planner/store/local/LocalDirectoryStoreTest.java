@@ -42,13 +42,11 @@ import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
-@Tag("linux")
 @EnabledOnOs(OS.LINUX)
 class LocalDirectoryStoreTest {
 
@@ -56,7 +54,7 @@ class LocalDirectoryStoreTest {
 
     private Path items;
 
-    private final PrivateFiles files = PrivateFiles.of(Map.of());
+    private final PrivateFiles files = PrivateFiles.ofSystem();
 
     private static final Clock CLOCK = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
 
@@ -1214,7 +1212,7 @@ class LocalDirectoryStoreTest {
 
     @Test
     void eachReadAndWriteChecksTheDirectoryOnce() throws Exception {
-        // Harm: each poll on Windows starts its checks twice, and a save three times.
+        // Harm: each poll walks the directories twice, and a save three times.
         final HookedFiles hooked = new HookedFiles();
         final LocalDirectoryStore store = store(hooked);
         final NewIssue.Added added = issue(store);

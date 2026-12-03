@@ -7,7 +7,7 @@ hosts:
     mechanism: pinned_fetch
     reason: The pins of shfmt and the GraalVM live in porelo-buildtools, whose Publish job copies them to porelo-files.
 
-  # The actions, the checkouts, the window's scripts for the MSIX at a pinned commit, and the project's repositories the
+  # The actions, the checkouts, and the project's repositories the
   # clean-up clones.
   - host: github.com
     kind: api
@@ -25,7 +25,6 @@ hosts:
     mechanism: pinned_fetch
     pins:
       - file: tool/pins/flutter-linux
-      - file: tool/pins/flutter-windows
 
   # What 'flutter precache' fetches after unpacking, kept in the cache by the archive's digest.
   - host: storage.googleapis.com

@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import java.nio.file.Path;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.wire.LimitFactors;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.core.env.PropertyResolver;
 
@@ -30,29 +29,21 @@ final class StartLock implements DisposableBean {
      * Checks the runtime directory and takes the lock, with the properties the start's beans read.
      *
      * @param properties the start's environment, its command line included
-     * @param limits the factors every time limit follows
      * @param mock whether the planner runs in the mock mode, which needs a runtime directory apart
      *     from the account's own
      * @return the lock
      * @throws AddressFile.AlreadyRuns when a planner already runs for the account
      * @throws IllegalStateException when the directory is not the account's alone
      */
-    static StartLock take(
-            final PropertyResolver properties, final LimitFactors limits, final boolean mock) {
+    static StartLock take(final PropertyResolver properties, final boolean mock) {
         final String runtimeDirectory =
                 properties.resolvePlaceholders("${planner.runtime-directory:${XDG_RUNTIME_DIR:}}");
-        final PrivateFiles files =
-                AccessConfiguration.startFiles(
-                        runtimeDirectory,
-                        properties.getProperty("planner.log.base", ""),
-                        properties.getProperty("planner.state.base", ""),
-                        mock,
-                        limits);
+        final PrivateFiles files = PrivateFiles.ofSystem();
         if (mock) {
             AddressFile.requireApartFromTheAccount(runtimeDirectory, Path.of("/run/user"));
         }
         return new StartLock(
-                files, AddressFile.open(runtimeDirectory, Path.of("/run/user"), files, limits));
+                files, AddressFile.open(runtimeDirectory, Path.of("/run/user"), files));
     }
 
     /** The private files the lock was taken with. */

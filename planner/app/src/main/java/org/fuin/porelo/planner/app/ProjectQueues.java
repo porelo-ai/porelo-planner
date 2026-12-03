@@ -4,7 +4,6 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /** Makes the queue of a project whose saves are kept in an outbox beside its work record. */
@@ -22,8 +21,7 @@ interface ProjectQueues {
     ProjectQueue queue(Place place, PlanningStore store, Runnable saved);
 
     /**
-     * Where a project's outbox lies: beside its open work record, under the record's private files
-     * and factors.
+     * Where a project's outbox lies: beside its open work record, under the record's private files.
      *
      * @param environment the planner's environment
      * @param directory the project's state directory
@@ -31,7 +29,6 @@ interface ProjectQueues {
      * @param repository its repository
      * @param branch its branch, or null for none
      * @param files the platform's private files
-     * @param limits the planner's factors
      */
     record Place(
             Map<String, String> environment,
@@ -39,6 +36,5 @@ interface ProjectQueues {
             String project,
             String repository,
             @Nullable String branch,
-            PrivateFiles files,
-            LimitFactors limits) {}
+            PrivateFiles files) {}
 }

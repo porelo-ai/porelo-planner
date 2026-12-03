@@ -17,20 +17,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.files.HostSystem;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The directory the person chose for each local project's stories and issues, kept in the planner's
  * own state on this computer and never in the project's files: {@code
- * $XDG_STATE_HOME/porelo-planner/<project>/items.json} on Linux, {@code
- * %LOCALAPPDATA%\porelo-planner\state\<project>\items.json} on Windows. No file means the default
- * directory. A choice is written to a new file first and moved into place, so a reader sees the one
- * before or the one after, never a part.
+ * $XDG_STATE_HOME/porelo-planner/<project>/items.json}. No file means the default directory. A
+ * choice is written to a new file first and moved into place, so a reader sees the one before or
+ * the one after, never a part.
  */
 public final class ItemsDirectories {
 
@@ -242,7 +239,6 @@ public final class ItemsDirectories {
             } catch (final IOException e) {
                 return NOT_OWN;
             }
-            // A Windows junction is answered as neither a link nor a directory.
             if (attributes.isSymbolicLink() || attributes.isOther()) {
                 return LINK;
             }
@@ -268,7 +264,7 @@ public final class ItemsDirectories {
      * Why a text is no directory of the planner's rule, in one of the fixed phrases, or null when
      * it is one: an absolute path in normal form of at most {@link #MOST_PATH_BYTES} bytes in
      * UTF-8, without a control or bidirectional character or an unpaired surrogate, without white
-     * space at either end, and on Windows a drive path.
+     * space at either end.
      *
      * @param text the text
      * @return the phrase, or null
@@ -277,11 +273,8 @@ public final class ItemsDirectories {
         if (text.getBytes(StandardCharsets.UTF_8).length > MOST_PATH_BYTES) {
             return TOO_LONG;
         }
-        // White space at the start leaves no absolute path, here or as a drive path on Windows.
-        if (text.isEmpty()
-                || !plain(text)
-                || blank(text.codePointBefore(text.length()))
-                || (HostSystem.WINDOWS && !DRIVE.matcher(text).matches())) {
+        // White space at the start leaves no absolute path.
+        if (text.isEmpty() || !plain(text) || blank(text.codePointBefore(text.length()))) {
             return NOT_NORMAL;
         }
         final Path directory;
@@ -296,9 +289,6 @@ public final class ItemsDirectories {
                 ? null
                 : NOT_NORMAL;
     }
-
-    /** A drive path on Windows: a letter, a colon and a backslash. */
-    private static final Pattern DRIVE = Pattern.compile("[A-Za-z]:\\\\.*", Pattern.DOTALL);
 
     private static boolean plain(final String text) {
         return text.codePoints()

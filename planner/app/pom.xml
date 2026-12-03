@@ -16,8 +16,6 @@
     <properties>
         <!-- The executable's name, as the window starts it. -->
         <planner.image>porelo-planner</planner.image>
-        <!-- Its file, which native-image names with '.exe' on Windows. -->
-        <planner.executable.name>${planner.image}</planner.executable.name>
         <!-- The C library and zlib the executable needs, measured with readelf, which both packages declare by hand:
              jdeb and the rpm plugin do not read a binary. check-linkage holds the executable to them, and the floor to
              the oldest system supported, Debian 13's glibc. -->
@@ -27,10 +25,8 @@
         <!-- The Build's run number makes each snapshot package newer than the last; 0 for a local build. -->
         <planner.snapshot.run>0</planner.snapshot.run>
         <properties-maven-plugin.version>1.3.0</properties-maven-plugin.version>
-        <maven-assembly-plugin.version>3.7.1</maven-assembly-plugin.version>
-        <!-- porelo-release for the build's own steps, above the parent's: from this version on third-party-notices
-             writes on a file system without POSIX permissions, as the Windows job's is. The work tools' comparison
-             keeps the parent's version. -->
+        <!-- porelo-release for the build's own steps, above the parent's: the work tools'
+             comparison keeps the parent's version. -->
         <porelo.release.plugin.version>0.5.3-SNAPSHOT</porelo.release.plugin.version>
         <!-- HotSpot's C2, not the Graal JIT: under Graal one TLS handshake in a few thousand derives a wrong key. -->
         <argLine>-Xmx1g -XX:-UseJVMCICompiler</argLine>
@@ -485,7 +481,7 @@
                                     <includePluginDependencies>true</includePluginDependencies>
                                     <arguments>
                                         <argument>${project.build.directory}</argument>
-                                        <argument>${planner.executable.name}</argument>
+                                        <argument>${planner.image}</argument>
                                     </arguments>
                                 </configuration>
                             </execution>
@@ -515,7 +511,7 @@
                                 </goals>
                                 <configuration>
                                     <systemPropertyVariables>
-                                        <planner.executable>${project.build.directory}/${planner.executable.name}</planner.executable>
+                                        <planner.executable>${project.build.directory}/${planner.image}</planner.executable>
                                         <planner.version>${planner.package.version}</planner.version>
                                         <planner.commit>${planner.commit}</planner.commit>
                                     </systemPropertyVariables>
@@ -765,61 +761,6 @@
                                 <version>${porelo.release.plugin.version}</version>
                             </dependency>
                         </dependencies>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-        <!-- The ZIP for Windows, with -Pnative on Windows: porelo-planner.exe, the licenses, the notices and the bill,
-             in target/windows, where the Windows workflow packs the MSIX from it. WindowsZipIT holds it to exactly
-             that list and to the executable NativeStartIT started. -->
-        <profile>
-            <id>windows</id>
-            <properties>
-                <planner.executable.name>${planner.image}.exe</planner.executable.name>
-                <planner.zip.name>${planner.image}-${planner.package.version}-windows-x64</planner.zip.name>
-            </properties>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-assembly-plugin</artifactId>
-                        <version>${maven-assembly-plugin.version}</version>
-                        <executions>
-                            <execution>
-                                <id>windows-zip</id>
-                                <!-- Not 'package': native-image and the CPU check bind there. -->
-                                <phase>pre-integration-test</phase>
-                                <goals>
-                                    <goal>single</goal>
-                                </goals>
-                                <configuration>
-                                    <descriptors>
-                                        <descriptor>${project.basedir}/src/assembly/windows-zip.xml</descriptor>
-                                    </descriptors>
-                                    <finalName>${planner.zip.name}</finalName>
-                                    <appendAssemblyId>false</appendAssemblyId>
-                                    <attach>false</attach>
-                                    <outputDirectory>${project.build.directory}/windows</outputDirectory>
-                                </configuration>
-                            </execution>
-                        </executions>
-                    </plugin>
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-failsafe-plugin</artifactId>
-                        <executions>
-                            <execution>
-                                <goals>
-                                    <goal>integration-test</goal>
-                                    <goal>verify</goal>
-                                </goals>
-                                <configuration>
-                                    <systemPropertyVariables>
-                                        <planner.zip>${project.build.directory}/windows/${planner.zip.name}.zip</planner.zip>
-                                    </systemPropertyVariables>
-                                </configuration>
-                            </execution>
-                        </executions>
                     </plugin>
                 </plugins>
             </build>

@@ -72,17 +72,14 @@ final class ReleaseNotes {
     /** An owner-only folder on disk beside the planner's cache, never the planner's own. */
     static java.nio.file.Path ownCache(final Map<String, String> environment)
             throws java.io.IOException {
-        final String local = environment.get("LOCALAPPDATA");
         final String xdg = environment.get("XDG_CACHE_HOME");
         final String home = environment.get("HOME");
         final java.nio.file.Path base =
-                local != null && !local.isBlank()
-                        ? java.nio.file.Path.of(local)
-                        : xdg != null && !xdg.isBlank()
-                                ? java.nio.file.Path.of(xdg)
-                                : java.nio.file.Path.of(home == null ? "." : home, ".cache");
+                xdg != null && !xdg.isBlank()
+                        ? java.nio.file.Path.of(xdg)
+                        : java.nio.file.Path.of(home == null ? "." : home, ".cache");
         java.nio.file.Files.createDirectories(base);
-        // createTempDirectory makes it readable by its owner alone on a POSIX system.
+        // createTempDirectory makes it readable by its owner alone.
         return java.nio.file.Files.createTempDirectory(base, "porelo-release-notes-");
     }
 
@@ -91,13 +88,12 @@ final class ReleaseNotes {
             final Map<String, String> environment, final java.nio.file.Path cache) {
         final Map<String, String> own = new java.util.HashMap<>(environment);
         own.put("XDG_CACHE_HOME", cache.toString());
-        own.put("LOCALAPPDATA", cache.toString());
         return own;
     }
 
     /**
-     * Removes the command's own cache folder, read-only files and folders (Git marks its objects so
-     * on Windows) made writable first; a failure goes on with the rest and is said once.
+     * Removes the command's own cache folder, read-only files and folders made writable first; a
+     * failure goes on with the rest and is said once.
      */
     static void remove(final java.nio.file.Path directory, final PrintStream err) {
         if (!java.nio.file.Files.exists(directory, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {

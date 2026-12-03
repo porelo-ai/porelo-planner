@@ -1,8 +1,5 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/porelo_planning.dart';
-import 'package:porelo_planning/src/http/windows_access.dart';
 
 void main() {
   // Harm: a factor of the window's limits line giving a limit a millisecond off, or a retry count of none.
@@ -28,29 +25,4 @@ void main() {
     expect(() => PlanningLimits(retries: double.infinity), throwsArgumentError, reason: 'no finite number');
     expect(PlanningLimits(services: 0.1, machines: 100).services, 0.1, reason: 'the range\'s ends are allowed');
   });
-
-  // Harm: a PowerShell call of the screen ended at the default limit on a slow machine whose machines factor allows
-  // it more, or a hanging one held past the limit the factor sets.
-  test('a PowerShell call is given as long as the machines factor says', () async {
-    final root = await Directory.systemTemp.createTemp('planning-limits-');
-    addTearDown(() => root.delete(recursive: true));
-    // The program's path as the screen builds it from the system root, its backslashes part of one file name here.
-    final program = File('${root.path}/root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
-    await program.writeAsString('#!/bin/sh\nsleep 10\necho late\n');
-    await Process.run('chmod', ['700', program.path]);
-
-    final started = DateTime.now();
-    final answer = await WindowsAccess.ask(
-      ['C:\\Users\\person'],
-      systemRoot: '${root.path}/root',
-      limits: PlanningLimits(machines: 0.1),
-    );
-
-    expect(answer, isNull, reason: 'the call ended at its limit');
-    expect(
-      DateTime.now().difference(started),
-      lessThan(const Duration(seconds: 8)),
-      reason: 'a tenth of the 30 s default, not the program\'s 10 s',
-    );
-  }, skip: Platform.isWindows ? 'the stand-in program is a shell script' : false);
 }

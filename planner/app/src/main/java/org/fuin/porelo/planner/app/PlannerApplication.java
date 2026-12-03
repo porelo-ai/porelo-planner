@@ -229,8 +229,7 @@ public class PlannerApplication {
                         context -> {
                             // The account's one lock first, before Spring writes a line, so a
                             // second start ends with the one line main prints.
-                            final StartLock lock =
-                                    StartLock.take(context.getEnvironment(), limits, mock);
+                            final StartLock lock = StartLock.take(context.getEnvironment(), mock);
                             taken.set(lock);
                             context.getBeanFactory().registerSingleton(StartLock.NAME, lock);
                             if (context.getBeanFactory()

@@ -10,13 +10,11 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
-@Tag("linux")
 @EnabledOnOs(OS.LINUX)
 class ItemsDirectoriesTest {
 
@@ -25,7 +23,7 @@ class ItemsDirectoriesTest {
     private ItemsDirectories directories() {
         final Map<String, String> environment =
                 Map.of("HOME", temp.toString(), "XDG_STATE_HOME", temp.resolve("state").toString());
-        return new ItemsDirectories(PrivateFiles.of(environment), environment);
+        return new ItemsDirectories(PrivateFiles.ofSystem(), environment);
     }
 
     private Path kept() {

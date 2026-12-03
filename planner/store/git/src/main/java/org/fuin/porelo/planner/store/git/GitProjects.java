@@ -135,7 +135,7 @@ public final class GitProjects {
 
     private PlanningStore opened(
             final String project, final CloneUrl own, final @Nullable String branch) {
-        final Path directory = CacheDirectory.of(environment, project, limits);
+        final Path directory = CacheDirectory.of(environment, project);
         final FileProjectLock lock = new FileProjectLock(directory);
         final GitRunner runner = new GitRunner(settings.callLimit(), settings.outputBytes());
         final LentLogin login =

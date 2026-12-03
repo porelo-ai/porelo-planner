@@ -61,9 +61,8 @@ public final class LogFile implements AutoCloseable {
     }
 
     /**
-     * Where the log lies: {@code porelo/logs} under {@code XDG_STATE_HOME} on Linux and under
-     * {@code %LOCALAPPDATA%} on Windows, the window's own log beside it; made, or checked when the
-     * window made it, the account's alone.
+     * Where the log lies: {@code porelo/logs} under {@code XDG_STATE_HOME}, the window's own log
+     * beside it; made, or checked when the window made it, the account's alone.
      *
      * @param files the platform's private files
      * @param environment the planner's environment

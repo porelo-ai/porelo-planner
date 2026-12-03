@@ -39,7 +39,6 @@ import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.Written;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.git.LogText;
-import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -625,7 +624,6 @@ final class CommandOutbox implements AutoCloseable {
      * @param repository its repository
      * @param branch its branch, or null for none
      * @param files the platform's private files
-     * @param limits the planner's factors
      */
     CommandOutbox(
             final Map<String, String> environment,
@@ -633,16 +631,14 @@ final class CommandOutbox implements AutoCloseable {
             final String project,
             final String repository,
             final @Nullable String branch,
-            final PrivateFiles files,
-            final LimitFactors limits) {
+            final PrivateFiles files) {
         this(
                 environment,
                 directory,
                 project,
                 repository,
                 branch,
-                files,
-                new DurableFile(files, limits),
+                new DurableFile(files),
                 Clock.systemUTC());
     }
 
@@ -653,17 +649,8 @@ final class CommandOutbox implements AutoCloseable {
             final String project,
             final String repository,
             final @Nullable String branch,
-            final PrivateFiles files,
             final DurableFile durable) {
-        this(
-                environment,
-                directory,
-                project,
-                repository,
-                branch,
-                files,
-                durable,
-                Clock.systemUTC());
+        this(environment, directory, project, repository, branch, durable, Clock.systemUTC());
     }
 
     /** Keeps the commands with the given durable file, its tries timed by the clock given. */
@@ -673,7 +660,6 @@ final class CommandOutbox implements AutoCloseable {
             final String project,
             final String repository,
             final @Nullable String branch,
-            final PrivateFiles files,
             final DurableFile durable,
             final Clock clock) {
         this.project = project;
@@ -681,7 +667,7 @@ final class CommandOutbox implements AutoCloseable {
         this.source = new Source(repository, branch == null ? "" : branch);
         this.file = directory.resolve(FILE);
         this.durable = durable;
-        this.paths = LocalPaths.of(environment, files.windows());
+        this.paths = LocalPaths.of(environment);
     }
 
     /**

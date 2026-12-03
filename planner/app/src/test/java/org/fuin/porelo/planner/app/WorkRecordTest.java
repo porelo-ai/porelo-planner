@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
-import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -69,7 +68,7 @@ class WorkRecordTest {
                             StandardCopyOption.REPLACE_EXISTING);
                 };
         try (WorkRecord records =
-                        new WorkRecord(environment, false, PrivateFiles.of(environment), paused);
+                        new WorkRecord(environment, false, PrivateFiles.ofSystem(), paused);
                 var executor = Executors.newFixedThreadPool(2)) {
             final var record = records.open("project", "https://example.org/store.git", null);
             final var before = new WorkRun.Snapshot(7, Map.of());
@@ -3241,9 +3240,8 @@ class WorkRecordTest {
                 new WorkRecord(
                         environment,
                         false,
-                        PrivateFiles.of(environment),
+                        PrivateFiles.ofSystem(),
                         failsThird,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
                         Duration.ofMillis(200))) {
             final WorkRecord.Entry record = entry(records);
             final WorkRecord.Mark abandoned = record.mark("save-1", with(run("ST1", true)));
@@ -3454,7 +3452,7 @@ class WorkRecordTest {
                                 return null;
                             });
         }
-        final CountedFiles counted = new CountedFiles(PrivateFiles.of(environment));
+        final CountedFiles counted = new CountedFiles(PrivateFiles.ofSystem());
         try (WorkRecord records = new WorkRecord(environment, false, counted)) {
             final WorkRun.Record record =
                     records.open("project", "https://example.org/store.git", null);
@@ -3504,7 +3502,7 @@ class WorkRecordTest {
                             StandardCopyOption.REPLACE_EXISTING);
                 };
         try (WorkRecord records =
-                new WorkRecord(environment, false, PrivateFiles.of(environment), failsSecond)) {
+                new WorkRecord(environment, false, PrivateFiles.ofSystem(), failsSecond)) {
             final WorkRun.Record record =
                     records.open("project", "https://example.org/store.git", null);
             record.locked(
@@ -3533,9 +3531,9 @@ class WorkRecordTest {
 
     @Test
     void aHeldRecordIsNotCheckedAgainOnEveryOperation() {
-        // On Windows each check of the directories starts PowerShell, which takes up to seconds.
+        // Harm: every call of a record walks its directories up to the root again.
         final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
-        final CountedFiles counted = new CountedFiles(PrivateFiles.of(environment));
+        final CountedFiles counted = new CountedFiles(PrivateFiles.ofSystem());
         try (WorkRecord records = new WorkRecord(environment, false, counted)) {
             final WorkRun.Record store =
                     records.open("project", "https://example.org/store.git", null);
@@ -3551,43 +3549,6 @@ class WorkRecordTest {
                             "the directories are checked when the lock is taken, not again while it is held"
                                     + " nor by a reader")
                     .isEqualTo(1);
-        }
-    }
-
-    @Test
-    void aRecordOpenElsewhereForAMomentIsStillReplaced() {
-        // A virus scanner or indexer on Windows holds a file open for a moment; the work would
-        // fail.
-        final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
-        final AtomicInteger refused = new AtomicInteger();
-        final WorkRecord.Replace busyOnce =
-                (written, target) -> {
-                    if (refused.getAndIncrement() == 0) {
-                        throw new FileSystemException(
-                                target.toString(),
-                                null,
-                                "The process cannot access the file because it is being used by"
-                                        + " another process");
-                    }
-                    Files.move(
-                            written,
-                            target,
-                            StandardCopyOption.ATOMIC_MOVE,
-                            StandardCopyOption.REPLACE_EXISTING);
-                };
-        try (WorkRecord records =
-                new WorkRecord(environment, false, PrivateFiles.of(environment), busyOnce)) {
-            final long generation =
-                    records.open("project", "https://example.org/store.git", "main")
-                            .locked(
-                                    session -> {
-                                        session.write(new WorkRun.Snapshot(7, Map.of()));
-                                        return session.read().generation();
-                                    });
-
-            assertThat(generation)
-                    .as("the record is written once the file is free again")
-                    .isEqualTo(7);
         }
     }
 
@@ -3609,11 +3570,6 @@ class WorkRecordTest {
 
         private CountedFiles(final PrivateFiles real) {
             this.real = real;
-        }
-
-        @Override
-        public boolean windows() {
-            return real.windows();
         }
 
         @Override

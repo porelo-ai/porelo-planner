@@ -2,9 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.DispatcherType;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
@@ -16,7 +13,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.web.server.context.WebServerInitializedEvent;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -54,130 +50,16 @@ public class AccessConfiguration {
     }
 
     /**
-     * The platform's private files, shared by the start's beans; on Windows the directories they
-     * will ask for are checked in one PowerShell call ahead of them, since each call is slow.
+     * The private files, shared by the start's beans.
      *
-     * @param runtimeDirectory The account's runtime directory.
-     * @param logBase A base for the log directory instead of the platform's.
-     * @param stateBase A base for the state directory instead of the platform's.
-     * @param mode Present only in the mock mode, which makes none of these directories.
-     * @param limits The factors from the command line, which a Windows PowerShell call follows.
      * @param lock The lock the start took before Spring's refresh, whose files it used; none when
      *     the context was made without {@link PlannerApplication#run}.
      * @return The files.
      */
     @Bean
-    public PrivateFiles privateFiles(
-            @Value("${planner.runtime-directory:${XDG_RUNTIME_DIR:}}")
-                    final String runtimeDirectory,
-            @Value("${planner.log.base:}") final String logBase,
-            @Value("${planner.state.base:}") final String stateBase,
-            final ObjectProvider<MockMode> mode,
-            final ObjectProvider<LimitFactors> limits,
-            final ObjectProvider<StartLock> lock) {
+    public PrivateFiles privateFiles(final ObjectProvider<StartLock> lock) {
         final StartLock taken = lock.getIfAvailable();
-        if (taken != null) {
-            return taken.files();
-        }
-        return startFiles(
-                runtimeDirectory,
-                logBase,
-                stateBase,
-                mode.getIfAvailable() != null,
-                limits.getIfAvailable(() -> LimitFactors.DEFAULT));
-    }
-
-    /**
-     * The platform's private files for a start; on Windows the directories the start's beans will
-     * ask for are checked in one PowerShell call ahead of them.
-     *
-     * @param runtimeDirectory The account's runtime directory, or empty.
-     * @param logBase A base for the log directory instead of the platform's, or empty.
-     * @param stateBase A base for the state directory instead of the platform's, or empty.
-     * @param mock Whether the planner runs in the mock mode.
-     * @param limits The factors a Windows PowerShell call follows.
-     * @return The files.
-     */
-    static PrivateFiles startFiles(
-            final String runtimeDirectory,
-            final String logBase,
-            final String stateBase,
-            final boolean mock,
-            final LimitFactors limits) {
-        final Map<String, String> environment = System.getenv();
-        final PrivateFiles files = PrivateFiles.of(environment, limits);
-        if (!files.windows()) {
-            return files;
-        }
-        final List<PrivateFiles.Request> requests;
-        try {
-            requests =
-                    startRequests(files, environment, runtimeDirectory, logBase, stateBase, mock);
-        } catch (final IllegalStateException e) {
-            // Each bean then fails on its own call, with its own words.
-            LOG.warn("The start's directories are checked one kind at a time: {}", e.getMessage());
-            return files;
-        }
-        files.prepare(requests);
-        return files;
-    }
-
-    /**
-     * Exactly the calls of {@link PrivateFiles#directories} the start's beans make, so a base given
-     * instead is checked on its own; none in the mock mode, which must not make the person's own
-     * directories.
-     *
-     * @param files The platform's files.
-     * @param environment The planner's environment.
-     * @param runtimeDirectory The runtime directory given, or empty.
-     * @param logBase The log base given, or empty.
-     * @param stateBase The state base given, or empty.
-     * @param mock Whether the planner runs in the mock mode.
-     * @return The calls.
-     */
-    static List<PrivateFiles.Request> startRequests(
-            final PrivateFiles files,
-            final Map<String, String> environment,
-            final String runtimeDirectory,
-            final String logBase,
-            final String stateBase,
-            final boolean mock) {
-        final List<PrivateFiles.Request> requests = new ArrayList<>();
-        if (mock) {
-            return requests;
-        }
-        if (runtimeDirectory.isBlank()) {
-            requests.add(request(files, environment, false, PrivateFiles.Kind.RUNTIME));
-        }
-        if (logBase.isBlank()) {
-            requests.add(request(files, environment, true, PrivateFiles.Kind.LOGS));
-        }
-        if (stateBase.isBlank()) {
-            requests.add(request(files, environment, true, PrivateFiles.Kind.STATE));
-        }
-        return requests;
-    }
-
-    private static PrivateFiles.Request request(
-            final PrivateFiles files,
-            final Map<String, String> environment,
-            final boolean create,
-            final PrivateFiles.Kind kind) {
-        return new PrivateFiles.Request(
-                files.base(kind, environment), create, kind, files.steps(kind));
-    }
-
-    /**
-     * Drops what the start checked ahead, once it has started, so no later call takes a check made
-     * at the start.
-     *
-     * @param files The start's files.
-     * @return The listener.
-     */
-    @Bean
-    public ApplicationListener<ApplicationReadyEvent> startChecksForgotten(
-            final PrivateFiles files) {
-        return event -> files.forget();
+        return taken != null ? taken.files() : PrivateFiles.ofSystem();
     }
 
     /**
@@ -187,7 +69,6 @@ public class AccessConfiguration {
      * @param mode Present only in the mock mode, which never writes where the person's window
      *     looks.
      * @param files The start's files.
-     * @param limits The factors its refused file steps follow.
      * @param lock The lock the start took before Spring's refresh, whose address file is this one;
      *     none when the context was made without {@link PlannerApplication#run}.
      * @return The address file, written once the server listens and deleted when the planner stops.
@@ -198,7 +79,6 @@ public class AccessConfiguration {
                     final String runtimeDirectory,
             final ObjectProvider<MockMode> mode,
             final PrivateFiles files,
-            final ObjectProvider<LimitFactors> limits,
             final ObjectProvider<StartLock> lock) {
         final StartLock taken = lock.getIfAvailable();
         if (taken != null) {
@@ -207,11 +87,7 @@ public class AccessConfiguration {
         if (mode.getIfAvailable() != null) {
             AddressFile.requireApartFromTheAccount(runtimeDirectory, Path.of("/run/user"));
         }
-        return AddressFile.open(
-                runtimeDirectory,
-                Path.of("/run/user"),
-                files,
-                limits.getIfAvailable(() -> LimitFactors.DEFAULT));
+        return AddressFile.open(runtimeDirectory, Path.of("/run/user"), files);
     }
 
     /**
@@ -306,7 +182,7 @@ public class AccessConfiguration {
         final TaskVerifier verifier =
                 mode.getIfAvailable() != null
                         ? TaskVerifier.none("the mock mode reaches no Porelo")
-                        : verifier(() -> PoreloProgram.of(System.getenv(), factors), factors);
+                        : verifier(() -> PoreloProgram.of(System.getenv()), factors);
         final FilterRegistrationBean<AccessFilter> registration =
                 new FilterRegistrationBean<>(new AccessFilter(token, verifier));
         registration.addUrlPatterns("/*");

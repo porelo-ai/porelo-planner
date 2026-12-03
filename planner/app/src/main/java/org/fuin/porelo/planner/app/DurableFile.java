@@ -15,7 +15,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -27,7 +26,6 @@ final class DurableFile {
 
     private final PrivateFiles files;
     private final WorkRecord.Replace replace;
-    private final LimitFactors limits;
     private final DirectorySync sync;
 
     /** Syncs a directory, so a move in it is durable. */
@@ -43,11 +41,8 @@ final class DurableFile {
         void sync(Path directory) throws IOException;
     }
 
-    /**
-     * Keeps files with the platform's private files, an atomic replacing move and the planner's
-     * factors.
-     */
-    DurableFile(final PrivateFiles files, final LimitFactors limits) {
+    /** Keeps files with the platform's private files, an atomic replacing move. */
+    DurableFile(final PrivateFiles files) {
         this(
                 files,
                 (written, target) ->
@@ -55,25 +50,19 @@ final class DurableFile {
                                 written,
                                 target,
                                 StandardCopyOption.ATOMIC_MOVE,
-                                StandardCopyOption.REPLACE_EXISTING),
-                limits);
+                                StandardCopyOption.REPLACE_EXISTING));
     }
 
     /** Keeps files with the given private files, replacing a file as told. */
-    DurableFile(
-            final PrivateFiles files, final WorkRecord.Replace replace, final LimitFactors limits) {
-        this(files, replace, limits, DurableFile::synced);
+    DurableFile(final PrivateFiles files, final WorkRecord.Replace replace) {
+        this(files, replace, DurableFile::synced);
     }
 
     /** Keeps files with the given private files, replacing and syncing as told. */
     DurableFile(
-            final PrivateFiles files,
-            final WorkRecord.Replace replace,
-            final LimitFactors limits,
-            final DirectorySync sync) {
+            final PrivateFiles files, final WorkRecord.Replace replace, final DirectorySync sync) {
         this.files = files;
         this.replace = replace;
-        this.limits = limits;
         this.sync = sync;
     }
 
@@ -142,16 +131,13 @@ final class DurableFile {
                 channel.force(true);
             }
             final Path written = temporary;
-            SharedFiles.whileShared(() -> replace.move(written, target), limits);
+            replace.move(written, target);
             temporary = null;
             moved.run();
-            // Windows opens no directory as a file; its move is durable once it returns.
-            if (!files.windows()) {
-                try {
-                    sync.sync(dir);
-                } catch (final IOException unsynced) {
-                    throw new NotSynced(unsynced);
-                }
+            try {
+                sync.sync(dir);
+            } catch (final IOException unsynced) {
+                throw new NotSynced(unsynced);
             }
         } catch (final UnsupportedOperationException failed) {
             throw new IOException(failed.getMessage(), failed);

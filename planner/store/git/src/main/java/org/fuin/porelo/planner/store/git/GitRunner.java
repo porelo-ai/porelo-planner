@@ -215,8 +215,7 @@ public final class GitRunner {
                     "git could not be started: " + scrubbed(e.getMessage()));
         }
         try {
-            // Nothing to read, and no file: /dev/null is C:\dev\null on Windows, which any account
-            // may make.
+            // Nothing to read, and no file to open for it.
             final FutureTask<Void> fed =
                     input == null ? null : write(process.getOutputStream(), input, process);
             if (fed == null) {
