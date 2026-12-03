@@ -161,6 +161,10 @@ final class TaskWatch implements AutoCloseable {
                 "Watch",
                 Map.of(),
                 reply -> {
+                    if (closed) {
+                        // Read just as the close came, its interrupt not seen in time.
+                        return false;
+                    }
                     final Map<String, Map<String, Object>> now = rows(reply);
                     if (!reached[0]) {
                         reached[0] = true;

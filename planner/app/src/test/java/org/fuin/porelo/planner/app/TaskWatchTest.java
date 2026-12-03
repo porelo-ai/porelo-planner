@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -190,6 +191,55 @@ class TaskWatchTest {
         until("not answering", () -> !watch.answers());
         replies.add(list(row("a", "one", "reports", 0)));
         assertThat(told.poll(100, TimeUnit.MILLISECONDS)).as("told after the end").isNull();
+    }
+
+    @Test
+    void aListThatCameAsTheWatchWasClosedTellsNothing() throws Exception {
+        // Harm: a project is read for a planner that is already stopping.
+        final CountDownLatch following = new CountDownLatch(1);
+        final CountDownLatch closed = new CountDownLatch(1);
+        final BlockingQueue<Boolean> goesOn = new LinkedBlockingQueue<>();
+        final PoreloCalls late =
+                new PoreloCalls() {
+                    @Override
+                    public Map<String, Object> call(
+                            final String method,
+                            final Map<String, Object> parameters,
+                            final Duration limit) {
+                        return Map.of();
+                    }
+
+                    @Override
+                    public void follow(
+                            final String method,
+                            final Map<String, Object> parameters,
+                            final Predicate<Map<String, Object>> reply) {
+                        following.countDown();
+                        // A reply read just as the close came: its interrupt is not seen in time.
+                        while (closed.getCount() > 0) {
+                            Thread.onSpinWait();
+                        }
+                        goesOn.add(reply.test(list(row("a", "one", "reports", 0))));
+                    }
+                };
+        final TaskWatch closing =
+                new TaskWatch(
+                        late,
+                        (project, since) -> kept,
+                        () -> Set.of("followed"),
+                        project -> true,
+                        told::add,
+                        lines::add,
+                        Duration.ofMillis(5),
+                        Duration.ofMillis(20));
+        closing.start();
+        assertThat(following.await(5, TimeUnit.SECONDS)).as("followed").isTrue();
+        closing.close();
+        closed.countDown();
+
+        assertThat(goesOn.poll(5, TimeUnit.SECONDS)).as("goes on").isFalse();
+        assertThat(told).as("told after the end").isEmpty();
+        assertThat(closing.answers()).as("answers").isFalse();
     }
 
     private static TaskRecord ended() {
