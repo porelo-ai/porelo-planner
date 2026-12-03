@@ -94,18 +94,17 @@ PlanningAction _movePlanningIssueAction(
   String to,
   String? revision, {
   String? source,
-}) =>
-    PlanningAction(
-      id: 'planning.moveIssue/${source == null ? '' : '$source/'}${board.project}/${issue.id}/$to',
-      label: '${issue.id} → $to',
-      unavailable: board.disposed || !board.live
-          ? 'The planning board is not live.'
-          : board.waitsOnItsSave('issue ${issue.id}')
-          ? 'Saving…'
-          : null,
-      // The state shown is the one the list was built with, so a move after a task moved the issue is refused.
-      run: () => unawaited(board.moveIssue(issue.id, to, shown: issue.state, revision: revision)),
-    );
+}) => PlanningAction(
+  id: 'planning.moveIssue/${source == null ? '' : '$source/'}${board.project}/${issue.id}/$to',
+  label: '${issue.id} → $to',
+  unavailable: board.disposed || !board.live
+      ? 'The planning board is not live.'
+      : board.waitsOnItsSave('issue ${issue.id}')
+      ? 'Saving…'
+      : null,
+  // The state shown is the one the list was built with, so a move after a task moved the issue is refused.
+  run: () => unawaited(board.moveIssue(issue.id, to, shown: issue.state, revision: revision)),
+);
 
 /// Sets a story's priority at once, saved as a move is; the story's current priority, and one below its open issues,
 /// is listed but cannot be chosen.
@@ -174,13 +173,7 @@ List<PlanningAction> planningActions(PlanningBoards boards, PlanningHost host) =
           onError: board.reportActionProblem,
         ),
         for (final state in board.states.where((state) => board.issueMayEnter(issue, state)))
-          _movePlanningIssueAction(
-            board,
-            issue,
-            state.name,
-            board.snapshot?.revision,
-            source: boards.sourceOf(board),
-          ),
+          _movePlanningIssueAction(board, issue, state.name, board.snapshot?.revision, source: boards.sourceOf(board)),
       ],
     ],
     // A wait outside the board, once however many issues wait on it.
