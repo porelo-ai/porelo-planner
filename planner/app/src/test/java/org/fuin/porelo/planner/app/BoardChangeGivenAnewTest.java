@@ -116,8 +116,9 @@ class BoardChangeGivenAnewTest {
                                     post("/projects/alpha/changes")
                                             .contentType(MediaType.APPLICATION_JSON)
                                             .content(
-                                                    "{\"updates\":[{\"issue\":\"AB1\",\"size\":\"M\","
-                                                            + "\"blockedBy\":[\"AB2\"]}]}"))
+                                                    "{\"updates\":[{\"issue\":\"AB1\",\"size\":\"M\"},"
+                                                            + "{\"issue\":\"AB2\","
+                                                            + "\"blockedBy\":[\"AB1\"]}]}"))
                             .andReturn()
                             .getResponse();
 
@@ -133,7 +134,7 @@ class BoardChangeGivenAnewTest {
                     .contains("WorkRecordUnavailable");
             assertThat(calls)
                     .as("the refused step reached no store")
-                    .doesNotContain("old blockers AB1");
+                    .doesNotContain("old blockers AB2");
         } finally {
             changes.close();
         }

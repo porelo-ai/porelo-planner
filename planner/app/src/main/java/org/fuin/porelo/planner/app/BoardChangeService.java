@@ -273,20 +273,14 @@ public class BoardChangeService {
                                                         ids(blockers, made, id))));
             }
         }
-        for (int index = 0; index < updates.size(); index++) {
-            final BoardChangeRequests.Update item = change.updates().get(index);
-            final Outcome outcome = updates.get(index);
-            notStarted(outcome, item.issue(), started);
-            outcome.attempt(
-                    () ->
-                            update(
-                                    name,
-                                    given,
-                                    item,
-                                    outcome,
-                                    made,
-                                    Boolean.TRUE.equals(change.confirm())));
-        }
+        updates(
+                name,
+                given,
+                change.updates(),
+                updates,
+                made,
+                Boolean.TRUE.equals(change.confirm()),
+                started);
 
         final List<ItemResult> results = new ArrayList<>();
         // An item no step of which wrote or answered has no version: the board read before any
@@ -396,19 +390,221 @@ public class BoardChangeService {
         return added.id();
     }
 
-    /** Writes one existing issue's changes, each through the window's own call. */
-    private void update(
+    /**
+     * Writes the existing issues: one group for each, one for each story they join or raise, then
+     * their states. The items are read once before the groups and once after them.
+     */
+    private void updates(
             final String name,
             final Projects.Given given,
+            final List<BoardChangeRequests.Update> items,
+            final List<Outcome> outcomes,
+            final Map<String, String> made,
+            final boolean confirm,
+            final CallBudget.Started started) {
+        if (items.isEmpty()) {
+            return;
+        }
+        final PlanningStore store = given.store();
+        final Board before = store.board();
+        final Map<Integer, BoardChangeWrites.Item> parts = new LinkedHashMap<>();
+        final Map<String, List<BoardChangeWrites.Joining>> joining = new LinkedHashMap<>();
+        for (int index = 0; index < items.size(); index++) {
+            final int at = index;
+            final Outcome outcome = outcomes.get(at);
+            outcome.attempt(
+                    () -> {
+                        final BoardChangeRequests.Update item = items.get(at);
+                        final String story = storyOf(outcome.story, made, item.issue());
+                        parts.put(at, parts(before, item, outcome, made));
+                        if (story != null
+                                && !before.story(story)
+                                        .map(Story::issues)
+                                        .orElse(List.of())
+                                        .contains(item.issue())) {
+                            joining.computeIfAbsent(story, s -> new ArrayList<>())
+                                    .add(new BoardChangeWrites.Joining(at, item.issue()));
+                        }
+                    });
+        }
+        store.together(
+                reads -> {
+                    final BoardChangeWrites writes =
+                            new BoardChangeWrites(
+                                    name,
+                                    given,
+                                    edits.queue(name, store),
+                                    reads,
+                                    BoardChangeWrites.targets(
+                                            before, List.copyOf(parts.values()), joining),
+                                    confirm);
+                    groups(items, outcomes, parts, joining, writes, started);
+                    answered(name, before, items, outcomes, parts, joining, writes);
+                    return null;
+                });
+        for (int index = 0; index < items.size(); index++) {
+            final BoardChangeRequests.Update item = items.get(index);
+            final Outcome outcome = outcomes.get(index);
+            if (item.state() != null) {
+                if (outcome.stands.isEmpty()) {
+                    notStarted(outcome, item.issue(), started);
+                }
+                outcome.attempt(() -> move(name, given, item, outcome));
+            }
+        }
+    }
+
+    /** Writes each issue's group, then each story once. */
+    private void groups(
+            final List<BoardChangeRequests.Update> items,
+            final List<Outcome> outcomes,
+            final Map<Integer, BoardChangeWrites.Item> parts,
+            final Map<String, List<BoardChangeWrites.Joining>> joining,
+            final BoardChangeWrites writes,
+            final CallBudget.Started started) {
+        for (int index = 0; index < items.size(); index++) {
+            final int at = index;
+            final Outcome outcome = outcomes.get(at);
+            notStarted(outcome, items.get(at).issue(), started);
+            outcome.attempt(
+                    () ->
+                            writes.write(
+                                    at,
+                                    java.util.Objects.requireNonNull(parts.get(at)),
+                                    new BoardChangeWrites.Progress() {
+                                        @Override
+                                        public void stands(final String step) {
+                                            outcome.stands(step);
+                                        }
+
+                                        @Override
+                                        public void raises(final String story) {
+                                            outcome.raises(story);
+                                        }
+                                    }));
+        }
+        final Set<String> stories = new java.util.LinkedHashSet<>(joining.keySet());
+        stories.addAll(writes.raisers().keySet());
+        for (final String story : stories) {
+            final List<BoardChangeWrites.Joining> joins =
+                    joining.getOrDefault(story, List.of()).stream()
+                            .filter(
+                                    each -> {
+                                        // Refuses an item after a store that stopped the call.
+                                        final Outcome outcome = outcomes.get(each.index());
+                                        outcome.attempt(() -> {});
+                                        if (outcome.stands.isEmpty()) {
+                                            notStarted(outcome, each.issue(), started);
+                                        }
+                                        return !outcomes.get(each.index()).refused();
+                                    })
+                            .toList();
+            final Set<Integer> raisers = writes.raisers().getOrDefault(story, Set.of());
+            if (joins.isEmpty() && raisers.isEmpty()) {
+                continue;
+            }
+            // What an item raised stands only with its story's write.
+            if (call(outcomes).stopped != null) {
+                for (final int at : raisers) {
+                    outcomes.get(at).unraised(story);
+                    outcomes.get(at).attempt(() -> {});
+                }
+                continue;
+            }
+            final BoardChangeWrites.StoryWritten wrote =
+                    writes.writeStory(
+                            story,
+                            joins,
+                            (at, id) -> outcomes.get(at).raises(id),
+                            each ->
+                                    started.spent() && outcomes.get(each.index()).stands.isEmpty()
+                                            ? CallBudget.spent(each.issue())
+                                            : null);
+            wrote.joined().forEach(at -> outcomes.get(at).stands("story"));
+            wrote.refused().forEach((at, refusal) -> outcomes.get(at).attempt(throwing(refusal)));
+            final RuntimeException failed = wrote.failed();
+            if (failed == null) {
+                continue;
+            }
+            for (final BoardChangeWrites.Joining each : joins) {
+                final int at = each.index();
+                // One that joined needs the rest only for a raise.
+                if (!wrote.refused().containsKey(at)
+                        && (!wrote.joined().contains(at) || wrote.raising().contains(at))) {
+                    outcomes.get(each.index()).refusedBy(failed);
+                }
+            }
+            for (final int at : raisers) {
+                outcomes.get(at).unraised(story);
+                outcomes.get(at).refusedBy(failed);
+            }
+        }
+    }
+
+    private static Call call(final List<Outcome> outcomes) {
+        return outcomes.getFirst().call;
+    }
+
+    private static Runnable throwing(final RuntimeException refusal) {
+        return () -> {
+            throw refusal;
+        };
+    }
+
+    /** Reads what was written once and answers each item's versions from that board. */
+    private void answered(
+            final String name,
+            final Board before,
+            final List<BoardChangeRequests.Update> items,
+            final List<Outcome> outcomes,
+            final Map<Integer, BoardChangeWrites.Item> parts,
+            final Map<String, List<BoardChangeWrites.Joining>> joining,
+            final BoardChangeWrites writes) {
+        // Null when that read failed: every write stands, only the versions are unknown.
+        final @Nullable Board after = writes.readAfter();
+        for (int index = 0; index < items.size(); index++) {
+            final Outcome outcome = outcomes.get(index);
+            final String issue = items.get(index).issue();
+            final Set<String> targets = new java.util.LinkedHashSet<>(outcome.raised);
+            targets.add(issue);
+            final int at = index;
+            joining.forEach(
+                    (story, joins) -> {
+                        if (joins.stream().anyMatch(each -> each.index() == at)) {
+                            targets.add(story);
+                        }
+                    });
+            final BoardChangeWrites.Item part = parts.get(index);
+            final boolean named =
+                    part != null
+                            && (part.text() != null
+                                    || part.fields() != null
+                                    || part.worker() != null
+                                    || part.blockers() != null);
+            if (outcome.refused() || after == null) {
+                outcome.call.lost(targets);
+            } else if (named || targets.size() > 1) {
+                outcome.call.saved(
+                        after,
+                        WrittenVersions.of(before, after, targets, Basis.of(before)),
+                        targets);
+                for (final String step : outcome.stands) {
+                    BoardService.saved(
+                            "the " + step + " of issue", issue, name, after.revision().value());
+                }
+            }
+        }
+    }
+
+    /** What of an update differs from the board held; a field equal to the issue's is not named. */
+    private static BoardChangeWrites.Item parts(
+            final Board board,
             final BoardChangeRequests.Update item,
             final Outcome outcome,
-            final Map<String, String> made,
-            final boolean confirm) {
-        final PlanningStore store = given.store();
+            final Map<String, String> made) {
         final String issue = item.issue();
         final org.fuin.porelo.planner.store.Issue held =
-                store.board()
-                        .issue(issue)
+                board.issue(issue)
                         .orElseThrow(
                                 () ->
                                         new Moves.Refused(
@@ -416,27 +612,6 @@ public class BoardChangeService {
                                                 "There is no issue " + issue + ".",
                                                 Map.of("issue", issue)));
         final TextEdit parts = item.parts();
-        if (item.title() != null || parts != null) {
-            outcome.write(
-                    store,
-                    "text",
-                    Set.of(issue),
-                    () ->
-                            edits.setText(
-                                    given,
-                                    name,
-                                    issue,
-                                    seen(store),
-                                    new TextEdit(
-                                            TextEdit.Kind.ISSUE,
-                                            item.title(),
-                                            parts == null ? Map.of() : parts.written(),
-                                            parts == null ? Set.of() : parts.removed()),
-                                    // Judged again under the lock with the body's own confirm,
-                                    // against the text standing at the write.
-                                    confirm));
-        }
-        // A field equal to the issue's is not named, so a change of nothing writes nothing.
         final BoardChangeRequests.@Nullable Size asked = item.size();
         final BoardChangeRequests.@Nullable Size size =
                 asked == null || java.util.Objects.equals(asked.value(), held.size())
@@ -446,112 +621,83 @@ public class BoardChangeService {
                 unchanged(item.estimateMinutes(), held.estimate()) ? null : item.estimateMinutes();
         final @Nullable String priority =
                 java.util.Objects.equals(item.priority(), held.priority()) ? null : item.priority();
-        if (size != null || estimate != null || priority != null) {
-            final Set<Fields.Field> named = EnumSet.noneOf(Fields.Field.class);
-            if (size != null) {
-                named.add(Fields.Field.SIZE);
-            }
-            if (estimate != null) {
-                named.add(Fields.Field.ESTIMATE);
-            }
-            if (priority != null) {
-                named.add(Fields.Field.PRIORITY);
-            }
-            outcome.write(
-                    store,
-                    "fields",
-                    Set.of(issue),
-                    () ->
-                            edits.setFields(
-                                    given,
-                                    name,
-                                    issue,
-                                    seen(store),
-                                    new Fields(
-                                            named,
-                                            size == null ? null : size.value(),
-                                            estimate == null ? null : estimate.minutes(),
-                                            priority,
-                                            null)));
+        final Set<Fields.Field> named = EnumSet.noneOf(Fields.Field.class);
+        if (size != null) {
+            named.add(Fields.Field.SIZE);
         }
-        final org.fuin.porelo.planner.store.@Nullable Worker worker = item.worker();
-        if (worker != null) {
-            outcome.write(
-                    store,
-                    "worker",
-                    Set.of(issue),
-                    () ->
-                            edits.workerOf(
-                                    name,
-                                    given,
-                                    issue,
-                                    new WorkRequests.WorkerRequest(worker, seen(store))));
+        if (estimate != null) {
+            named.add(Fields.Field.ESTIMATE);
+        }
+        if (priority != null) {
+            named.add(Fields.Field.PRIORITY);
         }
         final List<BoardChanges.Target> blockers = outcome.blockers;
-        if (blockers != null) {
-            outcome.write(
-                    store,
-                    "blockers",
-                    Set.of(issue),
-                    () ->
-                            edits.setBlockedBy(
-                                    given, name, issue, seen(store), ids(blockers, made, issue)));
+        return new BoardChangeWrites.Item(
+                issue,
+                item.title() == null && parts == null
+                        ? null
+                        : new TextEdit(
+                                TextEdit.Kind.ISSUE,
+                                item.title(),
+                                parts == null ? Map.of() : parts.written(),
+                                parts == null ? Set.of() : parts.removed()),
+                named.isEmpty()
+                        ? null
+                        : new Fields(
+                                named,
+                                size == null ? null : size.value(),
+                                estimate == null ? null : estimate.minutes(),
+                                priority,
+                                null),
+                item.worker(),
+                blockers == null ? null : ids(blockers, made, issue));
+    }
+
+    /** Moves one existing issue into its state, after its other changes stand. */
+    private void move(
+            final String name,
+            final Projects.Given given,
+            final BoardChangeRequests.Update item,
+            final Outcome outcome) {
+        final PlanningStore store = given.store();
+        final String issue = item.issue();
+        final String state = java.util.Objects.requireNonNull(item.state());
+        final org.fuin.porelo.planner.store.Revision beforeMove = store.board().revision();
+        final BoardService.SavedMoves batch =
+                outcome.guarded(
+                        Set.of(issue),
+                        () ->
+                                edits.moveMany(
+                                        name,
+                                        given,
+                                        List.of(
+                                                new MoveIssues.Ask(
+                                                        issue,
+                                                        state,
+                                                        null,
+                                                        item.through() == null
+                                                                ? List.of()
+                                                                : item.through())),
+                                        // A stage failing after them names what of the
+                                        // update stands already beside the stages.
+                                        Map.of(issue, List.copyOf(outcome.stands))));
+        final ItemResult moved = batch.answer().results().get(0);
+        final @Nullable Problem refusal = moved.refusal();
+        if (refusal != null) {
+            // A move refused before any stage wrote nothing, so the version an earlier step
+            // gave stands; one that wrote a stage left the issue and its stories changed.
+            if (!beforeMove.equals(batch.board().revision())) {
+                outcome.call.lost(Set.of(issue), batch.board());
+            }
+            outcome.refuse(refusal);
+            return;
         }
-        final String story = storyOf(outcome.story, made, issue);
-        if (story != null) {
-            // The story's list and the versions seen are read from one board, so an issue another
-            // call added meanwhile is not dropped from the list.
-            final Board current = store.board();
-            final List<String> issues =
-                    new ArrayList<>(current.story(story).map(Story::issues).orElse(List.of()));
-            if (!issues.contains(issue)) {
-                issues.add(issue);
-                outcome.write(
-                        store,
-                        "story",
-                        Set.of(issue, story),
-                        () -> edits.setStoryIssues(given, name, story, Basis.of(current), issues));
-            }
-        }
-        final String state = item.state();
-        if (state != null) {
-            final org.fuin.porelo.planner.store.Revision beforeMove = store.board().revision();
-            final BoardService.SavedMoves batch =
-                    outcome.guarded(
-                            Set.of(issue),
-                            () ->
-                                    edits.moveMany(
-                                            name,
-                                            given,
-                                            List.of(
-                                                    new MoveIssues.Ask(
-                                                            issue,
-                                                            state,
-                                                            null,
-                                                            item.through() == null
-                                                                    ? List.of()
-                                                                    : item.through())),
-                                            // A stage failing after them names what of the
-                                            // update stands already beside the stages.
-                                            Map.of(issue, List.copyOf(outcome.stands))));
-            final ItemResult moved = batch.answer().results().get(0);
-            final @Nullable Problem refusal = moved.refusal();
-            if (refusal != null) {
-                // A move refused before any stage wrote nothing, so the version an earlier step
-                // gave stands; one that wrote a stage left the issue and its stories changed.
-                if (!beforeMove.equals(batch.board().revision())) {
-                    outcome.call.lost(Set.of(issue), batch.board());
-                }
-                outcome.refuse(refusal);
-                return;
-            }
-            final Set<String> moves = new java.util.HashSet<>(batch.answer().versions().keySet());
-            moves.add(issue);
-            outcome.call.saved(batch.board(), batch.answer().versions(), moves);
-            outcome.state = moved.state();
-            if (moved.outcome() == ItemResult.OutcomeEnum.SAVED) {
-                outcome.stands("state");
-            }
+        final Set<String> moves = new java.util.HashSet<>(batch.answer().versions().keySet());
+        moves.add(issue);
+        outcome.call.saved(batch.board(), batch.answer().versions(), moves);
+        outcome.state = moved.state();
+        if (moved.outcome() == ItemResult.OutcomeEnum.SAVED) {
+            outcome.stands("state");
         }
     }
 
@@ -706,6 +852,25 @@ public class BoardChangeService {
 
         boolean refused() {
             return problem != null;
+        }
+
+        /** Notes a story the item raised. */
+        void raises(final String story) {
+            if (!raised.contains(story)) {
+                raised.add(story);
+            }
+        }
+
+        /** Notes that a story was not raised after all. */
+        void unraised(final String story) {
+            raised.remove(story);
+        }
+
+        /** Refuses the item by a failure it shares with others, unless it is refused already. */
+        void refusedBy(final RuntimeException failure) {
+            if (problem == null) {
+                fail(failure);
+            }
         }
 
         /** Notes that a step of the item wrote. */

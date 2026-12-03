@@ -455,4 +455,43 @@ public interface BoardWriter {
             final Snapshot current, final StageResult result, final @Nullable StageEntry stage) {
         throw new UnsupportedOperationException("This store does not save stage results yet");
     }
+
+    /**
+     * Writes as the form without a read does, judging each item a call already read from GitHub by
+     * that read instead of reading it again.
+     */
+    default boolean setFields(
+            final Snapshot current,
+            final Basis basis,
+            final String issue,
+            final Fields fields,
+            final ReadBefore read) {
+        return setFields(current, basis, issue, fields);
+    }
+
+    /**
+     * Writes as the form without a read does, judging each item a call already read from GitHub by
+     * that read instead of reading it again.
+     */
+    default boolean setStoryIssues(
+            final Snapshot current,
+            final Basis basis,
+            final String story,
+            final List<String> issues,
+            final ReadBefore read) {
+        return setStoryIssues(current, basis, story, issues);
+    }
+
+    /**
+     * Writes as the form without a read does, judging each item a call already read from GitHub by
+     * that read instead of reading it again.
+     */
+    default boolean setBlockedBy(
+            final Snapshot current,
+            final Basis basis,
+            final String issue,
+            final List<String> blockedBy,
+            final ReadBefore read) {
+        return setBlockedBy(current, basis, issue, blockedBy);
+    }
 }

@@ -865,7 +865,12 @@ public class BoardService {
                         });
     }
 
-    private static void saved(
+    /** The queue that writes a project's commands. */
+    CommandQueue queue(final String project, final PlanningStore store) {
+        return queues.queue(project, store);
+    }
+
+    static void saved(
             final String what, final String item, final String project, final String revision) {
         LOG.info(
                 "Saved {} {} of project {} as revision {}",

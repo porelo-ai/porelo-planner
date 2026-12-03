@@ -221,3 +221,23 @@ a write took 25 ms against 59 ms (16 ms with the strings compressed), a read at 
 copy no person can read, and a build that warns of Fory's use of `sun.misc.Unsafe`, which a later JDK may refuse;
 the copy is then dropped and the board read whole, as with any copy the planner cannot read. Fory carries the Janino
 compiler it builds its serializers with inside itself, so its separate jars are not linked.
+
+## A board change reads its items once, so a field edited within ten seconds may be written over
+
+A board change reads the items it writes in one request before the first write and once after the last, where each item
+had reads of its own before: four issues cost one read before and one after. GitHub offers no conditional write, so a
+field, a worker or a link that a person edits between that read and the issue's write is written over without a word.
+The bound on that time is one constant, `CallReads.KEPT`, ten seconds: an issue begun later is read again, and an edit
+made meanwhile is refused as changed. An issue written alone is read one request before its write. A title or a text
+keeps its own read right before its write, since a person's words cannot be set again as a field can. An issue the call
+wrote itself keeps the view read before, so its own write refuses nothing; past the bound it is read again too, and one
+in which anything differs but what the call wrote is refused as changed. The read after the call shows what stands.
+Each story the issues join or raise is written once, after the issues, so an issue that was refused raises nothing.
+A state is moved by a save of its own, with its own reads, after all other parts of the call. So the parts of an issue
+listed after one whose move fails because GitHub cannot be reached or is busy stand already, and only its state is
+refused, as PartlySaved; an issue with no state of its own is SAVED. A story whose write is refused
+before anything is written, for an issue named in the refusal, is tried again without that issue; a refusal that names
+none keeps out every issue that would join, and what may pass, such as a locked vault, is not tried again. The call's
+time is asked before each issue that has nothing written yet: before its parts, its story, each further try of that
+story, and its state. A group the planner's own judgment refuses as a whole writes none of its parts. A read after
+the call that fails answers the issues as SAVED without a version.

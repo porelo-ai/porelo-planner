@@ -1,9 +1,12 @@
 package org.fuin.porelo.planner.app;
 
+import java.util.Set;
+import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.git.LogText;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,11 +43,27 @@ final class CallerQueue implements CommandQueue {
 
     @Override
     public CommandOutcome submit(final CommandGroup group) {
+        return submitted(group, queue::submit);
+    }
+
+    @Override
+    public CommandOutcome submitUnread(final CommandGroup group) {
+        return submitted(group, queue::submitUnread);
+    }
+
+    @Override
+    public @Nullable Board readAfter(final Set<String> written) {
+        return queue.readAfter(written);
+    }
+
+    private CommandOutcome submitted(
+            final CommandGroup group,
+            final java.util.function.Function<CommandGroup, CommandOutcome> submit) {
         final Caller caller = Caller.current();
         if (!caller.task()) {
-            return queue.submit(group);
+            return submit.apply(group);
         }
-        final CommandOutcome outcome = queue.submit(group.by(caller.name()));
+        final CommandOutcome outcome = submit.apply(group.by(caller.name()));
         if (!(queue instanceof ProjectQueue)) {
             LOG.info(
                     "Saved group {} of project {} for {}: {}",

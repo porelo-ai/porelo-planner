@@ -18,6 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import org.fuin.porelo.planner.core.HandedIdeas;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.IssuePlace;
@@ -3143,7 +3144,8 @@ class WorkRecordTest {
     /** The call's line of phases, and what it threw, for a call made on a thread of its own. */
     private record Timed(String line, @org.jspecify.annotations.Nullable Throwable thrown) {}
 
-    private static Timed timed(final Runnable call, final Runnable meanwhile) throws Exception {
+    private static Timed timed(final Runnable call, final Consumer<Thread> meanwhile)
+            throws Exception {
         final java.util.concurrent.atomic.AtomicReference<Timed> result =
                 new java.util.concurrent.atomic.AtomicReference<>();
         final Thread thread =
@@ -3160,8 +3162,15 @@ class WorkRecordTest {
                             result.set(new Timed(phases.end(), thrown));
                         });
         thread.start();
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (thread.getState() != Thread.State.WAITING
+                && thread.getState() != Thread.State.TIMED_WAITING) {
+            assertThat(System.nanoTime()).as("the call waits").isLessThan(deadline);
+            Thread.onSpinWait();
+        }
+        // The call waits now; only its length is told apart from no wait.
         Thread.sleep(40);
-        meanwhile.run();
+        meanwhile.accept(thread);
         thread.join(10_000);
         return result.get();
     }
@@ -3181,7 +3190,7 @@ class WorkRecordTest {
             final WorkRecord.Mark mark = record.mark("save-1", with(run("ST1", true)));
 
             final Timed waited =
-                    timed(() -> record.awaitEnded("save-1"), () -> record.abandon(mark));
+                    timed(() -> record.awaitEnded("save-1"), thread -> record.abandon(mark));
 
             assertThat(waited.thrown()).isNull();
             assertThat(lockMicros(waited.line())).as(waited.line()).isGreaterThan(20_000);
@@ -3195,16 +3204,8 @@ class WorkRecordTest {
         try (WorkRecord records = new WorkRecord(Map.of(), true, Duration.ofSeconds(10))) {
             final WorkRecord.Entry record = entry(records);
             final WorkRecord.Mark mark = record.mark("save-1", with(run("ST1", true)));
-            final java.util.concurrent.atomic.AtomicReference<Thread> waiter =
-                    new java.util.concurrent.atomic.AtomicReference<>();
 
-            final Timed save =
-                    timed(
-                            () -> {
-                                waiter.set(Thread.currentThread());
-                                record.awaitEnded("save-1");
-                            },
-                            () -> waiter.get().interrupt());
+            final Timed save = timed(() -> record.awaitEnded("save-1"), Thread::interrupt);
 
             assertThat(save.thrown()).isInstanceOf(WorkRefusal.class);
             assertThat(lockMicros(save.line())).as(save.line()).isGreaterThan(20_000);
@@ -3223,13 +3224,7 @@ class WorkRecordTest {
                                                     return null;
                                                 }));
                 assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
-                final Timed lock =
-                        timed(
-                                () -> {
-                                    waiter.set(Thread.currentThread());
-                                    record.locked(session -> null);
-                                },
-                                () -> waiter.get().interrupt());
+                final Timed lock = timed(() -> record.locked(session -> null), Thread::interrupt);
                 release.countDown();
                 holding.get(5, TimeUnit.SECONDS);
 
@@ -3287,6 +3282,33 @@ class WorkRecordTest {
                     .isTrue();
             assertThat(ran).hasValue(1);
         }
+    }
+
+    @Test
+    void aTryForTheWriterLockRunsWithinASaveAndIsRefusedOnceTheRecordIsClosed() {
+        // Harm: a step of a save that tries the lock its own call holds is left out, or a record
+        // that is closed takes the try for another call's lock and the caller comes back forever.
+        final WorkRecord records = new WorkRecord(Map.of(), true, Duration.ofSeconds(10));
+        final WorkRecord.Entry record = entry(records);
+        final AtomicInteger ran = new AtomicInteger();
+
+        record.locked(
+                session -> {
+                    assertThat(
+                                    record.tryLocked(
+                                            inner -> {
+                                                ran.incrementAndGet();
+                                                return Boolean.TRUE;
+                                            }))
+                            .isTrue();
+                    return null;
+                });
+        assertThat(ran).hasValue(1);
+
+        records.close();
+        assertThatThrownBy(() -> record.tryLocked(session -> ran.incrementAndGet()))
+                .isInstanceOf(WorkRefusal.class);
+        assertThat(ran).hasValue(1);
     }
 
     private static final String OFFER = "4f2c1d7e-8a3b-4c5d-9e6f-0a1b2c3d4e5f";

@@ -475,6 +475,9 @@ public final class GitHubStore implements PlanningStore {
 
     private final JudgedViews judgedViews = new JudgedViews();
 
+    /** What the call of several saves this thread runs read of its items, unset outside one. */
+    private final ScopedValue<CallReads> callReads = ScopedValue.newInstance();
+
     /**
      * Each item's own last change as the tracker's list showed it at the last look that took it,
      * kept with the copy, so a look sees a change the list shows by the item's time alone.
@@ -1448,8 +1451,13 @@ public final class GitHubStore implements PlanningStore {
                                     // targets' read is the last one before the first write.
                                     final Map<String, Boolean> reasons =
                                             parts.writer().reasonsStanding(held, writes);
+                                    final BoardWriter.ReadBefore rechecked =
+                                            readBefore(held, recheck, targets(held, writes));
+                                    final boolean inCall = callReads.isBound();
                                     final BoardWriter.ReadBefore read =
-                                            readBefore(held, recheck, targets(held, writes))
+                                            (inCall
+                                                            ? beforeWriting(held, basis, writes)
+                                                            : rechecked)
                                                     .withReasons(reasons);
                                     CallTimes.phase(
                                             "write",
@@ -1457,7 +1465,7 @@ public final class GitHubStore implements PlanningStore {
                                                 parts.writer().save(held, basis, writes, read);
                                                 return held;
                                             });
-                                    return readAfterWriting();
+                                    return inCall ? held : readAfterWriting();
                                 })
                         .board());
     }
@@ -1602,7 +1610,7 @@ public final class GitHubStore implements PlanningStore {
             writing(
                     () -> {
                         final Snapshot held = current();
-                        parts.writer().save(held, judged, all, BoardWriter.ReadBefore.none(held));
+                        parts.writer().save(held, judged, all, beforeWriting(held, judged, all));
                         return held;
                     });
         } catch (final StoreException.Busy busy) {
@@ -1643,13 +1651,199 @@ public final class GitHubStore implements PlanningStore {
      */
     @Override
     public Board readAfter(final Set<String> written) {
-        return served(
-                writing(
+        final Board read =
+                served(
+                        writing(
+                                        () -> {
+                                            touched.add(writtenIds(written));
+                                            if (callReads.isBound()) {
+                                                touched.add(callReads.get().unread());
+                                            }
+                                            return readAfterWriting();
+                                        })
+                                .board());
+        if (callReads.isBound()) {
+            callReads.get().readAgain();
+        }
+        return read;
+    }
+
+    /**
+     * Runs the call with one read of its items for all its saves; what they wrote that the call did
+     * not read again is named unread, so the next save or look reads it.
+     */
+    @Override
+    public <T extends @Nullable Object> T together(
+            final java.util.function.Function<Reads, T> call) {
+        final CallReads reads = new CallReads(parts.nanos());
+        return ScopedValue.where(callReads, reads)
+                .call(
+                        () -> {
+                            // The call's reads and saves share one token and one read of the files.
+                            final CallHold hold = CallHold.open(parts.nanos());
+                            try {
+                                return call.apply(ids -> readInCall(reads, ids));
+                            } finally {
+                                try {
+                                    if (hold != null) {
+                                        hold.close();
+                                    }
+                                } finally {
+                                    leave(reads);
+                                }
+                            }
+                        });
+    }
+
+    private void readInCall(final CallReads reads, final Set<String> ids) {
+        final CallHold hold = CallHold.open(parts.nanos());
+        try {
+            apart(
+                    apart.readLock(),
+                    () -> {
+                        readWholeIfUnseen();
+                        final Snapshot held = current();
+                        CallTimes.phase(
+                                "recheck",
                                 () -> {
-                                    touched.add(writtenIds(written));
-                                    return readAfterWriting();
-                                })
-                        .board());
+                                    reads.read(held, writtenIds(ids).issues(), this::rereadNow);
+                                    return held;
+                                });
+                        return held;
+                    });
+        } finally {
+            if (hold != null) {
+                hold.close();
+            }
+        }
+    }
+
+    private void leave(final CallReads reads) {
+        final Touched.Ids left = reads.unread();
+        if (left.none()) {
+            return;
+        }
+        synchronized (holding) {
+            if (snapshot != null) {
+                unread = joined(unread, left);
+                unreadFailed = saves.begin();
+            }
+        }
+    }
+
+    private Snapshot rereadNow(final Snapshot base, final Touched.Ids ids) {
+        return parts.reader().reread(configNow(), base, ids);
+    }
+
+    private Snapshot rereadInCall(final Snapshot base, final Touched.Ids ids) {
+        return callReads.isBound()
+                ? callReads.get().reread(base, ids, this::rereadNow)
+                : rereadNow(base, ids);
+    }
+
+    /** What the call read of a save's items already, nothing outside such a call. */
+    private BoardWriter.ReadBefore beforeWriting(
+            final Snapshot held, final Basis basis, final Writes writes) {
+        final BoardWriter.ReadBefore read = before(held, basis, targets(held, writes));
+        if (callReads.isBound()) {
+            writes.workers()
+                    .keySet()
+                    .forEach(
+                            id ->
+                                    callReads
+                                            .get()
+                                            .writes(held, id, CallReads.FIELD + FieldNames.WORKER));
+            writes.priorities()
+                    .keySet()
+                    .forEach(
+                            id ->
+                                    callReads
+                                            .get()
+                                            .writes(
+                                                    held,
+                                                    id,
+                                                    CallReads.FIELD + FieldNames.PRIORITY));
+        }
+        return read;
+    }
+
+    private BoardWriter.ReadBefore beforeFields(
+            final Snapshot held, final Basis basis, final String issue, final Fields fields) {
+        final BoardWriter.ReadBefore read = before(held, basis, Set.of(issue));
+        if (callReads.isBound()) {
+            for (final Fields.Field field : fields.named()) {
+                final String name =
+                        switch (field) {
+                            case SIZE -> FieldNames.SIZE;
+                            case ESTIMATE -> FieldNames.ESTIMATE;
+                            case PRIORITY -> FieldNames.PRIORITY;
+                            case RANK -> FieldNames.RANK;
+                        };
+                callReads.get().writes(held, issue, CallReads.FIELD + name);
+            }
+        }
+        return read;
+    }
+
+    private BoardWriter.ReadBefore beforeBlockers(
+            final Snapshot held, final Basis basis, final String issue) {
+        final BoardWriter.ReadBefore read = before(held, basis, Set.of(issue));
+        if (callReads.isBound()) {
+            callReads.get().writes(held, issue, CallReads.BLOCKERS);
+        }
+        return read;
+    }
+
+    /** A story's list changes each issue that joins or leaves and the story an issue comes from. */
+    private BoardWriter.ReadBefore beforeStory(
+            final Snapshot held, final Basis basis, final String story, final List<String> issues) {
+        final Set<String> holders = new LinkedHashSet<>(Set.of(story));
+        final Set<String> moved = new LinkedHashSet<>();
+        for (final org.fuin.porelo.planner.store.Story each : held.board().stories()) {
+            if (each.id().equals(story)) {
+                each.issues().stream().filter(id -> !issues.contains(id)).forEach(moved::add);
+            } else if (each.issues().stream().anyMatch(issues::contains)) {
+                holders.add(each.id());
+            }
+        }
+        final List<String> had =
+                held.board()
+                        .story(story)
+                        .map(org.fuin.porelo.planner.store.Story::issues)
+                        .orElse(List.of());
+        issues.stream().filter(id -> !had.contains(id)).forEach(moved::add);
+        final Set<String> targets = new LinkedHashSet<>(holders);
+        targets.addAll(moved);
+        final BoardWriter.ReadBefore read = before(held, basis, targets);
+        if (callReads.isBound()) {
+            holders.forEach(id -> callReads.get().writes(held, id, CallReads.SUB_ISSUES));
+            moved.forEach(id -> callReads.get().writes(held, id, CallReads.PARENT));
+        }
+        return read;
+    }
+
+    private BoardWriter.ReadBefore before(
+            final Snapshot held, final Basis basis, final Set<String> targets) {
+        return callReads.isBound()
+                ? callReads.get().before(held, basis, targets, this::rereadNow)
+                : BoardWriter.ReadBefore.none(held);
+    }
+
+    /** Judged on the text held: an edit that cannot be told is left to its write. */
+    @Override
+    public boolean textChanges(final String id, final TextEdit edit) {
+        final Snapshot held = snapshot;
+        final ItemView item = held == null ? null : held.items().get(id);
+        if (item == null || edit.labels() != null) {
+            return true;
+        }
+        final String title = edit.title();
+        try {
+            return title != null && !title.strip().equals(item.title())
+                    || !BodySections.edited(id, item.body(), edit).equals(item.body());
+        } catch (final RuntimeException refused) {
+            return true;
+        }
     }
 
     private Touched.Ids writtenIds(final Set<String> written) {
@@ -1670,7 +1864,11 @@ public final class GitHubStore implements PlanningStore {
         final Snapshot held = current();
         try {
             parts.writer()
-                    .save(held, write.basis(), write.writes(), BoardWriter.ReadBefore.none(held));
+                    .save(
+                            held,
+                            write.basis(),
+                            write.writes(),
+                            beforeWriting(held, write.basis(), write.writes()));
             return new Written.Done(null, null);
         } catch (final StoreException.Changed moved) {
             return mergedAlone(write, held);
@@ -1783,7 +1981,15 @@ public final class GitHubStore implements PlanningStore {
     public Board setFields(
             final Basis basis, final String issue, final Fields fields, final Recheck recheck) {
         return edited(
-                recheck, snapshot -> parts.writer().setFields(snapshot, basis, issue, fields));
+                recheck,
+                snapshot ->
+                        parts.writer()
+                                .setFields(
+                                        snapshot,
+                                        basis,
+                                        issue,
+                                        fields,
+                                        beforeFields(snapshot, basis, issue, fields)));
     }
 
     @Override
@@ -1793,7 +1999,15 @@ public final class GitHubStore implements PlanningStore {
             final List<String> issues,
             final Recheck recheck) {
         return edited(
-                recheck, snapshot -> parts.writer().setStoryIssues(snapshot, basis, story, issues));
+                recheck,
+                snapshot ->
+                        parts.writer()
+                                .setStoryIssues(
+                                        snapshot,
+                                        basis,
+                                        story,
+                                        issues,
+                                        beforeStory(snapshot, basis, story, issues)));
     }
 
     @Override
@@ -1804,13 +2018,34 @@ public final class GitHubStore implements PlanningStore {
             final Recheck recheck) {
         return edited(
                 recheck,
-                snapshot -> parts.writer().setBlockedBy(snapshot, basis, issue, blockedBy));
+                snapshot ->
+                        parts.writer()
+                                .setBlockedBy(
+                                        snapshot,
+                                        basis,
+                                        issue,
+                                        blockedBy,
+                                        beforeBlockers(snapshot, basis, issue)));
     }
 
     @Override
     public Board setText(
             final Basis basis, final String id, final TextEdit edit, final Recheck recheck) {
-        return edited(recheck, snapshot -> parts.writer().setText(snapshot, basis, id, edit));
+        return edited(
+                recheck,
+                snapshot -> {
+                    if (callReads.isBound()) {
+                        callReads
+                                .get()
+                                .writes(
+                                        snapshot,
+                                        id,
+                                        CallReads.TITLE,
+                                        CallReads.BODY,
+                                        CallReads.LABELS);
+                    }
+                    return parts.writer().setText(snapshot, basis, id, edit);
+                });
     }
 
     /** Runs an edit after its rules; the board is read again only when the edit wrote anything. */
@@ -1821,7 +2056,7 @@ public final class GitHubStore implements PlanningStore {
                                     final Snapshot now = rechecked(recheck);
                                     final boolean wrote =
                                             CallTimes.phase("write", () -> edit.test(now));
-                                    return wrote ? readAfterWriting() : now;
+                                    return wrote && !callReads.isBound() ? readAfterWriting() : now;
                                 })
                         .board());
     }
@@ -1848,11 +2083,7 @@ public final class GitHubStore implements PlanningStore {
                 () -> {
                     final FreshDependencies fresh =
                             new FreshDependencies(
-                                    now,
-                                    recheck,
-                                    (base, ids) -> parts.reader().reread(configNow(), base, ids),
-                                    parts.writer(),
-                                    targets);
+                                    now, recheck, this::rereadInCall, parts.writer(), targets);
                     recheck.rule().accept(fresh);
                     return fresh.readBefore();
                 });
@@ -3418,6 +3649,9 @@ public final class GitHubStore implements PlanningStore {
                     } finally {
                         synchronized (fold) {
                             final Touched.Ids wrote = touched.ids();
+                            if (callReads.isBound()) {
+                                callReads.get().wrote(wrote);
+                            }
                             if (inFlight != null) {
                                 pending.add(wrote);
                             }
@@ -3489,7 +3723,7 @@ public final class GitHubStore implements PlanningStore {
         }
     }
 
-    private static Touched.Ids joined(final Touched.@Nullable Ids one, final Touched.Ids two) {
+    static Touched.Ids joined(final Touched.@Nullable Ids one, final Touched.Ids two) {
         if (one == null) {
             return two;
         }

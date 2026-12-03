@@ -854,23 +854,35 @@ public final class FieldsBoardWriter implements BoardWriter {
             final Revision revision,
             final String issue,
             final Fields fields) {
-        return setFields(current, Against.of(revision), issue, fields);
+        return setFields(current, Against.of(revision), issue, fields, ReadBefore.none(current));
     }
 
     @Override
     public boolean setFields(
             final Snapshot current, final Basis basis, final String issue, final Fields fields) {
-        return setFields(current, Against.of(basis), issue, fields);
+        return setFields(current, Against.of(basis), issue, fields, ReadBefore.none(current));
+    }
+
+    @Override
+    public boolean setFields(
+            final Snapshot current,
+            final Basis basis,
+            final String issue,
+            final Fields fields,
+            final ReadBefore read) {
+        return setFields(current, Against.of(basis), issue, fields, read);
     }
 
     private boolean setFields(
             final Snapshot current,
             final Against against,
             final String issue,
-            final Fields fields) {
+            final Fields fields,
+            final ReadBefore read) {
         fresh(current, against);
         final ItemView item = issueItem(current, issue);
         final Plan plan = new Plan(current, against);
+        plan.readBefore = read;
         for (final Fields.Field field : fields.named()) {
             switch (field) {
                 case SIZE -> plan.optionOrClear(issue, item, FieldNames.SIZE, fields.size());
@@ -900,7 +912,8 @@ public final class FieldsBoardWriter implements BoardWriter {
             final Revision revision,
             final String story,
             final List<String> issues) {
-        return setStoryIssues(current, Against.of(revision), story, issues);
+        return setStoryIssues(
+                current, Against.of(revision), story, issues, ReadBefore.none(current));
     }
 
     @Override
@@ -909,14 +922,25 @@ public final class FieldsBoardWriter implements BoardWriter {
             final Basis basis,
             final String story,
             final List<String> issues) {
-        return setStoryIssues(current, Against.of(basis), story, issues);
+        return setStoryIssues(current, Against.of(basis), story, issues, ReadBefore.none(current));
+    }
+
+    @Override
+    public boolean setStoryIssues(
+            final Snapshot current,
+            final Basis basis,
+            final String story,
+            final List<String> issues,
+            final ReadBefore read) {
+        return setStoryIssues(current, Against.of(basis), story, issues, read);
     }
 
     private boolean setStoryIssues(
             final Snapshot current,
             final Against against,
             final String story,
-            final List<String> issues) {
+            final List<String> issues,
+            final ReadBefore read) {
         fresh(current, against);
         final ItemView parent = storyItem(current, story);
         final Story found =
@@ -933,6 +957,7 @@ public final class FieldsBoardWriter implements BoardWriter {
             }
         }
         final Plan plan = new Plan(current, against);
+        plan.readBefore = read;
         final List<String> order = new ArrayList<>();
         for (final String id : subs) {
             if (issues.contains(id)) {
@@ -974,7 +999,7 @@ public final class FieldsBoardWriter implements BoardWriter {
                 throw alsoNeedsRefused(story, id, lister);
             } else if (child.parentIssueId() != null) {
                 throw new StoreException.NotSavable(
-                        story, "the issue " + id + " has a parent on GitHub already");
+                        story, "the issue " + id + " has a parent on GitHub already", "", id);
             } else {
                 plan.link(Link.Kind.ADD_SUB, story, parent, child);
             }
@@ -1009,7 +1034,8 @@ public final class FieldsBoardWriter implements BoardWriter {
             final Revision revision,
             final String issue,
             final List<String> blockedBy) {
-        return setBlockedBy(current, Against.of(revision), issue, blockedBy);
+        return setBlockedBy(
+                current, Against.of(revision), issue, blockedBy, ReadBefore.none(current));
     }
 
     /**
@@ -1022,14 +1048,25 @@ public final class FieldsBoardWriter implements BoardWriter {
             final Basis basis,
             final String issue,
             final List<String> blockedBy) {
-        return setBlockedBy(current, Against.of(basis), issue, blockedBy);
+        return setBlockedBy(current, Against.of(basis), issue, blockedBy, ReadBefore.none(current));
+    }
+
+    @Override
+    public boolean setBlockedBy(
+            final Snapshot current,
+            final Basis basis,
+            final String issue,
+            final List<String> blockedBy,
+            final ReadBefore read) {
+        return setBlockedBy(current, Against.of(basis), issue, blockedBy, read);
     }
 
     private boolean setBlockedBy(
             final Snapshot current,
             final Against against,
             final String issue,
-            final List<String> blockedBy) {
+            final List<String> blockedBy,
+            final ReadBefore read) {
         fresh(current, against);
         final ItemView item = issueItem(current, issue);
         final Issue found =
@@ -1037,6 +1074,7 @@ public final class FieldsBoardWriter implements BoardWriter {
                         .issue(issue)
                         .orElseThrow(() -> new StoreException.NoSuchIssue(issue));
         final Plan plan = new Plan(current, against);
+        plan.readBefore = read;
         for (final String id : found.blockedBy()) {
             if (!blockedBy.contains(id)) {
                 plan.link(Link.Kind.REMOVE_BLOCKER, issue, item, issueItem(current, id));
@@ -1218,7 +1256,9 @@ public final class FieldsBoardWriter implements BoardWriter {
                         + issue
                         + " stands under Also needs in the body of "
                         + holder
-                        + ", which this write does not change");
+                        + ", which this write does not change",
+                "",
+                issue);
     }
 
     private static ItemView storyItem(final Snapshot current, final String id) {

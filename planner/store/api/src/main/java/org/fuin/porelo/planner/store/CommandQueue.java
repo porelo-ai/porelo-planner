@@ -1,5 +1,8 @@
 package org.fuin.porelo.planner.store;
 
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+
 /** Takes the command groups of one project's saves and answers what became of each. */
 public interface CommandQueue {
 
@@ -10,6 +13,27 @@ public interface CommandQueue {
      * @return its outcome
      */
     CommandOutcome submit(CommandGroup group);
+
+    /**
+     * Writes a group as {@link #submit} does, reading nothing after one written whole: its caller
+     * reads what several groups wrote once. The outcome then holds no board to answer from.
+     *
+     * @param group the group
+     * @return its outcome
+     */
+    default CommandOutcome submitUnread(final CommandGroup group) {
+        return submit(group);
+    }
+
+    /**
+     * Reads again what groups written with {@link #submitUnread} wrote.
+     *
+     * @param written the ids of the items written
+     * @return the board after them, or null when it could not be read: every write stands then
+     */
+    default @Nullable Board readAfter(final Set<String> written) {
+        return null;
+    }
 
     /**
      * Gives up a group refused before any of it was sent again, whose caller judges what of it does

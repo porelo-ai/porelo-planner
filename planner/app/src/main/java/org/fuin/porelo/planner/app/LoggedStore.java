@@ -294,6 +294,18 @@ final class LoggedStore implements PlanningStore {
         return store.writeTogether(commands);
     }
 
+    /** The store's own call of several saves, which reads its items once. */
+    @Override
+    public <T extends @org.jspecify.annotations.Nullable Object> T together(
+            final java.util.function.Function<Reads, T> call) {
+        return store.together(call);
+    }
+
+    @Override
+    public boolean textChanges(final String id, final TextEdit edit) {
+        return store.textChanges(id, edit);
+    }
+
     /** The store's own read after a group, logged as every board read is. */
     @Override
     public Board readAfter(final java.util.Set<String> written) {

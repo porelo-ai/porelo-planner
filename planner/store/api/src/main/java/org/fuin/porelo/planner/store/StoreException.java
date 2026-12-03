@@ -388,6 +388,8 @@ public abstract sealed class StoreException extends RuntimeException
 
         private final String field;
 
+        private final String issue;
+
         /**
          * Names the item and why.
          *
@@ -407,8 +409,31 @@ public abstract sealed class StoreException extends RuntimeException
          *     none
          */
         public NotSavable(final String item, final String reason, final String field) {
+            this(item, reason, field, "");
+        }
+
+        /**
+         * Names the item, why, the field, and the one issue of several that is why.
+         *
+         * @param item the story's or the issue's id, or empty for a new one
+         * @param reason why it cannot be written
+         * @param field the request's field, or empty when it is about none
+         * @param issue the issue that is why, or empty when it is the item itself
+         */
+        public NotSavable(
+                final String item, final String reason, final String field, final String issue) {
             super(item, reason);
             this.field = field;
+            this.issue = issue;
+        }
+
+        /**
+         * The one issue of several that is why.
+         *
+         * @return its id, or empty when it is the item itself
+         */
+        public String issue() {
+            return issue;
         }
 
         /**

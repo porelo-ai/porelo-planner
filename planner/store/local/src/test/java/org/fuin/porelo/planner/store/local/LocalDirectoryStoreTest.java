@@ -681,6 +681,24 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
+    void anEditToWhatAnIssueHoldsIsToldAsNoChange() throws Exception {
+        // Harm: a board change that writes nothing is answered as saved.
+        final LocalDirectoryStore store = store();
+        final String id = issue(store).id();
+        final String title = store.board().issue(id).orElseThrow().title();
+
+        assertThat(store.textChanges(id, titled(title))).as("the title it has").isFalse();
+        assertThat(store.textChanges(id, titled(" " + title + " ")))
+                .as("the title it has, with spaces around")
+                .isFalse();
+        assertThat(store.textChanges(id, titled(title + " more"))).as("another title").isTrue();
+    }
+
+    private static TextEdit titled(final String title) {
+        return new TextEdit(TextEdit.Kind.ISSUE, title, Map.of(), Set.of());
+    }
+
+    @Test
     void aStorysOpeningParagraphAndWhatMustBeTrueAreSavedInItsFile() throws Exception {
         // Harm: a story's goal edited in the window is refused or lost on reopening, or written
         // below the story's test where it is not read as the goal.

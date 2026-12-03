@@ -768,6 +768,22 @@ public final class MockStore implements PlanningStore {
         return current;
     }
 
+    /** Judged on the issue held: an edit that cannot be told is left to its write. */
+    @Override
+    public synchronized boolean textChanges(final String id, final TextEdit edit) {
+        final Issue known = current.issue(id).orElse(null);
+        if (known == null || edit.labels() != null) {
+            return true;
+        }
+        final String title = edit.title();
+        try {
+            return title != null && !title.strip().equals(known.title())
+                    || !BodySections.edited(id, known.text(), edit).equals(known.text());
+        } catch (final RuntimeException refused) {
+            return true;
+        }
+    }
+
     /**
      * Sets a story's or an issue's title and named parts in memory, through the GitHub store's
      * reading of a body, so every byte outside the parts named stays; an equal text keeps the

@@ -149,6 +149,57 @@ final class WritePaths {
                         }));
         all.add(
                 path(
+                        "applyBoardChange, sizes of issues that join a story",
+                        "applyBoardChange",
+                        "WorkRun.alone WorkRun.aloneBeside WorkRun.storyIssues",
+                        (rig, n) -> {
+                            final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                            frees(n).forEach(
+                                            id ->
+                                                    body.withArray("updates")
+                                                            .addObject()
+                                                            .put("issue", id)
+                                                            .put("size", "L")
+                                                            .put("story", WritePathRig.story(9)));
+                            return () -> rig.call("POST", "/changes", List.of(), body.toString());
+                        }));
+        all.add(
+                path(
+                        "applyBoardChange, size and state",
+                        "applyBoardChange",
+                        "WorkRun.alone WorkRun.aloneBeside",
+                        (rig, n) -> {
+                            final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                            frees(n).forEach(
+                                            id ->
+                                                    body.withArray("updates")
+                                                            .addObject()
+                                                            .put("issue", id)
+                                                            .put("size", "L")
+                                                            .put("state", "Analyzed"));
+                            return () -> rig.call("POST", "/changes", List.of(), body.toString());
+                        }));
+        all.add(
+                path(
+                        "applyBoardChange, at its target",
+                        "applyBoardChange",
+                        "WorkRun.alone WorkRun.worker WorkRun.storyIssues",
+                        (rig, n) -> {
+                            final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                            for (int at = 0; at < n; at++) {
+                                final String id = rig.issuesOf(9).get(at);
+                                final ObjectNode update = body.withArray("updates").addObject();
+                                update.put("issue", id)
+                                        .put("title", "Issue")
+                                        .put("size", "M")
+                                        .put("worker", "AGENT")
+                                        .put("story", WritePathRig.story(9));
+                                update.putArray("blockedBy");
+                            }
+                            return () -> rig.call("POST", "/changes", List.of(), body.toString());
+                        }));
+        all.add(
+                path(
                         "applyBoardChange, title, worker, blockers, story and state",
                         "applyBoardChange",
                         "WorkRun.worker WorkRun.alone WorkRun.storyIssues",

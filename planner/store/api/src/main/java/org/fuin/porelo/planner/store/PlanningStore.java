@@ -516,6 +516,45 @@ public interface PlanningStore {
         return board();
     }
 
+    /** Reads what a call of several saves writes, once for the call. */
+    @FunctionalInterface
+    interface Reads {
+
+        /**
+         * Reads the items again that this call did not read yet, or read too long ago to judge a
+         * write by.
+         *
+         * @param ids the items' ids
+         */
+        void read(Set<String> ids);
+    }
+
+    /**
+     * Runs a call of several saves whose items are read once before them: a save the call makes on
+     * this thread is judged by that read, a text's apart, which is read right before it is written,
+     * and reads nothing after it. The call reads what it wrote with {@link #readAfter} before it
+     * ends. A store that reads nothing from afar runs each save as any other.
+     *
+     * @param call the call, given what reads its items
+     * @param <T> what the call answers
+     * @return what the call answered
+     */
+    default <T extends @org.jspecify.annotations.Nullable Object> T together(
+            final java.util.function.Function<Reads, T> call) {
+        return call.apply(ids -> {});
+    }
+
+    /**
+     * Whether a text edit changes an item as the board held shows it, asking nothing from afar.
+     *
+     * @param id the item's id
+     * @param edit the edit
+     * @return false only when the item is known to hold what the edit writes
+     */
+    default boolean textChanges(final String id, final TextEdit edit) {
+        return true;
+    }
+
     /**
      * Names a task on what one of its writes changed, once the write stands: a store that keeps a
      * record beside its items, such as a tracker's comments, writes one for each item the commands

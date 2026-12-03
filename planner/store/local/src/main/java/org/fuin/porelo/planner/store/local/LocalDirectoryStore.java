@@ -580,6 +580,23 @@ public final class LocalDirectoryStore implements PlanningStore {
                 .board();
     }
 
+    /** Judged on the item held: an edit that cannot be told is left to its write. */
+    @Override
+    public boolean textChanges(final String id, final TextEdit edit) {
+        final LocalReader.Snapshot current = held;
+        final LocalItem item = current == null ? null : current.items().get(id);
+        if (item == null || edit.labels() != null) {
+            return true;
+        }
+        final String title = edit.title();
+        try {
+            return title != null && !title.strip().equals(item.title())
+                    || !BodySections.edited(id, item.body(), edit).equals(item.body());
+        } catch (final RuntimeException refused) {
+            return true;
+        }
+    }
+
     @Override
     public Board setText(final Revision revision, final String id, final TextEdit edit) {
         return write(
@@ -844,7 +861,9 @@ public final class LocalDirectoryStore implements PlanningStore {
                                 + issue
                                 + " stands under Also needs in the body of "
                                 + other.id()
-                                + ", which this write does not change");
+                                + ", which this write does not change",
+                        "",
+                        issue);
             }
         }
     }

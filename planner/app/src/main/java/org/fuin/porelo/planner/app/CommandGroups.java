@@ -249,7 +249,7 @@ final class CommandGroups {
      * The cause as it was thrown when it is unchecked, an {@link Error} too; any other kept as the
      * cause of an unchecked one.
      */
-    private static RuntimeException rethrown(final Throwable cause) {
+    static RuntimeException rethrown(final Throwable cause) {
         if (cause instanceof RuntimeException unchecked) {
             return unchecked;
         }

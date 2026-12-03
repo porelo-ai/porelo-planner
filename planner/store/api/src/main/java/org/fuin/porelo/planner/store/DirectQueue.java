@@ -80,6 +80,15 @@ public final class DirectQueue implements CommandQueue {
         return new CommandOutcome.Done(board != null ? board : held(), created);
     }
 
+    @Override
+    public @Nullable Board readAfter(final Set<String> written) {
+        try {
+            return store.readAfter(written);
+        } catch (final RuntimeException unread) {
+            return null;
+        }
+    }
+
     /**
      * Has the store name a task's group on what one of its writes wrote; the window's groups are
      * named nowhere. The store logs a record it cannot write and never throws, so the save is

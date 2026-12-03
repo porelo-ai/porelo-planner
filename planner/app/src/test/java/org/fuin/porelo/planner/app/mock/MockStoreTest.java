@@ -126,6 +126,34 @@ class MockStoreTest {
         assertThat(store.board()).as("a refusal leaves the board unchanged").isEqualTo(before);
     }
 
+    // Prevents a board change that writes nothing from being answered as saved.
+    @Test
+    void anEditToWhatAnIssueHoldsIsToldAsNoChange() {
+        final MockStore store = MockStore.fromClassPath().copy();
+        final Issue issue = store.board().issues().getFirst();
+
+        assertThat(
+                        store.textChanges(
+                                issue.id(),
+                                new TextEdit(
+                                        TextEdit.Kind.ISSUE,
+                                        " " + issue.title() + " ",
+                                        Map.of(),
+                                        java.util.Set.of())))
+                .as("the title it has, with spaces around")
+                .isFalse();
+        assertThat(
+                        store.textChanges(
+                                issue.id(),
+                                new TextEdit(
+                                        TextEdit.Kind.ISSUE,
+                                        "Another",
+                                        Map.of(),
+                                        java.util.Set.of())))
+                .as("another title")
+                .isTrue();
+    }
+
     // Prevents the window's planning tests from starting the mock board's analysis as work that
     // pushes, with no issue text and no result to hand in.
     @Test

@@ -2502,8 +2502,13 @@ paths:
         Applies a board change in one call: new issues, each named by a key of the caller's, and changes of existing
         issues. Every item is judged by the rules the window's own calls keep (createIssue, setIssueText,
         setIssueFields, setWorker, setBlockedBy, setStoryIssues and moveIssues) against the board as it stands, before
-        anything is written; then the new issues are made, then the blockers, story lists, fields and states are
-        written, in one save where the store allows it. A blocker or story is named by an existing id or by a key of the
+        anything is written; then the new issues are made with their blockers. What an issue holds already is not
+        written. The existing issues are read once before they are written, then each is written once, text, fields,
+        worker and blockers together, and each story they join or raise once after them; the states follow. An issue changed since the board was read and before that read is refused with
+        ItemChanged. GitHub has no conditional write: a size, estimate, priority, worker, blocker or story link that
+        somebody else changes after that read is written over without an ItemChanged when the issue's write starts
+        within 10 s of the read; an issue begun later is read again and refused. A text is read right before it is
+        written. A blocker or story is named by an existing id or by a key of the
         same body, resolved to the id made for it. A key is never an id of the board and an issue is changed once in
         a body, else the whole body is refused (EditNotAllowed). Before anything is written every item is judged on
         what needs no write, by the rules of the calls named: each text part, each blocker (not the issue itself, an

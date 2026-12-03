@@ -344,6 +344,26 @@ class CallBudgetTest {
     }
 
     @Test
+    void aMoveNotStartedWithinTheCallsTimeIsAnsweredAsCallTimeSpent() {
+        // Harm: updates that only move go on past the call's time, behind a client that gave up.
+        final BatchSaved answer =
+                change(
+                        List.of(),
+                        ISSUES.stream()
+                                .map(
+                                        id ->
+                                                new BoardChangeRequests.Update(
+                                                        id, null, null, null, null, null, "Ready",
+                                                        null, null, null, null))
+                                .toList());
+
+        saved(answer.results().get(0), "AB1");
+        callTimeSpent(answer.results().get(3), "AB4");
+        callTimeSpent(answer.results().get(4), "AB5");
+        assertThat(issuesIn("Ready")).as("the moves made").containsExactly("AB1", "AB2", "AB3");
+    }
+
+    @Test
     void anUpdateNotStartedWhenTheTimeRanOutAfterACreateIsCallTimeSpentAndTheCreateStandsWhole() {
         // Harm: an item of several steps is begun after the time is spent and its client, gone,
         // never learns which of its steps stand.

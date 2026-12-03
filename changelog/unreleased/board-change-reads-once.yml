@@ -1,0 +1,2 @@
+title: A board change reads its issues once before and once after it writes them, writes each issue's parts as one group and each story once, and asks GitHub nothing when everything stands already.
+type: changed

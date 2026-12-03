@@ -71,6 +71,15 @@ final class CommandRunner implements CommandQueue {
 
     @Override
     public CommandOutcome submit(final CommandGroup group) {
+        return submitted(group, true);
+    }
+
+    @Override
+    public CommandOutcome submitUnread(final CommandGroup group) {
+        return submitted(group, false);
+    }
+
+    private CommandOutcome submitted(final CommandGroup group, final boolean read) {
         enter();
         try {
             if (!take(group.id())) {
@@ -78,7 +87,7 @@ final class CommandRunner implements CommandQueue {
             }
             try {
                 outbox.enqueue(group);
-                return run(group.id(), true);
+                return run(group.id(), true, read);
             } finally {
                 hand(group.id());
             }
@@ -360,11 +369,16 @@ final class CommandRunner implements CommandQueue {
      *     account
      */
     private CommandOutcome run(final String group, final boolean answered) {
+        return run(group, answered, true);
+    }
+
+    /** As {@link #run(String, boolean)}, with the read after a group written whole or without. */
+    private CommandOutcome run(final String group, final boolean answered, final boolean read) {
         final String caller = outbox.caller(group);
         if (caller.isEmpty()) {
-            return run(group, answered, null);
+            return run(group, answered, read, null);
         }
-        final CommandOutcome outcome = run(group, answered, new Naming(caller));
+        final CommandOutcome outcome = run(group, answered, read, new Naming(caller));
         // Every run of a task's group names it, whether submitted, resumed or sent again.
         LOG.info(
                 "Saved group {} of project {} for {}: {}",
@@ -463,10 +477,14 @@ final class CommandRunner implements CommandQueue {
      *
      * @param group the group's id
      * @param answered whether its caller waits for this very answer
+     * @param read whether what a group written whole wrote is read after it
      * @param naming what names a task's group on its items, null for the window's and a run's
      */
     private CommandOutcome run(
-            final String group, final boolean answered, final @Nullable Naming naming) {
+            final String group,
+            final boolean answered,
+            final boolean read,
+            final @Nullable Naming naming) {
         final List<Command> done = new ArrayList<>();
         final Map<String, CommandOutcome.Created> created = new LinkedHashMap<>();
         final List<CommandOutbox.Told> told = outbox.told(group);
@@ -574,7 +592,7 @@ final class CommandRunner implements CommandQueue {
                 claimed.forEach(this::release);
             }
         }
-        return new CommandOutcome.Done(readAfter(written), created);
+        return new CommandOutcome.Done(read ? readAfter(written) : null, created);
     }
 
     /**
@@ -918,7 +936,8 @@ final class CommandRunner implements CommandQueue {
      * Reads what was written again, once; a read that fails answers no board, so the caller reads
      * again, and never turns a written group into a failure.
      */
-    private @Nullable Board readAfter(final Set<String> written) {
+    @Override
+    public @Nullable Board readAfter(final Set<String> written) {
         if (written.isEmpty()) {
             return null;
         }

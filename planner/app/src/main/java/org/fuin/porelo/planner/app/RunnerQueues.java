@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.RefusedEventResave;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -12,6 +13,7 @@ import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.git.LogText;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -70,6 +72,16 @@ final class RunnerQueues implements ProjectQueues {
         @Override
         public CommandOutcome submit(final CommandGroup group) {
             return runner.submit(group);
+        }
+
+        @Override
+        public CommandOutcome submitUnread(final CommandGroup group) {
+            return runner.submitUnread(group);
+        }
+
+        @Override
+        public @Nullable Board readAfter(final Set<String> written) {
+            return runner.readAfter(written);
         }
 
         @Override
