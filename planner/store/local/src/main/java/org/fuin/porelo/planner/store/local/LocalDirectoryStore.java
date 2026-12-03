@@ -788,6 +788,9 @@ public final class LocalDirectoryStore implements PlanningStore {
         item.labels(issue.labels());
         item.choice(FieldNames.STATUS, state);
         item.choice(FieldNames.SIZE, issue.size());
+        if (issue.estimateMinutes() != null) {
+            item.number(FieldNames.ESTIMATE, number(issue.estimateMinutes()));
+        }
         item.choice(FieldNames.WORKER, worker(issue.worker()));
         item.choice(FieldNames.PRIORITY, NewItemTexts.priority(priority));
         item.number(FieldNames.RANK, (double) plan.rank(false, priority));

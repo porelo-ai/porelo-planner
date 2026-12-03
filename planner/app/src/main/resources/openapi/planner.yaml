@@ -7990,6 +7990,14 @@ components:
         size:
           type: string
           enum: [XS, S, M, L, XL]
+        estimateMinutes:
+          type: integer
+          description: >-
+            The issue's estimate in minutes, written with its other field values in the save that makes it, within the
+            bounds setIssueFields takes; one out of bounds refuses the whole change before anything is written. Left out, the
+            issue has none.
+          minimum: 1
+          maximum: 100000
         state:
           type: string
           pattern: '^[A-Za-z][A-Za-z0-9 _-]{0,63}$'

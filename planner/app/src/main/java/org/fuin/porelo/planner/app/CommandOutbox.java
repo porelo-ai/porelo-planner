@@ -2030,6 +2030,9 @@ final class CommandOutbox implements AutoCloseable {
             if (issue.size() != null) {
                 set.put("size", issue.size());
             }
+            if (issue.estimateMinutes() != null) {
+                set.put("estimate", issue.estimateMinutes().toString());
+            }
             if (issue.task() != null) {
                 set.put("task", issue.task());
             }
@@ -2215,7 +2218,8 @@ final class CommandOutbox implements AutoCloseable {
 
     private static NewIssue issue(final IssueData data) {
         final Map<String, String> set = data.set();
-        if (!Set.of("size", "task", "priority", "story", "state").containsAll(set.keySet())) {
+        if (!Set.of("size", "estimate", "task", "priority", "story", "state")
+                .containsAll(set.keySet())) {
             throw new IllegalArgumentException("an unknown value");
         }
         return new NewIssue(
@@ -2228,7 +2232,8 @@ final class CommandOutbox implements AutoCloseable {
                 set.get("priority"),
                 set.get("story"),
                 set.get("state"),
-                data.labels());
+                data.labels(),
+                number(set.get("estimate")));
     }
 
     /**

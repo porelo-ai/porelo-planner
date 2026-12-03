@@ -662,7 +662,8 @@ class CommandOutboxTest {
                         "High",
                         null,
                         "Ready",
-                        List.of());
+                        List.of(),
+                        42);
         final List<Command> all =
                 List.of(
                         close("c1", "AA1"),

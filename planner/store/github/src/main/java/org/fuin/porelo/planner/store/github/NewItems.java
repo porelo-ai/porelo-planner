@@ -211,6 +211,10 @@ final class NewItems {
         if (size != null) {
             values.add(option(FieldNames.SIZE, size));
         }
+        final Integer estimate = issue.estimateMinutes();
+        if (estimate != null) {
+            values.add(number(FieldNames.ESTIMATE, estimate));
+        }
         values.add(worker(issue.worker()));
         IssuePriority.option("", priority);
         values.add(rank(false, priority));
@@ -1197,6 +1201,11 @@ final class NewItems {
         }
         return new Value(
                 field, itemId -> GitHubGraphQl.FieldValue.option(itemId, fieldId, optionId));
+    }
+
+    private Value number(final String field, final int value) {
+        final String fieldId = fieldId(field);
+        return new Value(field, itemId -> GitHubGraphQl.FieldValue.number(itemId, fieldId, value));
     }
 
     /**

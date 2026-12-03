@@ -50,6 +50,7 @@ final class BoardChangeRequests {
                     "title",
                     "parts",
                     "size",
+                    "estimateMinutes",
                     "state",
                     "priority",
                     "worker",
@@ -93,6 +94,7 @@ final class BoardChangeRequests {
      * @param title its title
      * @param parts its text by parts, What must be true among them
      * @param size its size, or null for none
+     * @param estimateMinutes its estimate in minutes, or null for none
      * @param state the state it is made in, or null for the workflow's first
      * @param priority its priority, or null for none
      * @param worker who works it, or null for the planner's default
@@ -105,6 +107,7 @@ final class BoardChangeRequests {
             String title,
             Map<TextEdit.Part, String> parts,
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String size,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Integer estimateMinutes,
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String state,
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String priority,
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Worker worker,
@@ -244,6 +247,7 @@ final class BoardChangeRequests {
                 title,
                 Map.copyOf(written),
                 size,
+                newEstimate(item),
                 state(optional(item, "state")),
                 priority(optional(item, "priority")),
                 worker(optional(item, "worker")),
@@ -303,6 +307,22 @@ final class BoardChangeRequests {
                 worker(optional(item, "worker")),
                 reference(optional(item, "story"), "story"),
                 item.has("blockedBy") ? references(item) : null);
+    }
+
+    /** A new issue's estimate: minutes within the bounds an update takes, or none. */
+    private static @Nullable Integer newEstimate(final JsonNode item) {
+        final @Nullable Estimate asked = estimate(item);
+        if (asked == null || asked.minutes() == null) {
+            if (asked != null) {
+                throw refused(
+                        "estimateMinutes",
+                        "The estimate must be a whole number of 1 to "
+                                + Fields.MOST_ESTIMATE
+                                + " minutes.");
+            }
+            return null;
+        }
+        return asked.minutes();
     }
 
     private static @Nullable Estimate estimate(final JsonNode item) {

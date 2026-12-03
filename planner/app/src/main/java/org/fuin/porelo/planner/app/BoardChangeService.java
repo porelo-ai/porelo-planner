@@ -362,7 +362,8 @@ public class BoardChangeService {
                                                 story,
                                                 item.state(),
                                                 false,
-                                                List.of()),
+                                                List.of(),
+                                                item.estimateMinutes()),
                                         // Its texts were judged with the body's confirm before
                                         // any item was written.
                                         true));

@@ -1524,6 +1524,38 @@ class FieldsBoardWriterTest {
     }
 
     @Test
+    void aNewIssuesEstimateIsWrittenWithItsOtherValuesAndAnIssueWithoutOneWritesNone() {
+        // Harm: an estimate needing a write of its own after the create, so a failure between the
+        // two leaves an issue without it, or an estimate written for an issue that named none.
+        final GitHub with = new GitHub();
+        with.writer()
+                .createIssue(
+                        snapshot(),
+                        SHOWN,
+                        new NewIssue(
+                                "example-lib",
+                                "A new thing",
+                                "It holds.",
+                                "S",
+                                Worker.AGENT,
+                                null,
+                                null,
+                                null,
+                                null,
+                                List.of(),
+                                42));
+        final GitHub without = new GitHub();
+        without.writer().createIssue(snapshot(), SHOWN, newIssue("example-lib", "A new thing"));
+
+        assertThat(with.mutations).as("one write of the values").hasSize(1);
+        assertThat(with.mutations.get(0))
+                .contains(FieldValue.number("PVTI_I_example-lib_100", "F_Estimate", 42));
+        assertThat(without.mutations.get(0))
+                .extracting(FieldValue::fieldId)
+                .doesNotContain("F_Estimate");
+    }
+
+    @Test
     void aCreateWithoutItsRequestedPriorityIsFinishedWithoutCreatingItAgain() {
         // Harm: GitHub dropping a create's Priority is accepted, or retry makes a duplicate issue.
         final GitHub github = new GitHub().creating("unprioritized");

@@ -2109,7 +2109,8 @@ public class BoardService {
                         priority,
                         story,
                         createsInState ? state : null,
-                        body.labels());
+                        body.labels(),
+                        body.estimateMinutes());
         // An open issue made above its story's priority raises the story in the same save.
         final Map<String, String> raised =
                 Edits.raisedByNewIssue(board, story, priority, createsInState ? state : null);

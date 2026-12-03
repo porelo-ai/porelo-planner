@@ -260,6 +260,7 @@ public final class WorkRequests {
      * @param state its initial state, or null
      * @param confirm whether the warnings of the move to state are confirmed
      * @param labels its topic labels, in the order of {@link TopicLabels#NAMES}; none when left out
+     * @param estimateMinutes its estimate in minutes, or null for none
      */
     public record IssueRequest(
             @Nullable String repository,
@@ -273,7 +274,39 @@ public final class WorkRequests {
             @Nullable String story,
             @Nullable String state,
             boolean confirm,
-            List<String> labels) {}
+            List<String> labels,
+            @Nullable Integer estimateMinutes) {
+
+        /** A request that names no estimate. */
+        public IssueRequest(
+                final @Nullable String repository,
+                final @Nullable String title,
+                final @Nullable String mustBeTrue,
+                final @Nullable String size,
+                final @Nullable String worker,
+                final @Nullable Basis seen,
+                final @Nullable String task,
+                final @Nullable String priority,
+                final @Nullable String story,
+                final @Nullable String state,
+                final boolean confirm,
+                final List<String> labels) {
+            this(
+                    repository,
+                    title,
+                    mustBeTrue,
+                    size,
+                    worker,
+                    seen,
+                    task,
+                    priority,
+                    story,
+                    state,
+                    confirm,
+                    labels,
+                    null);
+        }
+    }
 
     private static final Set<String> ISSUE_MEMBERS =
             Set.of(

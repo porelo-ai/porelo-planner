@@ -182,7 +182,28 @@ class BoardChangeEndpointTest {
                     public NewIssue.Added createIssue(final Revision seen, final NewIssue issue) {
                         made.add(issue);
                         final String id = "AB" + (issues.size() + 1);
-                        issues.put(id, stored(id, issue.title(), issue.size(), List.of()));
+                        final Issue kept = stored(id, issue.title(), issue.size(), List.of());
+                        issues.put(
+                                id,
+                                new Issue(
+                                        id,
+                                        kept.repository(),
+                                        kept.title(),
+                                        kept.state(),
+                                        kept.size(),
+                                        kept.blockedBy(),
+                                        null,
+                                        null,
+                                        kept.text(),
+                                        kept.worker(),
+                                        kept.risk(),
+                                        issue.estimateMinutes() == null
+                                                ? null
+                                                : issue.estimateMinutes().doubleValue(),
+                                        null,
+                                        kept.priority(),
+                                        List.of(),
+                                        List.of()));
                         revision++;
                         return new NewIssue.Added(id, board());
                     }
@@ -888,6 +909,53 @@ class BoardChangeEndpointTest {
         change("{\"updates\": [{\"issue\": \"AB1\", \"size\": \"M\"}]}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results[0].outcome").value("UNCHANGED"));
+    }
+
+    @Test
+    void aNewIssueWithAnEstimateIsMadeWithItInOneSaveAndTheBoardShowsIt() throws Exception {
+        // Harm: an estimate of a new issue needing a field write of its own after the create, so a
+        // failure between the two leaves an issue without it, or the estimate dropped unseen.
+        change(
+                        "{\"creates\": [{\"key\": \"first\", \"repository\": \"porelo-store\","
+                                + " \"title\": \"T\", \"size\": \"S\", \"estimateMinutes\": 42,"
+                                + " \"parts\": {\"whatMustBeTrue\": \"X.\"}}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"));
+
+        assertThat(made).extracting(NewIssue::estimateMinutes).containsExactly(42);
+        assertThat(fieldsWritten).as("no field write after the create").isEmpty();
+        assertThat(issues.values().stream().filter(i -> i.title().equals("T")))
+                .extracting(Issue::estimate)
+                .containsExactly(42.0);
+    }
+
+    @Test
+    void aNewIssueWithoutAnEstimateIsMadeAsBefore() throws Exception {
+        // Harm: an estimate invented for an issue that names none.
+        change("{\"creates\": [" + create("first", "") + "]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"));
+
+        assertThat(made).extracting(NewIssue::estimateMinutes).containsExactly((Integer) null);
+        assertThat(fieldsWritten).isEmpty();
+    }
+
+    @Test
+    void aNewIssueWhoseEstimateIsOutOfBoundsOrNoWholeNumberRefusesTheBodyBeforeAnythingIsMade()
+            throws Exception {
+        // Harm: an estimate of no meaning written to the board, or the change half applied.
+        for (final String estimate : List.of("0", "100001", "4.5", "\"42\"", "null")) {
+            change(
+                            "{\"creates\": [{\"key\": \"first\", \"repository\": \"porelo-store\","
+                                    + " \"title\": \"T\", \"estimateMinutes\": "
+                                    + estimate
+                                    + ", \"parts\": {\"whatMustBeTrue\": \"X.\"}}]}")
+                    .andExpect(status().isUnprocessableContent())
+                    .andExpect(jsonPath("$.title").value("EditNotAllowed"))
+                    .andExpect(jsonPath("$.parameters.field").value("estimateMinutes"));
+        }
+
+        assertThat(made).as("nothing made").isEmpty();
     }
 
     @Test
