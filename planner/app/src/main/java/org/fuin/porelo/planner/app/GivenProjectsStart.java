@@ -157,6 +157,10 @@ final class GivenProjectsStart {
                         LogText.of(PoreloProgram.scrubbed(String.valueOf(e.getMessage()))));
                 return;
             }
+            if (stopped) {
+                // The open may have taken the stop's interrupt, which then ends no pause.
+                return;
+            }
             try {
                 Thread.sleep(pause);
             } catch (final InterruptedException e) {

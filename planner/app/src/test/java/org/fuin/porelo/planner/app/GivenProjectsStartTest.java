@@ -236,6 +236,25 @@ class GivenProjectsStartTest {
     }
 
     @Test
+    void anOpenThatTakesTheStopsInterruptLeavesNoRetryAsleep() throws Exception {
+        // A stop would wait its whole time for a retry that sleeps on, the interrupt gone with the
+        // open it reached, and leave it behind.
+        refused = new StoreException.VaultLocked("https://example.org");
+        opening = new CountDownLatch(1);
+        final GivenProjectsStart start = start(Duration.ofHours(1), Duration.ofSeconds(10));
+        final List<Thread> threads = start.start();
+        until(() -> !tried.isEmpty(), "the open");
+
+        final ThreadPoints<Void> stopping = ThreadPoints.run(start::stop);
+        stopping.reaches("join");
+        opening.countDown();
+
+        ended(threads);
+        stopping.task().get(10, TimeUnit.SECONDS);
+        assertThat(tried).as("the opens, none after the stop").hasSize(1);
+    }
+
+    @Test
     void anOpenThatOutlastsTheStopLeavesItsProjectUnknown() throws Exception {
         // An open still at its remote when the planner stops would leave a store open that the
         // registry, already emptied, never retires.

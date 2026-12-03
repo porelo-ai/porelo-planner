@@ -1,0 +1,2 @@
+title: A planner that stops while it opens a kept project again no longer waits for that project's next try.
+type: fixed
