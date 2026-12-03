@@ -43,24 +43,28 @@ public class HealthController {
         }
     }
 
-    private final Health health;
+    private final PlannerBuild build;
+
+    private final TaskWatch watch;
 
     /**
      * Answers for the given build.
      *
      * @param build the build the planner runs
+     * @param watch the watch of porelod, whose state is told
      */
-    public HealthController(final PlannerBuild build) {
-        this.health = new Health(Health.StatusEnum.UP, build.version(), build.commit());
+    HealthController(final PlannerBuild build, final TaskWatch watch) {
+        this.build = build;
+        this.watch = watch;
     }
 
     /**
-     * Answers that the planner is up, and its version and commit.
+     * Answers that the planner is up, its version and commit, and whether porelod answers it.
      *
      * @return the health answer
      */
     @GetMapping("/health")
     public Health health() {
-        return health;
+        return new Health(Health.StatusEnum.UP, build.version(), build.commit(), watch.answers());
     }
 }

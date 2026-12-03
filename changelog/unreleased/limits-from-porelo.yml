@@ -1,2 +1,2 @@
-title: Started without a limits line, the planner takes the account's line from 'porelo limits --line', and ends with exit code 64 when Porelo cannot give it.
+title: Started without a limits line, the planner takes the line porelod last gave it and never waits for porelod.
 type: added

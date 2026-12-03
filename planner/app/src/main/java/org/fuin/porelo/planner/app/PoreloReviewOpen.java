@@ -1,16 +1,11 @@
 package org.fuin.porelo.planner.app;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.io.IOException;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +15,6 @@ import org.fuin.porelo.planner.core.ReviewOpen;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskRecords.Unanswered;
 import org.fuin.porelo.planner.store.Ids;
-import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -29,187 +23,92 @@ import org.jspecify.annotations.Nullable;
  */
 public final class PoreloReviewOpen implements PlaceReviews {
 
-    /** The most of an answer read; a longer one is refused as cut off. */
-    static final int ANSWER_LIMIT = 4 * 1024 * 1024;
-
     /** How long one run of Porelo may take, before the factor {@code services}. */
     private static final Duration LIMIT = Duration.ofSeconds(60);
 
-    private static final Set<String> MEMBERS =
-            Set.of(
-                    "head",
-                    "decision",
-                    "rejectedBy",
-                    "mergedCommit",
-                    "mergedHead",
-                    "decisionSince",
-                    "points",
-                    "findings",
-                    "held",
-                    "complete",
-                    "reason",
-                    "version");
+    /** Refusals that say nothing of the place. */
+    private static final Set<String> OTHER = Set.of("Failed", "NotAllowed", "NoSuchProject");
 
     /** A name as Porelo's contract gives one, such as why an answer is incomplete. */
     private static final java.util.regex.Pattern NAME =
             java.util.regex.Pattern.compile("[A-Z][A-Za-z]{0,63}");
 
-    private static final Set<String> POINT = Set.of("thread", "path", "line", "lastBy", "lastAt");
+    private static final ObjectMapper JSON = new ObjectMapper();
 
-    private static final ObjectMapper JSON =
-            new ObjectMapper()
-                    .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                    .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-
-    private final Path executable;
-
-    private final PoreloTaskRecords.Runner runner;
-
-    private final Map<String, String> environment;
-
-    private final LimitFactors limits;
+    private final PoreloCalls calls;
 
     /**
-     * Runs Porelo's executable as a process of its own, handing it the factors.
+     * Asks over porelod's socket.
      *
-     * @param executable the absolute path of Porelo's executable
-     * @param limits the factors
+     * @param calls the calls to porelod
      */
-    public PoreloReviewOpen(final Path executable, final LimitFactors limits) {
-        this(
-                executable,
-                new PoreloTaskRecords.ProcessRunner(limits.services(LIMIT), "review open"),
-                System.getenv(),
-                limits);
-    }
-
-    PoreloReviewOpen(
-            final Path executable,
-            final PoreloTaskRecords.Runner runner,
-            final Map<String, String> source,
-            final LimitFactors limits) {
-        if (!executable.isAbsolute()) {
-            throw new IllegalArgumentException(
-                    "Porelo's executable must be given by an absolute path");
-        }
-        this.executable = executable;
-        this.runner = runner;
-        final Map<String, String> passed = new LinkedHashMap<>();
-        for (final String name : PoreloTaskRecords.PASSED) {
-            final String value = source.get(name);
-            if (value != null) {
-                passed.put(name, value);
-            }
-        }
-        this.environment = Map.copyOf(passed);
-        this.limits = limits;
+    public PoreloReviewOpen(final PoreloCalls calls) {
+        this.calls = calls;
     }
 
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException when the project is no repository name, or its own pull
-     *     request is asked about without the task, a caller's error and not Porelo's
+     * @throws IllegalArgumentException when the project is no repository name, or a pull request is
+     *     asked about without the task, a caller's error and not Porelo's
      */
     @Override
     public ReviewOpen open(
             final String project, final RunPlace place, final @Nullable String task) {
         Ids.name(project);
-        if (place.ownPullRequest() != null && task == null) {
-            throw new IllegalArgumentException("A task's own pull request is read with its task");
+        if (place.gatePush() == null && task == null) {
+            throw new IllegalArgumentException("A pull request is read with its task");
         }
-        final PoreloTaskRecords.Result result =
-                runner.run(command(project, place, task), environment);
-        if (result.code() == 69 && !result.cutOff()) {
-            throw refusal(result.out());
+        try {
+            return parse(calls.call("ReviewOpen", asked(project, place, task), LIMIT));
+        } catch (final PoreloCalls.Refusal refused) {
+            throw refusal(refused);
         }
-        if (result.code() == 70) {
-            throw new Unanswered("Porelo cannot read what is open at the place");
-        }
-        if (result.code() == 64) {
-            throw new Unanswered("Porelo refused the place it was asked about");
-        }
-        if (result.code() != 0) {
-            // Its error output may echo a command or a token, so none of it is shown.
-            throw new Unanswered(
-                    "Porelo's answer of what is open failed with exit code " + result.code());
-        }
-        if (result.cutOff() || result.out().length > ANSWER_LIMIT) {
-            throw new Unanswered(
-                    "Porelo's answer of what is open was cut off after " + ANSWER_LIMIT + " bytes");
-        }
-        return parse(result.out());
     }
 
-    /** The command asking Porelo; the one place its options are named. */
-    List<String> command(final String project, final RunPlace place, final @Nullable String task) {
-        final List<String> command = new ArrayList<>();
-        command.add(executable.toString());
-        command.add(LimitFactors.OPTION);
-        command.add(limits.line());
-        command.add("review");
-        command.add("open");
-        command.add("-p");
-        command.add(project);
+    /** The call's parameters; the one place they are named. */
+    static Map<String, Object> asked(
+            final String project, final RunPlace place, final @Nullable String task) {
+        final Map<String, Object> asked = new LinkedHashMap<>();
+        asked.put("project", project);
+        final Map<String, Object> at = new LinkedHashMap<>();
         final RunPlace.GatePush gate = place.gatePush();
         if (gate != null) {
-            command.add("--gate-push");
-            command.add(gate.name());
+            final Map<String, Object> push = new LinkedHashMap<>();
             if (gate.repository() != null) {
-                command.add("--repository");
-                command.add(gate.repository());
+                push.put("repository", gate.repository());
             }
+            push.put("name", gate.name());
+            at.put("gatePush", push);
         } else if (place.pullRequest() != null) {
-            command.add("--pull-request");
-            command.add(place.pullRequest());
+            at.put("pullRequest", place.pullRequest());
         } else {
-            command.add("--own-pull-request");
+            at.put("ownPullRequest", true);
         }
+        asked.put("place", at);
         if (task != null) {
-            command.add("--task");
-            command.add(task);
+            asked.put("task", task);
         }
-        command.add("--json");
-        return List.copyOf(command);
+        return asked;
     }
 
-    /** Reads a typed refusal, its name and reason from Porelo's contract, nothing else of it. */
-    static PlaceReviews.Refused refusal(final byte[] answer) {
-        final JsonNode root;
-        try {
-            root = JSON.readTree(answer);
-        } catch (final IOException ex) {
-            throw new Unanswered("Porelo's refusal of the place is no single JSON document");
+    /** A refusal of Porelo's own by its name, its reason a name too; any other is no answer. */
+    private static Unanswered refusal(final PoreloCalls.Refusal refused) {
+        if (!NAME.matcher(refused.error()).matches() || OTHER.contains(refused.error())) {
+            return refused;
         }
-        if (root == null || !root.isObject()) {
-            throw new Unanswered("Porelo's refusal of the place is no JSON object");
+        final Object reason =
+                "PlaceUnreadable".equals(refused.error())
+                        ? refused.parameters().get("reason")
+                        : null;
+        if (reason != null && !(reason instanceof String said && NAME.matcher(said).matches())) {
+            return refused("reason", "is no name");
         }
-        final String name = text(root, "refused", "refused");
-        // Porelo adds refusals without notice; each is carried by its name, never as no answer.
-        if (!NAME.matcher(name).matches()) {
-            throw refused("refused", "is no name");
-        }
-        final String reason =
-                "PlaceUnreadable".equals(name) ? text(root, "reason", "reason") : null;
-        // Porelo adds reasons without notice; each is shown by its name, so none is refused.
-        if (reason != null && !NAME.matcher(reason).matches()) {
-            throw refused("reason", "is no name");
-        }
-        return new PlaceReviews.Refused(name, reason);
+        return new PlaceReviews.Refused(refused.error(), (String) reason);
     }
 
-    static ReviewOpen parse(final byte[] answer) {
-        final JsonNode root;
-        try {
-            root = JSON.readTree(answer);
-        } catch (final IOException ex) {
-            // The parser's message quotes the answer.
-            throw new Unanswered("Porelo's answer of what is open is no single JSON document");
-        }
-        if (root == null || !root.isObject()) {
-            throw new Unanswered("Porelo's answer of what is open is no JSON object");
-        }
-        only(root, MEMBERS, "");
+    static ReviewOpen parse(final Map<String, Object> answer) {
+        final JsonNode root = JSON.valueToTree(answer);
         final List<ReviewOpen.Point> points = new ArrayList<>();
         final JsonNode listed = present(root, "points", "points");
         if (!listed.isArray()) {
@@ -260,7 +159,6 @@ public final class PoreloReviewOpen implements PlaceReviews {
         if (!point.isObject()) {
             throw refused(path, "is no object");
         }
-        only(point, POINT, path);
         final JsonNode line = point.get("line");
         Integer at = null;
         if (line != null && !line.isNull()) {
@@ -278,15 +176,6 @@ public final class PoreloReviewOpen implements PlaceReviews {
                     utc(text(point, "lastAt", path + ".lastAt"), path + ".lastAt"));
         } catch (final IllegalArgumentException ex) {
             throw refused(path, "cannot be an open point: " + ex.getMessage());
-        }
-    }
-
-    private static void only(final JsonNode object, final Set<String> known, final String path) {
-        for (final Iterator<String> names = object.fieldNames(); names.hasNext(); ) {
-            if (!known.contains(names.next())) {
-                // The member's name comes from outside and is not repeated.
-                throw refused(path, "holds a member the contract does not describe");
-            }
         }
     }
 

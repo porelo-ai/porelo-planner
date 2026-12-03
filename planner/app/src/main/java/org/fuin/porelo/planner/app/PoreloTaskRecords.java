@@ -1,14 +1,9 @@
 package org.fuin.porelo.planner.app;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -18,10 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskRecord;
@@ -33,39 +25,21 @@ import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Porelo's own task records, read by running its executable's {@code task records} command and
- * checking every field of its answer before any of it is used.
+ * Porelo's own task records, read over porelod's socket page by page and checking every field of
+ * its answer before any of it is used.
  */
 public final class PoreloTaskRecords implements TaskRecords {
 
-    /** The most of an answer read; a longer one is refused as cut off. */
-    static final int ANSWER_LIMIT = 16 * 1024 * 1024;
+    /** The most all pages of one reading hold, as their text; more is refused, never read on. */
+    static final int READING_LIMIT = 64 * 1024 * 1024;
 
-    /** The most of Porelo's error output kept. */
-    static final int ERROR_LIMIT = 64 * 1024;
+    /** The most pages one reading takes, of records and of their calls together. */
+    static final int MOST_PAGES = 1000;
 
-    /** The names of the planner's environment a child gets, so no secret of it reaches Porelo. */
-    static final List<String> PASSED =
-            List.of("PATH", "HOME", "LANG", "XDG_STATE_HOME", "XDG_RUNTIME_DIR");
+    /** How often a reading starts anew because a record changed under it. */
+    static final int MOST_READINGS = 3;
 
-    /**
-     * The part of the planner's environment a child of Porelo gets.
-     *
-     * @param source the planner's environment
-     * @return the named variables found
-     */
-    static Map<String, String> passed(final Map<String, String> source) {
-        final Map<String, String> passed = new LinkedHashMap<>();
-        for (final String name : PASSED) {
-            final String value = source.get(name);
-            if (value != null) {
-                passed.put(name, value);
-            }
-        }
-        return Map.copyOf(passed);
-    }
-
-    /** How long one run of Porelo may take, before the factor {@code services}. */
+    /** How long one answer of porelod may take, before the factor {@code services}. */
     private static final Duration LIMIT = Duration.ofSeconds(60);
 
     /**
@@ -99,84 +73,33 @@ public final class PoreloTaskRecords implements TaskRecords {
 
     private static final Set<String> ASKED = Set.of("ASKED", "CANNOT_SAY", "DID_NOT_ASK");
 
-    private static final Set<String> KINDS =
-            Set.of("shell", "edit", "read", "sub-agent", "search", "web", "other");
-
     private static final Set<String> SOURCES = Set.of("stream", "duration", "arrival");
 
     private static final List<String> TOKEN_KINDS =
             List.of("input", "cacheRead", "cacheWrite", "output", "reasoning");
 
-    private static final ObjectMapper JSON =
-            new ObjectMapper()
-                    .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                    .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** What a run of Porelo's executable answered. */
-    record Result(int code, byte[] out, boolean cutOff, String err) {}
+    private final PoreloCalls calls;
 
-    /** Runs a command; throws {@link TaskRecords.Unanswered} when it cannot run it to its end. */
-    @FunctionalInterface
-    interface Runner {
-        /**
-         * @param command the executable and each argument, one element each
-         * @param environment the whole environment the child gets
-         * @return what it answered
-         */
-        Result run(List<String> command, Map<String, String> environment);
-    }
+    private final Duration whole;
 
-    private final Path executable;
-
-    private final Runner runner;
-
-    private final Map<String, String> environment;
-
-    /** The factors handed on to Porelo before its verb. */
-    private final LimitFactors limits;
+    private final LongSupplier nanos;
 
     /**
-     * Runs Porelo's executable as a process of its own.
+     * Reads over porelod's socket.
      *
-     * @param executable the absolute path of Porelo's executable
+     * @param calls the calls to porelod
+     * @param limits the factors, which the time of a whole reading follows
      */
-    public PoreloTaskRecords(final Path executable) {
-        this(executable, LimitFactors.DEFAULT);
+    public PoreloTaskRecords(final PoreloCalls calls, final LimitFactors limits) {
+        this(calls, limits.services(LIMIT), System::nanoTime);
     }
 
-    /**
-     * Runs Porelo's executable as a process of its own, handing it the factors and giving it as
-     * long as the factor {@code services} says.
-     *
-     * @param executable the absolute path of Porelo's executable
-     * @param limits the factors
-     */
-    public PoreloTaskRecords(final Path executable, final LimitFactors limits) {
-        this(
-                executable,
-                new ProcessRunner(limits.services(LIMIT), "task records"),
-                System.getenv(),
-                limits);
-    }
-
-    PoreloTaskRecords(
-            final Path executable, final Runner runner, final Map<String, String> source) {
-        this(executable, runner, source, LimitFactors.DEFAULT);
-    }
-
-    PoreloTaskRecords(
-            final Path executable,
-            final Runner runner,
-            final Map<String, String> source,
-            final LimitFactors limits) {
-        if (!executable.isAbsolute()) {
-            throw new IllegalArgumentException(
-                    "Porelo's executable must be given by an absolute path");
-        }
-        this.executable = executable;
-        this.runner = runner;
-        this.environment = passed(source);
-        this.limits = limits;
+    PoreloTaskRecords(final PoreloCalls calls, final Duration whole, final LongSupplier nanos) {
+        this.calls = calls;
+        this.whole = whole;
+        this.nanos = nanos;
     }
 
     /**
@@ -188,35 +111,125 @@ public final class PoreloTaskRecords implements TaskRecords {
     @Override
     public List<TaskRecord> since(final String project, final Instant since) {
         Ids.name(project);
-        final Result result =
-                runner.run(
-                        List.of(
-                                executable.toString(),
-                                LimitFactors.OPTION,
-                                limits.line(),
-                                "task",
-                                "records",
-                                "-p",
-                                project,
-                                "--since",
-                                since.toString(),
-                                "--json"),
-                        environment);
-        if (result.code() == 74) {
-            throw new Unanswered("Porelo cannot read its task records");
+        for (int i = 1; ; i++) {
+            try {
+                return new Reading(project, since).records();
+            } catch (final PoreloCalls.Refusal refused) {
+                // A record written while its pages were read: the whole reading starts anew.
+                if (!refused.error().equals("RecordChanged") || i == MOST_READINGS) {
+                    throw refused;
+                }
+            }
         }
-        if (result.code() == 64) {
-            throw new Unanswered("Porelo refused the time " + since + " as a start of its records");
+    }
+
+    /** One reading of a project's records, its pages bounded together. */
+    private final class Reading {
+
+        private final String project;
+
+        private final Instant since;
+
+        private final long until = nanos.getAsLong() + whole.toNanos();
+
+        private int pages;
+
+        private long size;
+
+        Reading(final String project, final Instant since) {
+            this.project = project;
+            this.since = since;
         }
-        if (result.code() != 0) {
-            // Its error output may echo a command or a token, so none of it is shown.
-            throw new Unanswered("Porelo's task records failed with exit code " + result.code());
+
+        List<TaskRecord> records() {
+            final List<TaskRecord> records = new ArrayList<>();
+            Object from = null;
+            do {
+                final Map<String, Object> asked = new LinkedHashMap<>();
+                asked.put("project", project);
+                asked.put("since", since.toString());
+                if (from != null) {
+                    asked.put("from", from);
+                }
+                final Map<String, Object> page = page("Records", asked);
+                final JsonNode listed = array(page, "records");
+                final Object next = page.get("next");
+                if (next != null && (listed.isEmpty() || next.equals(from))) {
+                    throw new Unanswered("Porelo's pages of task records do not go on");
+                }
+                for (final JsonNode record : listed) {
+                    whole(record);
+                    records.add(new Fields(records.size(), record).record(project, since));
+                }
+                from = next;
+            } while (from != null);
+            return records;
         }
-        if (result.cutOff()) {
-            throw new Unanswered(
-                    "Porelo's task records were cut off after " + ANSWER_LIMIT + " bytes");
+
+        /** Adds the calls of later pages to a record's first ones. */
+        private void whole(final JsonNode record) {
+            JsonNode next = record.get("toolCallsNext");
+            if (!(record instanceof ObjectNode kept)
+                    || next == null
+                    || next.isNull()
+                    || !(record.get("toolCalls") instanceof ArrayNode first)) {
+                return;
+            }
+            while (next != null && !next.isNull()) {
+                if (!next.isIntegralNumber() || !next.canConvertToInt() || next.intValue() < 0) {
+                    throw new Unanswered("Porelo's field toolCallsNext is no position");
+                }
+                final int at = next.intValue();
+                final Map<String, Object> asked = new LinkedHashMap<>();
+                asked.put("project", project);
+                // As Records answered them, unchanged: a text written otherwise names no record.
+                for (final String name : List.of("task", "startedAt", "updatedAt")) {
+                    final JsonNode value = kept.get(name);
+                    if (value != null && value.isTextual()) {
+                        asked.put(name, value.textValue());
+                    }
+                }
+                asked.put("from", at);
+                final Map<String, Object> page = page("RecordCalls", asked);
+                final JsonNode more = array(page, "toolCalls");
+                more.forEach(first::add);
+                next = page.get("next") == null ? null : JSON.valueToTree(page.get("next"));
+                if (next != null
+                        && !next.isNull()
+                        && (more.isEmpty() || !next.isIntegralNumber() || next.longValue() <= at)) {
+                    throw new Unanswered("Porelo's pages of a record's calls do not go on");
+                }
+            }
         }
-        return parse(result.out(), project, since);
+
+        private Map<String, Object> page(final String method, final Map<String, Object> asked) {
+            if (++pages > MOST_PAGES) {
+                throw new Unanswered(
+                        "Porelo's task records take more than " + MOST_PAGES + " pages");
+            }
+            final long left = until - nanos.getAsLong();
+            if (left <= 0) {
+                throw new Unanswered(
+                        "Porelo's task records were not whole within " + Seconds.of(whole) + " s");
+            }
+            final Map<String, Object> page =
+                    calls.call(
+                            method, asked, left < LIMIT.toNanos() ? Duration.ofNanos(left) : LIMIT);
+            size += JSON.valueToTree(page).toString().length();
+            if (size > READING_LIMIT) {
+                throw new Unanswered(
+                        "Porelo's task records are larger than " + READING_LIMIT + " characters");
+            }
+            return page;
+        }
+
+        private JsonNode array(final Map<String, Object> page, final String name) {
+            final JsonNode value = JSON.valueToTree(page.get(name));
+            if (value == null || !value.isArray()) {
+                throw new Unanswered("Porelo's answer has no list " + name);
+            }
+            return value;
+        }
     }
 
     private static String escaped(final String text) {
@@ -231,25 +244,6 @@ public final class PoreloTaskRecords implements TaskRecords {
                             }
                         });
         return out.toString();
-    }
-
-    private static List<TaskRecord> parse(
-            final byte[] answer, final String project, final Instant since) {
-        final JsonNode root;
-        try {
-            root = JSON.readTree(answer);
-        } catch (final IOException ex) {
-            // The parser's message quotes the answer, which may hold a masked command.
-            throw new Unanswered("Porelo's task records are no single JSON document");
-        }
-        if (root == null || !root.isArray()) {
-            throw new Unanswered("Porelo's task records are no JSON array");
-        }
-        final List<TaskRecord> records = new ArrayList<>(root.size());
-        for (int i = 0; i < root.size(); i++) {
-            records.add(new Fields(i, root.get(i)).record(project, since));
-        }
-        return records;
     }
 
     /** Reads one record, naming it and the field in every refusal, never a value. */
@@ -327,8 +321,8 @@ public final class PoreloTaskRecords implements TaskRecords {
          * names no issue id is left out.
          */
         private List<String> work() {
-            final JsonNode work = present(record, "work", "work");
-            if (work.isNull()) {
+            final JsonNode work = record.get("work");
+            if (work == null || work.isNull()) {
                 return List.of();
             }
             if (work.isObject()) {
@@ -441,9 +435,6 @@ public final class PoreloTaskRecords implements TaskRecords {
          * it; any other caller's key is read too, and only the planner's own are used.
          */
         private @Nullable String callerKey() {
-            if (!record.has("callerKey")) {
-                return null;
-            }
             final String key = textOrNull(record, "callerKey", "callerKey");
             if (key != null
                     && (key.length() > TaskRecord.MOST_CALLER_KEY
@@ -469,7 +460,7 @@ public final class PoreloTaskRecords implements TaskRecords {
                 if (!tokens.isObject()) {
                     throw refused(path, "is no object");
                 }
-                if (!present(tokens, "tokens", path + ".tokens").isNull()) {
+                if (tokens.hasNonNull("tokens")) {
                     count(tokens, "tokens", path + ".tokens");
                 }
                 count(tokens, "missing", path + ".missing");
@@ -494,7 +485,8 @@ public final class PoreloTaskRecords implements TaskRecords {
             }
             text(call, "task", path + ".task");
             text(call, "tool", path + ".tool");
-            final String kind = oneOf(call, "kind", path + ".kind", KINDS);
+            // A later Porelo may add a kind; one not known is a call like any other.
+            final String kind = text(call, "kind", path + ".kind");
             final Instant start = instant(call, "start", path + ".start");
             oneOf(call, "startFrom", path + ".startFrom", SOURCES);
             final Instant end = instantOrNull(call, "end", path + ".end");
@@ -538,12 +530,12 @@ public final class PoreloTaskRecords implements TaskRecords {
 
         private @Nullable String textOrNull(
                 final JsonNode object, final String name, final String path) {
-            final JsonNode value = present(object, name, path);
-            if (value.isNull()) {
+            final JsonNode value = object.get(name);
+            if (value == null || value.isNull()) {
                 return null;
             }
             if (!value.isTextual()) {
-                throw refused(path, "is neither null nor a string");
+                throw refused(path, "is neither absent, null nor a string");
             }
             return value.textValue();
         }
@@ -618,158 +610,5 @@ public final class PoreloTaskRecords implements TaskRecords {
                                     + ")";
             return "Porelo's task record " + index + shown;
         }
-    }
-
-    /** Runs a command as a process of its own, without a shell, within a time limit. */
-    static final class ProcessRunner implements Runner {
-
-        private final Duration limit;
-
-        /** The words of what is read, told in every refusal: no path, no secret. */
-        private final String label;
-
-        /**
-         * @param limit how long the process may run before it and its children are killed
-         * @param label the words of what is read, such as "task records", told in every refusal
-         */
-        ProcessRunner(final Duration limit, final String label) {
-            this.limit = limit;
-            this.label = label;
-        }
-
-        private String named(final String reason) {
-            return reason + " (" + label + ")";
-        }
-
-        @Override
-        public Result run(final List<String> command, final Map<String, String> environment) {
-            return run(command, environment, new byte[0]);
-        }
-
-        /**
-         * Runs the command with the bytes given on its standard input, closed after them.
-         *
-         * @param command the executable and each argument, one element each
-         * @param environment the whole environment the child gets
-         * @param input what the child reads on its standard input; empty for a child that reads
-         *     nothing
-         * @return what it answered
-         */
-        Result run(
-                final List<String> command,
-                final Map<String, String> environment,
-                final byte[] input) {
-            final ProcessBuilder builder = new ProcessBuilder(command);
-            builder.environment().clear();
-            builder.environment().putAll(environment);
-            final Process process;
-            try {
-                process = builder.start();
-            } catch (final IOException ex) {
-                // The executable's path is local and stays out of every message.
-                throw new Unanswered(named("Porelo's executable cannot be started"), ex);
-            }
-            final long deadline = System.nanoTime() + limit.toNanos();
-            // Drained before the input is written, so a child that answers before it has read
-            // everything never blocks on a full pipe while the planner writes.
-            final CompletableFuture<Capture> out = drain(process.getInputStream(), ANSWER_LIMIT);
-            final CompletableFuture<Capture> err = drain(process.getErrorStream(), ERROR_LIMIT);
-            if (input.length == 0) {
-                try {
-                    // Porelo reads nothing: its input is closed at once, on every platform.
-                    process.getOutputStream().close();
-                } catch (final IOException ex) {
-                    kill(process);
-                    out.cancel(true);
-                    err.cancel(true);
-                    throw new Unanswered(named("Porelo's input could not be closed"), ex);
-                }
-            } else {
-                // Written on a thread of its own, so a child that never reads cannot block the
-                // planner on a full pipe before the limit below is counted; killing the child at
-                // the limit breaks the pipe and ends the write.
-                Thread.ofVirtual().start(() -> feed(process, input));
-            }
-            try {
-                if (!process.waitFor(limit.toNanos(), TimeUnit.NANOSECONDS)) {
-                    kill(process);
-                    throw new Unanswered(
-                            named("Porelo gave no answer within " + Seconds.of(limit) + " s"));
-                }
-                final long left = Math.max(0, deadline - System.nanoTime());
-                final Capture answer = out.get(left, TimeUnit.NANOSECONDS);
-                final Capture errors =
-                        err.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
-                return new Result(
-                        process.exitValue(),
-                        answer.bytes(),
-                        answer.cutOff(),
-                        new String(errors.bytes(), StandardCharsets.UTF_8));
-            } catch (final InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                kill(process);
-                throw new Unanswered(named("Reading Porelo's answer was interrupted"), ex);
-            } catch (final TimeoutException ex) {
-                kill(process);
-                throw new Unanswered(
-                        named("Porelo gave no answer within " + Seconds.of(limit) + " s"), ex);
-            } catch (final ExecutionException ex) {
-                kill(process);
-                throw new Unanswered(named("Porelo's answer could not be read"), ex);
-            } finally {
-                out.cancel(true);
-                err.cancel(true);
-            }
-        }
-
-        /** Writes a child's input and closes it, after the input or once the pipe broke. */
-        private static void feed(final Process process, final byte[] input) {
-            try (var in = process.getOutputStream()) {
-                in.write(input);
-            } catch (final IOException ex) {
-                // A child that ended or was killed before it read its input answers by its exit
-                // code, which the wait reads; the pipe it left is no fault of its own.
-            }
-        }
-
-        private static void kill(final Process process) {
-            // Children first, while they can still be found as the process's descendants.
-            process.descendants().forEach(ProcessHandle::destroyForcibly);
-            process.destroyForcibly();
-        }
-
-        private static CompletableFuture<Capture> drain(final InputStream stream, final int max) {
-            final CompletableFuture<Capture> result = new CompletableFuture<>();
-            Thread.ofVirtual()
-                    .start(
-                            () -> {
-                                try {
-                                    result.complete(read(stream, max));
-                                } catch (final IOException | RuntimeException ex) {
-                                    result.completeExceptionally(ex);
-                                }
-                            });
-            return result;
-        }
-
-        private static Capture read(final InputStream stream, final int max) throws IOException {
-            try (stream) {
-                final ByteArrayOutputStream kept = new ByteArrayOutputStream();
-                final byte[] buffer = new byte[8192];
-                boolean cutOff = false;
-                int n;
-                // Reads past the limit too, discarding it, so a full pipe never blocks the child.
-                while ((n = stream.read(buffer)) >= 0) {
-                    final int room = max - kept.size();
-                    if (n > room) {
-                        cutOff = true;
-                    }
-                    kept.write(buffer, 0, Math.min(n, room));
-                }
-                return new Capture(kept.toByteArray(), cutOff);
-            }
-        }
-
-        private record Capture(byte[] bytes, boolean cutOff) {}
     }
 }

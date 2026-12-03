@@ -22,9 +22,10 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Reads the reports of the planner's own tasks off the request threads: every minute for each
- * project a window follows, and soon after a task's event, one read at a time per project; a read
- * asked for while one runs is run once more after it. What a read took is logged, each line in
- * fixed words; a read that fails is logged and tried again on the next turn.
+ * project a window follows, and soon after a task's event or porelod's word of its change, one read
+ * at a time per project; a read asked for while one runs is run once more after it. What a read
+ * took is logged, each line in fixed words; a read that fails is logged and tried again on the next
+ * turn.
  */
 public final class ReportReading implements AutoCloseable {
 
@@ -62,8 +63,8 @@ public final class ReportReading implements AutoCloseable {
     private final Map<String, String> failing = new ConcurrentHashMap<>();
 
     /**
-     * Reads through Porelo's executable for each project the registry knows, every {@code every}
-     * for the projects a window follows.
+     * Reads from porelod for each project the registry knows, every {@code every} for the projects
+     * a window follows.
      *
      * @param projects the projects the window has given
      * @param changes the windows' streams, which name the followed projects and are told of a save
@@ -110,7 +111,7 @@ public final class ReportReading implements AutoCloseable {
     }
 
     /**
-     * A reading that reads nothing, for the mock mode and a planner without Porelo's executable.
+     * A reading that reads nothing, for the mock mode.
      *
      * @return the reading
      */

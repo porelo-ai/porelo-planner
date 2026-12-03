@@ -3,6 +3,8 @@
 [Unit]
 Description=Porelo Planner: a project's stories and issues for the Porelo window
 Documentation=https://github.com/porelo-ai/porelo-planner
+# The planner asks porelod, and goes on without it until it answers.
+After=porelod.service
 # A planner that fails again and again stops being restarted, rather than filling the journal.
 StartLimitIntervalSec=300
 StartLimitBurst=5
@@ -10,11 +12,11 @@ StartLimitBurst=5
 [Service]
 Type=exec
 ExecStart=/usr/libexec/porelo/planner
-# The planner asks Porelo for its limits line and its forge tokens through this executable.
+# The planner lends Git Porelo's login through this executable.
 Environment=PORELO_EXECUTABLE=/usr/bin/porelo
 Restart=on-failure
 RestartSec=5
-# 64: no limits line could be had; 75: another planner already runs for the account. Neither heals by a restart.
+# 64: a refused command line; 75: another planner already runs for the account. Neither heals by a restart.
 RestartPreventExitStatus=64 75
 # 143: the end a stop or a sign-out asks for (SIGTERM), so the unit is not left failed or restarted.
 SuccessExitStatus=143

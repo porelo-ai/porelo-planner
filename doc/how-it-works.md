@@ -90,9 +90,14 @@ What it answers:
 - **On Linux it is the system's service, not the window's.** The packages install the systemd user unit
   `/usr/lib/systemd/user/porelo-planner.service`, enabled for no account; once the person opts in, it runs always, the
   window uses it and starts none of its own, and closing the window leaves it running. The unit starts the planner
-  with `PORELO_EXECUTABLE=/usr/bin/porelo`, restarts it after a failure, and never after exit code 64 (no limits line)
-  or 75 (another planner already runs for the account, which a start beside it says on its standard error). On a stop
+  after porelod's when both start, with `PORELO_EXECUTABLE=/usr/bin/porelo` for the lent login alone, restarts it
+  after a failure, and never after exit code 64 (a refused command line) or 75 (another planner already runs for the account, which a start beside it says on its standard error). On a stop
   the planner deletes its address file before it ends.
+- **It asks porelod over its socket**, `porelo/porelod.sock` in the runtime directory: task records, reports, what is
+  open at a review, the limits line and the judging of a task's signature. porelod's stream of tasks tells it at once
+  of a change; only a review's decision, which no stream tells, is asked for every minute. While porelod does not
+  answer, the planner serves the board, reads nothing as none, lets no task's call through, says so in `/health`
+  (`poreloAnswers`) and connects again by itself, after at most 60 s times `polling`.
 - **While the Porelo-Vault is locked** the planner starts and stays up: it serves each board it last read from its
   copy on disk, with `vaultLocked` and a fault saying so, and refuses a call that needs the tracker, a save among them,
   with VaultLocked (503, `Retry-After` and `parameters.retryAfter`). It asks the vault again at each poll, about every
@@ -151,23 +156,21 @@ person's window never finds a mock.
 
 Every time limit of the planner is its default times one of the four factors of Porelo's limits line, so a slow
 network or machine is met by one setting rather than a new build. Started without a line, as the system's service
-starts it, the planner asks `porelo limits --line` of the executable `PORELO_EXECUTABLE` names, which prints the
-account's line; a line on the command line comes first, before the mode or work command, and wins:
+starts it, the planner takes the line porelod last gave it, which it keeps in its state directory; a line on the command line comes first, before the mode or work command, and wins:
 `porelo-planner --limits services=2.0,machines=1.0,polling=1.0,retries=1.0`.
 
-- **When Porelo cannot give the line** (refused, failing, silent for 10 s or printing no single line) the planner ends
-  with exit code 64 and `--limits: <what is wrong>` before anything starts. **Without the option and without
-  `PORELO_EXECUTABLE`**, and in the mock mode, every factor is 1.0, so a planner started by hand runs as before.
+- **The start never waits for porelod.** With no line kept, with a kept one that is damaged or open to others, which
+  the log says, and in the mock mode, every factor is 1.0. At each connection porelod's line is read; one that differs
+  from the kept line is kept for the next start, and the log names it.
   `--end-with-input` is no option any more and ends a start with exit code 64. A bad line, the option
   anywhere but first, given twice or written as `--limits=<line>` ends the planner with exit code 64 and
   `--limits: <what is wrong>` before anything starts.
-- **`services`**: an answer from GitHub, a Git host or Porelo's own executable; **`machines`**: a git call and a save's wait for the project; **`polling`**: how often a followed project is fetched or asked whether it
+- **`services`**: an answer from GitHub, a Git host or Porelo; **`machines`**: a git call and a save's wait for the project; **`polling`**: how often a followed project is fetched or asked whether it
   changed; **`retries`**: how often a failed read, write or push is made again, and the pause before each try.
 - **The duration properties follow their factor too**: `planner.github.read-silence` times `services`,
   `planner.poll-interval` and `planner.github.poll-interval` times `polling`; a value of zero or less of these, or of
   the fixed `planner.keep-alive`, is refused at start, in the mock mode too.
-- **Porelo's own executable is handed the same line** before its verb, for its task records and for its credential
-  helper.
+- **Porelo's own executable is handed the same line** before its verb, for its credential helper.
 - **Protocol values stay fixed**: GitHub's rate-limit window, the window in which a change is taken as the
   planner's own, sizes and counts.
 
@@ -178,6 +181,7 @@ account's line; a line on the command line comes first, before the mode or work 
 | The address file and its lock | `$XDG_RUNTIME_DIR/porelo-planner/planner.json` |
 | The work record | `$XDG_STATE_HOME/porelo-planner/<project>/` |
 | The kept projects | `$XDG_STATE_HOME/porelo-planner/projects.json` |
+| The limits line porelod last gave | `$XDG_STATE_HOME/porelo-planner/limits` |
 | The clones | `$XDG_CACHE_HOME/porelo-planner/<project>/` |
 | The copies of tracked boards | `$XDG_CACHE_HOME/porelo-planner/_boards/` |
 | The log, beside the window's | `$XDG_STATE_HOME/porelo/logs/planner.log` |

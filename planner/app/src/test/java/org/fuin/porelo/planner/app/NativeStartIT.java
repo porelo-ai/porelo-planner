@@ -9,6 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -16,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.store.git.ServedRepositories;
+import org.fuin.porelo.wire.varlink.TasksContract;
+import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -432,6 +435,99 @@ class NativeStartIT {
         }
     }
 
+    /** The image's calls to porelod, its peer check and its watch, over the wire's own server. */
+    @Test
+    void theNativeExecutableReadsPorelodOverItsSocketAndSaysWhenItIsAway(@TempDir final Path dir)
+            throws Exception {
+        // Harm: an image without the peer's credentials or the wire's contract, whose every read of
+        // Porelo fails although the JVM's works.
+        final Path executable = Path.of(System.getProperty("planner.executable", "missing"));
+        final Path runtime = RuntimeDirectories.create();
+        final Path output = Files.createTempFile("porelo-planner-porelod", ".log");
+        final String line = "services=2.0,machines=1.0,polling=1.0,retries=1.0";
+        Files.createDirectory(
+                runtime.resolve("porelo"),
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        final java.util.concurrent.CountDownLatch read = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
+        try (FixtureProject project = FixtureProject.serve(dir);
+                VarlinkServer porelod =
+                        new VarlinkServer(
+                                runtime.resolve("porelo/porelod.sock"), TasksContract.INTERFACE)) {
+            porelod.method("Limits", (parameters, replies) -> replies.last(Map.of("line", line)));
+            porelod.method(
+                    "Watch",
+                    (parameters, replies) -> {
+                        replies.more(Map.of("tasks", List.of(), "unrecognized", List.of()));
+                        try {
+                            end.await();
+                        } catch (final InterruptedException stopped) {
+                            Thread.currentThread().interrupt();
+                        }
+                        replies.last(Map.of("tasks", List.of(), "unrecognized", List.of()));
+                    });
+            porelod.method(
+                    "Records",
+                    (parameters, replies) -> {
+                        read.countDown();
+                        replies.last(Map.of("records", List.of()));
+                    });
+            Thread.ofPlatform().daemon().start(porelod);
+            final ProcessBuilder builder =
+                    new ProcessBuilder(executable.toString())
+                            .redirectErrorStream(true)
+                            .redirectOutput(output.toFile());
+            builder.environment().clear();
+            builder.environment().putAll(project.environment());
+            builder.environment().put("XDG_RUNTIME_DIR", runtime.toString());
+            final Process planner = builder.start();
+            try {
+                final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
+                assertThat(health(address, "\"poreloAnswers\":true"))
+                        .as(
+                                "porelod's list is followed; the planner wrote:%n"
+                                        + Files.readString(output))
+                        .isTrue();
+                assertThat(call(address, "PUT", "/projects/alpha", project.source()))
+                        .startsWith("204 ");
+                assertThat(
+                                call(
+                                        address,
+                                        "POST",
+                                        "/projects/alpha/query",
+                                        "{\"text\": \"SELECT size FROM durations\"}"))
+                        .as("a query over Porelo's records")
+                        .startsWith("200 ");
+                assertThat(read.getCount()).as("the records were read of porelod").isZero();
+                assertThat(
+                                Path.of(project.environment().get("XDG_STATE_HOME"))
+                                        .resolve("porelo-planner/limits"))
+                        .as("the kept line")
+                        .hasContent(line);
+                porelod.close();
+                end.countDown();
+                assertThat(health(address, "\"poreloAnswers\":false")).as("porelod away").isTrue();
+            } finally {
+                stop(planner);
+            }
+        } finally {
+            end.countDown();
+            Files.deleteIfExists(output);
+            RuntimeDirectories.delete(runtime);
+        }
+    }
+
+    private static boolean health(final RuntimeDirectories.Address address, final String holds)
+            throws Exception {
+        for (int i = 0; i < 100; i++) {
+            if (call(address, "GET", "/health", null).contains(holds)) {
+                return true;
+            }
+            Thread.sleep(100);
+        }
+        return false;
+    }
+
     /** The image binds both the complete baseline and a sparse change through Spring MVC. */
     @Test
     void theNativeExecutableStreamsAChangeMadeElsewhere(@TempDir final Path dir) throws Exception {
@@ -776,7 +872,7 @@ class NativeStartIT {
                 + version
                 + "\",\"commit\":"
                 + (commit.isEmpty() ? "null" : "\"" + commit + "\"")
-                + "}";
+                + ",\"poreloAnswers\":false}";
     }
 
     /** The status and body of a health call, signed under the token when there is one. */

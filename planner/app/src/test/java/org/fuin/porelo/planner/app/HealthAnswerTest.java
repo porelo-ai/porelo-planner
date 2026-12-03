@@ -61,8 +61,9 @@ class HealthAnswerTest {
             final JsonNode answer = health(port, RUNTIME);
             assertThat(fields(answer))
                     .as("the health answer's fields, all required")
-                    .isEqualTo(Set.of("commit", "status", "version"));
+                    .isEqualTo(Set.of("commit", "poreloAnswers", "status", "version"));
             assertThat(answer.get("status").asText()).as("the status").isEqualTo("UP");
+            assertThat(answer.get("poreloAnswers")).as("no porelod runs").hasToString("false");
             assertThat(answer.get("version").asText())
                     .as("the version")
                     .isEqualTo("0.1.0~snapshot.36");
@@ -109,7 +110,7 @@ class HealthAnswerTest {
             final JsonNode answer = health(port, RUNTIME);
             assertThat(fields(answer))
                     .as("the health answer's fields, all required")
-                    .isEqualTo(Set.of("commit", "status", "version"));
+                    .isEqualTo(Set.of("commit", "poreloAnswers", "status", "version"));
             assertThat(answer.get("version").asText()).as("the version").isEqualTo("1.2.3");
             assertThat(answer.get("commit").isNull()).as("the commit is JSON null").isTrue();
         }

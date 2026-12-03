@@ -39,13 +39,13 @@ info:
     certificate whose one principal is `task:<project>:<task>`; that project must be the one in the path, and for GET
     /openapi, which names none, it is the project judged for. A signature without such a certificate, with not
     exactly one such principal, or of another project than the path's answers 401 NotCertified before Porelo is
-    asked. Porelo then judges the signature for that project (`porelo task verify-signature --namespace
-    porelo-planner --project <project>`): the certificate issued by a person the organization lists for the project
+    asked. porelod then judges the signature for that project over its socket (VerifySignature, service
+    planner): the certificate issued by a person the organization lists for the project
     and valid now. A signature Porelo refuses answers 401 NotCertified with Porelo's reason, and so does one
-    Porelo cannot judge, because its executable is missing or does not answer, saying so; the window's calls go on
+    Porelo cannot judge, because porelod does not answer, saying so; the window's calls go on
     either way. A task may call only the operations marked `x-mcp: true`, and GET /openapi; any other operation
     answers 403 NotForAgents before its body is read. While Porelo verifies four task calls, a further one answers
-    503 VerifierBusy at once, with `Retry-After: 1`, and starts no Porelo. A task never puts an issue or a story into a closed state of the workflow: such an item answers 403
+    503 VerifierBusy at once, with `Retry-After: 1`, and asks no porelod. A task never puts an issue or a story into a closed state of the workflow: such an item answers 403
     PersonOnly before it is judged - in moveIssues and applyBoardChange as that item's refusal alone, the batch's
     other items going on, in createIssue as the call's answer. The answer to a task's call is signed as the window's
     is, in Porelo-Answer under the planner's token. What a task's call writes names its caller
@@ -97,7 +97,8 @@ paths:
       x-mcp: false the health of the process, for its starter
       summary: Health
       description: >-
-        Answers UP while the planner serves calls, with the planner's version and the commit it was built from.
+        Answers UP while the planner serves calls, with the planner's version, the commit it was built from and
+        whether porelod answers the planner, from the state of its connection.
       tags: [health]
       responses:
         '200':
@@ -853,7 +854,8 @@ paths:
         object in the idea format the brief carries, at most 65536 characters; this needs Porelo's settings to allow
         reports (limits.reports at least 1) and Report among the task's methods (mcp.methods), and a task without
         them reports nothing. The planner records only the offer: it reads the reports of the task Porelo recorded
-        with that callerKey, every minute while a window follows the project, and saves each idea reported as one
+        with that callerKey, when porelod tells of a task's change and every minute while a window follows the project,
+        and saves each idea reported as one
         story in the workflow's first state with an issue in each repository it names, once per task name and
         report number; an idea it refuses is logged and not read again, and a report of another kind is left to the
         window. A discussion Porelo never records is no longer followed after seven days. Saves and announces
@@ -2301,8 +2303,8 @@ paths:
         envelope, one row larger than that alone; follow `next` by sending the same `text` with it as `after` until it
         is null. A cursor is tied to the board's revision and the work record's generation and is answered
         PageChanged once either moved. The views over running work show the caller what the caller may see, decided
-        before the text runs. The view durations reads Porelo's records of the project's tasks, which takes a
-        subprocess, and answers no rows when the planner has no Porelo executable to ask. A body that is no JSON object
+        before the text runs. The view durations reads Porelo's records of the project's tasks, asked of
+        porelod, and answers no rows in the mock mode. A body that is no JSON object
         of a non-empty `text` and at most an `after`, or holds another member, is refused InvalidSettings.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
@@ -4132,7 +4134,7 @@ components:
 
     Health:
       type: object
-      required: [status, version, commit]
+      required: [status, version, commit, poreloAnswers]
       properties:
         status:
           type: string
@@ -4146,6 +4148,11 @@ components:
           description: The commit the planner was built from; null for a build without a Git checkout.
           type: [string, 'null']
           pattern: '^[0-9a-f]{40}$'
+        poreloAnswers:
+          description: >-
+            Whether porelod answers the planner now; while it does not, task records, reports and reviews are unread
+            and no task's call is let through. Always false in the mock mode.
+          type: boolean
 
     ProofRequest:
       description: A caller's challenge, 32 random bytes in canonical base64url without padding.

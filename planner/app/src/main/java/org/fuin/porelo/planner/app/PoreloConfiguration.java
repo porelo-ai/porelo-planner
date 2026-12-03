@@ -1,0 +1,121 @@
+package org.fuin.porelo.planner.app;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Map;
+import java.util.function.Predicate;
+import org.fuin.porelo.planner.app.mock.MockMode;
+import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.store.files.PrivateFiles;
+import org.fuin.porelo.wire.LimitFactors;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/** The planner's one way to porelod and what follows it; in the mock mode, none. */
+@Configuration(proxyBeanMethods = false)
+public class PoreloConfiguration {
+
+    /** Calls that reach no Porelo, for the mock mode. */
+    static final PoreloCalls NONE =
+            new PoreloCalls() {
+                @Override
+                public Map<String, Object> call(
+                        final String method,
+                        final Map<String, Object> parameters,
+                        final Duration limit) {
+                    throw new TaskRecords.Unanswered("The mock mode reaches no Porelo");
+                }
+
+                @Override
+                public void follow(
+                        final String method,
+                        final Map<String, Object> parameters,
+                        final Predicate<Map<String, Object>> reply) {
+                    throw new TaskRecords.Unanswered("The mock mode reaches no Porelo");
+                }
+            };
+
+    /**
+     * The calls to porelod; made before any of it answers, and never frozen to a failure.
+     *
+     * @param runtimeDirectory the account's runtime directory
+     * @param mode present only in the mock mode
+     * @param files the start's files
+     * @param limits the factors
+     * @return the calls
+     */
+    @Bean
+    PoreloCalls poreloCalls(
+            @Value("${planner.runtime-directory:${XDG_RUNTIME_DIR:}}")
+                    final String runtimeDirectory,
+            final ObjectProvider<MockMode> mode,
+            final PrivateFiles files,
+            final ObjectProvider<LimitFactors> limits) {
+        return mode.getIfAvailable() != null
+                ? NONE
+                : new PoreloConnection(
+                        AddressFile.runtime(runtimeDirectory, Path.of("/run/user")),
+                        files,
+                        limits.getIfAvailable(() -> LimitFactors.DEFAULT));
+    }
+
+    /**
+     * The watch of porelod's tasks, begun once the planner serves.
+     *
+     * @param calls the calls to porelod
+     * @param projects the projects the window has given
+     * @param changes the projects windows follow
+     * @param reports read after a change
+     * @param places read after a change
+     * @param base a state directory given instead of the account's
+     * @param files the start's files
+     * @param limits the factors
+     * @return the watch
+     */
+    @Bean(destroyMethod = "close")
+    TaskWatch taskWatch(
+            final PoreloCalls calls,
+            final Projects projects,
+            final ChangesRegistry changes,
+            final ReportReading reports,
+            final PlaceWatch places,
+            @Value("${planner.state.base:}") final String base,
+            final PrivateFiles files,
+            final ObjectProvider<LimitFactors> limits) {
+        final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
+        return new TaskWatch(
+                calls,
+                new PoreloTaskRecords(calls, factors),
+                changes::followedNames,
+                projects::known,
+                project -> {
+                    reports.soon(project);
+                    places.reported(project);
+                },
+                new KeptLimits(files, System.getenv(), base)::take,
+                factors.polling(TaskWatch.FIRST_PAUSE),
+                factors.polling(TaskWatch.LONGEST_PAUSE));
+    }
+
+    /**
+     * Begins the watch once the planner serves, so no read of it delays the start.
+     *
+     * @param watch the watch
+     * @param mode present only in the mock mode, which watches nothing
+     * @return the listener
+     */
+    @Bean
+    ApplicationListener<ApplicationReadyEvent> taskWatchStart(
+            final TaskWatch watch, final ObjectProvider<MockMode> mode) {
+        final boolean mock = mode.getIfAvailable() != null;
+        return event -> {
+            if (!mock) {
+                watch.start();
+            }
+        };
+    }
+}

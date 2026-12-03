@@ -144,8 +144,6 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
 
     private final @Nullable PlaceReviews reviews;
 
-    private final @Nullable String unavailable;
-
     private final Consumer<String> saved;
 
     private final TaskHelds helds;
@@ -180,40 +178,8 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
      */
     public PlaceWatch(
             final Function<String, Places> works,
-            final TaskRecords records,
-            final PlaceReviews reviews,
-            final Consumer<String> saved,
-            final TaskHelds helds,
-            final ScheduledExecutorService scheduler,
-            final Duration interval) {
-        this(works, records, reviews, null, saved, helds, scheduler, interval);
-    }
-
-    /**
-     * A watch that cannot ask Porelo: every place where work waits reads as unreadable, saying why.
-     *
-     * @param works each project's work
-     * @param unavailable why Porelo cannot be asked
-     * @param saved tells a project's windows of a change
-     * @param helds the held items of the tasks, which stay unread
-     * @param scheduler runs the reads; closed with the watch
-     * @param interval how often a followed project is read
-     */
-    public PlaceWatch(
-            final Function<String, Places> works,
-            final String unavailable,
-            final Consumer<String> saved,
-            final TaskHelds helds,
-            final ScheduledExecutorService scheduler,
-            final Duration interval) {
-        this(works, null, null, unavailable, saved, helds, scheduler, interval);
-    }
-
-    private PlaceWatch(
-            final Function<String, Places> works,
             final @Nullable TaskRecords records,
             final @Nullable PlaceReviews reviews,
-            final @Nullable String unavailable,
             final Consumer<String> saved,
             final TaskHelds helds,
             final @Nullable ScheduledExecutorService scheduler,
@@ -221,7 +187,6 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
         this.works = works;
         this.records = records;
         this.reviews = reviews;
-        this.unavailable = unavailable;
         this.saved = saved;
         this.helds = helds;
         this.scheduler = scheduler;
@@ -241,7 +206,6 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
                 project -> {
                     throw new IllegalStateException("No place is read");
                 },
-                null,
                 null,
                 null,
                 project -> {},
@@ -390,7 +354,7 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
         final TaskRecords recordsRead = records;
         final PlaceReviews reviewsRead = reviews;
         List<TaskRecord> found = List.of();
-        String unread = unavailable;
+        String unread = null;
         boolean changed = left;
         if (recordsRead != null
                 && reviewsRead != null

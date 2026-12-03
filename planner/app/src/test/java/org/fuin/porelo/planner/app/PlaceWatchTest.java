@@ -488,23 +488,6 @@ class PlaceWatchTest {
                                 RunPlace.gate(null, "task"),
                                 "task",
                                 "Porelo gave no answer that can be trusted"));
-
-        final Fake missing = new Fake(WorkRun.PlaceOutcome.NEEDS_YOU);
-        new PlaceWatch(
-                        p -> missing,
-                        "Porelo's executable is missing or refused",
-                        saved::add,
-                        helds,
-                        scheduler,
-                        Duration.ofMinutes(1))
-                .readAll("project");
-        assertThat(missing.reads)
-                .as("no executable: unreadable, nothing run")
-                .containsExactly(
-                        new PlaceRead.Unread(
-                                RunPlace.gate(null, "task"),
-                                "task",
-                                "Porelo's executable is missing or refused"));
     }
 
     @Test

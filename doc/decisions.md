@@ -8,6 +8,7 @@ What holds and why: one row per decision, and its full text below.
 | Build | [One native executable of four parts](#one-native-executable-of-four-parts) |
 | License | [Everything the executable links is under the LGPL or more permissive](#everything-the-executable-links-is-under-the-lgpl-or-more-permissive) |
 | Work | [A story's work is recorded on the computer it runs on](#a-storys-work-is-recorded-on-the-computer-it-runs-on) |
+| Access | [The planner asks porelod over its socket](#the-planner-asks-porelod-over-its-socket) |
 | Work | [The window tells the planner of its tasks](#the-window-tells-the-planner-of-its-tasks) |
 | Access | [One planner per person](#one-planner-per-person) |
 | Store | [The planner keeps its own clone](#the-planner-keeps-its-own-clone) |
@@ -116,6 +117,15 @@ longer apply to those addresses, so no other helper sees the token, and a centra
 `project.yml` names its new address. The executable and every directory above it must be writable by nobody but the
 account or the system; a check that cannot run lends nothing. An ssh central gets no helper, and without the variable
 the person's own Git configuration is the only one.
+
+## The planner asks porelod over its socket
+
+What the planner reads of Porelo - task records, reports, reviews, the limits line, the judging of a task's signature -
+comes over porelod's Varlink socket, one connection per call, and a stream tells of a task's change. One interface
+takes the place of a process per read and of parsing a command's output, and an answer that does not come is an error,
+never an empty list. The socket is used only in a directory of the account alone, when it is no link and when its
+listener runs as the account. The lent login stays with Porelo's executable, since no value of the vault crosses the
+socket.
 
 ## The planner ends with the window that started it
 

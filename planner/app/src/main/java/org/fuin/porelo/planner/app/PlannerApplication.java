@@ -5,7 +5,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.function.BiFunction;
 import org.fuin.porelo.planner.app.mock.MockMode;
+import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.SpringApplication;
@@ -134,19 +136,20 @@ public class PlannerApplication {
             System.exit(worked.getAsInt());
         }
         final Launch launch = Launch.of(args);
-        final LimitFactors limits;
         try {
-            limits = limits(launch, System.getenv());
-        } catch (final IllegalArgumentException refused) {
-            System.err.println(refused.getMessage());
-            System.exit(REFUSED_LINE);
-            return;
-        }
-        // Said before Spring's own lines, so a service's journal shows where its limits came from.
-        System.out.println(
-                "porelo-planner: limits " + limits.line() + " from " + limitsFrom(launch, limits));
-        try {
-            run(limits, launch.rest().toArray(String[]::new));
+            run(
+                    (files, base) -> {
+                        final LimitFactors limits = limits(launch, files, System.getenv(), base);
+                        // Said before Spring's own lines, so a service's journal shows where its
+                        // limits came from.
+                        System.out.println(
+                                "porelo-planner: limits "
+                                        + limits.line()
+                                        + " from "
+                                        + limitsFrom(launch, limits));
+                        return limits;
+                    },
+                    launch.rest().toArray(String[]::new));
         } catch (final RuntimeException failed) {
             final AddressFile.AlreadyRuns running = alreadyRuns(failed);
             if (running == null) {
@@ -159,21 +162,26 @@ public class PlannerApplication {
 
     /**
      * The factors a server start runs with: the command line's when it gave the option; otherwise,
-     * outside the mock mode, the line Porelo prints for the account, as the window would have
-     * handed it; otherwise every limit at its default.
+     * outside the mock mode, the line porelod last gave, which the planner kept; otherwise every
+     * limit at its default. Read under the planner's lock, and never asked of porelod, which need
+     * not be up.
      *
      * @param launch the command line
+     * @param files the start's files
      * @param environment the planner's environment
+     * @param base a state directory given instead of the account's; empty for none
      * @return the factors
-     * @throws IllegalArgumentException saying {@code --limits: <what is wrong>} when Porelo is
-     *     named but gives no line
      */
-    static LimitFactors limits(final Launch launch, final Map<String, String> environment) {
+    static LimitFactors limits(
+            final Launch launch,
+            final PrivateFiles files,
+            final Map<String, String> environment,
+            final String base) {
         if (launch.given() || launch.rest().contains(MOCK)) {
             return launch.limits();
         }
-        final LimitFactors asked = PoreloLimits.asked(environment);
-        return asked == null ? launch.limits() : asked;
+        final LimitFactors kept = new KeptLimits(files, environment, base).read();
+        return kept == null ? launch.limits() : kept;
     }
 
     /** Where the factors {@link #limits} gave came from, in words for the start's first line. */
@@ -181,8 +189,8 @@ public class PlannerApplication {
         if (launch.given()) {
             return "the command line";
         }
-        // Porelo's line is parsed anew, so only the defaults themselves are the same object.
-        return limits == launch.limits() ? "the defaults" : "'porelo limits --line'";
+        // A kept line is parsed anew, so only the defaults themselves are the same object.
+        return limits == launch.limits() ? "the defaults" : "the line porelod last gave";
     }
 
     /** The refusal of a second planner for the account, wherever Spring's start wrapped it. */
@@ -217,6 +225,11 @@ public class PlannerApplication {
      * @return the running planner
      */
     static ConfigurableApplicationContext run(final LimitFactors limits, final String... args) {
+        return run((files, base) -> limits, args);
+    }
+
+    private static ConfigurableApplicationContext run(
+            final BiFunction<PrivateFiles, String, LimitFactors> limits, final String... args) {
         final SpringApplication application = new SpringApplication(PlannerApplication.class);
         final boolean mock = Arrays.asList(args).contains(MOCK);
         // The lock the start takes, so a start that fails before the context can close it lets
@@ -240,7 +253,14 @@ public class PlannerApplication {
                                 // Closed with the context, a start failed after it included.
                                 registry.registerDisposableBean(StartLock.NAME, lock);
                             }
-                            context.getBeanFactory().registerSingleton("limitFactors", limits);
+                            context.getBeanFactory()
+                                    .registerSingleton(
+                                            "limitFactors",
+                                            limits.apply(
+                                                    lock.files(),
+                                                    context.getEnvironment()
+                                                            .getProperty(
+                                                                    "planner.state.base", "")));
                             if (mock) {
                                 context.getBeanFactory()
                                         .registerSingleton("mockMode", new MockMode());

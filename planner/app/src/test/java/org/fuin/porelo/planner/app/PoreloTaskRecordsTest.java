@@ -3,68 +3,42 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.fuin.porelo.planner.app.PoreloTaskRecords.ProcessRunner;
-import org.fuin.porelo.planner.app.PoreloTaskRecords.Result;
-import org.fuin.porelo.planner.app.PoreloTaskRecords.Runner;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords.Unanswered;
 import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Porelo's task records, read from its executable's answer and checked field by field. */
+/** Porelo's task records, read over porelod's socket and checked field by field. */
 class PoreloTaskRecordsTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
-    private static final Path PORELO = Path.of("/opt/porelo/bin/porelo");
-
     private static final Instant SINCE = Instant.parse("2026-11-01T00:00:00Z");
 
     private static final String SECRET = "curl -H 'Authorization: token ghp_SECRET123'";
 
-    @TempDir Path dir;
-
-    /** The answer the fake runner gives, and what it was asked. */
-    private Result answer = new Result(0, "[]".getBytes(StandardCharsets.UTF_8), false, "");
-
-    private final List<List<String>> commands = new ArrayList<>();
-
-    private final List<Map<String, String>> environments = new ArrayList<>();
-
-    private final Runner fake =
-            (command, environment) -> {
-                commands.add(command);
-                environments.add(environment);
-                return answer;
-            };
+    private final FakePorelo porelo = new FakePorelo();
 
     // Harm: the planner reads the reports of a task another caller started, or misses its own
     // discussion's task because the key Start was given is not read.
@@ -73,7 +47,7 @@ class PoreloTaskRecordsTest {
         try (var in =
                 PoreloTaskRecordsTest.class.getResourceAsStream(
                         "/porelo/task-records-caller-key.json")) {
-            answer = new Result(0, java.util.Objects.requireNonNull(in).readAllBytes(), false, "");
+            answer(JSON.readTree(in));
         }
 
         final List<TaskRecord> records =
@@ -203,7 +177,6 @@ class PoreloTaskRecordsTest {
                 "place={\"gatePush\":{\"name\":\"cart\"},\"pullRequest\":\"b\"}",
                 "place={\"pullRequest\":\"b\",\"forge\":\"x\"}",
                 "place={\"gatePush\":{\"repository\":\"shop\"}}",
-                "place={\"gatePush\":{\"name\":\"cart\",\"head\":\"x\"}}",
                 "place={\"ownPullRequest\":false}",
                 "place=\"gate\"",
                 "workspace=\"owner\"",
@@ -236,7 +209,7 @@ class PoreloTaskRecordsTest {
         try (var in =
                 PoreloTaskRecordsTest.class.getResourceAsStream(
                         "/porelo/task-records-parts.json")) {
-            answer = new Result(0, java.util.Objects.requireNonNull(in).readAllBytes(), false, "");
+            answer(JSON.readTree(in));
         }
 
         final List<TaskRecord> records =
@@ -264,53 +237,10 @@ class PoreloTaskRecordsTest {
         assertThat(refusal()).as("the missing part is named").contains("field " + member);
     }
 
-    // Prevents a secret of the planner's environment, or a shell, from reaching Porelo.
-    @Test
-    void porelosIsAskedWithEachArgumentItsOwnAndOnlyThePassedEnvironment() {
-        records().since("porelo-planner", SINCE);
-
-        assertThat(commands)
-                .as("one run, each argument its own element")
-                .containsExactly(
-                        List.of(
-                                PORELO.toString(),
-                                "--limits",
-                                "services=1.0,machines=1.0,polling=1.0,retries=1.0",
-                                "task",
-                                "records",
-                                "-p",
-                                "porelo-planner",
-                                "--since",
-                                "2026-11-01T00:00:00Z",
-                                "--json"));
-        assertThat(environments.getFirst())
-                .as("only PATH, HOME, LANG and the XDG directories")
-                .isEqualTo(Map.of("PATH", "/usr/bin", "HOME", "/home/user"));
-    }
-
-    @Test
-    void porelosIsHandedThePlannersLimitsLineBeforeItsVerb() {
-        // Harm: Porelo waiting on its records with the default limits while the planner waits for
-        // it as long as the person's factors say.
-        new PoreloTaskRecords(
-                        PORELO,
-                        fake,
-                        Map.of("PATH", "/usr/bin"),
-                        LimitFactors.parse("services=2.0,polling=0.5"))
-                .since("porelo-planner", SINCE);
-
-        assertThat(commands.getFirst())
-                .as("the command's first arguments")
-                .startsWith(
-                        PORELO.toString(),
-                        "--limits",
-                        "services=2.0,machines=1.0,polling=0.5,retries=1.0",
-                        "task");
-    }
-
     // Prevents a velocity from counting tasks Porelo never answered.
     @Test
-    void anEmptyAnswerGivesNoRecords() {
+    void anEmptyAnswerGivesNoRecords() throws Exception {
+        answer(JSON.createArrayNode());
         assertThat(records().since("porelo-planner", SINCE)).as("no record").isEmpty();
     }
 
@@ -320,18 +250,7 @@ class PoreloTaskRecordsTest {
         assertThatThrownBy(() -> records().since("--all", SINCE))
                 .as("a dash-led project")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThat(commands).as("Porelo not run").isEmpty();
-    }
-
-    // Prevents an executable from being found through the working directory.
-    @Test
-    void aRelativeExecutableIsRefused() {
-        assertThatThrownBy(
-                        () ->
-                                new PoreloTaskRecords(
-                                        Path.of("porelo"), fake, Map.of("PATH", "/usr/bin")))
-                .as("a relative path")
-                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(porelo.asked).as("nothing asked").isEmpty();
     }
 
     static Stream<String> fields() {
@@ -340,41 +259,20 @@ class PoreloTaskRecordsTest {
                         List.of(
                                 "task",
                                 "project",
-                                "repository",
-                                "work",
                                 "work[0].issue",
                                 "work[0].phase",
-                                "agent",
-                                "model",
                                 "modelFrom",
-                                "effort",
                                 "startedAt",
-                                "endedAt",
-                                "end",
                                 "totals",
                                 "totals.requests",
                                 "toolCallsAsked",
                                 "toolCalls"));
         for (final String kind :
                 List.of("input", "cacheRead", "cacheWrite", "output", "reasoning")) {
-            paths.addAll(
-                    List.of(
-                            "totals." + kind,
-                            "totals." + kind + ".tokens",
-                            "totals." + kind + ".missing"));
+            paths.addAll(List.of("totals." + kind, "totals." + kind + ".missing"));
         }
         for (final String field :
-                List.of(
-                        "task",
-                        "tool",
-                        "kind",
-                        "start",
-                        "startFrom",
-                        "end",
-                        "endFrom",
-                        "command",
-                        "background",
-                        "issue")) {
+                List.of("task", "tool", "kind", "start", "startFrom", "command", "background")) {
             paths.add("toolCalls[0]." + field);
         }
         return paths.stream();
@@ -429,7 +327,6 @@ class PoreloTaskRecordsTest {
                 Arguments.of("toolCalls[0]", NODES.textNode("call")),
                 Arguments.of("toolCalls[0].task", NODES.nullNode()),
                 Arguments.of("toolCalls[0].tool", NODES.numberNode(7)),
-                Arguments.of("toolCalls[0].kind", NODES.textNode("browser")),
                 Arguments.of("toolCalls[0].start", NODES.textNode("2026-11-02T10:05:00+01:00")),
                 Arguments.of("toolCalls[0].startFrom", NODES.textNode("guess")),
                 Arguments.of("toolCalls[0].startFrom", NODES.nullNode()),
@@ -507,70 +404,6 @@ class PoreloTaskRecordsTest {
         answer(JSON.createArrayNode().add(record));
 
         assertThat(refusal()).as("the record named").contains("record 0 (task t-1)");
-    }
-
-    // Prevents a doubled key, of which a reader may take either value, from being trusted.
-    @Test
-    void aDuplicateKeyFailsTheAnswerWithoutShowingIt() throws Exception {
-        final String text = JSON.writeValueAsString(JSON.createArrayNode().add(record()));
-        answer(text.replace("\"command\":", "\"command\":\"" + SECRET + "\",\"command\":"));
-
-        assertThat(refusal())
-                .as("no single JSON document, the command not shown")
-                .contains("no single JSON document")
-                .doesNotContain("ghp_SECRET123");
-    }
-
-    // Prevents a second answer appended to the first from going unread or unnoticed.
-    @Test
-    void twoArraysInOneAnswerFailIt() {
-        answer("[][]");
-
-        assertThat(refusal()).as("trailing tokens").contains("no single JSON document");
-    }
-
-    // Prevents an answer that is no array from being read as no records.
-    @ParameterizedTest
-    @ValueSource(strings = {"{}", "null", ""})
-    void anAnswerThatIsNoArrayFails(final String text) {
-        answer(text);
-
-        assertThat(refusal()).as("no array").contains("Porelo's task records are no");
-    }
-
-    // Prevents unreadable records from being taken as no records.
-    @Test
-    void exit74SaysPoreloCannotReadItsRecords() {
-        answer = new Result(74, "[]".getBytes(StandardCharsets.UTF_8), false, "");
-
-        assertThat(refusal()).as("the reason").isEqualTo("Porelo cannot read its task records");
-    }
-
-    // Prevents a refused time from being taken as no records.
-    @Test
-    void exit64SaysPoreloRefusedTheTime() {
-        answer = new Result(64, "[]".getBytes(StandardCharsets.UTF_8), false, "");
-
-        assertThat(refusal()).as("the reason").contains("refused the time");
-    }
-
-    // Prevents an unknown failure from being taken as no records, or what Porelo wrote on its
-    // error output, a command or a token among it, from reaching a message or a log.
-    @Test
-    void anotherExitCodeFailsWithItsCodeAndNothingOfItsErrorOutput() {
-        answer =
-                new Result(
-                        3,
-                        "[]".getBytes(StandardCharsets.UTF_8),
-                        false,
-                        SECRET + "\u001b[31m here\nsecond line\n");
-
-        assertThat(refusal())
-                .as("the code only")
-                .contains("exit code 3")
-                .doesNotContain("ghp_SECRET123")
-                .doesNotContain("\u001b")
-                .doesNotContain("second line");
     }
 
     // Prevents one task started by hand with a work issue that names no issue of a board, such as
@@ -746,218 +579,162 @@ class PoreloTaskRecordsTest {
                 .contains("field endedAt ");
     }
 
-    // Prevents a cut-off answer from being read as fewer records.
+    // Prevents one page from being read as all of a project's records, or a record's first calls as
+    // all of them.
     @Test
-    void aCutOffAnswerFails() {
-        answer = new Result(0, "[]".getBytes(StandardCharsets.UTF_8), true, "");
+    void recordsAndTheirCallsAreReadOverAllTheirPages() throws Exception {
+        final String first = page(record("t-1", 5), "{\"asOf\":\"a\",\"task\":\"t-2\"}");
+        final String second = page(record("t-2", null), null);
+        porelo.answers(
+                call ->
+                        FakePorelo.map(
+                                switch (call.method()) {
+                                    case "Records" ->
+                                            call.parameters().containsKey("from") ? second : first;
+                                    default ->
+                                            Integer.valueOf(5).equals(call.parameters().get("from"))
+                                                    ? "{\"toolCalls\":[" + CALL + "],\"next\":6}"
+                                                    : "{\"toolCalls\":[" + CALL + "]}";
+                                }));
 
-        assertThat(refusal()).as("the reason").contains("cut off");
-    }
+        final List<TaskRecord> records = records().since("porelo-planner", SINCE);
 
-    // Prevents the arguments, the environment or the exit code of a real process from differing
-    // from what the fakes stand in for.
-    @Test
-    void aRealProcessGetsTheArgumentsOnlyThePassedEnvironmentAndItsExitCodeIsRead()
-            throws Exception {
-        final Path porelo =
-                script(
-                        "printf '%s\\n' \"$@\" > '"
-                                + dir.resolve("args")
-                                + "'\n/usr/bin/env > '"
-                                + dir.resolve("env")
-                                + "'\nprintf '[]'\n");
-        final Map<String, String> source =
-                Map.of(
-                        "PATH", "/usr/bin:/bin",
-                        "HOME", dir.toString(),
-                        "LANG", "C.UTF-8",
-                        "XDG_STATE_HOME", dir.resolve("state").toString(),
-                        "GITHUB_TOKEN", "ghp_SECRET123",
-                        "SSH_AUTH_SOCK", "/run/agent.sock");
-        final PoreloTaskRecords records =
-                new PoreloTaskRecords(
-                        porelo, new ProcessRunner(Duration.ofSeconds(30), "task records"), source);
-
-        assertThat(records.since("porelo-planner", SINCE)).as("no record").isEmpty();
-        assertThat(Files.readAllLines(dir.resolve("args")))
-                .as("each argument as given")
+        assertThat(records)
+                .as("each record once, in order")
+                .extracting(TaskRecord::task)
+                .containsExactly("t-1", "t-2");
+        assertThat(records.getFirst().calls()).as("its two calls and one a page").hasSize(4);
+        assertThat(porelo.asked)
+                .as("what was asked")
+                .extracting(FakePorelo.Asked::method, FakePorelo.Asked::parameters)
                 .containsExactly(
-                        "--limits",
-                        "services=1.0,machines=1.0,polling=1.0,retries=1.0",
-                        "task",
-                        "records",
-                        "-p",
-                        "porelo-planner",
-                        "--since",
-                        SINCE.toString(),
-                        "--json");
-        final Set<String> names =
-                Files.readAllLines(dir.resolve("env")).stream()
-                        .map(line -> line.substring(0, line.indexOf('=')))
-                        .filter(name -> !Set.of("PWD", "OLDPWD", "SHLVL", "_").contains(name))
-                        .collect(Collectors.toSet());
-        assertThat(names)
-                .as("only the passed names, besides what the shell sets itself")
-                .isEqualTo(Set.of("PATH", "HOME", "LANG", "XDG_STATE_HOME"));
-
-        final Path failing = script("echo 'it broke' >&2\nexit 3\n");
-        assertThatThrownBy(
-                        () ->
-                                new PoreloTaskRecords(
-                                                failing,
-                                                new ProcessRunner(
-                                                        Duration.ofSeconds(30), "task records"),
-                                                source)
-                                        .since("porelo-planner", SINCE))
-                .as("the process's own exit code")
-                .isInstanceOf(Unanswered.class)
-                .hasMessageContaining("exit code 3")
-                .hasMessageNotContaining("it broke");
+                        tuple(
+                                "Records",
+                                Map.of(
+                                        "project",
+                                        "porelo-planner",
+                                        "since",
+                                        "2026-11-01T00:00:00Z")),
+                        tuple("RecordCalls", calls(5)),
+                        tuple("RecordCalls", calls(6)),
+                        tuple(
+                                "Records",
+                                Map.of(
+                                        "project",
+                                        "porelo-planner",
+                                        "since",
+                                        "2026-11-01T00:00:00Z",
+                                        "from",
+                                        Map.of("asOf", "a", "task", "t-2"))));
     }
 
-    // Prevents a hanging Porelo, or a child it left running, from holding the planner forever.
-    @Test
-    void aProcessPastTheLimitIsKilledWithItsChildren() throws Exception {
-        final Path pid = dir.resolve("pid");
-        final Path porelo = script("/bin/sleep 60 &\necho $! > '" + pid + "'\nwait\n");
-        final long start = System.nanoTime();
-
-        final Unanswered refused =
-                catchThrowableOfType(
-                        Unanswered.class,
-                        () ->
-                                new PoreloTaskRecords(
-                                                porelo,
-                                                new ProcessRunner(
-                                                        Duration.ofSeconds(1), "task records"),
-                                                Map.of("PATH", "/usr/bin:/bin"))
-                                        .since("porelo-planner", SINCE));
-
-        assertThat(refused).as("refused").isNotNull();
-        assertThat(refused.getMessage()).as("the reason").contains("no answer within 1 s");
-        assertThat(Duration.ofNanos(System.nanoTime() - start))
-                .as("the limit, not the child's sleep")
-                .isLessThan(Duration.ofSeconds(20));
-        final long child = Long.parseLong(Files.readString(pid).strip());
-        final boolean gone =
-                ProcessHandle.of(child)
-                        .map(
-                                handle -> {
-                                    try {
-                                        handle.onExit().get(10, TimeUnit.SECONDS);
-                                        return true;
-                                    } catch (final Exception ex) {
-                                        return false;
-                                    }
-                                })
-                        .orElse(true);
-        assertThat(gone).as("the child killed too").isTrue();
+    private static Map<String, Object> calls(final int from) {
+        return Map.of(
+                "project",
+                "porelo-planner",
+                "task",
+                "t-1",
+                "startedAt",
+                "2026-11-02T10:00:00Z",
+                "updatedAt",
+                "2026-11-02T12:00:01Z",
+                "from",
+                from);
     }
 
-    // Prevents an operator chasing a review open's timeout or start failure from reading of
-    // another read's.
+    // Prevents calls of two states of one record from being joined.
     @Test
-    void aRefusalNamesWhatWasRead() throws Exception {
-        final Path sleeping = script("/bin/sleep 60\n");
+    void aRecordChangedInTheMiddleIsReadAnewAndThreeTimesAtMost() throws Exception {
+        final int[] changed = {1};
+        final String first = page(record("t-1", 5), null);
+        porelo.answers(
+                call -> {
+                    if (call.method().equals("RecordCalls") && changed[0]-- > 0) {
+                        throw FakePorelo.refusal("RecordCalls", "RecordChanged", Map.of());
+                    }
+                    return FakePorelo.map(
+                            call.method().equals("Records")
+                                    ? first
+                                    : "{\"toolCalls\":[" + CALL + "]}");
+                });
 
-        final Unanswered late =
-                catchThrowableOfType(
-                        Unanswered.class,
-                        () ->
-                                new ProcessRunner(Duration.ofSeconds(1), "review open")
-                                        .run(List.of(sleeping.toString()), Map.of()));
-        final Unanswered unstarted =
-                catchThrowableOfType(
-                        Unanswered.class,
-                        () ->
-                                new ProcessRunner(Duration.ofSeconds(1), "review open")
-                                        .run(List.of(dir.resolve("missing").toString()), Map.of()));
+        assertThat(records().since("porelo-planner", SINCE).getFirst().calls())
+                .as("the calls of the second reading alone")
+                .hasSize(3);
 
-        assertThat(late).as("late").isNotNull();
-        assertThat(late.getMessage())
-                .contains("no answer within 1 s")
-                .contains("review open")
-                .doesNotContain("task records");
-        assertThat(unstarted).as("unstarted").isNotNull();
-        assertThat(unstarted.getMessage())
-                .contains("cannot be started")
-                .contains("review open")
-                .doesNotContain("task records");
+        porelo.asked.clear();
+        changed[0] = 1000;
+        assertThat(refusal()).as("a record that changes each time").contains("RecordChanged");
+        assertThat(porelo.asked).as("three readings of two calls").hasSize(6);
     }
 
-    // Prevents a Porelo that never reads its input from holding a request's thread past the
-    // limit: a full pipe would block the planner's write before the limit is counted.
+    // Prevents pages that repeat or never end from holding a thread or the memory for ever.
     @Test
-    void aProcessThatNeverReadsItsInputIsRefusedWithinTheLimit() throws Exception {
-        final Path stalled = script("/bin/sleep 15\n");
-        final long start = System.nanoTime();
+    void pagesThatDoNotGoOnOrAreTooManyOrTooSlowFailTheReading() throws Exception {
+        porelo.answer(page(record("t-1", null), "{\"task\":\"t-1\"}"));
+        assertThat(refusal()).as("the same next twice").contains("do not go on");
 
-        final Unanswered late =
-                catchThrowableOfType(
-                        Unanswered.class,
-                        () ->
-                                new ProcessRunner(Duration.ofSeconds(1), "verify signature")
-                                        .run(
-                                                List.of(stalled.toString()),
-                                                Map.of(),
-                                                new byte[1024 * 1024]));
+        final String same = page(record("t-1", 5), null);
+        porelo.answers(
+                call ->
+                        FakePorelo.map(
+                                call.method().equals("Records")
+                                        ? same
+                                        : "{\"toolCalls\":[" + CALL + "],\"next\":5}"));
+        assertThat(refusal()).as("the same position twice").contains("do not go on");
 
-        assertThat(Duration.ofNanos(System.nanoTime() - start))
-                .as("the limit, not the child's sleep")
-                .isLessThan(Duration.ofSeconds(10));
-        assertThat(late).as("refused").isNotNull();
-        assertThat(late.getMessage()).contains("no answer within 1 s").contains("verify signature");
-    }
+        final ObjectNode endless = record("t-1", null);
+        final int[] page = {0};
+        porelo.answers(call -> FakePorelo.map(page(endless, "{\"task\":\"t-" + page[0]++ + "\"}")));
+        assertThat(refusal()).as("ever another page").contains("more than 1000 pages");
 
-    // Prevents an answer past the limit from filling the planner's memory or being read in part.
-    @Test
-    void aRealAnswerPastTheLimitIsCutOff() throws Exception {
-        final Path porelo =
-                script("/usr/bin/head -c " + (PoreloTaskRecords.ANSWER_LIMIT + 1) + " /dev/zero\n");
-
+        final long[] now = {0};
         assertThatThrownBy(
                         () ->
                                 new PoreloTaskRecords(
                                                 porelo,
-                                                new ProcessRunner(
-                                                        Duration.ofSeconds(30), "task records"),
-                                                Map.of())
+                                                Duration.ofSeconds(60),
+                                                () -> now[0] += Duration.ofSeconds(20).toNanos())
                                         .since("porelo-planner", SINCE))
-                .as("cut off")
+                .as("pages slower than the whole reading may take")
                 .isInstanceOf(Unanswered.class)
-                .hasMessageContaining("cut off");
+                .hasMessageContaining("within 60 s");
+        assertThat(porelo.limits.subList(porelo.limits.size() - 2, porelo.limits.size()))
+                .as("each page waits no longer than is left")
+                .containsExactly(Duration.ofSeconds(40), Duration.ofSeconds(20));
     }
 
-    // Prevents a missing executable from being taken as no records, and its local path from
-    // reaching a message that a person's line or the log repeats.
+    // Prevents a daemon that went away from being read as a project without tasks.
     @Test
-    void aMissingExecutableFailsWithoutNamingItsPath() {
-        final Path missing = dir.resolve("porelo");
+    void anAnswerWithoutItsListOrARefusalIsNeverReadAsNoRecords() {
+        for (final String text : List.of("{}", "{\"records\":null}", "{\"records\":{}}")) {
+            porelo.answer(text);
+            assertThat(refusal()).as("the answer %s", text).contains("no list records");
+        }
+        porelo.refuse("org.varlink.service.InvalidParameter", Map.of("parameter", "since"));
+        assertThat(refusal()).as("a refusal").contains("refused Records");
+    }
 
-        assertThatThrownBy(
-                        () ->
-                                new PoreloTaskRecords(
-                                                missing,
-                                                new ProcessRunner(
-                                                        Duration.ofSeconds(30), "task records"),
-                                                Map.of())
-                                        .since("porelo-planner", SINCE))
-                .as("not started")
-                .isInstanceOf(Unanswered.class)
-                .hasMessageContaining("cannot be started")
-                .message()
-                .doesNotContain(dir.toString());
+    private static final String CALL =
+            "{\"task\":\"t-1\",\"tool\":\"x\",\"kind\":\"a later kind\",\"background\":false,"
+                    + "\"start\":\"2026-11-02T10:05:00Z\",\"startFrom\":\"stream\"}";
+
+    private static ObjectNode record(final String task, final Integer next) throws Exception {
+        final ObjectNode record = record();
+        record.put("task", task);
+        record.put("updatedAt", "2026-11-02T12:00:01Z");
+        if (next != null) {
+            record.put("toolCallsNext", next);
+        }
+        return record;
+    }
+
+    private static String page(final ObjectNode record, final String next) {
+        return "{\"records\":[" + record + "]" + (next == null ? "" : ",\"next\":" + next) + "}";
     }
 
     private PoreloTaskRecords records() {
-        return new PoreloTaskRecords(
-                PORELO,
-                fake,
-                Map.of(
-                        "PATH", "/usr/bin",
-                        "HOME", "/home/user",
-                        "GITHUB_TOKEN", "ghp_SECRET123",
-                        "SSH_AUTH_SOCK", "/run/agent.sock"));
+        return new PoreloTaskRecords(porelo, LimitFactors.DEFAULT);
     }
 
     private String refusal() {
@@ -969,18 +746,7 @@ class PoreloTaskRecordsTest {
     }
 
     private void answer(final JsonNode json) throws Exception {
-        answer(JSON.writeValueAsString(json));
-    }
-
-    private void answer(final String text) {
-        answer = new Result(0, text.getBytes(StandardCharsets.UTF_8), false, "");
-    }
-
-    private Path script(final String body) throws Exception {
-        final Path script = Files.createTempFile(dir, "porelo", ".sh");
-        Files.writeString(script, "#!/bin/sh\n" + body);
-        Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwx------"));
-        return script;
+        porelo.answer(JSON.writeValueAsString(JSON.createObjectNode().set("records", json)));
     }
 
     /** One record as Porelo writes it, a shell call and a sub-agent's running call. */

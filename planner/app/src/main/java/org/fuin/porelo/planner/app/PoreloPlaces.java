@@ -1,8 +1,6 @@
 package org.fuin.porelo.planner.app;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.util.Iterator;
-import java.util.Set;
 import java.util.function.BiFunction;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.store.Role;
@@ -13,10 +11,6 @@ import org.jspecify.annotations.Nullable;
  * reader of Porelo refuses what the contract does not describe instead of guessing it.
  */
 final class PoreloPlaces {
-
-    private static final Set<String> PLACE = Set.of("gatePush", "pullRequest", "ownPullRequest");
-
-    private static final Set<String> GATE = Set.of("repository", "name");
 
     private PoreloPlaces() {}
 
@@ -87,14 +81,12 @@ final class PoreloPlaces {
         if (!value.isObject()) {
             throw refused.apply(path, "is no object");
         }
-        only(value, PLACE, path, refused);
         final JsonNode gate = value.get("gatePush");
         RunPlace.GatePush push = null;
         if (gate != null && !gate.isNull()) {
             if (!gate.isObject()) {
                 throw refused.apply(path + ".gatePush", "is no object");
             }
-            only(gate, GATE, path + ".gatePush", refused);
             final JsonNode repository = gate.get("repository");
             if (repository != null && !repository.isNull() && !repository.isTextual()) {
                 throw refused.apply(
@@ -130,20 +122,6 @@ final class PoreloPlaces {
                     own == null || own.isNull() ? null : own.booleanValue());
         } catch (final IllegalArgumentException ex) {
             throw refused.apply(path, "is no place: " + ex.getMessage());
-        }
-    }
-
-    private static void only(
-            final JsonNode object,
-            final Set<String> known,
-            final String path,
-            final BiFunction<String, String, RuntimeException> refused) {
-        for (final Iterator<String> names = object.fieldNames(); names.hasNext(); ) {
-            final String member = names.next();
-            if (!known.contains(member)) {
-                // The member's name comes from outside, so only that one is unknown is said.
-                throw refused.apply(path, "holds a member the contract does not describe");
-            }
         }
     }
 }

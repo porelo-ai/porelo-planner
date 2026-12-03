@@ -1,0 +1,209 @@
+package org.fuin.porelo.planner.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
+import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.store.Role;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+/** The watch of porelod's tasks over a stream the test gives. */
+class TaskWatchTest {
+
+    /** What ends the stream as a daemon that went away does. */
+    private static final Map<String, Object> BROKEN = Map.of("broken", true);
+
+    /** What ends the stream as a daemon that ended its replies does. */
+    private static final Map<String, Object> ENDED = Map.of("ended", true);
+
+    private final BlockingQueue<Map<String, Object>> replies = new LinkedBlockingQueue<>();
+
+    private final BlockingQueue<String> told = new LinkedBlockingQueue<>();
+
+    private final BlockingQueue<String> lines = new LinkedBlockingQueue<>();
+
+    private final BlockingQueue<Instant> looks = new LinkedBlockingQueue<>();
+
+    private volatile List<TaskRecord> kept = List.of();
+
+    private final PoreloCalls calls =
+            new PoreloCalls() {
+                @Override
+                public Map<String, Object> call(
+                        final String method,
+                        final Map<String, Object> parameters,
+                        final Duration limit) {
+                    return Map.of("line", "services=2.0");
+                }
+
+                @Override
+                public void follow(
+                        final String method,
+                        final Map<String, Object> parameters,
+                        final Predicate<Map<String, Object>> reply) {
+                    try {
+                        while (true) {
+                            final Map<String, Object> next = replies.take();
+                            if (next == BROKEN) {
+                                throw new TaskRecords.Unanswered("porelod does not answer Watch");
+                            }
+                            if (next == ENDED || !reply.test(next)) {
+                                return;
+                            }
+                        }
+                    } catch (final InterruptedException stopped) {
+                        throw new TaskRecords.Unanswered("stopped", stopped);
+                    }
+                }
+            };
+
+    private final TaskWatch watch =
+            new TaskWatch(
+                    calls,
+                    (project, since) -> {
+                        looks.add(since);
+                        return kept;
+                    },
+                    () -> Set.of("followed"),
+                    project -> !project.equals("ungiven"),
+                    told::add,
+                    lines::add,
+                    Duration.ofMillis(5),
+                    Duration.ofMillis(20));
+
+    @AfterEach
+    void close() {
+        watch.close();
+    }
+
+    private static Map<String, Object> list(final Map<?, ?>... rows) {
+        return Map.of("tasks", List.of(rows));
+    }
+
+    private static Map<String, Object> row(
+            final String name, final String project, final String member, final Object value) {
+        return Map.of("name", name, "project", project, member, value);
+    }
+
+    private String next() throws InterruptedException {
+        return told.poll(5, TimeUnit.SECONDS);
+    }
+
+    private static void until(final String what, final BooleanSupplier held)
+            throws InterruptedException {
+        for (int i = 0; i < 1000 && !held.getAsBoolean(); i++) {
+            Thread.sleep(5);
+        }
+        assertThat(held.getAsBoolean()).as(what).isTrue();
+    }
+
+    @Test
+    void theFirstListIsAChangeOfEverythingAndEachLaterChangeOfItsProject() throws Exception {
+        // Harm: a run's report or place that reaches the board a minute late or never.
+        watch.start();
+        replies.add(list(row("a", "one", "reports", 0)));
+        assertThat(Set.of(next(), next())).as("the first list").containsOnly("followed", "one");
+        assertThat(lines.poll(5, TimeUnit.SECONDS)).as("the limits").isEqualTo("services=2.0");
+
+        replies.add(list(row("a", "one", "reports", 0)));
+        for (final String member : List.of("reports", "recordUpdatedAt", "ended", "held")) {
+            replies.add(list(row("a", "one", member, 9)));
+            assertThat(next()).as("the changed %s", member).isEqualTo("one");
+        }
+        replies.add(list(row("a", "one", "held", 9), row("b", "two", "reports", 0)));
+        assertThat(next()).as("a new task").isEqualTo("two");
+        replies.add(list(row("a", "one", "held", 9)));
+        assertThat(next()).as("a vanished task").isEqualTo("two");
+        assertThat(told).as("nothing else told").isEmpty();
+    }
+
+    @Test
+    void aBrokenOrEndedStreamIsFollowedAnewAndTakenAsAChangeOfEverything() throws Exception {
+        // Harm: a planner that stops seeing its tasks once porelod was restarted, or shows porelod
+        // as answering while it does not.
+        assertThat(watch.answers()).as("before the first list").isFalse();
+        watch.start();
+        for (final Map<String, Object> end : List.of(BROKEN, ENDED, Map.<String, Object>of())) {
+            replies.add(list());
+            assertThat(next()).as("each first list").isEqualTo("followed");
+            until("porelod answers", watch::answers);
+            replies.add(end);
+            until("porelod does not answer", () -> !watch.answers());
+        }
+        replies.add(list());
+        assertThat(next()).as("the last first list").isEqualTo("followed");
+    }
+
+    @Test
+    void aVanishedTaskIsToldOfOnceItsRecordHasItsEndAndNeverTakenAsEndedBefore() throws Exception {
+        // Harm: a removed task's end that is read a minute late, or a task not listed taken as one
+        // that ended.
+        watch.start();
+        replies.add(list(row("a", "one", "reports", 0)));
+        next();
+        next();
+        replies.add(list());
+        assertThat(next()).as("the vanished row").isEqualTo("one");
+        for (int i = 0; i < TaskWatch.MOST_LOOKS; i++) {
+            assertThat(looks.poll(5, TimeUnit.SECONDS)).as("look %s", i).isNotNull();
+        }
+        assertThat(looks.poll(100, TimeUnit.MILLISECONDS)).as("one look more").isNull();
+        assertThat(told).as("no end told").isEmpty();
+
+        replies.add(list(row("a", "one", "reports", 0)));
+        assertThat(next()).as("listed again").isEqualTo("one");
+        kept = List.of(ended());
+        replies.add(list());
+        assertThat(next()).as("the vanished row").isEqualTo("one");
+        assertThat(next()).as("its record's end").isEqualTo("one");
+    }
+
+    @Test
+    void aProjectThePlannerWasNotGivenIsNeitherToldOfNorRead() throws Exception {
+        // Harm: another project's tasks crowd out the looks for the planner's own.
+        watch.start();
+        replies.add(list(row("a", "ungiven", "reports", 0), row("b", "one", "reports", 0)));
+        assertThat(Set.of(next(), next())).containsOnly("followed", "one");
+        replies.add(list(row("b", "one", "reports", 0)));
+        assertThat(looks.poll(100, TimeUnit.MILLISECONDS)).as("a look").isNull();
+        assertThat(told).as("told of").isEmpty();
+    }
+
+    @Test
+    void aClosedWatchEndsItsThreadAndTellsNothingMore() throws Exception {
+        // Harm: a planner that does not stop because its watch waits for ever.
+        watch.start();
+        replies.add(list());
+        next();
+        watch.close();
+        until("not answering", () -> !watch.answers());
+        replies.add(list(row("a", "one", "reports", 0)));
+        assertThat(told.poll(100, TimeUnit.MILLISECONDS)).as("told after the end").isNull();
+    }
+
+    private static TaskRecord ended() {
+        return new TaskRecord(
+                "a",
+                "one",
+                "one",
+                List.of(),
+                Instant.parse("2026-11-02T10:00:00Z"),
+                Instant.parse("2026-11-02T12:00:00Z"),
+                TaskRecord.End.DONE,
+                List.of(),
+                Role.Workspace.OWN,
+                null,
+                null);
+    }
+}

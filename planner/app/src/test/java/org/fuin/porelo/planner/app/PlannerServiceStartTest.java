@@ -8,12 +8,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.time.Duration;
 import java.util.Map;
+import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -24,104 +25,97 @@ import org.springframework.context.ConfigurableApplicationContext;
  */
 class PlannerServiceStartTest {
 
-    @TempDir Path folder;
+    private static final String SLOW = "services=2.0,machines=1.0,polling=2.5,retries=1.0";
 
-    @Test
-    void withoutTheOptionTheLinePoreloPrintsIsTaken() throws IOException {
-        // Harm: a service that runs every limit at 1.0 though the person slowed Porelo's down.
-        final Path porelo = porelo("printf 'services=2.0,machines=1.0,polling=2.5,retries=1.0\\n'");
+    private KeptLimits kept() {
+        return new KeptLimits(PrivateFiles.ofSystem(), state(), "");
+    }
 
-        assertThat(PoreloLimits.asked(porelo.toString(), Duration.ofSeconds(5)))
-                .as("the factors of Porelo's line")
-                .isEqualTo(LimitFactors.parse("services=2.0,machines=1.0,polling=2.5,retries=1.0"));
+    private Map<String, String> state() {
+        return Map.of("XDG_STATE_HOME", runtime.resolve("state").toString());
+    }
+
+    private Path runtime;
+
+    @BeforeEach
+    void ownDirectory() throws IOException {
+        runtime = RuntimeDirectories.create();
+    }
+
+    @AfterEach
+    void delete() throws IOException {
+        RuntimeDirectories.delete(runtime);
     }
 
     @Test
-    void aPoreloThatFailsOrPrintsNoLineIsRefusedAsTheLimitsLine() throws IOException {
-        // Harm: a service that starts at factors nobody set because Porelo could not answer.
-        for (final String body :
-                new String[] {
-                    "echo 'porelo limits: polling: not a number' >&2; exit 78",
-                    "exit 0",
-                    "printf 'services=1.0,machines=1.0,polling=1.0,retries=1.0'",
-                    "printf 'services=1.0,machines=1.0,polling=1.0,retries=1.0\\nmore\\n'",
-                    "printf 'not a line\\n'"
-                }) {
-            final Path porelo = porelo(body);
-            assertThatThrownBy(() -> PoreloLimits.asked(porelo.toString(), Duration.ofSeconds(5)))
-                    .as("Porelo answering: %s", body)
-                    .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessageStartingWith("--limits: ");
+    void aStartWithoutTheOptionTakesTheLinePorelodLastGave() throws IOException {
+        // Harm: a service that runs every limit at 1.0 though the person slowed Porelo's down, or
+        // that does not start at all because porelod is not up.
+        final PrivateFiles files = PrivateFiles.ofSystem();
+        final PlannerApplication.Launch plain = PlannerApplication.Launch.of();
+
+        final LimitFactors before = PlannerApplication.limits(plain, files, state(), "");
+        assertThat(before).as("nothing kept yet").isEqualTo(LimitFactors.DEFAULT);
+        assertThat(PlannerApplication.limitsFrom(plain, before)).isEqualTo("the defaults");
+
+        kept().take(SLOW);
+
+        final LimitFactors after = PlannerApplication.limits(plain, files, state(), "");
+        assertThat(after).as("the kept line").isEqualTo(LimitFactors.parse(SLOW));
+        assertThat(PlannerApplication.limitsFrom(plain, after))
+                .isEqualTo("the line porelod last gave");
+        assertThat(
+                        PlannerApplication.limits(
+                                PlannerApplication.Launch.of("--limits", "services=3.0"),
+                                files,
+                                state(),
+                                ""))
+                .as("the command line's line wins")
+                .isEqualTo(LimitFactors.parse("services=3.0"));
+        assertThat(
+                        PlannerApplication.limits(
+                                PlannerApplication.Launch.of("--mock"), files, state(), ""))
+                .as("the mock mode takes none")
+                .isEqualTo(LimitFactors.DEFAULT);
+        try (var held = Files.list(runtime.resolve("state/porelo-planner"))) {
+            assertThat(held.map(Path::getFileName).map(Path::toString))
+                    .as("no file left beside the line")
+                    .containsExactly("limits");
         }
     }
 
     @Test
-    void aPoreloThatHangsIsRefusedWithinTheWait() throws IOException {
-        final Path porelo = porelo("exec sleep 30");
-        final long start = System.nanoTime();
+    void aStateDirectoryGivenTakesThePlaceOfTheAccounts() throws IOException {
+        // Harm: a planner of a test writes the line of the person's own.
+        final Path given = runtime.resolve("given");
+        new KeptLimits(PrivateFiles.ofSystem(), state(), given.toString()).take(SLOW);
 
-        assertThatThrownBy(() -> PoreloLimits.asked(porelo.toString(), Duration.ofMillis(500)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("did not print the limits line");
-        assertThat(Duration.ofNanos(System.nanoTime() - start))
-                .as("how long the planner waited")
-                .isLessThan(Duration.ofSeconds(10));
+        assertThat(given.resolve("porelo-planner/limits")).as("in the given one").exists();
+        assertThat(runtime.resolve("state")).as("the account's own").doesNotExist();
     }
 
     @Test
-    void theStartSaysWhereItsLimitsCameFrom() throws IOException {
-        // Harm: a service's journal that cannot tell whether the person's limits were taken.
-        // Porelo's executable is taken only from a folder no other account may change, as the
-        // check demands; a shared temporary folder is one others may write.
-        final Path bin =
-                Files.createTempDirectory(Path.of("target").toAbsolutePath(), "limits-from-");
-        Files.setPosixFilePermissions(bin, PosixFilePermissions.fromString("rwx------"));
-        final Path script =
-                Files.move(
-                        porelo("printf 'services=1.0,machines=1.0,polling=1.0,retries=1.0\\n'"),
-                        bin.resolve("porelo"));
-        final Map<String, String> named = Map.of("PORELO_EXECUTABLE", script.toString());
-        final PlannerApplication.Launch plain = PlannerApplication.Launch.of();
-        final PlannerApplication.Launch given =
-                PlannerApplication.Launch.of("--limits", "services=2.0");
+    void aKeptLineThatIsNoneOrAnothersIsNotTakenAndABadOneOfPorelodKeepsTheLast()
+            throws IOException {
+        // Harm: a start that fails, or runs at factors nobody set, over a damaged or foreign file.
+        kept().take(SLOW);
+        kept().take("not a line");
+        assertThat(kept().read()).as("the last good line").isEqualTo(LimitFactors.parse(SLOW));
 
-        assertThat(PlannerApplication.limitsFrom(plain, PlannerApplication.limits(plain, named)))
-                .as("Porelo's line, even when it names the defaults")
-                .isEqualTo("'porelo limits --line'");
-        assertThat(PlannerApplication.limitsFrom(plain, PlannerApplication.limits(plain, Map.of())))
-                .isEqualTo("the defaults");
-        assertThat(PlannerApplication.limitsFrom(given, PlannerApplication.limits(given, named)))
-                .isEqualTo("the command line");
-    }
-
-    @Test
-    void theOptionOrTheMockModeIsNeverAskedOfPoreloAndNoPoreloMeansTheDefaults() {
-        // A Porelo named that does not exist would refuse the start if it were asked.
-        final Map<String, String> missing =
-                Map.of("PORELO_EXECUTABLE", folder.resolve("no-porelo").toString());
-
-        assertThat(
-                        PlannerApplication.limits(
-                                PlannerApplication.Launch.of("--limits", "services=2.0"), missing))
-                .as("the command line's line wins")
-                .isEqualTo(LimitFactors.parse("services=2.0"));
-        assertThat(PlannerApplication.limits(PlannerApplication.Launch.of("--mock"), missing))
-                .as("the mock mode reaches no Porelo")
-                .isEqualTo(LimitFactors.DEFAULT);
-        assertThat(PlannerApplication.limits(PlannerApplication.Launch.of(), Map.of()))
-                .as("no Porelo named: every limit at its default")
-                .isEqualTo(LimitFactors.DEFAULT);
-        assertThatThrownBy(() -> PlannerApplication.limits(PlannerApplication.Launch.of(), missing))
-                .as("a Porelo named that cannot be asked")
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("--limits: ");
+        final Path file = runtime.resolve("state/porelo-planner/limits");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-rw-rw-"));
+        assertThat(kept().read()).as("a file others may write").isNull();
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+        Files.writeString(file, "x\n", UTF_8);
+        assertThat(kept().read()).as("a file that holds no line").isNull();
+        kept().take(SLOW);
+        assertThat(kept().read()).as("mended by the next").isEqualTo(LimitFactors.parse(SLOW));
     }
 
     @Test
     void aSecondStartBesideARunningPlannerIsToldApartForItsOwnExitCode() throws IOException {
         // Harm: a second start that ends like any failed start, so the unit starts it again and
         // again while the first planner runs.
-        final Path runtime = RuntimeDirectories.create();
         try (ConfigurableApplicationContext first = start(runtime)) {
             assertThat(first.isRunning()).isTrue();
             assertThatThrownBy(() -> start(runtime).close())
@@ -132,8 +126,6 @@ class PlannerServiceStartTest {
                                             .as("the refusal found in what Spring threw")
                                             .isNotNull()
                                             .hasMessageContaining("already runs"));
-        } finally {
-            RuntimeDirectories.delete(runtime);
         }
         assertThat(PlannerApplication.alreadyRuns(new IllegalStateException("another failure")))
                 .as("any other failed start")
@@ -148,7 +140,6 @@ class PlannerServiceStartTest {
     void aSecondStartWritesNoneOfSpringsLines(final CapturedOutput output) throws IOException {
         // Harm: a person who starts the planner by hand while the service runs reads a page of
         // Spring's failure and a stack trace, instead of the one line saying a planner runs.
-        final Path runtime = RuntimeDirectories.create();
         try (ConfigurableApplicationContext first = start(runtime)) {
             final int before = output.length();
             assertThatThrownBy(() -> start(runtime).close())
@@ -162,8 +153,6 @@ class PlannerServiceStartTest {
                     .doesNotContain("cancelling refresh attempt")
                     .doesNotContain("Starting PlannerApplication")
                     .doesNotContain("\tat ");
-        } finally {
-            RuntimeDirectories.delete(runtime);
         }
     }
 
@@ -209,15 +198,5 @@ class PlannerServiceStartTest {
                 "--server.port=0",
                 "--planner.runtime-directory=" + runtime,
                 "--planner.log.base=" + runtime);
-    }
-
-    private Path porelo(final String body) throws IOException {
-        final Path script = Files.createTempFile(folder, "porelo", ".sh");
-        Files.writeString(
-                script,
-                "#!/bin/sh\n[ \"$1 $2\" = 'limits --line' ] || exit 64\n" + body + "\n",
-                UTF_8);
-        Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwx------"));
-        return script;
     }
 }

@@ -22,8 +22,6 @@ import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.git.CloneUrl;
 import org.fuin.porelo.planner.store.git.ForgeTokens;
 import org.fuin.porelo.planner.store.git.GitProjects;
-import org.fuin.porelo.planner.store.git.LogText;
-import org.fuin.porelo.planner.store.git.PoreloProgram;
 import org.fuin.porelo.planner.store.github.ConditionalReads;
 import org.fuin.porelo.planner.store.github.GitHubChanges;
 import org.fuin.porelo.planner.store.github.GitHubStore;
@@ -300,13 +298,13 @@ public class StoreConfiguration {
     }
 
     /**
-     * Reads the reports of the planner's own tasks through Porelo's executable, the one {@code
-     * PORELO_EXECUTABLE} names once its check passes it; none in the mock mode, which reaches no
-     * Porelo, and none without the variable or when the check refuses it, said once at start.
+     * Reads the reports of the planner's own tasks from porelod; none in the mock mode, which
+     * reaches no Porelo.
      *
      * @param mode present only in the mock mode
      * @param projects the projects the window has given
      * @param changes names the followed projects and is told of a save
+     * @param calls the calls to porelod
      * @param limits the factors from the command line; the read's interval follows {@code polling}
      * @return the reading, idle when none is done
      */
@@ -315,60 +313,31 @@ public class StoreConfiguration {
             final ObjectProvider<MockMode> mode,
             final Projects projects,
             final ChangesRegistry changes,
+            final PoreloCalls calls,
             final ObjectProvider<LimitFactors> limits) {
+        if (mode.getIfAvailable() != null) {
+            return ReportReading.idle();
+        }
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
-        return reading(
-                mode.getIfAvailable() != null,
-                () -> PoreloProgram.of(System.getenv()),
-                projects,
-                changes,
-                factors);
-    }
-
-    /** The reading for an executable the program gives; idle in the mock mode and without one. */
-    static ReportReading reading(
-            final boolean mock,
-            final java.util.function.Supplier<java.nio.file.@Nullable Path> program,
-            final Projects projects,
-            final ChangesRegistry changes,
-            final LimitFactors factors) {
-        if (mock) {
-            return ReportReading.idle();
-        }
-        final java.nio.file.Path executable;
-        try {
-            executable = program.get();
-        } catch (final IllegalStateException refused) {
-            LOG.warn(
-                    "No task's reports are read, so no reported idea is saved: {}",
-                    LogText.of(refused.getMessage()));
-            return ReportReading.idle();
-        }
-        if (executable == null) {
-            LOG.warn(
-                    "No task's reports are read, so no reported idea is saved: PORELO_EXECUTABLE"
-                            + " names no Porelo executable");
-            return ReportReading.idle();
-        }
         return new ReportReading(
                 projects,
                 changes,
-                new PoreloTaskRecords(executable, factors),
-                new PoreloTaskReports(executable, factors),
+                new PoreloTaskRecords(calls, factors),
+                new PoreloTaskReports(calls),
                 factors.polling(ReportReading.EVERY));
     }
 
     /**
      * Reads from Porelo where each issue's work waits, on each task event and every minute while a
-     * window follows the project; in the mock mode, which reaches no Porelo, nothing. Without a
-     * Porelo executable {@code PORELO_EXECUTABLE} names and its check passes, every place where
-     * work waits reads as unreadable, saying why.
+     * window follows the project; in the mock mode, which reaches no Porelo, nothing. While porelod
+     * does not answer, every place where work waits reads as unreadable.
      *
      * @param mode present only in the mock mode
      * @param projects the projects the window has given
      * @param changes the projects followed, which start and stop the reads
      * @param limits the factors from the command line
      * @param helds the held items of the tasks, which the reads fill
+     * @param calls the calls to porelod
      * @return the watch
      */
     @Bean(destroyMethod = "close")
@@ -377,7 +346,8 @@ public class StoreConfiguration {
             final Projects projects,
             final ChangesRegistry changes,
             final ObjectProvider<LimitFactors> limits,
-            final TaskHelds helds) {
+            final TaskHelds helds,
+            final PoreloCalls calls) {
         final PlaceWatch watch;
         if (mode.getIfAvailable() != null) {
             watch = PlaceWatch.none();
@@ -386,62 +356,39 @@ public class StoreConfiguration {
             final var scheduler =
                     Executors.newSingleThreadScheduledExecutor(
                             Thread.ofVirtual().name("place-poll-", 0).factory());
-            PlaceWatch made;
-            try {
-                final Path porelo = PoreloProgram.checked(System.getenv());
-                made =
-                        new PlaceWatch(
-                                project -> PlaceWatch.Places.of(projects.work(project)),
-                                new PoreloTaskRecords(porelo, factors),
-                                new PoreloReviewOpen(porelo, factors),
-                                changes::saved,
-                                helds,
-                                scheduler,
-                                factors.polling(PlaceWatch.INTERVAL));
-            } catch (final IllegalStateException refused) {
-                org.slf4j.LoggerFactory.getLogger(PlaceWatch.class)
-                        .warn(
-                                "Where work waits cannot be read from Porelo: {}",
-                                org.fuin.porelo.planner.store.git.LogText.of(
-                                        PoreloProgram.scrubbed(refused.getMessage())));
-                made =
-                        new PlaceWatch(
-                                project -> PlaceWatch.Places.of(projects.work(project)),
-                                "Porelo's executable is missing or refused",
-                                changes::saved,
-                                helds,
-                                scheduler,
-                                factors.polling(PlaceWatch.INTERVAL));
-            }
-            watch = made;
+            watch =
+                    new PlaceWatch(
+                            project -> PlaceWatch.Places.of(projects.work(project)),
+                            new PoreloTaskRecords(calls, factors),
+                            new PoreloReviewOpen(calls),
+                            changes::saved,
+                            helds,
+                            scheduler,
+                            factors.polling(PlaceWatch.INTERVAL));
         }
         changes.addFollower(watch);
         return watch;
     }
 
     /**
-     * Porelo's records of a project's tasks for the durations view, read by Porelo's executable
-     * when one is named; in the mock mode and without one, none, so the view answers no rows.
+     * Porelo's records of a project's tasks for the durations view; in the mock mode none, so the
+     * view answers no rows.
      *
      * @param mode present only in the mock mode
+     * @param calls the calls to porelod
      * @param limits the factors from the command line
      * @return the records source
      */
     @Bean
     QueryRecords queryRecords(
-            final ObjectProvider<MockMode> mode, final ObjectProvider<LimitFactors> limits) {
-        if (mode.getIfAvailable() != null) {
-            return QueryRecords.none();
-        }
-        final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
-        try {
-            final java.nio.file.Path executable = PoreloProgram.of(System.getenv());
-            return executable == null
-                    ? QueryRecords.none()
-                    : new QueryRecords(new PoreloTaskRecords(executable, factors));
-        } catch (final IllegalStateException refused) {
-            return QueryRecords.none();
-        }
+            final ObjectProvider<MockMode> mode,
+            final PoreloCalls calls,
+            final ObjectProvider<LimitFactors> limits) {
+        return mode.getIfAvailable() != null
+                ? QueryRecords.none()
+                : new QueryRecords(
+                        new PoreloTaskRecords(
+                                calls, limits.getIfAvailable(() -> LimitFactors.DEFAULT)));
     }
 
     /**

@@ -142,16 +142,13 @@ public final class AddressFile implements AutoCloseable {
     }
 
     /**
-     * Checks the runtime directory and takes the lock, falling back to the account's own directory
-     * under {@code runUser} when none is set.
+     * The runtime directory in use, the account's own under {@code runUser} when none is set.
      *
      * @param runtimeDirectory The account's runtime directory; may be empty when it is not set.
      * @param runUser Where the system makes each account's runtime directory, named by its uid.
-     * @param files The platform's private files.
-     * @return The address file, not yet written.
+     * @return The directory, not yet checked.
      */
-    static AddressFile open(
-            final String runtimeDirectory, final Path runUser, final PrivateFiles files) {
+    static Path runtime(final String runtimeDirectory, final Path runUser) {
         final Path runtime;
         if (!runtimeDirectory.isBlank()) {
             runtime = Path.of(runtimeDirectory);
@@ -168,6 +165,21 @@ public final class AddressFile implements AutoCloseable {
             throw new IllegalStateException(
                     "XDG_RUNTIME_DIR is '" + runtimeDirectory + "', not an absolute path");
         }
+        return runtime;
+    }
+
+    /**
+     * Checks the runtime directory and takes the lock, falling back to the account's own directory
+     * under {@code runUser} when none is set.
+     *
+     * @param runtimeDirectory The account's runtime directory; may be empty when it is not set.
+     * @param runUser Where the system makes each account's runtime directory, named by its uid.
+     * @param files The platform's private files.
+     * @return The address file, not yet written.
+     */
+    static AddressFile open(
+            final String runtimeDirectory, final Path runUser, final PrivateFiles files) {
+        final Path runtime = runtime(runtimeDirectory, runUser);
         try {
             final Path directory =
                     files.directories(
