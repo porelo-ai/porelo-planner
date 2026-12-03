@@ -316,7 +316,6 @@ class PlannedTaskStarts {
     try {
       answer = await window.startTask(machine.id, order);
     } on BlockRefusal catch (refused) {
-      await _refused(task.offer);
       final words = refused.words.isEmpty ? '${machine.name} refused: ${refused.name}.' : refused.words;
       final agent = refused.parameters['agent'];
       // Said only where the window answered that its row stands.
@@ -332,6 +331,7 @@ class PlannedTaskStarts {
       if (refused.byMachine) {
         await _keepRefused(source, project, story, task, machine, refused.name, refused.parameters, words);
       }
+      await _refused(task.offer);
       _sayRefused(machine, project, story, task, words);
       // The board reads a refusal's detail first: it carries these words, which say the machine's own within them.
       throw PlanningRefusal(refused.name, {...refused.parameters, 'detail': told}, told, refused.notOffered);

@@ -7,7 +7,7 @@ import 'package:porelo_block/porelo_block.dart';
 import '../client.dart';
 import '../hooks.dart';
 import '../planning_board.dart';
-import '../story_work.dart';
+import '../models.dart';
 import '../story_work_order.dart';
 import '../ui/actions.dart';
 import '../ui/open_work_figures.dart';
@@ -16,6 +16,11 @@ import 'block_place.dart';
 import 'block_window.dart';
 import 'block_work.dart';
 import 'discussion_start_dialog.dart';
+import 'kept_preferences.dart';
+import 'kept_starts.dart';
+import 'needs_you.dart';
+import 'seen_marks.dart';
+import 'task_role_field.dart';
 import 'task_starts.dart';
 
 /// The planning screen as one building block of the window: its pages, its entry at the rail's top with its counts,
@@ -23,7 +28,7 @@ import 'task_starts.dart';
 class PlanningBlock implements Block {
   /// Draws the boards of [client] and asks [host]; [planner] is the provider's name of this computer's planner, the
   /// only one the window unlocks a vault or hands a token on for.
-  PlanningBlock(this.host, {required this.client, this.seen, String? planner})
+  PlanningBlock(this.host, {required this.client, String? planner})
     : _planning = BlockPlanningHost(host, planner: planner) {
     work.starts.chooseDiscussion = _chooseDiscussion;
     work.reports.onProblem = _reportProblem;
@@ -31,6 +36,9 @@ class PlanningBlock implements Block {
     boards.review.addListener(_changed);
     boards.open.addListener(_changed);
     host.addListener(_changed);
+    work.starts.kept.changes.addListener(_tasksChanged);
+    host.machines.addListener(_tasksChanged);
+    _needsYou;
     _changed();
   }
 
@@ -43,8 +51,14 @@ class PlanningBlock implements Block {
   /// The planned work, its tasks started, followed, stopped and reported through the window.
   late final work = BlockWork(host, client);
 
-  /// What the person marked seen, or null where nothing keeps marks.
-  final PlanningSeen? seen;
+  /// What the person marked seen in Needs you.
+  late final seen = SeenMarks(host.store, onProblem: _logged);
+
+  late final _preferences = KeptPreferences(host.store, onProblem: _logged);
+
+  late final _needsYou = NeedsYou(host, boards, seen);
+
+  void _logged(String words) => host.log(BlockLogLevel.warn, words);
 
   final BlockPlanningHost _planning;
 
@@ -60,6 +74,7 @@ class PlanningBlock implements Block {
     wizards: _wizards,
     seen: seen,
     taskChanges: work,
+    preferencesOf: _preferences.of,
   );
 
   /// The page's context, where a form the person asked for on it is shown.
@@ -68,7 +83,6 @@ class PlanningBlock implements Block {
   final _entries = ValueNotifier<List<BlockEntry>>(const []);
   final _none = ValueNotifier<List<BlockEntry>>(const []);
   final _badges = ValueNotifier<List<BlockBadge>>(const []);
-  final _panels = ValueNotifier<List<BlockPanel>>(const []);
   final _about = ValueNotifier<List<String>>(const []);
   final _tasks = ValueNotifier<int>(0);
   bool _disposed = false;
@@ -88,8 +102,11 @@ class PlanningBlock implements Block {
   @override
   ValueListenable<List<BlockBadge>> get badges => _badges;
 
+  void _tasksChanged() => _tasks.value++;
+
   void _changed() {
     if (_disposed) return;
+    _preferences.keep();
     final place = planningPlaceOf((host.place ?? _planning.drawn)?.place);
     final project = place.project;
     // The board shows the selected project, so a saved place or the count of reviews must select the one it names.
@@ -105,6 +122,7 @@ class PlanningBlock implements Block {
         place: '${planningPlaceWritten(const PlanningPlace())}?view=board',
         label: name,
         icon: Icons.view_kanban_outlined,
+        startsOpen: true,
       ),
       for (final view in PlanningView.values) ...[
         BlockEntry(
@@ -248,16 +266,43 @@ class PlanningBlock implements Block {
   }
 
   @override
-  ValueListenable<List<BlockPanel>> get panels => _panels;
+  ValueListenable<List<BlockPanel>> get panels => _needsYou;
 
   @override
   Listenable get tasks => _tasks;
 
   @override
-  Map<BlockSlot, WidgetBuilder> decorate(BlockTask task) => const {};
+  Map<BlockSlot, WidgetBuilder> decorate(BlockTask task) {
+    final offer = _offerOf(task);
+    return {
+      if (offer?.worksOn case final worksOn?)
+        BlockSlot.rowLine: (context) => Text(
+          planningShown(worksOn, multiline: false),
+          key: const Key('tile-works-on'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      if (offer?.role case final role?) BlockSlot.detailFields: (context) => TaskRoleField(role),
+    };
+  }
+
+  /// What is kept of [task], found by its own machine and container alone.
+  PlannedOffer? _offerOf(BlockTask task) {
+    final machine = host.machines.value.where((each) => each.id == task.machine).firstOrNull;
+    final offer = machine == null ? null : work.starts.kept.offerOf(machine.name, task.name);
+    // Another run of the container is another task, before the kept offer is let go.
+    final run = host.tasks(task.machine).value?.where((row) => row.task == task).firstOrNull?.run;
+    if (run != null && offer?.run != null && run != offer!.run) return null;
+    // A container's name is taken again by another project's task only after this offer's own was removed.
+    return offer?.project == null || offer!.project == task.project ? offer : null;
+  }
 
   @override
-  BlockTaskFacts? taskFacts(BlockTask task) => null;
+  BlockTaskFacts? taskFacts(BlockTask task) => switch (_offerOf(task)) {
+    null => null,
+    final offer => BlockTaskFacts(mayPush: offer.writesCode),
+  };
 
   @override
   Set<BlockReported> reports(BlockTask task) => const {};
@@ -309,11 +354,16 @@ class PlanningBlock implements Block {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _preferences.keep();
     host.removeListener(_changed);
+    host.machines.removeListener(_tasksChanged);
+    work.starts.kept.changes.removeListener(_tasksChanged);
+    _needsYou.dispose();
     boards.removeListener(_changed);
     boards.dispose();
+    seen.dispose();
     work.dispose();
-    for (final each in [_entries, _none, _badges, _panels, _about, _tasks]) {
+    for (final each in [_entries, _none, _badges, _about, _tasks]) {
       each.dispose();
     }
   }

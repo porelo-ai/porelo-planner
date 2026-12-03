@@ -67,7 +67,7 @@ void main() {
   }
 
   setUp(() {
-    machine = PlannedWindow();
+    machine = PlannedWindow()..runtimeDirectory = '/nowhere';
     addTearDown(machine.dispose);
     settings = KeptStarts(machine.store);
     planner = _Planner();
@@ -1050,6 +1050,72 @@ void main() {
     expect(machine.started.skip(1).map((each) => each.$2.repository), ['builder-two']);
   });
 
+  // Harm: a follow-up whose offer the store refused once is never started, its parent's report being kept as settled.
+  test('a follow-up the store did not keep is started once the report is told again', () async {
+    final store = _Refusing();
+    final (starts, reports) = window(kept: KeptStarts(store));
+    planner.answers.add(answerOf([_followUp(1)]));
+    planner.hold = Completer<void>();
+    await starts(planner, 'demo', 'ST291', (await plannedOrders()).first);
+    store.fails = true;
+    planner.hold!.complete();
+    await reports.idle;
+    expect(machine.started, hasLength(1), reason: 'the follow-up was not kept');
+
+    store.fails = false;
+    planner.answers.add(answerOf([_followUp(1)]));
+    reports.sweep();
+    await reports.idle;
+
+    expect(machine.started, hasLength(2));
+  });
+
+  // Harm: a late report of an earlier task marks the one that took its container as told, so that one never is.
+  test('a report marks only the offer it was of', () async {
+    final (starts, _) = window();
+    final started = await starts(planner, 'demo', 'ST291', (await plannedOrders()).first);
+    final was = settings.plannedOffer('laptop', started.container)!;
+    await settings.rememberPlanningOffer(
+      machine: 'laptop',
+      container: started.container,
+      offer: 'a later offer',
+      provider: _provider,
+      project: 'demo',
+      story: 'ST291',
+      task: was.task,
+    );
+
+    await settings.planningOfferReported('laptop', started.container, offer: was.offer, started: true, landed: true);
+
+    final now = settings.plannedOffer('laptop', started.container)!;
+    expect((now.offer, now.startedReported, now.landedReported), ('a later offer', false, false));
+  });
+
+  // Harm: stopping a story of one planner stops and ends the task another planner ordered under the same names.
+  test('a stop takes the task its own provider ordered, not one of the same name elsewhere', () async {
+    final (starts, reports) = window();
+    final started = await starts(planner, 'demo', 'ST291', (await plannedOrders()).first);
+    await reports.idle;
+    machine.machines.value = [...machine.machines.value, machineOf('builder')];
+    await settings.rememberPlanningOffer(
+      machine: 'builder',
+      container: started.container,
+      offer: 'another planner\'s offer',
+      provider: 'builder',
+      project: 'demo',
+      story: 'ST291',
+      task: started.task,
+    );
+    final elsewhere = PlannedTaskStarts(window: machine, kept: settings, providerOf: starts.providerOf);
+    final again = PlannedTaskReports(starts: elsewhere, sourceNamed: (name) => name == _provider ? planner : null);
+
+    await again.stop(planner, 'demo', 'ST291', [started]);
+    await again.idle;
+
+    expect([for (final task in machine.stopped) task.machine], [PlannedWindow.laptop]);
+    expect(settings.planningOffer('builder', started.container), 'another planner\'s offer');
+  });
+
   // Harm: a task whose offer the planner voided goes on running, or is reported again and again.
   test('a report the planner no longer answers stops the task, forgets its offer and is not sent again', () async {
     final (starts, reports) = window();
@@ -1441,7 +1507,12 @@ void main() {
         run: kept.run,
         result: 'analysis.json',
       );
-      await settings.planningOfferReported('laptop', started.container, started: true);
+      await settings.planningOfferReported(
+        'laptop',
+        started.container,
+        offer: settings.planningOffer('laptop', started.container)!,
+        started: true,
+      );
       return (reports, started, problems);
     }
 
@@ -1453,6 +1524,18 @@ void main() {
     }
 
     List<PlanningTaskEvent> events() => [for (final call in planner.calls) call.event];
+
+    // Harm: a result handed to a planner the window did not mean, the account's own found by the environment.
+    test('is handed to no planner by a window that names no runtime directory, which says so', () async {
+      machine.runtimeDirectory = null;
+      final (reports, started, problems) = await staged();
+      results[started.container] = analysisFile('{}');
+      machine.end(started.container, {'at': 'the end', 'finished': true});
+      await sweeps(reports);
+      expect(stageResults, isEmpty);
+      expect(problems.single, contains('names no runtime directory'));
+      expect(events(), isNot(contains(PlanningTaskEvent.ended)));
+    });
 
     // Harm: the planner moves the issue on an end before it has what the stage produced, or never gets it; or gets it
     // twice, or changed, or under another task or offer.
@@ -1819,5 +1902,16 @@ class _Planner extends Fake implements PlanningSource {
     final next = answers.isEmpty ? answerOf(const []) : answers.removeAt(0);
     if (next is Exception) throw next;
     return TaskEventResolution.from(next as Map<String, dynamic>);
+  }
+}
+
+/// A store that refuses its writes while a test says so.
+class _Refusing extends FakeBlockStore {
+  bool fails = false;
+
+  @override
+  Future<void> write(String key, String? value) async {
+    if (fails) throw const BlockRefusal('StoreFull', 'The disk is full.');
+    await super.write(key, value);
   }
 }

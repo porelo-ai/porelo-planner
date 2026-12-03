@@ -383,7 +383,7 @@ class PlannedTaskReports {
   Future<void> stop(PlanningSource source, String project, String story, List<PlanningTaskStarted> tasks) async {
     final provider = starts.providerOf(source);
     for (final task in tasks) {
-      final machine = starts.startedOn(project, task.container);
+      final machine = _startedFor(provider, project, task.container);
       if (machine == null) {
         final words = 'The window cannot stop ${task.container}: it does not know the machine it runs on.';
         _say(provider, project, PlanningRefusal('NoMachine', {'detail': words}, words));
@@ -393,6 +393,18 @@ class PlannedTaskReports {
       if (store.planningOffer(machine.name, task.container) case final offer?) _voided.add(offer);
       await _stopAndEnd(machine, task.container, project, kept, source);
     }
+  }
+
+  /// The machine [provider]'s task in [container] runs on, as its kept offer names; where none is kept, the one this
+  /// window started it on, never one whose kept offer is another provider's.
+  BlockMachine? _startedFor(String? provider, String project, String container) {
+    final mine = store.plannedOffers.reversed
+        .where((each) => each.container == container && each.project == project && each.provider == provider)
+        .firstOrNull;
+    if (mine != null) return starts.machineNamed(mine.machine);
+    final machine = starts.startedOn(project, container);
+    final other = machine == null ? null : store.plannedOffer(machine.name, container)?.provider;
+    return other == null || provider == null || other == provider ? machine : null;
   }
 
   /// Stops [container] on [machine] where it still runs and, once it stands stopped, reports the end of [kept]'s task
@@ -634,14 +646,19 @@ class PlannedTaskReports {
         _ => (null, '$name holds no JSON object'),
       };
     }
+    final runtime = _window.runtimeDirectory;
     try {
+      if (runtime == null || runtime.trim().isEmpty) {
+        // Never the environment's: that planner is none the window meant.
+        throw const StageResultNotSaved('this window names no runtime directory', transient: true);
+      }
       await handResult(
         kept.project!,
         kept.task!,
         kept.offer,
         result: result,
         missing: missing,
-        runtimeDirectory: _window.runtimeDirectory,
+        runtimeDirectory: runtime,
         projects: (project) => plannerProjectOf(_window.machines.value, project),
         limits: _limits,
         onNotProven: _warn,
@@ -669,7 +686,7 @@ class PlannedTaskReports {
         'The planner did not save the $name of ${kept.container}: ${refusal.words}$faults',
       );
     }
-    await store.planningOfferReported(kept.machine, kept.container, resultHanded: end);
+    await store.planningOfferReported(kept.machine, kept.container, offer: kept.offer, resultHanded: end);
     return true;
   }
 
@@ -821,6 +838,7 @@ class PlannedTaskReports {
       store.planningOfferReported(
         kept.machine,
         kept.container,
+        offer: kept.offer,
         started: event == PlanningTaskEvent.started ? true : null,
         ended: endKey,
         landed: event == PlanningTaskEvent.landed || (ended?.landed.isNotEmpty ?? false) ? true : null,
@@ -864,6 +882,9 @@ class PlannedTaskReports {
       try {
         started.add((order, await starts(source, project, story, order)));
       } on Object catch (error) {
+        // A refusal of the start is a planning refusal; any other before the offer is handed is the store's, which did
+        // not keep it: the report is told again, and its answer carries the order again.
+        if (error is! PlanningRefusal && !store.planningOfferHanded(offer)) settled = false;
         _say(provider, project, error);
         break;
       }

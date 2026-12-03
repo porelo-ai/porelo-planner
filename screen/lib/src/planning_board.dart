@@ -3709,6 +3709,7 @@ class PlanningBoards extends ChangeNotifier {
     this.seen,
     this.taskChanges,
     this.startOffered,
+    this.preferencesOf,
   }) {
     if (startTask != null && agents != null) {
       startHooks = PlanningStartHooks(
@@ -3752,6 +3753,9 @@ class PlanningBoards extends ChangeNotifier {
   ];
   final Map<(String, String), PlanningBoard> _boards = {};
   final Map<String, PlanningPreferences> _preferences = {};
+
+  /// Where a project's view choices come from when something keeps them; this boards' own otherwise.
+  final PlanningPreferences Function(String project)? preferencesOf;
   String? _selected;
   bool _disposed = false;
   final Map<String, bool> _connected = {};
@@ -3785,7 +3789,10 @@ class PlanningBoards extends ChangeNotifier {
       final board = PlanningBoard(
         entry.value,
         entry.key.$2,
-        preferences: _preferences.putIfAbsent(entry.key.$2, PlanningPreferences.new),
+        preferences: _preferences.putIfAbsent(
+          entry.key.$2,
+          () => preferencesOf?.call(entry.key.$2) ?? PlanningPreferences(),
+        ),
         limits: switch (entry.value) {
           PlanningLimited(:final limits) => limits,
           _ => PlanningLimits.ones,

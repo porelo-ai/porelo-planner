@@ -616,6 +616,39 @@ void main() {
       expect(machine.started, hasLength(1));
     });
 
+    // Harm: an offer whose keeping failed is on disk as handed by the next one's write, and after a restart its task
+    // is never started.
+    test('an offer that was not kept is not kept by the write after it', () async {
+      final store = _Held();
+      final kept = KeptStarts(store);
+      final (first, second) = (kept.handPlanningOffer('offer-a'), kept.handPlanningOffer('offer-b'));
+      unawaited(first.then((_) {}, onError: (Object _) {}));
+      store.answer(Exception('the disk is full'));
+      await expectLater(first, throwsException);
+      store.answer(null);
+      await second;
+
+      final again = KeptStarts(store);
+      expect(again.planningOfferHanded('offer-a'), isFalse);
+      expect(again.planningOfferHanded('offer-b'), isTrue);
+    });
+
+    // Harm: the window ends between two writes of a refusal, and the planner never learns that its task was refused.
+    test('a refusal is kept in the write that lets its pending start go', () async {
+      final order = (await plannedOrders()).first;
+      final store = _Writes();
+      final hook = PlannedTaskStarts(window: machine, kept: KeptStarts(store), providerOf: (_) => 'p');
+      machine.throwNext = refusalOf('NoLogin');
+
+      await expectLater(hook(MockPlanningSource('planner'), 'demo', 'ST291', order), throwsA(isA<PlanningRefusal>()));
+
+      for (final text in store.written.skip(1)) {
+        final kept = jsonDecode(text) as Map<String, dynamic>;
+        expect([...?kept['planningStartsPending'] as List?, ...?kept['planningStartsRefused'] as List?], hasLength(1));
+      }
+      expect(KeptStarts(store).refusedStarts.single.offer, order.offer);
+    });
+
     // Harm: a start is asked before its offer is on disk, and a window ending between loses its task.
     test('the offer is on disk before Start is asked', () async {
       final order = (await plannedOrders()).first;
@@ -731,4 +764,52 @@ class _Failing implements BlockStore {
     if (fails) throw const BlockRefusal('NotWritten', 'The settings could not be written.');
     _values[key] = value!;
   }
+}
+
+/// A store whose writes each wait for a test's answer.
+class _Held implements BlockStore {
+  String? value;
+  final _waiting = <(String?, Completer<void>)>[];
+  final _early = <Object?>[];
+
+  @override
+  String? read(String key) => value;
+
+  @override
+  Future<void> write(String key, String? text) {
+    final done = Completer<void>();
+    _waiting.add((text, done));
+    _next();
+    return done.future;
+  }
+
+  /// Answers the oldest write, with [error] where it fails.
+  void answer(Object? error) {
+    _early.add(error);
+    _next();
+  }
+
+  void _next() {
+    while (_waiting.isNotEmpty && _early.isNotEmpty) {
+      final (text, done) = _waiting.removeAt(0);
+      switch (_early.removeAt(0)) {
+        case null:
+          value = text;
+          done.complete();
+        case final Object error:
+          done.completeError(error);
+      }
+    }
+  }
+}
+
+/// A store that keeps every text written.
+class _Writes implements BlockStore {
+  final written = <String>[];
+
+  @override
+  String? read(String key) => written.lastOrNull;
+
+  @override
+  Future<void> write(String key, String? text) async => written.add(text!);
 }

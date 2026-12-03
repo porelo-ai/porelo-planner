@@ -285,18 +285,30 @@ class KeptStarts {
   /// How many started tasks' offers are kept; the oldest goes past it.
   static const mostOffers = 2000;
 
+  /// Says when what is kept changed.
+  final changes = ValueNotifier<int>(0);
+
   bool _unreadable = false;
   Future<void> _tail = Future<void>.value();
 
   /// Writes what is kept now, after the writes before it; fails where the store does.
-  Future<void> _write() {
+  ///
+  /// The text is made when it is written, so a write never carries what an earlier one's failure took back by [undo].
+  Future<void> _write({void Function()? undo}) {
+    changes.value++;
     if (_unreadable) {
       return Future.error(
         const BlockRefusal('StartsUnreadable', 'The kept planned starts cannot be read, so none is written over them.'),
       );
     }
-    final text = jsonEncode(_storedPlanningOffers);
-    final done = _tail.then((_) => store.write(key, text));
+    final done = _tail.then((_) async {
+      try {
+        await store.write(key, jsonEncode(_storedPlanningOffers));
+      } on Object {
+        undo?.call();
+        rethrow;
+      }
+    });
     _tail = done.then((_) {}, onError: (Object _) {});
     return done;
   }
@@ -311,6 +323,9 @@ class KeptStarts {
 
   /// The offer a planner gave a task this window started, by the machine and the container it runs in.
   String? planningOffer(String machine, String container) => _planningOffers[(machine, container)]?.offer;
+
+  /// What is kept of the task in [container] on [machine], or null for a task this window started for no offer.
+  PlannedOffer? offerOf(String machine, String container) => _planningOffers[(machine, container)];
 
   /// Every task this window started for a planner's offer and still keeps.
   List<PlannedOffer> get plannedOffers => List.unmodifiable(_planningOffers.values);
@@ -377,13 +392,15 @@ class KeptStarts {
   Future<void> planningOfferReported(
     String machine,
     String container, {
+    required String offer,
     bool? started,
     String? ended,
     bool? landed,
     String? resultHanded,
   }) async {
     final kept = _planningOffers[(machine, container)];
-    if (kept == null) return;
+    // A later task may have taken the container's name while this one's report waited.
+    if (kept == null || kept.offer != offer) return;
     if (ended != null && !_validEnd(ended)) throw ArgumentError('An end must be a short line.');
     if (resultHanded != null && !_validEnd(resultHanded)) throw ArgumentError('An end must be a short line.');
     _planningOffers[(machine, container)] = kept.copyWith(
@@ -412,14 +429,14 @@ class KeptStarts {
       _refusedStarts.remove(_handedOffers.first);
       _handedOffers.remove(_handedOffers.first);
     }
-    try {
-      await _write();
-    } on Object {
-      // Not on disk: Start is not asked, and the offer may be handed again.
+    // Not on disk: Start is not asked, and the offer may be handed again.
+    void undo() {
       if (first) _handedOffers.remove(offer);
       _pendingStarts.remove(offer);
-      rethrow;
     }
+
+    if (_unreadable) undo();
+    await _write(undo: undo);
   }
 
   final _pendingStarts = <String, PendingStart>{};
@@ -455,6 +472,8 @@ class KeptStarts {
     }
     if (_refusedStarts.containsKey(refused.offer)) return;
     _refusedStarts[refused.offer] = refused;
+    // In one write, so a window that ends between never loses the refusal.
+    _pendingStarts.remove(refused.offer);
     while (_refusedStarts.length > mostRefusedStarts) {
       _refusedStarts.remove(_refusedStarts.keys.first);
     }

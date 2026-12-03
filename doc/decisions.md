@@ -105,6 +105,10 @@ handed to Start. An offer is on disk before Start is asked, and a store that doe
 cannot be read, refuses the start: an offer started twice is two agents on one piece of work. A start that got no
 answer stays pending; its task is found by the offer, its key, and never started again in that window.
 
+Its rows in Needs you are whole panels of the block, since the window cannot tell when one is over: a row stays as last
+read while its board is gone, not live or not read whole, and ends only on a whole board that no longer says it. What
+the person marked seen and the board's view choices are in the window's store; losing them says a row again, no more.
+
 ## The window never sends the planner's token
 
 A planner that ended leaves its port free, and another account's process may bind it on the loopback address. So the
