@@ -1355,6 +1355,9 @@ public final class GitHubStore implements PlanningStore {
      */
     @Override
     public Written writeAlone(final Command command) {
+        if (command instanceof Command.SetBlockers set) {
+            return blockersAlone(set);
+        }
         if (!(command instanceof Command.Write write)) {
             return PlanningStore.super.writeAlone(command);
         }
@@ -1366,6 +1369,75 @@ public final class GitHubStore implements PlanningStore {
                     return current();
                 });
         return java.util.Objects.requireNonNull(result.get());
+    }
+
+    /**
+     * Writes an issue's blockers with the store's own call for them. A group's moves written before
+     * leave the issue at a version its command was not judged on, which no board answered; the
+     * refusal is then merged as a move's is, on the issue as it stands, so the link is removed when
+     * nothing but another place changed since, and refused when the blockers changed.
+     */
+    private Written blockersAlone(final Command.SetBlockers set) {
+        try {
+            return PlanningStore.super.writeAlone(set);
+        } catch (final StoreException.Changed moved) {
+            final java.util.concurrent.atomic.AtomicReference<Written> result =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            writing(
+                    () -> {
+                        result.set(mergedBlockers(set, current()));
+                        return current();
+                    });
+            return java.util.Objects.requireNonNull(result.get());
+        }
+    }
+
+    /**
+     * Blockers whose issue moved: written on the issue as it stands when its blockers read whole
+     * stand as they were judged, whatever else changed; a conflict when they changed, are not shown
+     * whole, or the issue as judged is not kept. The write is checked again right before it.
+     */
+    private Written mergedBlockers(final Command.SetBlockers set, final Snapshot held) {
+        final ItemView before = held.items().get(set.issue());
+        if (before == null) {
+            return new Written.Conflict(List.of(Place.Kind.ITEM.name()));
+        }
+        final Snapshot fresh =
+                parts.reader()
+                        .reread(
+                                configNow(),
+                                held,
+                                new Touched.Ids(
+                                        Set.of(before.issueId()), Set.of(), Set.of(), Set.of()));
+        final ItemView now = fresh.items().get(set.issue());
+        final ItemView judged = judgedViews.judged(set.issue(), set.basis().of(set.issue()));
+        if (now == null || judged == null) {
+            return new Written.Conflict(List.of(Place.Kind.ITEM.name()));
+        }
+        final MergeTargets targets =
+                new MergeTargets(
+                        set.issue(),
+                        false,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        Map.of(),
+                        Set.of(),
+                        Set.of(Place.BLOCKERS));
+        if (CommandMerge.merge(targets, judged, now, false, fresh.config().workflow())
+                instanceof CommandMerge.Conflict conflict) {
+            return new Written.Conflict(CommandWrites.names(conflict.places()));
+        }
+        parts.writer()
+                .setBlockedBy(
+                        fresh,
+                        Basis.none().with(set.issue(), ItemVersions.of(now)),
+                        set.issue(),
+                        set.blockedBy());
+        return new Written.Done(null, null);
     }
 
     /**

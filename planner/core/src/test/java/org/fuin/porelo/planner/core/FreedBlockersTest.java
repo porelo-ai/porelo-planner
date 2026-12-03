@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.Story;
@@ -64,6 +65,37 @@ class FreedBlockersTest {
                                 building, new Writes(Map.of("AA2", "Building"), Map.of()), "g", 0))
                 .as("a move of an issue that blocks nothing")
                 .isEmpty();
+    }
+
+    @Test
+    void aRunsSaveOfTheBlockerAndTheBlockedIssueKeepsTheLinkOnTheBlockedIssuesJudgedVersion() {
+        // Harm: a run's freed link judged on anything but the version the save saw of the blocked
+        // issue, so the store cannot tell the run's own move from another person's change of the
+        // blockers.
+        final Board judged = board();
+
+        final CommandGroup group =
+                RunCommands.group(
+                        "g",
+                        "ST1",
+                        new Writes(Map.of("AA1", "Review", "AA2", "Building"), Map.of()),
+                        org.fuin.porelo.planner.store.Basis.of(judged),
+                        Recheck.none(),
+                        judged);
+
+        assertThat(group.commands())
+                .extracting(Command::id)
+                .as("the moves first, the links after them")
+                .containsExactly("g/0", "g/1", "g/2", "g/3");
+        assertThat(group.commands().get(3))
+                .isEqualTo(
+                        new Command.SetBlockers(
+                                "g/3", "AA3", List.of("AA9"), basis("AA3"), Recheck.none()));
+        assertThat(group.commands().get(2))
+                .as("the link of the issue the run moved too")
+                .isEqualTo(
+                        new Command.SetBlockers(
+                                "g/2", "AA2", List.of(), basis("AA2"), Recheck.none()));
     }
 
     private static org.fuin.porelo.planner.store.Basis basis(final String id) {

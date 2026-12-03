@@ -1690,4 +1690,72 @@ class CommandRunnerTest {
                         PrivateFiles.ofSystem());
         assertThat(third.open(() -> store.board)).as("the file reads again").isEmpty();
     }
+
+    /** AA1 builds and blocks AB2, which waits in Ready. */
+    private static Board blocking() {
+        return new Board(
+                new Revision("r1"),
+                new Workflow(
+                        List.of("Ready", "Building", "Review", "Done"), List.of(), List.of("Done")),
+                List.of(),
+                List.of(
+                        issue("AA1", "Building"),
+                        new Issue(
+                                "AB2",
+                                "porelo-lib",
+                                "Title",
+                                "Ready",
+                                null,
+                                List.of("AA1"),
+                                null,
+                                null,
+                                "")),
+                new Work(
+                        Map.of(
+                                "Building",
+                                new org.fuin.porelo.planner.store.WorkRule(
+                                        List.of("Ready"),
+                                        "Review",
+                                        null,
+                                        null,
+                                        org.fuin.porelo.planner.store.WorkRule.Per.REPOSITORY,
+                                        List.of("AGENT"),
+                                        "Build it.",
+                                        Map.of("claude", "claude-opus-5-5"),
+                                        Roles.forRule(null, null))),
+                        List.of()));
+    }
+
+    @Test
+    void aMoveOfAnIssueAndOfTheOneItBlocksSendsTheFreedLinkOnTheVersionTheMoveWasJudgedOn() {
+        // Harm: a link freed by a move of several issues sent on a version of the blocked issue
+        // that no write answered, or rebased on a guess, so the store cannot tell a change of its
+        // blockers by another person from the group's own move and either refuses the whole move
+        // or writes over the change.
+        final Board judged = blocking();
+        final Writes writes = new Writes(Map.of("AA1", "Review", "AB2", "Building"), Map.of());
+        final Fake store = new Fake();
+        final List<Command> sent = new ArrayList<>();
+        store.onWrite =
+                command -> {
+                    sent.add(command);
+                    return new Written.Done(null, null);
+                };
+
+        final CommandOutcome outcome =
+                new CommandRunner(outbox(), store)
+                        .submit(CommandGroups.of(writes, Basis.of(judged), Recheck.none(), judged));
+
+        assertThat(outcome).as("written whole").isInstanceOf(CommandOutcome.Done.class);
+        assertThat(sent.getLast())
+                .as("the link, after the moves, on the version judged")
+                .isInstanceOfSatisfying(
+                        Command.SetBlockers.class,
+                        set -> {
+                            assertThat(set.issue()).isEqualTo("AB2");
+                            assertThat(set.blockedBy()).isEmpty();
+                            assertThat(set.basis().of("AB2"))
+                                    .isEqualTo(judged.issue("AB2").orElseThrow().version());
+                        });
+    }
 }
