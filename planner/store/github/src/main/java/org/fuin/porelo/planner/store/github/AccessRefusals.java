@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store.github;
 
+import java.util.Collection;
 import java.util.List;
 import org.fuin.porelo.planner.store.StoreException;
 
@@ -15,8 +16,8 @@ public interface AccessRefusals {
      * partly saved, and any other failure as GitHub unreachable, in words free of the token.
      */
     AccessRefusals DEFAULT =
-            (repository, failure, token) ->
-                    ForgeAnswers.kept(plain(repository, failure, token), failure, token);
+            (repository, failure, tokens) ->
+                    ForgeAnswers.kept(plain(repository, failure, tokens), failure, tokens);
 
     /**
      * Answers the refusal for a failure.
@@ -24,15 +25,30 @@ public interface AccessRefusals {
      * @param repository the repository the call was about, the project's own for a project-wide
      *     call
      * @param failure what the call threw
-     * @param token the token the call carried, to be scrubbed from every word; empty when none was
-     *     taken
+     * @param tokens the tokens the call carried, to be scrubbed from every word; empty when none
+     *     was taken
      * @return the store's refusal
      */
-    StoreException refusal(String repository, RuntimeException failure, String token);
+    StoreException refusal(String repository, RuntimeException failure, Collection<String> tokens);
+
+    /**
+     * Answers the refusal for a failure of a call that carried one token.
+     *
+     * @param repository the repository the call was about
+     * @param failure what the call threw
+     * @param token the token, to be scrubbed from every word; empty when none was taken
+     * @return the store's refusal
+     */
+    default StoreException refusal(
+            final String repository, final RuntimeException failure, final String token) {
+        return refusal(repository, failure, List.of(token));
+    }
 
     /** The refusal {@link #DEFAULT} answers, before GitHub's answer is kept on it. */
     private static StoreException plain(
-            final String repository, final RuntimeException failure, final String token) {
+            final String repository,
+            final RuntimeException failure,
+            final Collection<String> tokens) {
         if (failure instanceof BoardWriter.AfterWriting after) {
             return after.failure() instanceof StoreException.PartlySaved partly
                     ? partly
@@ -44,7 +60,6 @@ public interface AccessRefusals {
         return failure instanceof StoreException refusal
                 ? refusal
                 : new StoreException.Unreachable(
-                        repository,
-                        Scrubbed.text(String.valueOf(failure.getMessage()), List.of(token)));
+                        repository, Scrubbed.text(String.valueOf(failure.getMessage()), tokens));
     }
 }

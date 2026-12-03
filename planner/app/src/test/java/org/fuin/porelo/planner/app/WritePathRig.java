@@ -19,7 +19,7 @@ import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Role;
-import org.fuin.porelo.planner.store.TokenSource;
+import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.WorkRule;
@@ -52,6 +52,9 @@ final class WritePathRig implements AutoCloseable {
 
     private static final String CLONE = "https://example.org/store.git";
     private static final List<String> CODE = List.of("example-app", "example-lib", "example-tool");
+
+    /** How long the token and the project's files are held. */
+    static final Duration HOLD = Duration.ofSeconds(30);
 
     /** The project's repositories. */
     static final List<String> REPOSITORIES = List.of(OWN, CODE.get(0), CODE.get(1), CODE.get(2));
@@ -203,7 +206,7 @@ final class WritePathRig implements AutoCloseable {
                                 new AgentReadsController(projects),
                                 new QueryController(projects, new TaskHelds(), QueryRecords.none()))
                         .setControllerAdvice(new Problems(projects))
-                        .addFilters(new CallLog(clock::nanos))
+                        .addFilters(new CallLog(clock::nanos), new SaveHolds(clock::nanos))
                         .build();
         projects.put(PROJECT, CLONE, null);
         projects.store(PROJECT).refresh();
@@ -224,8 +227,12 @@ final class WritePathRig implements AutoCloseable {
                         }
                     }
                 };
-        final TokenSource tokens =
-                origin -> helper("token", 400, () -> "github_pat_stand_in_0123456789");
+        // As the bean's hold, on the test's clock; no refresh runs, so the counts are the calls'.
+        final TokenHold tokens =
+                StoreConfiguration.tokenHold(
+                        origin -> helper("token", 400, () -> "github_pat_stand_in_0123456789"),
+                        HOLD,
+                        clock::nanos);
         final PlanningStore store =
                 StoreConfiguration.github(
                                 made.apply(github.forge()),
@@ -234,7 +241,8 @@ final class WritePathRig implements AutoCloseable {
                                 clock.storeTime(),
                                 Duration.ofMinutes(1),
                                 LimitFactors.DEFAULT,
-                                null)
+                                null,
+                                refresh -> {})
                         .open(PROJECT, project, () -> helper("files", 350, () -> project));
         return counted(store);
     }

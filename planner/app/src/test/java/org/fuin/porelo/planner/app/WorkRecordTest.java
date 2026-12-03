@@ -215,6 +215,34 @@ class WorkRecordTest {
     }
 
     @Test
+    void onlyACallThatWaitedLongForTheRecordAsksAnewWhatItAskedBefore() {
+        // Prevents a call that waited behind another writer from saving under values from before,
+        // and every save, which all take the lock, from asking again.
+        final var fetches = new AtomicInteger();
+        final var nanos = new java.util.concurrent.atomic.AtomicLong();
+        final var step = new java.util.concurrent.atomic.AtomicLong();
+        try (WorkRecord records =
+                new WorkRecord(
+                        Map.of("XDG_STATE_HOME", directory.toString()),
+                        () -> nanos.addAndGet(step.get()))) {
+            final var record = records.open("project", "https://example.org/store.git", null);
+            final CallHold call = java.util.Objects.requireNonNull(CallHold.open());
+            try {
+                CallHold.held("token", fetches::incrementAndGet);
+                // The record reads the clock a few times before the wait ends.
+                step.set(CallHold.LONG_WAIT.toNanos() / 100);
+                record.locked(session -> CallHold.held("token", fetches::incrementAndGet));
+                assertThat(fetches.get()).as("a short wait").isEqualTo(1);
+                step.set(CallHold.LONG_WAIT.toNanos() + 1);
+                record.locked(session -> CallHold.held("token", fetches::incrementAndGet));
+                assertThat(fetches.get()).as("a long wait").isEqualTo(2);
+            } finally {
+                call.close();
+            }
+        }
+    }
+
+    @Test
     void aCallUnderTheWorkRecordThatFailsHoldsNothingForTheNext() {
         // Prevents a failed call's token from answering the next call on the same thread.
         final var fetches = new AtomicInteger();

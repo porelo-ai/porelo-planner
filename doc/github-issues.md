@@ -471,8 +471,19 @@ type is set, changed or cleared, so the next look sees a story made or unmade by
 
 The planner reads and writes with the person's own GitHub access, the token Porelo's vault lends it for the forge's
 address. The token needs Issues and Contents on the repositories and Projects on the organization. It never stands in a
-message, a fault or a log line. Within one save or one call of the work record, the planner asks Porelo for the token
-at most every ten seconds and forgets it when the call ends; reads of the board ask each time.
+message, a fault or a log line.
+
+- **Held for saves:** A save asks neither Porelo for the token nor Git for the project's files while the planner holds
+  them, in memory only, each at most the hold bound old, counted from the start of its ask. The hold bound is
+  `planner.github.poll-interval` (30 seconds by default) times the factor `polling`, so a larger factor lengthens it.
+- **Reads ask:** A poll, a look, a reload and a read of the board ask each time, and renew what is held.
+- **Renewed beside the saves:** At two thirds of the bound, both are asked anew if a save used them since; an idle
+  project asks nobody. Where a refresh fails, the save that finds nothing held asks for itself, once within its call.
+- **Dropped at once:** The token goes when GitHub refuses it, at any answer of Porelo that the vault is locked, when a
+  project is closed and when the planner stops.
+- **After a lock:** Until an ask is answered that the vault is locked, the planner can still write, for at most the hold
+  bound after the lock.
+- **Project files:** A save may run under project files up to the hold bound old.
 
 `project.yml` names every repository on one host and under the tracker's owner, by https address
 (`https://<host>/<owner>/<repository>`) or by ssh (`<user>@<host>:<owner>/<repository>`). The token is asked for

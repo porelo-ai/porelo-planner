@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store.github;
 
+import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -20,6 +21,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
+import org.fuin.porelo.planner.store.AgedHold;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CallHold;
@@ -322,10 +324,40 @@ public final class GitHubStore implements PlanningStore {
         }
     }
 
-    private final Supplier<ProjectConfig> again;
+    /** The project's files, held across saves. */
+    private final AgedHold<ProjectConfig> files;
 
-    /** What this store's project's files are held under within a call. */
-    private final Object filesHeld = new Object();
+    /** How old the project's files held may be. */
+    private final Duration filesBound;
+
+    /** Asks anew for the token and the project's files beside the saves. */
+    private final HoldRefresh refresh;
+
+    /** One project's files since their last drop. */
+    private record FilesKey(AgedHold<ProjectConfig> files, long drops) {}
+
+    /**
+     * How the store holds across saves what they ask for.
+     *
+     * @param bound how old a value held may be, counted from the start of its ask
+     * @param nanos a monotonic clock in nanoseconds
+     * @param threads runs the refresh on a thread of its own
+     * @param pause waits for the next refresh
+     */
+    record Holding(Duration bound, LongSupplier nanos, Executor threads, HoldRefresh.Pause pause) {
+
+        /** Runs a refresh on a thread of its own. */
+        static final Executor REFRESHES =
+                task -> Thread.ofVirtual().name("planner-hold-refresh").start(task);
+
+        /** The holding for a bound. */
+        static Holding of(final Duration bound, final LongSupplier nanos) {
+            return new Holding(bound, nanos, REFRESHES, Thread::sleep);
+        }
+    }
+
+    /** How old a value held may be unless the opener says otherwise. */
+    public static final Duration HOLD_BOUND = Duration.ofSeconds(30);
 
     private final Parts parts;
 
@@ -574,15 +606,49 @@ public final class GitHubStore implements PlanningStore {
             final Touched touched,
             final Executor looks,
             final Duration loadWait) {
+        this(
+                config,
+                again,
+                parts,
+                tokens,
+                lockWait,
+                touched,
+                looks,
+                loadWait,
+                Holding.of(HOLD_BOUND, parts.nanos()));
+    }
+
+    /** Makes the store with its own holding of what its saves ask for. */
+    GitHubStore(
+            final ProjectConfig config,
+            final Supplier<ProjectConfig> again,
+            final Parts parts,
+            final TokenSource tokens,
+            final Duration lockWait,
+            final Touched touched,
+            final Executor looks,
+            final Duration loadWait,
+            final Holding holding) {
         this.loadWait = loadWait;
         this.looks = looks;
         this.config = config;
-        this.again = again;
         this.parts = parts;
         this.tokens = tokens;
         this.lockWait = lockWait;
         this.touched = touched;
         this.copyWriter = new CopyWriter(parts.copyWrites());
+        this.filesBound = holding.bound();
+        this.files = new AgedHold<>(again, holding.bound(), holding.nanos());
+        this.refresh =
+                new HoldRefresh(
+                        List.of(
+                                HoldRefresh.Part.of(
+                                        () -> tokens.refreshIn(forge()),
+                                        () -> tokens.refresh(forge())),
+                                HoldRefresh.Part.of(files::refreshIn, files::refresh)),
+                        this::dropHeld,
+                        holding.threads(),
+                        holding.pause());
     }
 
     @Override
@@ -618,6 +684,10 @@ public final class GitHubStore implements PlanningStore {
 
     @Override
     public Board board() {
+        return CallHold.noting(this::boardRead);
+    }
+
+    private Board boardRead() {
         final Snapshot current = snapshot;
         if (current != null) {
             return served(current.board());
@@ -719,7 +789,7 @@ public final class GitHubStore implements PlanningStore {
                             .start(
                                     () -> {
                                         try {
-                                            mine.complete(firstBoard());
+                                            mine.complete(CallHold.outside(this::firstBoard));
                                         } catch (final RuntimeException | Error e) {
                                             mine.completeExceptionally(e);
                                         } finally {
@@ -849,6 +919,10 @@ public final class GitHubStore implements PlanningStore {
      */
     @Override
     public Board refresh() {
+        return CallHold.outside(this::refreshedOrLocked);
+    }
+
+    private Board refreshedOrLocked() {
         try {
             return refreshed();
         } catch (final StoreException.VaultLocked locked) {
@@ -884,6 +958,10 @@ public final class GitHubStore implements PlanningStore {
      */
     @Override
     public Board refreshItem(final String id) {
+        return CallHold.outside(() -> itemRefreshed(id));
+    }
+
+    private Board itemRefreshed(final String id) {
         return served(
                 guarded(
                                 () -> {
@@ -992,6 +1070,11 @@ public final class GitHubStore implements PlanningStore {
      */
     @Override
     public Board poll() {
+        // Never answered from what the saves hold, so a lock is seen at once.
+        return CallHold.outside(this::polledOrLocked);
+    }
+
+    private Board polledOrLocked() {
         try {
             return polled();
         } catch (final StoreException.VaultLocked locked) {
@@ -1023,8 +1106,10 @@ public final class GitHubStore implements PlanningStore {
         throw locked;
     }
 
-    /** Notes the vault locked, saying so once per lock. */
+    /** Notes the vault locked, saying so once per lock, and drops what the saves hold. */
     private StoreException.VaultLocked lockSeen(final StoreException.VaultLocked locked) {
+        // Each time, also when the vault was known locked: it may have been open in between.
+        dropHeld();
         if (!vaultLocked) {
             LOG.info(
                     "The Porelo-Vault is locked; project {} serves the board last read",
@@ -1032,6 +1117,16 @@ public final class GitHubStore implements PlanningStore {
         }
         vaultLocked = true;
         return locked;
+    }
+
+    /** Drops every token and the project's files held, so the next save asks for them. */
+    private void dropHeld() {
+        tokens.locked();
+        files.drop();
+    }
+
+    private URI forge() {
+        return config.forge();
     }
 
     /**
@@ -1054,7 +1149,7 @@ public final class GitHubStore implements PlanningStore {
 
     /**
      * The vault's refusal, when Porelo says it is shut; null for any other answer. Porelo is asked
-     * past any token the call holds, so a vault locked since the call began is told as locked.
+     * past any token held, so a vault locked since is told as locked.
      */
     private StoreException.@Nullable VaultLocked shut() {
         try {
@@ -1162,6 +1257,10 @@ public final class GitHubStore implements PlanningStore {
 
     @Override
     public Map<String, List<Wait>> waitsNow(final java.util.Collection<String> issues) {
+        return CallHold.noting(() -> waitsRead(issues));
+    }
+
+    private Map<String, List<Wait>> waitsRead(final java.util.Collection<String> issues) {
         final Snapshot held = current();
         final Map<String, ItemView> named = new LinkedHashMap<>();
         for (final String id : issues) {
@@ -1892,6 +1991,9 @@ public final class GitHubStore implements PlanningStore {
     @Override
     public void retire() {
         retired = true;
+        refresh.close();
+        files.close();
+        tokens.dropped();
         // The store's own read is of the project as it was given, which no caller waits for now.
         synchronized (loads) {
             final Thread reading = loader;
@@ -3026,6 +3128,10 @@ public final class GitHubStore implements PlanningStore {
      */
     @Override
     public Board rereadLabels(final String repository) {
+        return CallHold.outside(() -> labelsReread(repository));
+    }
+
+    private Board labelsReread(final String repository) {
         if (!parts.labels().kept()) {
             throw new UnsupportedOperationException(NOT_OFFERED);
         }
@@ -3188,7 +3294,8 @@ public final class GitHubStore implements PlanningStore {
             return readAfterWriting();
         } catch (final BoardWriter.AfterWriting after) {
             final StoreException refusal =
-                    parts.refusals().refusal(config.own(), after, tokenToScrub());
+                    parts.refusals().refusal(config.own(), after, tokensToScrub());
+            refusedToken(refusal);
             final Set<String> repositories = new LinkedHashSet<>();
             for (final String reference : made) {
                 repositories.add(reference.substring(0, reference.lastIndexOf('#')));
@@ -3222,12 +3329,13 @@ public final class GitHubStore implements PlanningStore {
      */
     private Snapshot writing(
             final java.util.concurrent.locks.Lock hold, final Supplier<Snapshot> work) {
-        // A save asks Porelo's helper once for the token and the project's files, unless the call
-        // it runs in holds them already.
+        // A save takes the token and the project's files from what is held across calls, and asks
+        // once for what is not, unless the call it runs in did.
         final CallHold call = CallHold.open(parts.nanos());
         try {
             return writingHeld(hold, work);
         } finally {
+            refresh.used();
             if (call != null) {
                 call.close();
             }
@@ -3525,11 +3633,16 @@ public final class GitHubStore implements PlanningStore {
     }
 
     /**
-     * Asks for the project's files as they stand now, once within a call; a failure is the read's
-     * refusal. No save writes the project's files, so what a call read stands for its length.
+     * The project's files: a save takes them as held, at most as old as the bound, and asks once
+     * within its call when none are; a poll, a look and a read ask for them as they stand now and
+     * renew what is held. A failure is the read's refusal.
      */
     private ProjectConfig configNow() {
-        final ProjectConfig now = CallHold.held(filesHeld, again::get);
+        final ProjectConfig held = CallHold.isOpen() ? files.current() : null;
+        final ProjectConfig now =
+                held != null
+                        ? held
+                        : CallHold.held(new FilesKey(files, files.drops()), filesBound, files::ask);
         config = now;
         return now;
     }
@@ -3546,11 +3659,14 @@ public final class GitHubStore implements PlanningStore {
      */
     private <T extends @Nullable Object> T guarded(final Supplier<T> work) {
         refuseRetired();
-        try {
-            return work.get();
-        } catch (final RuntimeException e) {
-            throw refused(e);
-        }
+        return CallHold.noting(
+                () -> {
+                    try {
+                        return work.get();
+                    } catch (final RuntimeException e) {
+                        throw refused(e);
+                    }
+                });
     }
 
     /**
@@ -3604,14 +3720,24 @@ public final class GitHubStore implements PlanningStore {
         final StoreException refusal =
                 e instanceof StoreException known
                         ? known
-                        : parts.refusals().refusal(config.own(), e, tokenToScrub());
+                        : parts.refusals().refusal(config.own(), e, tokensToScrub());
+        refusedToken(refusal);
         if (refusal instanceof StoreException.NoForgeAccess) {
-            // Read again next time, so the window is told the refusal, not the board kept; a
-            // token the call held is asked anew by its next forge call.
-            tokens.refused(config.forge());
+            // Read again next time, so the window is told the refusal, not the board kept.
             drop();
         }
         return refusal;
+    }
+
+    /**
+     * Drops the token held once GitHub refused it, also in a save told as made in part, so the next
+     * forge call asks anew.
+     */
+    private void refusedToken(final StoreException refusal) {
+        if (refusal instanceof StoreException.NoForgeAccess
+                || refusal.answer().filter(answer -> answer.status() == 401).isPresent()) {
+            tokens.refused(config.forge());
+        }
     }
 
     /**
@@ -3699,6 +3825,7 @@ public final class GitHubStore implements PlanningStore {
 
     /** Forgets the board held and removes its copy, so neither comes back at the next read. */
     private void drop() {
+        files.drop();
         synchronized (holding) {
             snapshot = null;
             readAt = null;
@@ -3730,13 +3857,12 @@ public final class GitHubStore implements PlanningStore {
         }
     }
 
-    private String tokenToScrub() {
-        try {
-            return tokens.token(config.forge());
-        } catch (final RuntimeException e) {
-            // No token was taken, so none can stand in the words.
-            return "";
-        }
+    /**
+     * The tokens the failed call carried, or the work outside one; with none taken, none can stand
+     * in the words, and none is asked for.
+     */
+    private static List<String> tokensToScrub() {
+        return CallHold.handedOut();
     }
 
     private void refuseRetired() {

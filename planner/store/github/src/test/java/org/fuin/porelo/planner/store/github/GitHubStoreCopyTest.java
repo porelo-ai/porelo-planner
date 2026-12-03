@@ -21,6 +21,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -287,13 +288,14 @@ class GitHubStoreCopyTest {
     /** Porelo's tokens as the planner holds them for a call, refused while the vault is locked. */
     private static org.fuin.porelo.planner.store.TokenSource lockedTokens(
             final java.util.concurrent.atomic.AtomicBoolean locked) {
-        return CallHold.tokens(
+        return new TokenHold(
                 origin -> {
                     if (locked.get()) {
                         throw new StoreException.VaultLocked("https://github.com");
                     }
                     return TOKEN;
-                });
+                },
+                Duration.ofSeconds(30));
     }
 
     /** As above, with the tokens given. */
@@ -821,6 +823,32 @@ class GitHubStoreCopyTest {
         assertThat(copies().read(PROJECT, CONFIG.commit()))
                 .as("the copy after the refusal")
                 .isEmpty();
+    }
+
+    @Test
+    void theCopyOfABoardSavedUnderAHeldTokenHoldsNone() {
+        // Harm: the person's token kept on disk with the board's copy.
+        final GitHubStore store =
+                lockable(
+                        new GitHub(),
+                        lockedTokens(new java.util.concurrent.atomic.AtomicBoolean()),
+                        () -> CONFIG,
+                        new BoardWriter() {
+                            @Override
+                            public void save(
+                                    final Snapshot current,
+                                    final org.fuin.porelo.planner.store.Revision revision,
+                                    final org.fuin.porelo.planner.store.Writes ignored) {}
+                        },
+                        new Touched());
+        final Board shown = store.board();
+        store.save(
+                shown.revision(),
+                new org.fuin.porelo.planner.store.Writes(java.util.Map.of(), java.util.Map.of()));
+        store.poll();
+        assertThat(copies().read(PROJECT, CONFIG.commit()).orElseThrow().toString())
+                .as("the copy's text")
+                .doesNotContain(TOKEN);
     }
 
     @Test

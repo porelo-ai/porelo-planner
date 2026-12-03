@@ -15,6 +15,7 @@ What holds and why: one row per decision, and its full text below.
 | Store | [The store owns the checks and records of its stories and issues](#the-store-owns-the-checks-and-records-of-its-stories-and-issues) |
 | Access | [The window never sends the planner's token](#the-window-never-sends-the-planners-token) |
 | Access | [A lent login is Porelo's alone](#a-lent-login-is-porelos-alone) |
+| Access | [A save takes a token held for one poll interval](#a-save-takes-a-token-held-for-one-poll-interval) |
 | Access | [The planner ends with the window that started it](#the-planner-ends-with-the-window-that-started-it) |
 | Work | [A reported idea is saved once per task and report number, not per read](#a-reported-idea-is-saved-once-per-task-and-report-number-not-per-read) |
 | Work | [A story is the sum of its issues](#a-story-is-the-sum-of-its-issues) |
@@ -141,6 +142,12 @@ longer apply to those addresses, so no other helper sees the token, and a centra
 `project.yml` names its new address. The executable and every directory above it must be writable by nobody but the
 account or the system; a check that cannot run lends nothing. An ssh central gets no helper, and without the variable
 the person's own Git configuration is the only one.
+
+## A save takes a token held for one poll interval
+
+A save takes the token and the project's files held in memory, at most one poll interval of a GitHub project old, since
+asking Porelo and Git each time takes seconds. The accepted risk is a write for at most that long after a lock no ask
+has told yet; polls never take the token held, so a lock is seen as soon. A lock the vault tells by itself would end it.
 
 ## The planner asks porelod over its socket
 

@@ -38,6 +38,9 @@ public final class GitHubStoreOpener implements TrackedStores {
     /** The one forge a GitHub tracker is kept on; an enterprise host is not taken yet. */
     public static final URI GITHUB = URI.create("https://github.com");
 
+    /** Runs what asks anew beside a project's saves on a thread of its own. */
+    public static final Executor REFRESHES = GitHubStore.Holding.REFRESHES;
+
     private final TokenSource tokens;
 
     private final Function<StoryStates, BoardReader> readers;
@@ -50,6 +53,12 @@ public final class GitHubStoreOpener implements TrackedStores {
 
     /** How long a reader with no board held waits for a store's whole read. */
     private final Duration loadWait;
+
+    /** How old the project's files a save takes may be. */
+    private final Duration holdBound;
+
+    /** Runs what asks anew, beside the saves, for what they use. */
+    private final Executor refreshes;
 
     /** Runs the change probe's look right after a read or save. */
     private final Executor looks;
@@ -266,7 +275,9 @@ public final class GitHubStoreOpener implements TrackedStores {
                 pace,
                 null,
                 GitHubStore.LOAD_WAIT,
-                time.nanos());
+                time.nanos(),
+                GitHubStore.HOLD_BOUND,
+                REFRESHES);
     }
 
     /**
@@ -381,7 +392,9 @@ public final class GitHubStoreOpener implements TrackedStores {
                 null,
                 null,
                 GitHubStore.LOAD_WAIT,
-                System::nanoTime);
+                System::nanoTime,
+                GitHubStore.HOLD_BOUND,
+                REFRESHES);
     }
 
     private GitHubStoreOpener(
@@ -396,8 +409,12 @@ public final class GitHubStoreOpener implements TrackedStores {
             final @Nullable GitHubPace pace,
             final RepositoryLabels.@Nullable Forge labels,
             final Duration loadWait,
-            final LongSupplier nanos) {
+            final LongSupplier nanos,
+            final Duration holdBound,
+            final Executor refreshes) {
         this.nanos = nanos;
+        this.holdBound = holdBound;
+        this.refreshes = refreshes;
         this.loadWait = loadWait;
         this.labels = labels;
         this.pace = pace;
@@ -432,7 +449,9 @@ public final class GitHubStoreOpener implements TrackedStores {
                 pace,
                 labels,
                 loadWait,
-                nanos);
+                nanos,
+                holdBound,
+                refreshes);
     }
 
     /**
@@ -463,7 +482,9 @@ public final class GitHubStoreOpener implements TrackedStores {
                 pace,
                 labels,
                 loadWait,
-                nanos);
+                nanos,
+                holdBound,
+                refreshes);
     }
 
     /**
@@ -487,7 +508,9 @@ public final class GitHubStoreOpener implements TrackedStores {
                 pace,
                 Objects.requireNonNull(forge, "forge"),
                 loadWait,
-                nanos);
+                nanos,
+                holdBound,
+                refreshes);
     }
 
     /**
@@ -510,7 +533,40 @@ public final class GitHubStoreOpener implements TrackedStores {
                 pace,
                 labels,
                 Objects.requireNonNull(wait, "wait"),
-                nanos);
+                nanos,
+                holdBound,
+                refreshes);
+    }
+
+    /**
+     * The same opener, whose stores' saves take the project's files as they were read at most the
+     * bound given ago.
+     *
+     * @param bound how old they may be, counted from the start of the read
+     * @param threads runs what asks anew beside the saves, on a thread of its own
+     * @return the opener
+     */
+    public GitHubStoreOpener holdingFilesFor(final Duration bound, final Executor threads) {
+        return new GitHubStoreOpener(
+                tokens,
+                readers,
+                writers,
+                probes,
+                lockWait,
+                looks,
+                copies,
+                changes,
+                pace,
+                labels,
+                loadWait,
+                nanos,
+                Objects.requireNonNull(bound, "bound"),
+                Objects.requireNonNull(threads, "threads"));
+    }
+
+    @Override
+    public void vaultLocked() {
+        tokens.locked();
     }
 
     @Override
@@ -548,7 +604,8 @@ public final class GitHubStoreOpener implements TrackedStores {
                 lockWait,
                 touched,
                 looks,
-                loadWait);
+                loadWait,
+                new GitHubStore.Holding(holdBound, nanos, refreshes, Thread::sleep));
     }
 
     /** The copies' place, or null when none is kept or it cannot be given now. */

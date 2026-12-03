@@ -1,0 +1,2 @@
+title: A save asks neither Porelo's vault for the GitHub token nor Git for the project's files while the planner holds them, for at most one poll interval of a GitHub project, so after the vault is locked the planner can still write for at most that long.
+type: changed

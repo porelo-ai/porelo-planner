@@ -24,6 +24,7 @@ import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TextFormat;
+import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.WorkRule;
@@ -198,13 +199,19 @@ class GitHubStoreTest {
     @Test
     void aFailureOfGitHubReachesTheWindowWithoutTheToken() {
         // Harm: the person's token shown in the window or written to the log.
+        final TokenHold tokens = new TokenHold(origin -> TOKEN, Duration.ofSeconds(30));
         final GitHubStore store =
-                store(
+                new GitHubStore(
+                        CONFIG,
+                        () -> CONFIG,
                         GitHubStore.Parts.reading(
                                 config -> {
-                                    throw new IllegalStateException("401 for Bearer " + TOKEN);
+                                    throw new IllegalStateException(
+                                            "401 for Bearer " + tokens.token(config.forge()));
                                 },
-                                states -> null));
+                                states -> null),
+                        tokens,
+                        Duration.ofMillis(200));
 
         assertThatThrownBy(store::refresh)
                 .as("a failure that names the token")

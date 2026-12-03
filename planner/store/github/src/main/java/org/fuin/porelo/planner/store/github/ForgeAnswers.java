@@ -1,6 +1,6 @@
 package org.fuin.porelo.planner.store.github;
 
-import java.util.List;
+import java.util.Collection;
 import org.fuin.porelo.forge.github.Delivery;
 import org.fuin.porelo.forge.github.GitHubException;
 import org.fuin.porelo.planner.store.ForgeAnswer;
@@ -18,11 +18,13 @@ final class ForgeAnswers {
      *
      * @param refusal the store's refusal for the failure
      * @param failure what the call threw
-     * @param token the token the call carried, taken out of the answer's words; empty when none
+     * @param tokens the tokens the call carried, taken out of the answer's words; empty when none
      * @return the refusal
      */
     static StoreException kept(
-            final StoreException refusal, final RuntimeException failure, final String token) {
+            final StoreException refusal,
+            final RuntimeException failure,
+            final Collection<String> tokens) {
         final GitHubException answered = answered(failure);
         if (answered != null && refusal.answer().isEmpty()) {
             refusal.answered(
@@ -31,7 +33,7 @@ final class ForgeAnswers {
                             answered.forgeMessage(),
                             answered.forgeDetails(),
                             answered.requestId(),
-                            List.of(token)));
+                            tokens));
         }
         return refusal;
     }

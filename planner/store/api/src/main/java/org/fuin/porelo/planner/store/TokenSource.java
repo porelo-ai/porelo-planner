@@ -1,11 +1,13 @@
 package org.fuin.porelo.planner.store;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Gives the person's token for a forge, asked for every call and kept at most for one call's
- * length, as {@link CallHold#tokens(TokenSource)} holds it.
+ * Gives the person's token for a forge. {@link TokenHold} holds it across saves for at most its
+ * bound, in memory only; a poll, a look and a read ask each time.
  */
 @FunctionalInterface
 public interface TokenSource {
@@ -21,8 +23,8 @@ public interface TokenSource {
     String token(URI origin);
 
     /**
-     * Answers the person's token for the forge as the source gives it now, never one held for the
-     * call, so a vault locked since the call began is told as locked.
+     * Answers the person's token for the forge as the source gives it now, never one held, so a
+     * vault locked since is told as locked.
      *
      * @param origin the forge's origin, checked by {@link #checkedOrigin(URI)}
      * @return the token, never blank
@@ -34,12 +36,38 @@ public interface TokenSource {
     }
 
     /**
-     * Says the forge or Git refused the token, so a token held for the call is asked anew at the
-     * next ask; a source that holds nothing does nothing.
+     * Says the forge or Git refused the token, so a token held is asked anew at the next ask; a
+     * source that holds nothing does nothing.
      *
      * @param origin the forge's origin
      */
     default void refused(final URI origin) {}
+
+    /**
+     * Says the helper answered that the vault is locked, so every token held is dropped, each time
+     * it is said; a source that holds nothing does nothing.
+     */
+    default void locked() {}
+
+    /** Says a project was closed, so every token held is dropped. */
+    default void dropped() {}
+
+    /**
+     * Tells when the token held for the forge is asked anew beside the saves.
+     *
+     * @param origin the forge's origin
+     * @return the time left, zero when it is due, or null when there is nothing to ask for
+     */
+    default @Nullable Duration refreshIn(final URI origin) {
+        return null;
+    }
+
+    /**
+     * Asks anew for the token held for the forge if that is due.
+     *
+     * @param origin the forge's origin
+     */
+    default void refresh(final URI origin) {}
 
     /**
      * Refuses any address but an {@code https} origin without user, port, path, query or fragment,

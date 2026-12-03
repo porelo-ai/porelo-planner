@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.store.github;
 
 import java.net.URI;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -35,12 +36,16 @@ public final class ForgeAccessRefusals implements AccessRefusals {
 
     @Override
     public StoreException refusal(
-            final String repository, final RuntimeException failure, final String token) {
-        return ForgeAnswers.kept(refused(repository, failure, token), failure, token);
+            final String repository,
+            final RuntimeException failure,
+            final Collection<String> tokens) {
+        return ForgeAnswers.kept(refused(repository, failure, tokens), failure, tokens);
     }
 
     private StoreException refused(
-            final String repository, final RuntimeException failure, final String token) {
+            final String repository,
+            final RuntimeException failure,
+            final Collection<String> tokens) {
         if (failure instanceof BoardWriter.AfterWriting after) {
             final RuntimeException cause = after.failure();
             if (cause instanceof StoreException.PartlySaved partly) {
@@ -52,7 +57,7 @@ public final class ForgeAccessRefusals implements AccessRefusals {
             } else if (cause instanceof StoreException known) {
                 words =
                         "A part of the save was written before: "
-                                + Scrubbed.text(String.valueOf(known.getMessage()), List.of(token));
+                                + Scrubbed.text(String.valueOf(known.getMessage()), tokens);
             } else {
                 // Another failure's words are GitHub's or a library's, and the token to scrub them
                 // with may be missing, so none of them are shown.
@@ -63,7 +68,7 @@ public final class ForgeAccessRefusals implements AccessRefusals {
         if (failure instanceof GitHubException refused && accessRefused(refused)) {
             return new StoreException.NoForgeAccess(forge, right(refused.acceptedPermissions()));
         }
-        return DEFAULT.refusal(repository, failure, token);
+        return DEFAULT.refusal(repository, failure, tokens);
     }
 
     /** A 401 or 403 that is no rate limit: GitHub asks for another token, not for a wait. */

@@ -2926,6 +2926,10 @@ public final class FieldsBoardWriter implements BoardWriter {
                 final Set<String> written,
                 final String token) {
             final StoreException refusal = refusals.refusal(repository, e, token);
+            if (refusal instanceof StoreException.NoForgeAccess) {
+                // Told as partly saved below, which no longer says that the token was refused.
+                tokens.refused(current.config().forge());
+            }
             final boolean unanswered =
                     e instanceof GitHubException unknown
                             && unknown.delivery() == Delivery.SENT_UNANSWERED;

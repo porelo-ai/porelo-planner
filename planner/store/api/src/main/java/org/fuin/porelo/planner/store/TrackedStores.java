@@ -45,6 +45,12 @@ public interface TrackedStores {
     }
 
     /**
+     * Says the vault was found locked outside the stores, as a project was opened, so what the
+     * stores hold of it is dropped.
+     */
+    default void vaultLocked() {}
+
+    /**
      * Opens each project by its tracker's kind with the opener of that kind.
      *
      * @param openers the openers, by the kind each keeps
@@ -62,6 +68,11 @@ public interface TrackedStores {
             public PlanningStore open(
                     final String name, final TrackedProject project, final Source again) {
                 return of(project).open(name, project, again);
+            }
+
+            @Override
+            public void vaultLocked() {
+                kept.values().forEach(TrackedStores::vaultLocked);
             }
 
             private TrackedStores of(final TrackedProject project) {

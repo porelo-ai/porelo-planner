@@ -568,7 +568,7 @@ public final class WorkRecord implements AutoCloseable {
                                                     .findFirst()
                                                     .orElse("unknown"));
             final CallTimes times = CallTimes.open(caller, nanos);
-            // The call's writes ask Porelo's helper once for the token and the project's files.
+            // The call's writes ask Porelo's helper once for what is not held across calls.
             final CallHold hold = CallHold.open(nanos);
             boolean counted = false;
             try {
@@ -592,8 +592,12 @@ public final class WorkRecord implements AutoCloseable {
                     }
                     taken = true;
                     toldWait(caller, started, true);
-                    CallTimes.waited("the work record", nanos.getAsLong() - started);
+                    final long waited = nanos.getAsLong() - started;
+                    CallTimes.waited("the work record", waited);
                     counted = true;
+                    // After a long wait the call takes its own copies anew from what is held across
+                    // calls, which may be no fresher than its bound.
+                    CallHold.waited(waited);
                     if (!within) {
                         expected = stored;
                     }

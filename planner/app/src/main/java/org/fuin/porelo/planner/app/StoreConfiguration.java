@@ -11,13 +11,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.fuin.porelo.forge.github.GitHubClient;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.mock.MockStore;
-import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.CallPhases;
+import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedStores;
 import org.fuin.porelo.planner.store.cache.BoardCopies;
@@ -101,6 +102,21 @@ public class StoreConfiguration {
     }
 
     /**
+     * Opens the hold of every call that can save, after the token check and the board's wait.
+     *
+     * @return its registration
+     */
+    @Bean
+    public org.springframework.boot.web.servlet.FilterRegistrationBean<SaveHolds> saveHolds() {
+        final org.springframework.boot.web.servlet.FilterRegistrationBean<SaveHolds> registration =
+                new org.springframework.boot.web.servlet.FilterRegistrationBean<>(
+                        new SaveHolds(System::nanoTime));
+        registration.addUrlPatterns("/projects/*");
+        registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 2);
+        return registration;
+    }
+
+    /**
      * Opens projects over the person's cache directory with the planner's own environment.
      *
      * @return the opener
@@ -109,11 +125,53 @@ public class StoreConfiguration {
     @Lazy
     public GitProjects gitProjects(
             @Value("${planner.github.read-silence:60s}") final Duration readSilence,
-            final ObjectProvider<LimitFactors> limits) {
+            final ObjectProvider<LimitFactors> limits,
+            final TokenHold tokens) {
         return gitProjects(
                 System.getenv(),
                 positive("planner.github.read-silence", readSilence),
-                limits.getIfAvailable(() -> LimitFactors.DEFAULT));
+                limits.getIfAvailable(() -> LimitFactors.DEFAULT),
+                null,
+                tokens);
+    }
+
+    /**
+     * Holds the person's token for each forge across the saves of every project, in memory only,
+     * until the planner stops.
+     *
+     * @param interval how often a GitHub project is asked whether it changed
+     * @param limits the factors from the command line; the bound follows {@code polling}
+     * @return the hold
+     */
+    @Bean(destroyMethod = "close")
+    @Lazy
+    public TokenHold tokenHold(
+            @Value("${planner.github.poll-interval:30s}") final Duration interval,
+            final ObjectProvider<LimitFactors> limits) {
+        final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
+        return tokenHold(
+                ForgeTokens.of(System.getenv(), factors),
+                factors.polling(positive("planner.github.poll-interval", interval)));
+    }
+
+    private static TokenHold tokenHold(final ForgeTokens tokens, final Duration bound) {
+        return tokenHold(origin -> tokens.token(origin, origin.getHost()), bound, System::nanoTime);
+    }
+
+    /**
+     * Holds a source's tokens, the time of each ask of it counted as the token helper's.
+     *
+     * @param source where the tokens come from
+     * @param bound how old a token held may be
+     * @param nanos a monotonic clock in nanoseconds
+     * @return the hold
+     */
+    static TokenHold tokenHold(
+            final TokenSource source, final Duration bound, final LongSupplier nanos) {
+        return new TokenHold(
+                origin -> CallPhases.during(CallPhases.Part.TOKEN, () -> source.token(origin)),
+                bound,
+                nanos);
     }
 
     /**
@@ -140,7 +198,8 @@ public class StoreConfiguration {
             final Map<String, String> environment,
             final Duration readSilence,
             final LimitFactors limits) {
-        return gitProjects(environment, readSilence, limits, null);
+        return gitProjects(
+                environment, readSilence, limits, null, commandTokens(environment, limits, null));
     }
 
     /**
@@ -153,14 +212,32 @@ public class StoreConfiguration {
      */
     static GitProjects gitProjectsWithToken(
             final Map<String, String> environment, final String variable) {
-        return gitProjects(environment, Duration.ofSeconds(60), LimitFactors.DEFAULT, variable);
+        return gitProjects(
+                environment,
+                Duration.ofSeconds(60),
+                LimitFactors.DEFAULT,
+                variable,
+                commandTokens(environment, LimitFactors.DEFAULT, variable));
+    }
+
+    /** The tokens of a planner without the bean's hold, under the interval's default. */
+    private static TokenHold commandTokens(
+            final Map<String, String> environment,
+            final LimitFactors limits,
+            final @Nullable String variable) {
+        return tokenHold(
+                variable == null
+                        ? ForgeTokens.of(environment, limits)
+                        : ForgeTokens.fromVariable(environment, variable, limits),
+                limits.polling(GitHubStore.HOLD_BOUND));
     }
 
     private static GitProjects gitProjects(
             final Map<String, String> environment,
             final Duration readSilence,
             final LimitFactors limits,
-            final @Nullable String tokenVariable) {
+            final @Nullable String tokenVariable,
+            final TokenHold tokens) {
         return new GitProjects(
                 environment,
                 new GitProjects.Settings(
@@ -169,7 +246,7 @@ public class StoreConfiguration {
                         16 << 20,
                         1 << 20,
                         64),
-                tracked(environment, limits.services(readSilence), limits, tokenVariable),
+                tracked(environment, limits.services(readSilence), limits, tokens),
                 limits,
                 tokenVariable);
     }
@@ -201,11 +278,7 @@ public class StoreConfiguration {
             final Map<String, String> environment,
             final Duration readSilence,
             final LimitFactors limits,
-            final @Nullable String tokenVariable) {
-        final ForgeTokens tokens =
-                tokenVariable == null
-                        ? ForgeTokens.of(environment, limits)
-                        : ForgeTokens.fromVariable(environment, tokenVariable, limits);
+            final TokenHold tokens) {
         // GitHub's answers are never followed elsewhere, so the token goes to GitHub's API alone.
         final HttpClient http =
                 new TimedHttpClient(
@@ -224,12 +297,13 @@ public class StoreConfiguration {
                                 RepositoryIssues.Pages.over(rest),
                                 GitHubChanges.ItemPages.over(rest),
                                 RepositoryLabels.Forge.over(rest)),
-                        origin -> tokens.token(origin, origin.getHost()),
+                        tokens,
                         task -> Thread.ofVirtual().name("github-probe").start(task),
                         StoreTime.SYSTEM,
                         readSilence,
                         limits,
-                        () -> boardCopies(environment));
+                        () -> boardCopies(environment),
+                        GitHubStoreOpener.REFRESHES);
         return TrackedStores.byKind(
                 Map.of(
                         GitHubStoreOpener.KIND,
@@ -255,30 +329,28 @@ public class StoreConfiguration {
      * Opens the projects GitHub keeps.
      *
      * @param forge the calls to GitHub
-     * @param tokens asks Porelo's helper for the person's token
+     * @param tokens holds the person's token across saves
      * @param executor runs what goes beside a call
      * @param time the time the reads and writes run on
      * @param readSilence how long GitHub may leave a read without an answer
      * @param limits the factors every limit follows
      * @param copies gives the place of the boards' copies, or null to keep none
+     * @param refreshes runs what asks anew, beside the saves, for what they use
      * @return the opener
      */
     static TrackedStores github(
             final Forge forge,
-            final TokenSource tokens,
+            final TokenHold tokens,
             final Executor executor,
             final StoreTime time,
             final Duration readSilence,
             final LimitFactors limits,
-            final @Nullable Supplier<BoardCopies> copies) {
+            final @Nullable Supplier<BoardCopies> copies,
+            final Executor refreshes) {
         final GitHubStoreOpener opener =
                 new GitHubStoreOpener(
-                                // Asked once per forge within a call, and anew by the next.
-                                CallHold.tokens(
-                                        origin ->
-                                                CallPhases.during(
-                                                        CallPhases.Part.TOKEN,
-                                                        () -> tokens.token(origin))),
+                                // Held across the saves of every project, never for a poll.
+                                tokens,
                                 forge.queries(),
                                 forge.writes(),
                                 forge.conditional(),
@@ -292,6 +364,7 @@ public class StoreConfiguration {
                                 limits)
                         .lookingForChanges(forge.items(), forge.queries())
                         .keepingLabels(forge.labels())
+                        .holdingFilesFor(tokens.bound(), refreshes)
                         // A reader is told the board loads rather than waiting for a whole read.
                         .answeringLoadWithin(limits.services(GitHubStore.LOAD_WAIT));
         return copies == null ? opener : opener.keepingCopies(copies);

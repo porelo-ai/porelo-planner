@@ -53,6 +53,7 @@ import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
+import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Warning;
@@ -3207,7 +3208,7 @@ class FieldsBoardWriterTest {
     }
 
     @Test
-    void aMoveOfTwoStepsInOneCallAsksForTheTokenAndTheProjectsFilesOnce() {
+    void aMoveOfTwoStepsAsksForTheTokenOnceAndForNoFilesABoardReadHolds() {
         // Harm: every step and every forge call of a move waits almost a second for Porelo's
         // helper, so a batch of moves outlasts the caller's wait.
         final List<ItemView> items = closingItems();
@@ -3216,11 +3217,12 @@ class FieldsBoardWriterTest {
         final GitHubStoreOpener opener =
                 projectOpener(
                         github,
-                        CallHold.tokens(
+                        new TokenHold(
                                 origin -> {
                                     tokenAsks.incrementAndGet();
                                     return TOKEN;
-                                }),
+                                },
+                                Duration.ofSeconds(30)),
                         items);
         final AtomicInteger filesAsks = new AtomicInteger();
         final TrackedProject project =
@@ -3260,9 +3262,50 @@ class FieldsBoardWriterTest {
                             .as("the token asked once for the whole call")
                             .isEqualTo(1);
                     asks.assertThat(filesAsks.get())
-                            .as("the project's files read once for the whole call")
-                            .isEqualTo(1);
+                            .as("the project's files held since the board was read")
+                            .isZero();
                 });
+    }
+
+    @Test
+    void aTokenGitHubRefusedAfterAPartWasWrittenIsAskedAgain() {
+        // Harm: the save is told as partly made, and the token GitHub refused is sent on.
+        final List<ItemView> items =
+                List.of(
+                        item("PL1", "example-lib", 1, true, "", state("Idea")),
+                        item("PL2", "example-project", 2, true, "", state("Backlog")));
+        final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
+        github.heldClose = 2;
+        github.valuesAwaitAFailedClose = true;
+        final AtomicInteger tokenAsks = new AtomicInteger();
+        final TokenHold tokens =
+                new TokenHold(
+                        origin -> {
+                            tokenAsks.incrementAndGet();
+                            return TOKEN;
+                        },
+                        Duration.ofSeconds(30));
+        final PlanningStore store = opened(projectOpener(github, tokens, items), 7);
+        store.board();
+        tokenAsks.set(0);
+
+        final CallHold call = Objects.requireNonNull(CallHold.open());
+        try {
+            github.updateFailure = GitHubExceptions.refused(401, "Bad credentials");
+            assertThatThrownBy(
+                            () ->
+                                    store.save(
+                                            SHOWN,
+                                            new Writes(
+                                                    ordered("PL1", "Backlog", "PL2", "Rejected"),
+                                                    Map.of())))
+                    .isInstanceOf(StoreException.PartlySaved.class);
+            tokens.token(URI.create("https://github.com"));
+        } finally {
+            call.close();
+        }
+
+        assertThat(tokenAsks.get()).as("the token asked anew after GitHub refused it").isEqualTo(2);
     }
 
     @Test
@@ -3276,11 +3319,12 @@ class FieldsBoardWriterTest {
                 opened(
                         projectOpener(
                                 github,
-                                CallHold.tokens(
+                                new TokenHold(
                                         origin -> {
                                             tokenAsks.incrementAndGet();
                                             return TOKEN;
-                                        }),
+                                        },
+                                        Duration.ofSeconds(30)),
                                 items),
                         7);
         store.board();
@@ -3321,8 +3365,9 @@ class FieldsBoardWriterTest {
     }
 
     @Test
-    void aSaveThatFailsHoldsNothingForTheNextCallOnItsThread() {
-        // Harm: a failed save's token answering the next call made on the same thread.
+    void aSaveThatFailsLeavesTheNextSaveOnlyWhatTheStoreHolds() {
+        // Harm: a failed save leaving the next one anything but what the store holds, or making it
+        // ask the helper again.
         final List<ItemView> items = closingItems();
         final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
         final AtomicInteger tokenAsks = new AtomicInteger();
@@ -3338,8 +3383,8 @@ class FieldsBoardWriterTest {
         store.save(SHOWN, new Writes(ordered("PL2", "Finished"), Map.of()));
 
         assertThat(tokenAsks.get())
-                .as("the next save on the same thread asks anew")
-                .isEqualTo(afterFailure + 1);
+                .as("the next save takes the token held")
+                .isEqualTo(afterFailure);
     }
 
     @Test
@@ -3350,21 +3395,22 @@ class FieldsBoardWriterTest {
         final GitHub github = new GitHub().holding(items.toArray(ItemView[]::new));
         final AtomicInteger tokenAsks = new AtomicInteger();
         final AtomicBoolean locked = new AtomicBoolean();
-        final PlanningStore store = countingStore(github, items, tokenAsks, locked::get);
         final java.util.concurrent.atomic.AtomicLong nanos =
                 new java.util.concurrent.atomic.AtomicLong(1_000L);
+        final PlanningStore store =
+                countingStore(github, items, tokenAsks, locked::get, nanos::get);
 
         final CallHold call = Objects.requireNonNull(CallHold.open(nanos::get));
         try {
             store.save(SHOWN, new Writes(ordered("PL1", "Finished"), Map.of()));
             locked.set(true);
-            nanos.addAndGet(TimeUnit.SECONDS.toNanos(11));
+            nanos.addAndGet(TimeUnit.SECONDS.toNanos(31));
             assertThatThrownBy(
                             () ->
                                     store.save(
                                             SHOWN,
                                             new Writes(ordered("PL2", "Finished"), Map.of())))
-                    .as("the write after the wait asks Porelo again and is refused")
+                    .as("the write past the bound asks Porelo again and is refused")
                     .isInstanceOf(StoreException.VaultLocked.class);
         } finally {
             call.close();
@@ -3378,11 +3424,21 @@ class FieldsBoardWriterTest {
             final List<ItemView> items,
             final AtomicInteger asks,
             final java.util.function.BooleanSupplier locked) {
+        return countingStore(github, items, asks, locked, System::nanoTime);
+    }
+
+    /** As above, the token's age read from the clock given. */
+    private static PlanningStore countingStore(
+            final GitHub github,
+            final List<ItemView> items,
+            final AtomicInteger asks,
+            final java.util.function.BooleanSupplier locked,
+            final java.util.function.LongSupplier nanos) {
         final PlanningStore store =
                 opened(
                         projectOpener(
                                 github,
-                                CallHold.tokens(
+                                new TokenHold(
                                         origin -> {
                                             asks.incrementAndGet();
                                             if (locked.getAsBoolean()) {
@@ -3390,7 +3446,9 @@ class FieldsBoardWriterTest {
                                                         origin.toString());
                                             }
                                             return TOKEN;
-                                        }),
+                                        },
+                                        Duration.ofSeconds(30),
+                                        nanos),
                                 items),
                         7);
         store.board();

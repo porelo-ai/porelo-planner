@@ -184,7 +184,7 @@ public final class GitProjects {
             return ProjectFile.read(remote, own, branch, settings.mostRepositories());
         } catch (final StoreException.CredentialRefused refused) {
             // Git runs Porelo's helper itself and tells a shut vault only as a refused login.
-            final StoreException.VaultLocked locked = shut(login, own, name);
+            final StoreException.VaultLocked locked = lockFound(login, own, name);
             if (locked == null) {
                 throw refused;
             }
@@ -193,6 +193,19 @@ public final class GitProjects {
             return ProjectFile.read(
                     remote.asLastOpened(locked), own, branch, settings.mostRepositories());
         }
+    }
+
+    /**
+     * The vault's refusal as {@link #shut} finds it, told to the stores so they drop what they
+     * hold.
+     */
+    StoreException.@Nullable VaultLocked lockFound(
+            final LentLogin login, final CloneUrl own, final String name) {
+        final StoreException.VaultLocked locked = shut(login, own, name);
+        if (locked != null) {
+            tracked.vaultLocked();
+        }
+        return locked;
     }
 
     /** The vault's refusal, when Porelo says it is shut; null for any other answer. */

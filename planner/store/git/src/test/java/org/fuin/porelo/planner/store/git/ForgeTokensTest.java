@@ -268,4 +268,36 @@ class ForgeTokensTest {
                 .as("the wait")
                 .isLessThan(Duration.ofSeconds(10));
     }
+
+    @Test
+    void aLockFoundAsAProjectOpensIsToldToTheStoresEachTime() {
+        // Harm: a token held for saves written with after the first opening or its retry, which ask
+        // the helper past the stores, were answered that the vault is locked.
+        final java.util.concurrent.atomic.AtomicInteger told =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final GitProjects projects =
+                new GitProjects(
+                        Map.of(),
+                        new GitProjects.Settings(
+                                Duration.ofSeconds(5), Duration.ofSeconds(5), 1, 1, 1),
+                        new org.fuin.porelo.planner.store.TrackedStores() {
+                            @Override
+                            public org.fuin.porelo.planner.store.PlanningStore open(
+                                    final org.fuin.porelo.planner.store.TrackedProject project,
+                                    final Source again) {
+                                throw new AssertionError("nothing is opened");
+                            }
+
+                            @Override
+                            public void vaultLocked() {
+                                told.incrementAndGet();
+                            }
+                        });
+        final CloneUrl own = new CloneUrl("https://forge.example.org/team/own");
+        projects.lockFound(LentLogin.of(person("shut")), own, "own");
+        projects.lockFound(LentLogin.of(person("shut")), own, "own");
+        assertThat(told.get()).as("told at each locked answer").isEqualTo(2);
+        projects.lockFound(LentLogin.of(person("answer")), own, "own");
+        assertThat(told.get()).as("an open vault is no lock").isEqualTo(2);
+    }
 }
