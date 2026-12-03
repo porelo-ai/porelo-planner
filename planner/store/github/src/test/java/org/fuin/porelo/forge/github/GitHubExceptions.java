@@ -61,4 +61,32 @@ public final class GitHubExceptions {
         return new GitHubException(
                 0, message, Delivery.SENT_UNANSWERED, null, false, null, false, null);
     }
+
+    /**
+     * A call that never reached GitHub.
+     *
+     * @param message its words
+     * @return the failure
+     */
+    public static GitHubException notSent(final String message) {
+        return new GitHubException(0, message, Delivery.NOT_SENT, null, false, null, false, null);
+    }
+
+    /**
+     * A failure on GitHub's side marked as rate limited, which asks for a wait.
+     *
+     * @param wait the wait asked for
+     * @return the failure
+     */
+    public static GitHubException resting(final java.time.Duration wait) {
+        return new GitHubException(
+                503,
+                "unavailable",
+                Delivery.ANSWERED,
+                new RateLimit(5000L, 4000L, Instant.now().plus(wait), wait),
+                true,
+                null,
+                false,
+                wait);
+    }
 }

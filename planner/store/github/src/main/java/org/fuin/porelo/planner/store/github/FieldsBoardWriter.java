@@ -75,6 +75,12 @@ public final class FieldsBoardWriter implements BoardWriter {
     static final int MOST_AT_ONCE = 3;
 
     /**
+     * The most values in one request: GitHub ends a request with a 502 after about ten seconds and
+     * takes about 0.6 s a value, so this leaves half of that time.
+     */
+    static final int MOST_VALUES = 8;
+
+    /**
      * How long after a request of comments began a save reads back which of them stand, when GitHub
      * failed on it or did not answer: GitHub ends a request at about ten seconds and may write a
      * comment of it until then, so a read before would miss it and the comment be written twice.
@@ -1912,7 +1918,7 @@ public final class FieldsBoardWriter implements BoardWriter {
 
         /**
          * Writes the closes, the reopens and every field value, in requests of {@code MAX_CLOSES}
-         * closes or reopens and of {@code MAX_FIELD_WRITES} values, at most {@link
+         * closes or reopens and of {@code MOST_VALUES} values, at most {@link
          * FieldsBoardWriter#MOST_AT_ONCE} of them at once. An issue's {@code Status} is written
          * only after its own close or reopen, by the same thread right after that chunk: a close
          * cut off before it leaves the issue closed under its old Status, held and warned, never
@@ -2091,18 +2097,18 @@ public final class FieldsBoardWriter implements BoardWriter {
         }
 
         /**
-         * Sends field values in mutations of at most {@code MAX_FIELD_WRITES} each; a value GitHub
+         * Sends field values in mutations of at most {@code MOST_VALUES} each; a value GitHub
          * refused for its rate limit is sent again alone once the pace held every thread for the
          * wait GitHub asked for, and any other value it refused ends the save, judged once every
-         * part has ended.
+         * part has ended. A request that failed on GitHub's side or got no answer may have written
+         * its first values: they are read back, and only those that do not stand are sent again,
+         * after the pace's wait. One that never reached GitHub is sent again whole.
          */
         private void writeValues(
                 final String token, final List<Value> all, final Set<String> written) {
             final String projectId = current.config().projectId();
-            for (int from = 0; from < all.size(); from += GitHubGraphQl.MAX_FIELD_WRITES) {
-                List<Value> send =
-                        all.subList(
-                                from, Math.min(all.size(), from + GitHubGraphQl.MAX_FIELD_WRITES));
+            for (int from = 0; from < all.size(); from += MOST_VALUES) {
+                List<Value> send = all.subList(from, Math.min(all.size(), from + MOST_VALUES));
                 for (int round = 1; !send.isEmpty(); round++) {
                     if (halted.get()) {
                         return;
@@ -2111,7 +2117,7 @@ public final class FieldsBoardWriter implements BoardWriter {
                     final Batch<String> batch;
                     try {
                         batch =
-                                pace.again(
+                                pace.limited(
                                         "the field values of " + sent.size() + " items",
                                         () ->
                                                 github.setFieldValues(
@@ -2119,7 +2125,21 @@ public final class FieldsBoardWriter implements BoardWriter {
                                                         projectId,
                                                         sent.stream().map(Value::value).toList()));
                     } catch (final RuntimeException e) {
-                        final String repository = sent.get(0).item().repository();
+                        if (e instanceof GitHubException lost && passing(lost)) {
+                            if (lost.delivery() != Delivery.NOT_SENT) {
+                                send = notSet(token, sent, lost, written);
+                            }
+                            if (send.isEmpty()) {
+                                break;
+                            }
+                            if (halted.get()) {
+                                return;
+                            }
+                            if (paused(token, send, lost, round)) {
+                                continue;
+                            }
+                        }
+                        final String repository = send.get(0).item().repository();
                         throw new PartFailed(done -> failed(e, repository, done, token));
                     }
                     send =
@@ -2135,6 +2155,115 @@ public final class FieldsBoardWriter implements BoardWriter {
                                     false);
                 }
             }
+        }
+
+        /**
+         * Waits before values are sent again; false when they are not. A save stopped meanwhile is
+         * partly saved, as some of its values may stand.
+         */
+        private boolean paused(
+                final String token,
+                final List<Value> send,
+                final GitHubException failure,
+                final int round) {
+            try {
+                return pace.pause(failure, round);
+            } catch (final RuntimeException stopped) {
+                throw unknown(failure, "the field values", ids(send), token);
+            }
+        }
+
+        private static List<String> ids(final List<Value> values) {
+            return values.stream().map(Value::id).distinct().toList();
+        }
+
+        /**
+         * Reads back values whose request failed and answers those that do not stand, in their
+         * order. Of those that stand, the ones the item did not hold before the save count as
+         * written by it. When the read fails, whether they were written is unknown.
+         */
+        private List<Value> notSet(
+                final String token,
+                final List<Value> sent,
+                final GitHubException failure,
+                final Set<String> written) {
+            final List<String> issues =
+                    sent.stream().map(value -> value.item().issueId()).distinct().toList();
+            final Map<String, GitHubGraphQl.IssueOnBoard> now = new LinkedHashMap<>();
+            try {
+                final GitHubGraphQl.IssueBoard read =
+                        github.issueBoard(token, issues, current.config().projectId());
+                for (int at = 0; at < issues.size(); at++) {
+                    final GitHubGraphQl.@Nullable IssueOnBoard one =
+                            at < read.issues().size() ? read.issues().get(at) : null;
+                    if (one != null) {
+                        now.put(issues.get(at), one);
+                    }
+                }
+            } catch (final RuntimeException e) {
+                throw unknown(failure, "the field values", ids(sent), token);
+            }
+            final List<Value> missing = new ArrayList<>();
+            for (final Value value : sent) {
+                final GitHubGraphQl.@Nullable IssueOnBoard item = now.get(value.item().issueId());
+                if (item != null
+                        && value.item().itemId().equals(item.itemId())
+                        && stands(item, value.value())) {
+                    if (!stoodBefore(value)) {
+                        written.add(value.item().repository());
+                    }
+                    paid(value.id());
+                } else {
+                    missing.add(value);
+                }
+            }
+            return missing;
+        }
+
+        /** Whether the item held a value as sent already as the save was planned. */
+        private boolean stoodBefore(final Value value) {
+            final GitHubGraphQl.FieldValue sent = value.value();
+            for (final Map.Entry<String, String> field : current.config().fieldIds().entrySet()) {
+                if (!field.getValue().equals(sent.fieldId())) {
+                    continue;
+                }
+                final String name = field.getKey();
+                final @Nullable String held = value.item().fields().get(name);
+                if (held == null || held.isBlank()) {
+                    return sent.clears();
+                }
+                final Double number = sent.number();
+                if (number != null) {
+                    try {
+                        return number.equals(Double.valueOf(held));
+                    } catch (final NumberFormatException e) {
+                        return false;
+                    }
+                }
+                return sent.optionId() != null
+                        ? sent.optionId()
+                                .equals(
+                                        current.config()
+                                                .optionIds()
+                                                .getOrDefault(name, Map.of())
+                                                .get(held))
+                        : held.equals(sent.text());
+            }
+            return false;
+        }
+
+        /** Whether an item holds a value as sent; one past the page read is not known to. */
+        private static boolean stands(
+                final GitHubGraphQl.IssueOnBoard item, final GitHubGraphQl.FieldValue sent) {
+            for (final GitHubGraphQl.ItemValue held : item.values()) {
+                if (sent.fieldId().equals(held.fieldId())) {
+                    return !sent.clears()
+                            && Objects.equals(sent.optionId(), held.optionId())
+                            && Objects.equals(sent.text(), held.text())
+                            && Objects.equals(sent.number(), held.number());
+                }
+            }
+            return sent.clears() && !Boolean.TRUE.equals(item.valuesPage().hasNextPage());
         }
 
         /**

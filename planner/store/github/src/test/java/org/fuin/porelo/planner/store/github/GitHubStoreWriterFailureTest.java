@@ -72,7 +72,7 @@ class GitHubStoreWriterFailureTest {
     private static final Instant AT = Instant.parse("2026-11-20T10:00:00Z");
 
     /** More issues than one call of field values carries, so a move of all takes two. */
-    private static final int ISSUES = GitHubGraphQl.MAX_FIELD_WRITES + 1;
+    private static final int ISSUES = FieldsBoardWriter.MOST_VALUES + 1;
 
     private static final Map<String, String> OPTIONS =
             Map.of("Idea", "O_idea", "Ready", "O_ready", "Finished", "O_finished");
@@ -209,7 +209,7 @@ class GitHubStoreWriterFailureTest {
 
         Batch<String> setFieldValues(final List<?> written) {
             // As the GitHub client does, a mutation of more values than GitHub holds is refused.
-            if (written.size() > GitHubGraphQl.MAX_FIELD_WRITES) {
+            if (written.size() > FieldsBoardWriter.MOST_VALUES) {
                 throw new IllegalArgumentException("more field values than one mutation holds");
             }
             calls.add("setFieldValues");
@@ -542,10 +542,10 @@ class GitHubStoreWriterFailureTest {
                 .containsExactlyElementsOf(
                         java.util.stream.Stream.concat(
                                         java.util.Collections.nCopies(
-                                                GitHubGraphQl.MAX_FIELD_WRITES, "Ready")
+                                                FieldsBoardWriter.MOST_VALUES, "Ready")
                                                 .stream(),
                                         java.util.Collections.nCopies(
-                                                ISSUES - GitHubGraphQl.MAX_FIELD_WRITES, "Idea")
+                                                ISSUES - FieldsBoardWriter.MOST_VALUES, "Idea")
                                                 .stream())
                                 .toList());
     }
@@ -673,7 +673,7 @@ class GitHubStoreWriterFailureTest {
                 .isEqualTo(calls(MANY, GitHubGraphQl.MAX_ISSUES));
         assertThat(count(github, "setFieldValues"))
                 .as("the field writes")
-                .isEqualTo(calls(MANY, GitHubGraphQl.MAX_FIELD_WRITES));
+                .isEqualTo(calls(MANY, FieldsBoardWriter.MOST_VALUES));
         assertThat(github.byId.values()).as("every issue moved").containsOnly("O_ready");
     }
 

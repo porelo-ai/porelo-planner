@@ -636,7 +636,7 @@ class FieldsBoardWriterTest {
         public Batch<String> setFieldValues(
                 final String token, final String projectId, final List<FieldValue> values) {
             // As the GitHub client does, a mutation of more values than GitHub holds is refused.
-            if (values.size() > GitHubGraphQl.MAX_FIELD_WRITES) {
+            if (values.size() > FieldsBoardWriter.MOST_VALUES) {
                 throw new IllegalArgumentException("more field values than one mutation holds");
             }
             return mutation("setFieldValues", () -> setValues(values));
@@ -1684,7 +1684,7 @@ class FieldsBoardWriterTest {
         // makes it again over what was written, or as saved, hiding what is missing.
         final List<ItemView> items = new ArrayList<>();
         final Map<String, String> moves = new LinkedHashMap<>();
-        for (int n = 1; n <= 5 * GitHubGraphQl.MAX_FIELD_WRITES + 1; n++) {
+        for (int n = 1; n <= 5 * FieldsBoardWriter.MOST_VALUES + 1; n++) {
             items.add(item("PL" + n, "example-project", n, true, "", state("Idea")));
             moves.put("PL" + n, "Backlog");
         }
@@ -1943,6 +1943,345 @@ class FieldsBoardWriterTest {
                     .as("the reason of #%d, written once", number)
                     .hasSize(1);
         }
+    }
+
+    @Test
+    void aRequestOfValuesHoldsNoMoreThanGitHubWritesWellWithinItsTime() {
+        // Harm: a request of many values is ended by GitHub's own limit and answered as failed.
+        final ItemView[] moved = backlog(10);
+        final GitHub github = new GitHub().holding(moved);
+
+        github.writer().save(snapshot(moved), SHOWN, new Writes(into("Analysis", moved), Map.of()));
+
+        assertThat(github.mutations.stream().map(List::size).toList())
+                .as("the values of each request")
+                .containsExactly(8, 2);
+    }
+
+    /** Writes the first values, as GitHub does, and then ends the request with a 502. */
+    private static Function<List<FieldValue>, Batch<String>> endedAfter(
+            final GitHub github, final int first) {
+        return values -> {
+            for (final FieldValue value : values.subList(0, first)) {
+                github.held.replaceAll(
+                        (id, on) -> on.itemId().equals(value.itemId()) ? having(on, value) : on);
+            }
+            throw GitHubExceptions.refused(502, "bad gateway");
+        };
+    }
+
+    private static GitHubGraphQl.IssueOnBoard having(
+            final GitHubGraphQl.IssueOnBoard on, final FieldValue value) {
+        final List<GitHubGraphQl.ItemValue> values = new ArrayList<>(on.values());
+        values.removeIf(each -> value.fieldId().equals(each.fieldId()));
+        if (!value.clears()) {
+            values.add(
+                    new GitHubGraphQl.ItemValue(
+                            value.fieldId(),
+                            value.optionId(),
+                            null,
+                            value.text(),
+                            value.number(),
+                            null));
+        }
+        return new GitHubGraphQl.IssueOnBoard(
+                on.issue(), on.itemId(), values, on.valuesPage(), on.valueCount());
+    }
+
+    private static List<List<String>> itemsSent(final GitHub github) {
+        return github.mutations.stream()
+                .map(each -> each.stream().map(FieldValue::itemId).toList())
+                .toList();
+    }
+
+    @Test
+    void valuesThatFailAfterSomeOfThemStandSendOnlyTheOthersAgain() {
+        // Harm: values GitHub wrote before it ended the request are written once more, or those it
+        // did not write are lost.
+        final ItemView[] moved = backlog(5);
+        final GitHub github = new GitHub().holding(moved);
+        github.batches.add(endedAfter(github, 2));
+
+        github.writer().save(snapshot(moved), SHOWN, new Writes(into("Analysis", moved), Map.of()));
+
+        final List<List<String>> sent = itemsSent(github);
+        assertThat(sent).as("the requests of values").hasSize(2);
+        assertThat(sent.get(1))
+                .as("only the three that do not stand, sent again")
+                .isEqualTo(sent.get(0).subList(2, 5));
+    }
+
+    @Test
+    void valuesThatAllStandAfterAFailureAreSavedWithoutBeingSentAgain() {
+        // Harm: a save all of which stands is answered as failed, or written a second time.
+        final ItemView[] moved = backlog(3);
+        final GitHub github = new GitHub().holding(moved);
+        github.batches.add(endedAfter(github, 3));
+
+        github.writer().save(snapshot(moved), SHOWN, new Writes(into("Analysis", moved), Map.of()));
+
+        assertThat(github.mutations).as("the requests of values").hasSize(1);
+    }
+
+    @Test
+    void valuesThatNeverStandAreSentInAsManyRoundsAsAWriteIsTriedAndThenRefused() {
+        // Harm: values GitHub keeps failing are sent without end, or answered as saved.
+        final ItemView[] moved = backlog(3);
+        final GitHub github = new GitHub().holding(moved);
+        for (int round = 0; round < WritePace.TRIES + 1; round++) {
+            github.batches.add(endedAfter(github, 0));
+        }
+
+        assertThatThrownBy(
+                        () ->
+                                github.writer()
+                                        .save(
+                                                snapshot(moved),
+                                                SHOWN,
+                                                new Writes(into("Analysis", moved), Map.of())))
+                .as("the save")
+                .isInstanceOf(StoreException.class);
+        assertThat(github.mutations).as("the requests of values").hasSize(WritePace.TRIES);
+    }
+
+    @Test
+    void aClearedValueThatStandsAfterAFailureIsNotClearedAgain() {
+        // Harm: a value a person set after the clear is cleared once more.
+        final ItemView one =
+                item(
+                        "PL1",
+                        "example-project",
+                        1,
+                        true,
+                        BODY,
+                        Map.of(FieldNames.STATUS, "Backlog", FieldNames.ESTIMATE, "45"));
+        final GitHub github = new GitHub().holding(one);
+        github.batches.add(endedAfter(github, 1));
+
+        github.writer()
+                .setFields(
+                        snapshot(one),
+                        SHOWN,
+                        "PL1",
+                        new org.fuin.porelo.planner.store.Fields(
+                                Set.of(org.fuin.porelo.planner.store.Fields.Field.ESTIMATE),
+                                null,
+                                null,
+                                null,
+                                null));
+
+        assertThat(github.mutations).as("the one request, a clear").hasSize(1);
+        assertThat(github.mutations.get(0).get(0).clears()).as("it clears").isTrue();
+    }
+
+    private static org.assertj.core.api.ThrowableAssert.ThrowingCallable moving(
+            final GitHub github, final ItemView... moved) {
+        return () ->
+                github.writer()
+                        .save(
+                                snapshot(moved),
+                                SHOWN,
+                                new Writes(into("Analysis", moved), Map.of()));
+    }
+
+    private static Function<List<FieldValue>, Batch<String>> failing(final RuntimeException e) {
+        return values -> {
+            throw e;
+        };
+    }
+
+    @Test
+    void aSaveStoppedWhileItWaitsToSendMissingValuesAgainIsPartlySaved() {
+        // Harm: a save stopped in that wait ends in an internal error that names no item, while
+        // some of its values stand.
+        final ItemView[] moved = backlog(5);
+        final GitHub github = new GitHub().holding(moved);
+        github.batches.add(endedAfter(github, 2));
+        final FieldsBoardWriter writer =
+                new FieldsBoardWriter(
+                        github,
+                        origin -> TOKEN,
+                        new ForgeAccessRefusals(URI.create("https://github.com")),
+                        () -> NOW,
+                        wait -> {
+                            throw new InterruptedException();
+                        },
+                        LimitFactors.DEFAULT);
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    writer.save(
+                                            snapshot(moved),
+                                            SHOWN,
+                                            new Writes(into("Analysis", moved), Map.of())))
+                    .isInstanceOfSatisfying(
+                            StoreException.PartlySaved.class,
+                            partly ->
+                                    assertThat(partly.pushed())
+                                            .as("the repository whose values stand")
+                                            .containsExactly("example-project"));
+        } finally {
+            // The save's stop must not reach the next test.
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void valuesThatCannotBeReadBackLeaveTheSavePartlySavedWithItsOutcomeUnknown() {
+        // Harm: a save some of whose values stand is answered as nothing written.
+        final ItemView[] moved = backlog(5);
+        final GitHub github = new GitHub().holding(moved);
+        github.batches.add(endedAfter(github, 2));
+        github.beforeIssueRead =
+                () -> {
+                    if (!github.mutations.isEmpty()) {
+                        throw GitHubExceptions.refused(502, "bad gateway");
+                    }
+                };
+
+        assertThatThrownBy(moving(github, moved))
+                .isInstanceOf(StoreException.PartlySaved.class)
+                .hasMessageContaining("whether they were written is unknown");
+    }
+
+    @Test
+    void aValueOfAnItemGoneFromTheProjectIsNotTakenAsCleared() {
+        // Harm: a clear of an item a person took out of the project is answered as saved.
+        final ItemView one =
+                item(
+                        "PL1",
+                        "example-project",
+                        1,
+                        true,
+                        BODY,
+                        Map.of(FieldNames.STATUS, "Backlog", FieldNames.ESTIMATE, "45"));
+        final GitHub github = new GitHub().holding(one);
+        for (int round = 0; round < WritePace.TRIES; round++) {
+            github.batches.add(
+                    values -> {
+                        github.held.replaceAll(
+                                (id, on) ->
+                                        new GitHubGraphQl.IssueOnBoard(
+                                                on.issue(),
+                                                null,
+                                                List.of(),
+                                                new PageInfo(false, null),
+                                                0));
+                        throw GitHubExceptions.refused(502, "bad gateway");
+                    });
+        }
+
+        assertThatThrownBy(
+                        () ->
+                                github.writer()
+                                        .setFields(
+                                                snapshot(one),
+                                                SHOWN,
+                                                "PL1",
+                                                new org.fuin.porelo.planner.store.Fields(
+                                                        Set.of(
+                                                                org.fuin.porelo.planner.store.Fields
+                                                                        .Field.ESTIMATE),
+                                                        null,
+                                                        null,
+                                                        null,
+                                                        null)))
+                .as("the clear")
+                .isInstanceOf(StoreException.class);
+    }
+
+    @Test
+    void aValueThatStoodBeforeTheSaveIsNoProofThatTheSaveWroteIt() {
+        // Harm: a save that wrote nothing is answered as partly saved, naming a repository.
+        final ItemView worked =
+                item(
+                        "PL1",
+                        "example-project",
+                        1,
+                        true,
+                        "",
+                        Map.of(FieldNames.STATUS, "Backlog", FieldNames.WORKER, "Agent"));
+        final ItemView moved = item("LB2", "example-lib", 2, true, "", state("Backlog"));
+        final GitHub github = new GitHub().holding(worked, moved);
+        for (int round = 0; round < WritePace.TRIES; round++) {
+            github.batches.add(endedAfter(github, 0));
+        }
+
+        assertThatThrownBy(
+                        () ->
+                                github.writer()
+                                        .save(
+                                                snapshot(worked, moved),
+                                                SHOWN,
+                                                new Writes(
+                                                        Map.of("LB2", "Analysis"),
+                                                        Map.of(),
+                                                        Map.of("PL1", Worker.AGENT),
+                                                        Map.of())))
+                .as("a save of which nothing was written")
+                .isInstanceOf(StoreException.Unreachable.class);
+        assertThat(itemsSent(github).get(1))
+                .as("what is sent again: not the value that stood")
+                .containsExactly("PVTI_LB2");
+    }
+
+    @Test
+    void valuesGitHubAsksToWaitTooLongForAreNotSentAgain() {
+        // Harm: values are sent again at once to a GitHub that asked for minutes of rest.
+        final ItemView[] moved = backlog(3);
+        final GitHub github = new GitHub().holding(moved);
+        for (int round = 0; round < WritePace.TRIES; round++) {
+            github.batches.add(failing(GitHubExceptions.resting(Duration.ofSeconds(120))));
+        }
+
+        assertThatThrownBy(moving(github, moved)).isInstanceOf(StoreException.class);
+        assertThat(github.mutations).as("the requests of values").hasSize(1);
+    }
+
+    @Test
+    void valuesNeverSentAreSentAgainWithoutBeingReadBack() {
+        // Harm: a short outage ends a save that the next try would have written.
+        final ItemView[] moved = backlog(3);
+        final GitHub github = new GitHub().holding(moved);
+        github.batches.add(failing(GitHubExceptions.notSent("connect timed out")));
+        github.beforeIssueRead =
+                () -> {
+                    if (!github.mutations.isEmpty()) {
+                        throw GitHubExceptions.notSent("connect timed out");
+                    }
+                };
+
+        github.writer().save(snapshot(moved), SHOWN, new Writes(into("Analysis", moved), Map.of()));
+
+        assertThat(github.mutations).as("the requests of values").hasSize(2);
+    }
+
+    @Test
+    void theRepositoryNamedAsFailedIsOfAValueThatIsMissing() {
+        // Harm: the answer names a repository as failed whose value stands.
+        final ItemView first = item("PL1", "example-project", 1, true, "", state("Backlog"));
+        final ItemView second = item("LB2", "example-lib", 2, true, "", state("Backlog"));
+        final GitHub github = new GitHub().holding(first, second);
+        github.batches.add(endedAfter(github, 0));
+        github.batches.add(endedAfter(github, 0));
+        github.batches.add(endedAfter(github, 1));
+
+        assertThatThrownBy(moving(github, first, second))
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        partly -> assertThat(partly.subject()).isEqualTo("example-lib"));
+    }
+
+    @Test
+    void valuesThatAllStandAreSavedWithoutAWait() {
+        // Harm: a save all of which stands holds the others back for seconds.
+        final ItemView[] moved = backlog(3);
+        final GitHub github = new GitHub().holding(moved);
+        github.batches.add(endedAfter(github, 3));
+
+        github.writer().save(snapshot(moved), SHOWN, new Writes(into("Analysis", moved), Map.of()));
+
+        assertThat(github.waits).as("the waits").isEmpty();
     }
 
     @Test

@@ -897,8 +897,8 @@ final class NewItems {
                 values.add(value.make().apply(itemId));
             }
         }
-        for (int from = 0; from < values.size(); from += GitHubGraphQl.MAX_FIELD_WRITES) {
-            final int to = Math.min(values.size(), from + GitHubGraphQl.MAX_FIELD_WRITES);
+        for (int from = 0; from < values.size(); from += FieldsBoardWriter.MOST_VALUES) {
+            final int to = Math.min(values.size(), from + FieldsBoardWriter.MOST_VALUES);
             final Batch<String> batch;
             try {
                 final List<GitHubGraphQl.FieldValue> part = values.subList(from, to);

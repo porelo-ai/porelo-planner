@@ -1,0 +1,2 @@
+title: Field values go to GitHub in requests of at most eight, and after a request that failed or got no answer the planner reads back which values stand and sends only the others again.
+type: changed

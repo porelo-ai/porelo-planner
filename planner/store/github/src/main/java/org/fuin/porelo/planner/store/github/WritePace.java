@@ -247,6 +247,23 @@ final class WritePace {
     }
 
     /**
+     * Waits as a write made again does after a failure that may pass, so a caller that reads back
+     * what stands before it sends the rest goes at the same pace.
+     *
+     * @param failure the failure
+     * @param attempt which try failed, from 1
+     * @return false without a wait when the write is not made again
+     */
+    boolean pause(final GitHubException failure, final int attempt) {
+        final @Nullable Duration wait = attempt < tries ? waitBefore(failure, attempt, true) : null;
+        if (wait == null) {
+            return false;
+        }
+        sleep(wait, failure);
+        return true;
+    }
+
+    /**
      * Answers how often a write is made in all, after its factor; a caller that sends again what
      * GitHub did not apply sends it in at most as many rounds.
      *
