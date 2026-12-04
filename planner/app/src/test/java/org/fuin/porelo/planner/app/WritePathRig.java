@@ -250,6 +250,9 @@ final class WritePathRig implements AutoCloseable {
         return counted(store);
     }
 
+    /** Runs as each save handed to the store begins. */
+    volatile Runnable atSave = () -> {};
+
     /** Counts the saves handed to the store. */
     private PlanningStore counted(final PlanningStore store) {
         return (PlanningStore)
@@ -259,6 +262,7 @@ final class WritePathRig implements AutoCloseable {
                         (proxy, method, arguments) -> {
                             if (SAVES.contains(method.getName())) {
                                 saves.incrementAndGet();
+                                atSave.run();
                                 github.begins();
                             }
                             try {

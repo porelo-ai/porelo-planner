@@ -197,6 +197,50 @@ final class StandInGitHub {
         repositoryLabels.put(repository, new ArrayList<>(names));
     }
 
+    /** A person changes one part of an issue on GitHub, moving it under the parent named. */
+    void personEdits(final String id, final String what, final String parentTo) {
+        final Held held = held(id);
+        switch (what) {
+            case "title" -> held.title = "Theirs";
+            case "body" -> held.body = held.body + " Theirs.";
+            case "priority" -> held.priority = "Low";
+            case "size" ->
+                    put(
+                            held,
+                            GitHubGraphQl.FieldValue.option(
+                                    Objects.requireNonNull(held.item), "F_size", "F_size_XL"));
+            case "state" ->
+                    put(
+                            held,
+                            GitHubGraphQl.FieldValue.option(
+                                    Objects.requireNonNull(held.item),
+                                    "F_status",
+                                    option("Rejected")));
+            case "parent" -> {
+                if (held.parent != null) held.parent.subIssues.remove(held);
+                final Held to = held(parentTo);
+                held.parent = to;
+                to.subIssues.add(held);
+            }
+            default -> throw new IllegalArgumentException(what);
+        }
+        held.updatedAt = clock.instant();
+    }
+
+    /** Whether the part a person changed stands as they left it. */
+    boolean personKept(final String id, final String what, final String parentTo) {
+        final Held held = held(id);
+        return switch (what) {
+            case "title" -> held.title.equals("Theirs");
+            case "body" -> held.body.contains("Theirs.");
+            case "priority" -> "Low".equals(held.priority);
+            case "size" -> String.valueOf(held.values.get("F_size")).contains("XL");
+            case "state" -> String.valueOf(held.values.get("F_status")).contains("Rejected");
+            case "parent" -> held.parent != null && held.parent.id().equals(parentTo);
+            default -> throw new IllegalArgumentException(what);
+        };
+    }
+
     Held held(final String id) {
         return Objects.requireNonNull(byId.get(id), id);
     }

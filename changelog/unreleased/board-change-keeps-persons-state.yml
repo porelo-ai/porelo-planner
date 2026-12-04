@@ -1,0 +1,2 @@
+title: A board change no longer moves an issue whose state someone else changed while the call ran; that item answers as partly saved instead.
+type: fixed

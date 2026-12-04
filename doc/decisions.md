@@ -231,7 +231,10 @@ The bound on that time is one constant, `CallReads.KEPT`, ten seconds: an issue 
 made meanwhile is refused as changed. An issue written alone is read one request before its write. A title or a text
 keeps its own read right before its write, since a person's words cannot be set again as a field can. An issue the call
 wrote itself keeps the view read before, so its own write refuses nothing; past the bound it is read again too, and one
-in which anything differs but what the call wrote is refused as changed. The read after the call shows what stands.
+in which anything differs but what the call wrote is refused as changed when the change touches a part the save writes;
+a save of another part goes on, merged onto the issue as it stands, and leaves the person's change as it is. The bound
+is counted to the begin of each save: between a save's own read and its write lies the race no conditional write
+closes. The read after the call shows what stands.
 Each story the issues join is written once, after the issues. A story an issue's fields raise is written in that
 issue's own save, so a planner that stops between the two resumes the raise, and an issue that was refused raises
 nothing; an issue that needs no more than an earlier one raised writes none, and one that needs more writes it again. A
@@ -243,7 +246,9 @@ anything was written is not kept to be sent again, since its caller sends it aga
 refused later or not. A link to a story is a call
 of its own for each new issue, as GitHub takes one at a time, and it is what tells an earlier try's issue from a
 person's.
-A state is moved by a save of its own, with its own reads, after all other parts of the call. So the parts of an issue
+A state is moved by a save of its own, with its own reads, after all other parts of the call, from the state the call
+read the issue in: an issue that stands in another state by then, neither the target nor a state passed, is refused as
+changed, so a state a person set during the call is not moved over. So the parts of an issue
 listed after one whose move fails because GitHub cannot be reached or is busy stand already, and only its state is
 refused, as PartlySaved; an issue with no state of its own is SAVED. A story whose write is refused
 before anything is written, for an issue named in the refusal, is tried again without that issue; a refusal that names

@@ -23,6 +23,7 @@ import org.fuin.porelo.planner.core.WrittenVersions;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
+import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
@@ -472,7 +473,10 @@ public class BoardChangeService {
                 if (outcome.stands.isEmpty()) {
                     notStarted(outcome, item.issue(), started);
                 }
-                outcome.attempt(() -> move(name, given, item, outcome));
+                // A state a person set since the call read the issue is theirs, not moved over.
+                final @Nullable String from =
+                        before.issue(item.issue()).map(Issue::state).orElse(null);
+                outcome.attempt(() -> move(name, given, item, from, outcome));
             }
         }
     }
@@ -660,11 +664,15 @@ public class BoardChangeService {
                 blockers == null ? null : ids(blockers, made, issue));
     }
 
-    /** Moves one existing issue into its state, after its other changes stand. */
+    /**
+     * Moves one existing issue into its state, after its other changes stand, from the state the
+     * call read it in.
+     */
     private void move(
             final String name,
             final Projects.Given given,
             final BoardChangeRequests.Update item,
+            final @Nullable String from,
             final Outcome outcome) {
         final PlanningStore store = given.store();
         final String issue = item.issue();
@@ -684,7 +692,8 @@ public class BoardChangeService {
                                                         null,
                                                         item.through() == null
                                                                 ? List.of()
-                                                                : item.through())),
+                                                                : item.through(),
+                                                        from)),
                                         // A stage failing after them names what of the
                                         // update stands already beside the stages.
                                         Map.of(issue, List.copyOf(outcome.stands))));

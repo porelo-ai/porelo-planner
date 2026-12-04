@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.StoreException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -36,13 +37,36 @@ public final class MoveIssues {
      *     with the last step alone
      * @param through the states the issue passes before {@code to}, in order, each saved as a move
      *     of its own; empty for a move of one step
+     * @param from the state the caller saw the issue in, or null when it moves from any; an issue
+     *     in any other state than it, a state passed or the target is refused as changed
      */
-    public record Ask(String issue, String to, @Nullable String reason, List<String> through) {
+    public record Ask(
+            String issue,
+            String to,
+            @Nullable String reason,
+            List<String> through,
+            @Nullable String from) {
 
         /** Counts a blank reason as none, as a move does, and copies the states passed. */
         public Ask {
             reason = reason == null || reason.isBlank() ? null : reason.strip();
             through = List.copyOf(through);
+        }
+
+        /**
+         * An issue asked to move from whatever state it is in.
+         *
+         * @param issue the issue's or the story's id
+         * @param to the state it moves to
+         * @param reason the person's one sentence why the issue is closed, or null for none
+         * @param through the states the issue passes before {@code to}, in order
+         */
+        public Ask(
+                final String issue,
+                final String to,
+                final @Nullable String reason,
+                final List<String> through) {
+            this(issue, to, reason, through, null);
         }
 
         /**
@@ -138,6 +162,8 @@ public final class MoveIssues {
             final Ask ask = asks.get(i);
             if (twice.contains(ask.issue())) {
                 refusals[i] = notAllowed(board, ask, "Each move must name exactly one item, once.");
+            } else if (movedSince(board, ask)) {
+                refusals[i] = new StoreException.Changed(List.of(ask.issue()));
             } else if (Moves.completed(board.workflow(), ask.to())) {
                 refusals[i] =
                         notAllowed(
@@ -417,6 +443,19 @@ public final class MoveIssues {
     /** A move of a story when the board holds a story of the id, of an issue otherwise. */
     private static Moves.Move move(final Board board, final Ask ask) {
         return new Moves.Move(story(board, ask), ask.issue(), ask.to(), ask.reason());
+    }
+
+    /** Whether the issue stands in a state the caller did not see it in nor asks it through. */
+    private static boolean movedSince(final Board board, final Ask ask) {
+        final String from = ask.from();
+        if (from == null) {
+            return false;
+        }
+        final String now = stateOf(board, ask.issue()).orElse(null);
+        return now != null
+                && !now.equals(from)
+                && !now.equals(ask.to())
+                && !ask.through().contains(now);
     }
 
     private static boolean story(final Board board, final Ask ask) {
