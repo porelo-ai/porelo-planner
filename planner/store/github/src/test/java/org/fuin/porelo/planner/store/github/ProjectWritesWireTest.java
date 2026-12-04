@@ -27,6 +27,7 @@ import java.util.concurrent.Flow;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
+import org.fuin.porelo.forge.github.Batch;
 import org.fuin.porelo.forge.github.GitHubClient;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.forge.github.model.IssueField;
@@ -246,6 +247,53 @@ class ProjectWritesWireTest {
         assertThat(body.has("labels")).as("no label sent").isFalse();
         assertThat(made.type()).as("the type read back").isEqualTo("Story");
         assertThat(made.number()).as("the number read back").isEqualTo(7);
+    }
+
+    @Test
+    void linksAreSentByNodeIdAsOneMutationAndEachIsAnsweredByItself() throws IOException {
+        // Harm: a link written the wrong way round or to another issue, or one refused link
+        // taken for all.
+        final RecordingHttp http = new RecordingHttp();
+        http.answer =
+                """
+                {"data": {
+                  "a0": {"issue": {"id": "I_1"}}, "a1": null,
+                  "a2": {"issue": {"id": "I_5"}}, "a3": {"issue": {"id": "I_7"}}},
+                 "errors": [{"type": "UNPROCESSABLE", "path": ["a1"],
+                   "message": "Issue may not contain duplicate sub-issues"}]}
+                """;
+        final ProjectWrites writes =
+                ProjectWrites.over(new GitHubGraphQl(BASE, http), new GitHubClient(BASE, http));
+
+        final Batch<String> batch =
+                writes.changeItems(
+                        TOKEN,
+                        "PVT_1",
+                        List.of(
+                                new GitHubGraphQl.ItemChange.AddBlocker("I_1", "I_2"),
+                                new GitHubGraphQl.ItemChange.AddSub("I_3", "I_4", true),
+                                new GitHubGraphQl.ItemChange.RemoveSub("I_5", "I_6"),
+                                new GitHubGraphQl.ItemChange.RemoveBlocker("I_7", "I_8")));
+
+        assertThat(http.asked).as("the requests").hasSize(1);
+        final JsonNode body = new ObjectMapper().readTree(http.asked.getLast().body());
+        assertThat(body.path("query").asText())
+                .as("the parts in their order")
+                .containsSubsequence(
+                        "addBlockedBy", "addSubIssue", "removeSubIssue", "removeBlockedBy");
+        final JsonNode sent = body.path("variables");
+        assertThat(sent.path("v0").path("issueId").asText()).as("the waiting").isEqualTo("I_1");
+        assertThat(sent.path("v0").path("blockingIssueId").asText())
+                .as("the blocker")
+                .isEqualTo("I_2");
+        assertThat(sent.path("v1").path("issueId").asText()).as("the parent").isEqualTo("I_3");
+        assertThat(sent.path("v1").path("subIssueId").asText()).as("the sub").isEqualTo("I_4");
+        assertThat(sent.path("v1").path("replaceParent").asBoolean())
+                .as("taken from its parent")
+                .isTrue();
+        assertThat(batch.outcomes().stream().map(Batch.Outcome::saved))
+                .as("each part by itself")
+                .containsExactly(true, false, true, true);
     }
 
     private record Asked(String method, String path, String body) {}

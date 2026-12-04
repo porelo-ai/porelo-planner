@@ -55,6 +55,7 @@ public final class CallPhases {
     private static final List<String> WRITING =
             List.of(
                     "add",
+                    "changeItems",
                     "close",
                     "create",
                     "delete",

@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.store.StoreException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -238,19 +239,97 @@ class BoardChangeCreatesTest {
     }
 
     @Test
-    void aLinkGitHubFailsIsNeverAnsweredAsSaved() throws Exception {
-        // Harm: an issue answered as saved stands without its blocker.
+    void aGroupWhoseLaterLinkStandsIsSentAgainWithoutWritingItTwice() throws Exception {
+        // Harm: the link that stands behind the refused one is written a second time, or its issue
+        // keeps its group held as failed though it has its blocker.
         final ObjectNode body = WritePathRig.JSON.createObjectNode();
         create(body, "first");
         create(body, "second").withArray("blockedBy").add("first");
         create(body, "third").withArray("blockedBy").add("first");
         final AtomicInteger links = new AtomicInteger();
-        rig.github.gate(
-                request -> {
-                    if (request.kind().equals("addBlockedBy") && links.incrementAndGet() > 1) {
-                        throw new IllegalStateException("GitHub answers nothing");
-                    }
+        rig.github.refuseChanges(change -> links.incrementAndGet() == 1);
+        final JsonNode results = applied(body);
+        final java.util.List<StandInGitHub.Held> blocked =
+                java.util.List.of(made(results.get(1)), made(results.get(2)));
+        final StandInGitHub.Held missing =
+                blocked.stream()
+                        .filter(held -> held.blockers().isEmpty())
+                        .findFirst()
+                        .orElseThrow();
+        final java.util.List<String> held = rig.heldSaves();
+        assertThat(held).as("the group kept").hasSize(1);
+        final java.util.List<GitHubGraphQl.ItemChange> sent = new java.util.ArrayList<>();
+        rig.github.refuseChanges(
+                change -> {
+                    sent.add(change);
+                    return false;
                 });
+
+        rig.call("POST", "/saves/{id}/resend", held, "");
+
+        assertThat(sent)
+                .as("only the link that was refused")
+                .containsExactly(
+                        new GitHubGraphQl.ItemChange.AddBlocker(
+                                missing.node(), made(results.get(0)).node()));
+        blocked.forEach(
+                each ->
+                        assertThat(each.blockers())
+                                .as("its one blocker")
+                                .containsExactly(made(results.get(0)).id()));
+        assertThat(rig.heldSaves()).as("nothing is held as failed").isEmpty();
+    }
+
+    @Test
+    void aGroupWhoseLaterLinkStandsIsWrittenInNoPartWhenSentAgainAfterARestart() throws Exception {
+        // Harm: after a restart nothing tells the link that stands from a person's, so a link is
+        // written unseen on an issue that moved since.
+        final ObjectNode body = WritePathRig.JSON.createObjectNode();
+        create(body, "first");
+        create(body, "second").withArray("blockedBy").add("first");
+        create(body, "third").withArray("blockedBy").add("first");
+        final AtomicInteger links = new AtomicInteger();
+        rig.github.refuseChanges(change -> links.incrementAndGet() == 1);
+        final JsonNode results = applied(body);
+        final java.util.List<StandInGitHub.Held> blocked =
+                java.util.List.of(made(results.get(1)), made(results.get(2)));
+        final StandInGitHub.Held missing =
+                blocked.stream()
+                        .filter(held -> held.blockers().isEmpty())
+                        .findFirst()
+                        .orElseThrow();
+        final java.util.List<String> held = rig.heldSaves();
+        assertThat(held).as("the group kept").hasSize(1);
+        final java.util.List<GitHubGraphQl.ItemChange> sent = new java.util.ArrayList<>();
+        rig.github.refuseChanges(
+                change -> {
+                    sent.add(change);
+                    return false;
+                });
+
+        rig.reopen();
+
+        final int status = rig.send("POST", "/saves/{id}/resend", held, "", null).getStatus();
+
+        assertThat(status).as("refused as changed").isEqualTo(409);
+        assertThat(sent).as("the links sent").isEmpty();
+        assertThat(missing.blockers()).as("the issue without its blocker").isEmpty();
+        assertThat(rig.heldSaves()).as("the group stays for the person").isEqualTo(held);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    // One request writes both: the refused one stands before the written one, then after it.
+    void aLinkGitHubRefusesIsNeverAnsweredAsSavedNorTheOtherAsRefused(final int refused)
+            throws Exception {
+        // Harm: an issue answered as saved stands without its blocker, or one that has it is
+        // answered as refused.
+        final ObjectNode body = WritePathRig.JSON.createObjectNode();
+        create(body, "first");
+        create(body, "second").withArray("blockedBy").add("first");
+        create(body, "third").withArray("blockedBy").add("first");
+        final AtomicInteger links = new AtomicInteger();
+        rig.github.refuseChanges(change -> links.incrementAndGet() == refused);
 
         final JsonNode results = applied(body);
 
@@ -262,7 +341,6 @@ class BoardChangeCreatesTest {
         assertThat(made(results.get(1)).blockers().size() + made(results.get(2)).blockers().size())
                 .as("the one link GitHub took")
                 .isEqualTo(1);
-        rig.github.gate(null);
         final int stands = made(results.get(1)).blockers().isEmpty() ? 2 : 1;
         assertThat(results.get(stands).path("version").asString())
                 .as("the version of the issue that stands")

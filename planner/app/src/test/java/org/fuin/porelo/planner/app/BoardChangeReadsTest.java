@@ -307,7 +307,7 @@ class BoardChangeReadsTest {
         update(body, rig.issuesOf(9).getFirst()).put("priority", "High");
         update(body, rig.issuesOf(9).get(1)).withArray("blockedBy").add(WritePathRig.free(0));
 
-        stopped(body, kind -> kind.equals("addBlockedBy"));
+        stopped(body, kind -> kind.equals("changeItems"));
         rig.reopen();
 
         assertThat(priorityOfStory()).as("the story's priority").isEqualTo("High");
@@ -383,7 +383,7 @@ class BoardChangeReadsTest {
         final AtomicBoolean failed = new AtomicBoolean();
         rig.github.gate(
                 request -> {
-                    if (request.kind().equals("addSubIssue")) {
+                    if (request.kind().equals("changeItems")) {
                         joined.set(true);
                     } else if (joined.get()
                             && request.kind().equals("issueBoard")
@@ -431,7 +431,7 @@ class BoardChangeReadsTest {
         final AtomicBoolean joined = new AtomicBoolean();
         rig.github.gate(
                 request -> {
-                    if (request.kind().equals("addSubIssue")) {
+                    if (request.kind().equals("changeItems")) {
                         joined.set(true);
                     } else if (joined.get() && request.write()) {
                         throw new IllegalStateException("GitHub answers nothing");
@@ -493,7 +493,7 @@ class BoardChangeReadsTest {
         }
         rig.github.gate(
                 request -> {
-                    if (request.kind().equals("addSubIssue")) {
+                    if (request.kind().equals("changeItems")) {
                         rig.clock.pass(Duration.ofSeconds(50));
                     }
                 });
@@ -514,7 +514,7 @@ class BoardChangeReadsTest {
         final String moved = rig.issuesOf(8).getFirst();
         final ObjectNode body = joins(9, moved);
         update(body, WritePathRig.free(0)).put("story", WritePathRig.story(8));
-        atTheFirst("addSubIssue", () -> rig.clock.pass(Duration.ofSeconds(11)));
+        atTheFirst("changeItems", () -> rig.clock.pass(Duration.ofSeconds(11)));
 
         applied(body).forEach(BoardChangeReadsTest::saved);
 
@@ -678,7 +678,7 @@ class BoardChangeReadsTest {
         // Harm: what could be sent again once the vault is open is dropped, seen by nobody.
         rig.github.gate(
                 request -> {
-                    if (request.kind().equals("addSubIssue")) {
+                    if (request.kind().equals("changeItems")) {
                         throw new org.fuin.porelo.planner.store.StoreException.VaultLocked(
                                 "https://github.com");
                     }

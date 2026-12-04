@@ -166,7 +166,7 @@ final class BoardChangeCreates {
             // The queue read what stands before it answered.
             progress.saved(before, store.board(), written);
         }
-        final List<Blocked> left = sent.subList(stand, sent.size());
+        final List<Blocked> left = new ArrayList<>(sent.subList(stand, sent.size()));
         final RuntimeException why =
                 outcome instanceof CommandOutcome.Refused refused
                         ? !refused.mayHaveWritten() && !ruled.isEmpty()
@@ -179,6 +179,22 @@ final class BoardChangeCreates {
         final boolean unwritten =
                 outcome instanceof CommandOutcome.Refused refused && !refused.mayHaveWritten();
         if (!unwritten) {
+            // One request writes the blockers of several issues, and one GitHub refuses stops none
+            // after it: what stands is told as it stands, after the read the queue made.
+            final Board now = store.board();
+            final Set<String> standing = new LinkedHashSet<>();
+            left.removeIf(
+                    each -> {
+                        if (!stands(now, each)) {
+                            return false;
+                        }
+                        standing.add(each.issue());
+                        progress.stands(each.index(), "blockers");
+                        return true;
+                    });
+            if (!standing.isEmpty()) {
+                progress.saved(before, now, standing);
+            }
             final Set<String> lost = new LinkedHashSet<>();
             left.forEach(each -> lost.add(each.issue()));
             progress.lost(lost);
@@ -193,6 +209,12 @@ final class BoardChangeCreates {
         }
         left.forEach(each -> progress.refused(each.index(), why));
         return new Sent(List.of(), why);
+    }
+
+    private static boolean stands(final Board board, final Blocked each) {
+        return board.issue(each.issue())
+                .map(issue -> Set.copyOf(issue.blockedBy()).equals(Set.copyOf(each.blockers())))
+                .orElse(false);
     }
 
     /** Whether a refusal is of one issue alone, so the others may be written. */

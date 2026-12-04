@@ -1,0 +1,2 @@
+title: A save sends the links between issues in requests of at most eight, names the link GitHub refused and keeps the others, and reads back what stands after a request that failed or got no answer.
+type: changed

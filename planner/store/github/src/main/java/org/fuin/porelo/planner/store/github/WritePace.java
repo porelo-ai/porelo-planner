@@ -27,10 +27,10 @@ import org.slf4j.LoggerFactory;
  * token. Saves on many threads share the pace: each takes its turn in memory and waits for it
  * outside, so no save waits for another save's call to GitHub. A request that closes, reopens or
  * writes field values takes one turn, however many parts it carries; a request that writes comments
- * takes a turn for each comment, since GitHub counts what creates content by each thing it creates,
- * and the comments of every save sharing the token stay at most {@link #COMMENTS} in any {@link
- * #COMMENT_WINDOW}, the limit GitHub keeps on them. Requests a save sends side by side take their
- * turns in the order they start.
+ * or makes links takes a turn for each comment or link, since GitHub counts what creates content by
+ * each thing it creates, and the comments of every save sharing the token stay at most {@link
+ * #COMMENTS} in any {@link #COMMENT_WINDOW}, the limit GitHub keeps on them. Requests a save sends
+ * side by side take their turns in the order they start.
  */
 final class WritePace {
 
@@ -192,7 +192,7 @@ final class WritePace {
      * @return its answer
      */
     <T> T again(final String what, final Supplier<T> call) {
-        return tried(what, 0, call, true);
+        return tried(what, 1, 0, call, true);
     }
 
     /**
@@ -206,7 +206,21 @@ final class WritePace {
      * @return its answer
      */
     <T> T limited(final String what, final Supplier<T> call) {
-        return tried(what, 0, call, false);
+        return tried(what, 1, 0, call, false);
+    }
+
+    /**
+     * Makes a request that links issues at the pace, taking a turn per link it makes and at least
+     * one; it is made again as {@link #limited} makes one again.
+     *
+     * @param what the call, by its kind and the issues it writes
+     * @param made the links it makes
+     * @param call the call
+     * @param <T> its answer
+     * @return its answer
+     */
+    <T> T links(final String what, final int made, final Supplier<T> call) {
+        return tried(what, made, 0, call, false);
     }
 
     /**
@@ -222,7 +236,7 @@ final class WritePace {
      * @return its answer
      */
     <T> T comments(final String what, final int count, final Supplier<T> call) {
-        return tried(what, count, call, false);
+        return tried(what, count, count, call, false);
     }
 
     /**
@@ -316,12 +330,13 @@ final class WritePace {
 
     private <T> T tried(
             final String what,
+            final int turns,
             final int comments,
             final Supplier<T> call,
             final boolean passingAgain) {
         @Nullable GitHubException failed = null;
         for (int attempt = 1; ; attempt++) {
-            spaced(failed, Math.max(1, comments));
+            spaced(failed, Math.max(1, turns));
             if (comments > 0) {
                 // Counted when they go, after their turns, as GitHub counts them.
                 final Duration wait = commentTurn(comments);

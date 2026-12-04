@@ -636,6 +636,14 @@ class FieldsBoardWriterTest {
         }
 
         @Override
+        public Batch<String> changeItems(
+                final String token,
+                final String projectId,
+                final List<GitHubGraphQl.ItemChange> changes) {
+            throw new AssertionError("a save changed a link");
+        }
+
+        @Override
         public Batch<String> setFieldValues(
                 final String token, final String projectId, final List<FieldValue> values) {
             // As the GitHub client does, a mutation of more values than GitHub holds is refused.
@@ -792,16 +800,6 @@ class FieldsBoardWriterTest {
         }
 
         @Override
-        public void removeSubIssue(
-                final String token,
-                final String owner,
-                final String repository,
-                final int number,
-                final long subIssueId) {
-            throw new AssertionError("a save changed a link");
-        }
-
-        @Override
         public void reprioritizeSubIssue(
                 final String token,
                 final String owner,
@@ -810,26 +808,6 @@ class FieldsBoardWriterTest {
                 final long subIssueId,
                 final @Nullable Long afterId,
                 final @Nullable Long beforeId) {
-            throw new AssertionError("a save changed a link");
-        }
-
-        @Override
-        public void addBlockedBy(
-                final String token,
-                final String owner,
-                final String repository,
-                final int number,
-                final long blockerId) {
-            throw new AssertionError("a save changed a link");
-        }
-
-        @Override
-        public void removeBlockedBy(
-                final String token,
-                final String owner,
-                final String repository,
-                final int number,
-                final long blockerId) {
             throw new AssertionError("a save changed a link");
         }
 

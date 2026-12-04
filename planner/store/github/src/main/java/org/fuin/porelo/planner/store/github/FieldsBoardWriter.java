@@ -1909,22 +1909,7 @@ public final class FieldsBoardWriter implements BoardWriter {
                     paid(toComment.id());
                 }
                 writeChanges(token, all, written);
-                final String owner = current.config().project().owner();
-                for (final Link link : links) {
-                    final ItemView from = link.from();
-                    try {
-                        pace.once(
-                                "a link of " + from.repository() + "#" + from.number(),
-                                () -> {
-                                    change(token, owner, link);
-                                    return null;
-                                });
-                    } catch (final RuntimeException e) {
-                        throw refusedCall(e, link.id(), from.repository(), written, token);
-                    }
-                    written.add(from.repository());
-                    paid(link.id());
-                }
+                writeLinks(token, written);
                 final List<Runnable> comments = new ArrayList<>();
                 for (final List<Note> chunk : chunked(notes, GitHubGraphQl.MAX_COMMENTS)) {
                     comments.add(() -> comment(token, chunk, written));
@@ -2777,33 +2762,273 @@ public final class FieldsBoardWriter implements BoardWriter {
             }
         }
 
-        private void change(final String token, final String owner, final Link link) {
-            final ItemView from = link.from();
-            final long to = databaseId(link.to());
-            switch (link.kind()) {
-                case ADD_SUB ->
-                        github.addSubIssue(token, owner, from.repository(), from.number(), to);
-                case REMOVE_SUB ->
-                        github.removeSubIssue(token, owner, from.repository(), from.number(), to);
-                case MOVE_SUB ->
-                        github.moveSubIssue(token, owner, from.repository(), from.number(), to);
-                case ORDER -> {
-                    final ItemView after = link.after();
-                    final ItemView before = link.before();
-                    github.reprioritizeSubIssue(
-                            token,
-                            owner,
-                            from.repository(),
-                            from.number(),
-                            to,
-                            after == null ? null : databaseId(after),
-                            before == null ? null : databaseId(before));
+        /**
+         * Writes the links in their order: consecutive ones that are made or removed go in requests
+         * of at most {@link GitHubGraphQl#MAX_ITEM_CHANGES}, and each place among a parent's
+         * sub-issues in a request of its own, as GitHub has no other. A refusal starts no further
+         * request, while the other links of the request it came in stand.
+         */
+        private void writeLinks(final String token, final Set<String> written) {
+            int at = 0;
+            while (at < links.size()) {
+                final Link first = links.get(at);
+                if (first.kind() == Link.Kind.ORDER) {
+                    order(token, first, written);
+                    at++;
+                    continue;
                 }
-                case ADD_BLOCKER ->
-                        github.addBlockedBy(token, owner, from.repository(), from.number(), to);
-                case REMOVE_BLOCKER ->
-                        github.removeBlockedBy(token, owner, from.repository(), from.number(), to);
+                int end = at + 1;
+                while (end < links.size()
+                        && end - at < GitHubGraphQl.MAX_ITEM_CHANGES
+                        && links.get(end).kind() != Link.Kind.ORDER) {
+                    end++;
+                }
+                try {
+                    link(token, List.copyOf(links.subList(at, end)), written);
+                } catch (final PartFailed e) {
+                    throw e.refusal().apply(written);
+                }
+                at = end;
             }
+        }
+
+        private void order(final String token, final Link link, final Set<String> written) {
+            final ItemView from = link.from();
+            final ItemView after = link.after();
+            final ItemView before = link.before();
+            try {
+                pace.once(
+                        "a link of " + from.repository() + "#" + from.number(),
+                        () -> {
+                            github.reprioritizeSubIssue(
+                                    token,
+                                    current.config().project().owner(),
+                                    from.repository(),
+                                    from.number(),
+                                    databaseId(link.to()),
+                                    after == null ? null : databaseId(after),
+                                    before == null ? null : databaseId(before));
+                            return null;
+                        });
+            } catch (final RuntimeException e) {
+                throw refusedCall(e, link.id(), from.repository(), written, token);
+            }
+            written.add(from.repository());
+            paid(link.id());
+        }
+
+        /**
+         * Sends links in one request. A link GitHub refused for its rate limit is sent again once
+         * the pace held every thread for the wait GitHub asked for, with those refused after it in
+         * the same request. Then, of those it refused otherwise, the ones a read finds as they were
+         * to be, whoever made them so, are done, and the first of the others ends the save. A
+         * request that failed on GitHub's side, got no answer or an answer the client cannot read
+         * may have written its first links: they are read back, and after a failure that may pass
+         * only those that do not stand are sent again.
+         */
+        private void link(final String token, final List<Link> all, final Set<String> written) {
+            final List<Link> refused = new ArrayList<>();
+            List<Link> send = all;
+            for (int round = 1; !send.isEmpty(); round++) {
+                final List<Link> sent = send;
+                final Batch<String> batch;
+                try {
+                    batch =
+                            pace.links(
+                                    "the links of " + String.join(", ", linked(sent)),
+                                    (int) sent.stream().filter(Link::made).count(),
+                                    () ->
+                                            github.changeItems(
+                                                    token,
+                                                    current.config().projectId(),
+                                                    sent.stream().map(Link::change).toList()));
+                } catch (final RuntimeException e) {
+                    if (e instanceof GitHubException lost && maybe(lost)) {
+                        if (lost.delivery() != Delivery.NOT_SENT) {
+                            send = notLinked(token, sent, lost, written);
+                        }
+                        if (send.isEmpty()) {
+                            break;
+                        }
+                        if (pausedLinks(token, send, lost, round)) {
+                            continue;
+                        }
+                    }
+                    final Link first = send.get(0);
+                    throw refusedCall(e, first.id(), first.from().repository(), written, token);
+                }
+                send = unlinked(token, sent, batch, written, refused, round >= pace.tries());
+            }
+            judge(token, refused);
+        }
+
+        /**
+         * The links to send again after an answer to their request: those GitHub refused for its
+         * rate limit and, in their order, those refused after one of them, which may have been
+         * refused only as it was not written. Those refused before are kept to be judged once no
+         * link is sent again; when none can be, they and the limited ones end the save.
+         */
+        private List<Link> unlinked(
+                final String token,
+                final List<Link> sent,
+                final Batch<String> batch,
+                final Set<String> written,
+                final List<Link> refused,
+                final boolean last) {
+            final List<Link> again = new ArrayList<>();
+            for (int at = 0; at < sent.size(); at++) {
+                final Link link = sent.get(at);
+                final Batch.@Nullable Outcome<String> outcome =
+                        at < batch.outcomes().size() ? batch.outcomes().get(at) : null;
+                if (outcome != null && outcome.saved()) {
+                    written.add(link.from().repository());
+                    paid(link.id());
+                } else if (outcome != null && outcome.rateLimited() || !again.isEmpty()) {
+                    again.add(link);
+                } else {
+                    refused.add(link);
+                }
+            }
+            if (again.isEmpty()) {
+                return again;
+            }
+            final @Nullable Duration wait = batch.delay();
+            if (last || wait == null || !pace.hold(wait)) {
+                judge(token, refused);
+                throw notAllowed(again.get(0));
+            }
+            return again;
+        }
+
+        /**
+         * Judges links GitHub refused by a read: those that stand as they were to be, whoever made
+         * them so, are done, and the first of the others ends the save.
+         */
+        private void judge(final String token, final List<Link> refused) {
+            if (refused.isEmpty()) {
+                return;
+            }
+            final Map<String, GitHubGraphQl.BoardIssue> now;
+            try {
+                now = linksNow(token, refused);
+            } catch (final RuntimeException unread) {
+                throw notJudged(refused.get(0));
+            }
+            @Nullable Link first = null;
+            for (final Link link : refused) {
+                if (link.stands(now)) {
+                    paid(link.id());
+                } else if (first == null) {
+                    first = link;
+                }
+            }
+            if (first != null) {
+                throw notAllowed(first);
+            }
+        }
+
+        /** The refusal of a link GitHub refused, which may stand, as it could not be read. */
+        private PartFailed notJudged(final Link link) {
+            return new PartFailed(
+                    done ->
+                            new StoreException.PartlySaved(
+                                    link.from().repository(),
+                                    List.copyOf(done),
+                                    refusedLink(link)
+                                            + ", and a read of whether it stands already failed"));
+        }
+
+        private String refusedLink(final Link link) {
+            return "GitHub refused the link of " + link.id() + " to " + idOf(link.to());
+        }
+
+        /** The refusal of a link in fixed words, since GitHub's own may repeat what was sent. */
+        private PartFailed notAllowed(final Link link) {
+            final String to = idOf(link.to());
+            final String reason = refusedLink(link);
+            return new PartFailed(
+                    done ->
+                            done.isEmpty()
+                                    ? new StoreException.NotSavable(
+                                            link.id(),
+                                            reason,
+                                            "",
+                                            link.ofSubIssue() ? to : link.id())
+                                    : new StoreException.PartlySaved(
+                                            link.from().repository(), List.copyOf(done), reason));
+        }
+
+        /**
+         * Reads back links whose request failed, marks those that stand as written and answers the
+         * others, in their order. When the read fails, whether they were written is unknown.
+         */
+        private List<Link> notLinked(
+                final String token,
+                final List<Link> sent,
+                final GitHubException failure,
+                final Set<String> written) {
+            final Map<String, GitHubGraphQl.BoardIssue> now;
+            try {
+                now = linksNow(token, sent);
+            } catch (final RuntimeException e) {
+                throw unknown(failure, "the links", linked(sent), token);
+            }
+            final List<Link> missing = new ArrayList<>();
+            for (final Link link : sent) {
+                if (link.stands(now)) {
+                    written.add(link.from().repository());
+                    paid(link.id());
+                } else {
+                    missing.add(link);
+                }
+            }
+            return missing;
+        }
+
+        /** Reads the issues links show on, by node id, in one query. */
+        private Map<String, GitHubGraphQl.BoardIssue> linksNow(
+                final String token, final List<Link> of) {
+            final List<String> ids = of.stream().map(Link::shownOn).distinct().toList();
+            final GitHubGraphQl.IssueBoard read =
+                    github.issueBoard(token, ids, current.config().projectId());
+            final Map<String, GitHubGraphQl.BoardIssue> now = new LinkedHashMap<>();
+            for (int at = 0; at < ids.size(); at++) {
+                final GitHubGraphQl.@Nullable IssueOnBoard one =
+                        at < read.issues().size() ? read.issues().get(at) : null;
+                if (one != null && one.issue() != null) {
+                    now.put(ids.get(at), one.issue());
+                }
+            }
+            return now;
+        }
+
+        /** Waits before links are sent again, as {@link #paused} does before values are. */
+        private boolean pausedLinks(
+                final String token,
+                final List<Link> send,
+                final GitHubException failure,
+                final int round) {
+            try {
+                return pace.pause(failure, round);
+            } catch (final RuntimeException stopped) {
+                throw unknown(failure, "the links", linked(send), token);
+            }
+        }
+
+        /**
+         * Whether a failed request may have written a part: one that failed on GitHub's side or got
+         * no answer, and one whose answer, not as asked for, was no refusal.
+         */
+        private static boolean maybe(final GitHubException e) {
+            return passing(e)
+                    || e.delivery() == Delivery.ANSWERED
+                            && !e.rateLimited()
+                            && e.status() >= 200
+                            && e.status() < 300;
+        }
+
+        private static List<String> linked(final List<Link> all) {
+            return all.stream().map(Link::id).distinct().toList();
         }
 
         /** An issue's id in REST, as GitHub answered it in the read right before the write. */
@@ -3208,6 +3433,60 @@ public final class FieldsBoardWriter implements BoardWriter {
             ORDER,
             ADD_BLOCKER,
             REMOVE_BLOCKER
+        }
+
+        /** Whether the link is made, which GitHub counts as content created. */
+        boolean made() {
+            return kind == Kind.ADD_SUB || kind == Kind.MOVE_SUB || kind == Kind.ADD_BLOCKER;
+        }
+
+        /** Whether it is a parent's and a sub-issue's. */
+        boolean ofSubIssue() {
+            return kind != Kind.ADD_BLOCKER && kind != Kind.REMOVE_BLOCKER;
+        }
+
+        /** The node id of the issue a read shows the link on: a sub-issue names its one parent. */
+        String shownOn() {
+            return ofSubIssue() ? to.issueId() : from.issueId();
+        }
+
+        /** The change as GitHub's client takes it. */
+        GitHubGraphQl.ItemChange change() {
+            final String issue = from.issueId();
+            final String other = to.issueId();
+            return switch (kind) {
+                case ADD_SUB -> new GitHubGraphQl.ItemChange.AddSub(issue, other, false);
+                case MOVE_SUB -> new GitHubGraphQl.ItemChange.AddSub(issue, other, true);
+                case REMOVE_SUB -> new GitHubGraphQl.ItemChange.RemoveSub(issue, other);
+                case ADD_BLOCKER -> new GitHubGraphQl.ItemChange.AddBlocker(issue, other);
+                case REMOVE_BLOCKER -> new GitHubGraphQl.ItemChange.RemoveBlocker(issue, other);
+                case ORDER -> throw new IllegalStateException("A place is no link");
+            };
+        }
+
+        /**
+         * Whether an issue as read shows the change done; a blocker past the page read is not known
+         * to be there or gone.
+         */
+        boolean stands(final Map<String, GitHubGraphQl.BoardIssue> now) {
+            final GitHubGraphQl.BoardIssue issue = now.get(shownOn());
+            if (issue == null) {
+                return false;
+            }
+            return switch (kind) {
+                case ADD_SUB, MOVE_SUB -> from.issueId().equals(issue.parentId());
+                case REMOVE_SUB -> !from.issueId().equals(issue.parentId());
+                case ADD_BLOCKER -> blockedBy(issue);
+                case REMOVE_BLOCKER ->
+                        !blockedBy(issue)
+                                && !Boolean.TRUE.equals(issue.blockedBy().pageInfo().hasNextPage());
+                case ORDER -> false;
+            };
+        }
+
+        private boolean blockedBy(final GitHubGraphQl.BoardIssue issue) {
+            return issue.blockedBy().nodes().stream()
+                    .anyMatch(blocker -> blocker.id().equals(to.issueId()));
         }
     }
 

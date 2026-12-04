@@ -232,6 +232,23 @@ public final class Touched {
         add(new Ids(Set.of(), Set.of(), Set.of(), Set.of(id)));
     }
 
+    private void change(final GitHubGraphQl.ItemChange change) {
+        switch (change) {
+            case GitHubGraphQl.ItemChange.Value value -> item(value.value().itemId());
+            case GitHubGraphQl.ItemChange.Text text -> issue(text.issueId());
+            case GitHubGraphQl.ItemChange.AddBlocker add -> issue(add.issueId());
+            case GitHubGraphQl.ItemChange.RemoveBlocker remove -> issue(remove.issueId());
+            case GitHubGraphQl.ItemChange.AddSub add -> {
+                issue(add.issueId());
+                issue(add.subId());
+            }
+            case GitHubGraphQl.ItemChange.RemoveSub remove -> {
+                issue(remove.issueId());
+                issue(remove.subId());
+            }
+        }
+    }
+
     /**
      * Wraps GitHub's calls so every write names what it touches here.
      *
@@ -265,6 +282,15 @@ public final class Touched {
                     final List<GitHubGraphQl.FieldValue> values) {
                 values.forEach(value -> item(value.itemId()));
                 return writes.setFieldValues(token, projectId, values);
+            }
+
+            @Override
+            public Batch<String> changeItems(
+                    final String token,
+                    final String projectId,
+                    final List<GitHubGraphQl.ItemChange> changes) {
+                changes.forEach(Touched.this::change);
+                return writes.changeItems(token, projectId, changes);
             }
 
             @Override
@@ -316,18 +342,6 @@ public final class Touched {
             }
 
             @Override
-            public void removeSubIssue(
-                    final String token,
-                    final String owner,
-                    final String repository,
-                    final int number,
-                    final long subIssueId) {
-                numbered(repository, number);
-                databaseId(subIssueId);
-                writes.removeSubIssue(token, owner, repository, number, subIssueId);
-            }
-
-            @Override
             public void reprioritizeSubIssue(
                     final String token,
                     final String owner,
@@ -339,28 +353,6 @@ public final class Touched {
                 numbered(repository, number);
                 writes.reprioritizeSubIssue(
                         token, owner, repository, number, subIssueId, afterId, beforeId);
-            }
-
-            @Override
-            public void addBlockedBy(
-                    final String token,
-                    final String owner,
-                    final String repository,
-                    final int number,
-                    final long blockerId) {
-                numbered(repository, number);
-                writes.addBlockedBy(token, owner, repository, number, blockerId);
-            }
-
-            @Override
-            public void removeBlockedBy(
-                    final String token,
-                    final String owner,
-                    final String repository,
-                    final int number,
-                    final long blockerId) {
-                numbered(repository, number);
-                writes.removeBlockedBy(token, owner, repository, number, blockerId);
             }
 
             @Override

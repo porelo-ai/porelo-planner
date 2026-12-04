@@ -100,7 +100,7 @@ final class StandInGitHub {
             return repository + "#" + number;
         }
 
-        private String node() {
+        String node() {
             return "I_" + repository + "_" + number;
         }
 
@@ -138,6 +138,7 @@ final class StandInGitHub {
     private final List<Request> requests = Collections.synchronizedList(new ArrayList<>());
     private volatile @Nullable Consumer<Request> gate;
     private boolean comingTwice;
+    private java.util.function.Predicate<GitHubGraphQl.ItemChange> refusedChange = change -> false;
     private int changes;
 
     /**
@@ -285,6 +286,11 @@ final class StandInGitHub {
     /** Runs before each request is answered, or nothing with null. */
     void gate(final @Nullable Consumer<Request> each) {
         gate = each;
+    }
+
+    /** Refuses these changes of a mutation of several, and writes the others. */
+    void refuseChanges(final java.util.function.Predicate<GitHubGraphQl.ItemChange> refused) {
+        refusedChange = refused;
     }
 
     /** Makes each write go out twice, as a save that asks GitHub once too often would. */
@@ -920,6 +926,77 @@ final class StandInGitHub {
         }
 
         @Override
+        public Batch<String> changeItems(
+                final String token,
+                final String projectId,
+                final List<GitHubGraphQl.ItemChange> changes) {
+            if (changes.isEmpty() || changes.size() > GitHubGraphQl.MAX_ITEM_CHANGES) {
+                // As the GitHub client refuses them.
+                throw new IllegalArgumentException("not as many changes as one mutation holds");
+            }
+            return write(
+                    "changeItems",
+                    () ->
+                            new Batch<>(
+                                    changes.stream().map(this::written).toList(),
+                                    null,
+                                    Duration.ofSeconds(1)));
+        }
+
+        /** Writes one part, as GitHub does after those before it, refused or not. */
+        private Batch.Outcome<String> written(final GitHubGraphQl.ItemChange change) {
+            if (refusedChange.test(change)) {
+                return Batch.Outcome.refused("Validation failed");
+            }
+            return switch (change) {
+                case GitHubGraphQl.ItemChange.AddBlocker add -> {
+                    final Held held = node(add.issueId());
+                    if (held.blockedBy.contains(node(add.blockerId()))) {
+                        yield Batch.Outcome.refused("Target issue has already been taken");
+                    }
+                    held.blockedBy.add(node(add.blockerId()));
+                    changed(held);
+                    yield Batch.Outcome.of(add.issueId());
+                }
+                case GitHubGraphQl.ItemChange.RemoveBlocker remove -> {
+                    final Held held = node(remove.issueId());
+                    held.blockedBy.remove(node(remove.blockerId()));
+                    changed(held);
+                    yield Batch.Outcome.of(remove.issueId());
+                }
+                case GitHubGraphQl.ItemChange.AddSub add -> {
+                    final Held parent = node(add.issueId());
+                    final Held sub = node(add.subId());
+                    final Held before = sub.parent;
+                    if (before == parent) {
+                        yield Batch.Outcome.refused("Issue may not contain duplicate sub-issues");
+                    }
+                    if (before != null) {
+                        if (!add.replaceParent()) {
+                            yield Batch.Outcome.refused("Sub issue may only have one parent");
+                        }
+                        before.subIssues.remove(sub);
+                        changed(before);
+                    }
+                    under(parent, sub);
+                    changed(sub);
+                    changed(parent);
+                    yield Batch.Outcome.of(add.issueId());
+                }
+                case GitHubGraphQl.ItemChange.RemoveSub remove -> {
+                    final Held parent = node(remove.issueId());
+                    final Held sub = node(remove.subId());
+                    parent.subIssues.remove(sub);
+                    sub.parent = null;
+                    changed(sub);
+                    changed(parent);
+                    yield Batch.Outcome.of(remove.issueId());
+                }
+                default -> throw new AssertionError("a save sent " + change);
+            };
+        }
+
+        @Override
         public Created createIssue(
                 final String token,
                 final String owner,
@@ -992,25 +1069,6 @@ final class StandInGitHub {
         }
 
         @Override
-        public void removeSubIssue(
-                final String token,
-                final String owner,
-                final String repository,
-                final int number,
-                final long subIssueId) {
-            final Held parent = numbered(repository, number);
-            change(
-                    "removeSubIssue",
-                    parent,
-                    () -> {
-                        final Held sub = database(subIssueId);
-                        parent.subIssues.remove(sub);
-                        sub.parent = null;
-                        changed(sub);
-                    });
-        }
-
-        @Override
         public void reprioritizeSubIssue(
                 final String token,
                 final String owner,
@@ -1034,28 +1092,6 @@ final class StandInGitHub {
                                                 : 0;
                         parent.subIssues.add(at, sub);
                     });
-        }
-
-        @Override
-        public void addBlockedBy(
-                final String token,
-                final String owner,
-                final String repository,
-                final int number,
-                final long blockerId) {
-            final Held held = numbered(repository, number);
-            change("addBlockedBy", held, () -> held.blockedBy.add(database(blockerId)));
-        }
-
-        @Override
-        public void removeBlockedBy(
-                final String token,
-                final String owner,
-                final String repository,
-                final int number,
-                final long blockerId) {
-            final Held held = numbered(repository, number);
-            change("removeBlockedBy", held, () -> held.blockedBy.remove(database(blockerId)));
         }
 
         @Override

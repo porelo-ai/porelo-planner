@@ -175,6 +175,18 @@ public interface ProjectWrites {
             String token, String projectId, List<GitHubGraphQl.FieldValue> values);
 
     /**
+     * Writes links between issues in one mutation, part after part in their order; one GitHub
+     * refuses stops none after it. After a call that failed, some parts may stand.
+     *
+     * @param token the person's token
+     * @param projectId the project's node id
+     * @param changes at most {@link GitHubGraphQl#MAX_ITEM_CHANGES} changes, each of another target
+     * @return each change's outcome, in their order
+     */
+    Batch<String> changeItems(
+            String token, String projectId, List<GitHubGraphQl.ItemChange> changes);
+
+    /**
      * Makes an issue. GitHub drops the issue type and the labels in silence for an account without
      * the right to set them, so the caller reads them in the answer.
      *
@@ -246,17 +258,6 @@ public interface ProjectWrites {
     void moveSubIssue(String token, String owner, String repository, int number, long subIssueId);
 
     /**
-     * Takes a sub-issue from its parent; it stays an issue of its own.
-     *
-     * @param token the person's token
-     * @param owner the owner of both repositories
-     * @param repository the parent's repository
-     * @param number the parent's number
-     * @param subIssueId the sub-issue's id in REST
-     */
-    void removeSubIssue(String token, String owner, String repository, int number, long subIssueId);
-
-    /**
      * Moves a sub-issue among its parent's sub-issues, right after one sibling or right before
      * another.
      *
@@ -276,28 +277,6 @@ public interface ProjectWrites {
             long subIssueId,
             @Nullable Long afterId,
             @Nullable Long beforeId);
-
-    /**
-     * Makes an issue wait on another.
-     *
-     * @param token the person's token
-     * @param owner the owner of both repositories
-     * @param repository the waiting issue's repository
-     * @param number the waiting issue's number
-     * @param blockerId the blocker's id in REST
-     */
-    void addBlockedBy(String token, String owner, String repository, int number, long blockerId);
-
-    /**
-     * Ends an issue's wait on another.
-     *
-     * @param token the person's token
-     * @param owner the owner of both repositories
-     * @param repository the waiting issue's repository
-     * @param number the waiting issue's number
-     * @param blockerId the blocker's id in REST
-     */
-    void removeBlockedBy(String token, String owner, String repository, int number, long blockerId);
 
     /**
      * Records the one existing issue selected to finish a cut-off creation, without writing it.
@@ -495,6 +474,14 @@ public interface ProjectWrites {
             }
 
             @Override
+            public Batch<String> changeItems(
+                    final String token,
+                    final String projectId,
+                    final List<GitHubGraphQl.ItemChange> changes) {
+                return graphQl.changeItems(token, projectId, changes);
+            }
+
+            @Override
             public Created createIssue(
                     final String token,
                     final String owner,
@@ -588,16 +575,6 @@ public interface ProjectWrites {
             }
 
             @Override
-            public void removeSubIssue(
-                    final String token,
-                    final String owner,
-                    final String repository,
-                    final int number,
-                    final long subIssueId) {
-                rest.removeSubIssue(token, owner, repository, number, subIssueId);
-            }
-
-            @Override
             public void reprioritizeSubIssue(
                     final String token,
                     final String owner,
@@ -608,26 +585,6 @@ public interface ProjectWrites {
                     final @Nullable Long beforeId) {
                 rest.reprioritizeSubIssue(
                         token, owner, repository, number, subIssueId, afterId, beforeId);
-            }
-
-            @Override
-            public void addBlockedBy(
-                    final String token,
-                    final String owner,
-                    final String repository,
-                    final int number,
-                    final long blockerId) {
-                rest.addBlockedBy(token, owner, repository, number, blockerId);
-            }
-
-            @Override
-            public void removeBlockedBy(
-                    final String token,
-                    final String owner,
-                    final String repository,
-                    final int number,
-                    final long blockerId) {
-                rest.removeBlockedBy(token, owner, repository, number, blockerId);
             }
 
             @Override

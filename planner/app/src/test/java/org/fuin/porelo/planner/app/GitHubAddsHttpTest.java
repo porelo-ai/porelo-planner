@@ -163,6 +163,14 @@ class GitHubAddsHttpTest {
         }
 
         @Override
+        public Batch<String> changeItems(
+                final String token,
+                final String projectId,
+                final List<GitHubGraphQl.ItemChange> changes) {
+            throw new AssertionError("a save changed a link");
+        }
+
+        @Override
         public Batch<String> setFieldValues(
                 final String token,
                 final String projectId,
@@ -197,16 +205,6 @@ class GitHubAddsHttpTest {
         }
 
         @Override
-        public void removeSubIssue(
-                final String token,
-                final String owner,
-                final String repository,
-                final int number,
-                final long subIssueId) {
-            throw new AssertionError("an add changes no other link");
-        }
-
-        @Override
         public void reprioritizeSubIssue(
                 final String token,
                 final String owner,
@@ -215,26 +213,6 @@ class GitHubAddsHttpTest {
                 final long subIssueId,
                 final @Nullable Long afterId,
                 final @Nullable Long beforeId) {
-            throw new AssertionError("an add changes no other link");
-        }
-
-        @Override
-        public void addBlockedBy(
-                final String token,
-                final String owner,
-                final String repository,
-                final int number,
-                final long blockerId) {
-            throw new AssertionError("an add changes no other link");
-        }
-
-        @Override
-        public void removeBlockedBy(
-                final String token,
-                final String owner,
-                final String repository,
-                final int number,
-                final long blockerId) {
             throw new AssertionError("an add changes no other link");
         }
 

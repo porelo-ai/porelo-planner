@@ -125,4 +125,41 @@ class WritePaceTest {
                 .as("the comments, then the three a whole minute after the refusal")
                 .containsExactly(NOW, NOW.plus(Duration.ofSeconds(70)));
     }
+
+    @Test
+    void aRequestThatMakesLinksTakesATurnForEach() {
+        // Harm: eight links made at once count as one write, so GitHub refuses what creates
+        // content as sent too quickly.
+        final Instant[] now = {NOW};
+        final WritePace pace =
+                new WritePace(
+                        () -> now[0],
+                        wait -> now[0] = now[0].plus(wait),
+                        "a-token",
+                        LimitFactors.DEFAULT);
+
+        pace.links("eight links", 8, () -> now[0]);
+
+        assertThat(now[0])
+                .as("the three links past the burst")
+                .isEqualTo(NOW.plus(WritePace.SPACING.multipliedBy(8 - WritePace.BURST)));
+    }
+
+    @Test
+    void aRequestThatOnlyRemovesLinksTakesOneTurn() {
+        // Harm: removed links slow a save though GitHub does not count them, or take no turn.
+        final Instant[] now = {NOW};
+        final WritePace pace =
+                new WritePace(
+                        () -> now[0],
+                        wait -> now[0] = now[0].plus(wait),
+                        "a-token",
+                        LimitFactors.DEFAULT);
+
+        for (int request = 0; request <= WritePace.BURST; request++) {
+            pace.links("links removed", 0, () -> now[0]);
+        }
+
+        assertThat(now[0]).as("the one past the burst").isEqualTo(NOW.plus(WritePace.SPACING));
+    }
 }

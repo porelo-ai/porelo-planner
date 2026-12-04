@@ -6,11 +6,14 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import org.fuin.porelo.forge.github.Batch;
 import org.fuin.porelo.forge.github.GitHubExceptions;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
@@ -26,6 +29,7 @@ import org.fuin.porelo.forge.github.model.IssueField;
 import org.fuin.porelo.forge.github.model.IssueFieldValue;
 import org.fuin.porelo.forge.github.model.IssuesCreateRequestIssueFieldValuesInner;
 import org.fuin.porelo.forge.github.model.IssuesUpdateRequestIssueFieldValuesInner;
+import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
@@ -35,6 +39,7 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -207,6 +212,7 @@ class FieldsBoardWriterEditsTest {
         private final List<List<FieldValue>> mutations = new ArrayList<>();
         private final List<Update> updates = new ArrayList<>();
         private @Nullable RuntimeException updateFailure;
+        private @Nullable RuntimeException readFailure;
         private @Nullable RuntimeException linkFailure;
         private int linksBeforeFailure;
 
@@ -221,7 +227,10 @@ class FieldsBoardWriterEditsTest {
             return new FieldsBoardWriter(
                     this,
                     origin -> TOKEN,
-                    new ForgeAccessRefusals(URI.create("https://github.com")));
+                    new ForgeAccessRefusals(URI.create("https://github.com")),
+                    java.time.InstantSource.system(),
+                    wait -> {},
+                    LimitFactors.DEFAULT);
         }
 
         private static IssueOnBoard onBoard(final ItemView item, final boolean labelsPastPage) {
@@ -292,6 +301,10 @@ class FieldsBoardWriterEditsTest {
         public GitHubGraphQl.IssueBoard issueBoard(
                 final String token, final List<String> issueIds, final String projectId) {
             calls.add("issueBoard");
+            final RuntimeException unread = readFailure;
+            if (unread != null) {
+                throw unread;
+            }
             readIds.addAll(issueIds);
             return new GitHubGraphQl.IssueBoard(
                     issueIds.stream().map(held::get).toList(),
@@ -307,6 +320,55 @@ class FieldsBoardWriterEditsTest {
                     values.stream().map(v -> Batch.Outcome.of(v.itemId())).toList(),
                     null,
                     GitHubExceptions.WITHOUT_A_WORD);
+        }
+
+        @Override
+        public Batch<String> changeItems(
+                final String token,
+                final String projectId,
+                final List<GitHubGraphQl.ItemChange> changes) {
+            assertThat(changes).as("what one mutation holds").hasSizeBetween(1, 8);
+            documents.add(changes);
+            final Function<List<GitHubGraphQl.ItemChange>, Batch<String>> answer =
+                    linkAnswers.poll();
+            if (answer != null) {
+                return answer.apply(changes);
+            }
+            changes.forEach(this::apply);
+            return saved(changes);
+        }
+
+        /** The links of each request, in order. */
+        private final List<List<GitHubGraphQl.ItemChange>> documents = new ArrayList<>();
+
+        /** What the next requests of links answer; one that holds none saves every link. */
+        private final Deque<Function<List<GitHubGraphQl.ItemChange>, Batch<String>>> linkAnswers =
+                new ArrayDeque<>();
+
+        private static Batch<String> saved(final List<GitHubGraphQl.ItemChange> changes) {
+            return new Batch<>(
+                    changes.stream().map(change -> Batch.Outcome.of("I_done")).toList(),
+                    null,
+                    GitHubExceptions.WITHOUT_A_WORD);
+        }
+
+        /** Writes a link into what the next read answers. */
+        private void apply(final GitHubGraphQl.ItemChange change) {
+            switch (change) {
+                case GitHubGraphQl.ItemChange.AddBlocker add ->
+                        calls.add("addBlocker " + add.issueId() + " " + add.blockerId());
+                case GitHubGraphQl.ItemChange.RemoveBlocker remove ->
+                        calls.add("removeBlocker " + remove.issueId() + " " + remove.blockerId());
+                case GitHubGraphQl.ItemChange.AddSub add ->
+                        calls.add(
+                                (add.replaceParent() ? "moveSub " : "addSub ")
+                                        + add.issueId()
+                                        + " "
+                                        + add.subId());
+                case GitHubGraphQl.ItemChange.RemoveSub remove ->
+                        calls.add("removeSub " + remove.issueId() + " " + remove.subId());
+                default -> throw new AssertionError("an edit sent " + change);
+            }
         }
 
         private void link(final String call) {
@@ -373,16 +435,6 @@ class FieldsBoardWriterEditsTest {
         }
 
         @Override
-        public void removeSubIssue(
-                final String token,
-                final String owner,
-                final String repository,
-                final int number,
-                final long subIssueId) {
-            link("removeSubIssue " + repository + "#" + number + " " + subIssueId);
-        }
-
-        @Override
         public void reprioritizeSubIssue(
                 final String token,
                 final String owner,
@@ -402,26 +454,6 @@ class FieldsBoardWriterEditsTest {
                             + afterId
                             + " before "
                             + beforeId);
-        }
-
-        @Override
-        public void addBlockedBy(
-                final String token,
-                final String owner,
-                final String repository,
-                final int number,
-                final long blockerId) {
-            link("addBlockedBy " + repository + "#" + number + " " + blockerId);
-        }
-
-        @Override
-        public void removeBlockedBy(
-                final String token,
-                final String owner,
-                final String repository,
-                final int number,
-                final long blockerId) {
-            link("removeBlockedBy " + repository + "#" + number + " " + blockerId);
         }
 
         @Override
@@ -685,9 +717,9 @@ class FieldsBoardWriterEditsTest {
     }
 
     @Test
-    void aStorysListTakesOutHangsInAndOrdersByTheChildrensDatabaseIds() {
-        // GitHub names a sub-issue by its id in REST: a node id or a number would link another
-        // issue, or none.
+    void aStorysListTakesOutHangsInAndOrdersByTheChildrensIds() {
+        // GitHub names a link's issues by their node ids, and one to be ordered by its id in REST:
+        // another would link another issue, or none.
         final GitHub github = github();
 
         github.writer().setStoryIssues(board(), SHOWN, STORY, List.of(THREE, ONE));
@@ -696,8 +728,8 @@ class FieldsBoardWriterEditsTest {
                 .as("the read, then out, in, and the new one put first")
                 .containsExactly(
                         "issueBoard",
-                        "removeSubIssue example-project#9 1002",
-                        "addSubIssue example-project#9 1003",
+                        "removeSub " + node(STORY) + " " + node(TWO),
+                        "addSub " + node(STORY) + " " + node(THREE),
                         "reprioritizeSubIssue example-project#9 1003 after null before 1001");
     }
 
@@ -734,7 +766,7 @@ class FieldsBoardWriterEditsTest {
 
         assertThat(github.calls)
                 .as("the read of both stories and the issue, then one move")
-                .containsExactly("issueBoard", "moveSubIssue example-project#9 1003");
+                .containsExactly("issueBoard", "moveSub " + node(STORY) + " " + node(THREE));
         assertThat(github.readIds)
                 .as("the story the issue leaves is read with the story and the issue")
                 .contains(otherStory.issueId(), story.issueId(), held.issueId());
@@ -1573,8 +1605,8 @@ class FieldsBoardWriterEditsTest {
     }
 
     @Test
-    void blockersAreAddedAndRemovedByTheirDatabaseIds() {
-        // A blocker named by anything but its id in REST would block on another issue, or none.
+    void blockersAreAddedAndRemovedByTheirNodeIds() {
+        // A blocker named by anything but its node id would block on another issue, or none.
         final GitHub github = github();
 
         github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE));
@@ -1583,8 +1615,8 @@ class FieldsBoardWriterEditsTest {
                 .as("the read, the blocker taken out, the new one added")
                 .containsExactly(
                         "issueBoard",
-                        "removeBlockedBy example-lib#2 1001",
-                        "addBlockedBy example-lib#2 1003");
+                        "removeBlocker " + node(TWO) + " " + node(ONE),
+                        "addBlocker " + node(TWO) + " " + node(THREE));
         assertThat(github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(ONE)))
                 .as("the blockers it has")
                 .isFalse();
@@ -1606,39 +1638,369 @@ class FieldsBoardWriterEditsTest {
                 .as("only the board's blocker taken out and the new one added, each time")
                 .containsExactly(
                         "issueBoard",
-                        "removeBlockedBy example-lib#2 1001",
-                        "addBlockedBy example-lib#2 1003",
+                        "removeBlocker " + node(TWO) + " " + node(ONE),
+                        "addBlocker " + node(TWO) + " " + node(THREE),
                         "issueBoard",
-                        "removeBlockedBy example-lib#2 1001");
+                        "removeBlocker " + node(TWO) + " " + node(ONE));
+    }
+
+    /** Refuses the parts named by their place, and saves the others. */
+    private static Function<List<GitHubGraphQl.ItemChange>, Batch<String>> refusing(
+            final GitHub github, final int... places) {
+        return changes -> {
+            final List<Batch.Outcome<String>> outcomes = new ArrayList<>();
+            for (int at = 0; at < changes.size(); at++) {
+                final int place = at;
+                if (java.util.Arrays.stream(places).anyMatch(each -> each == place)) {
+                    outcomes.add(Batch.Outcome.refused("Validation failed " + TOKEN));
+                } else {
+                    github.apply(changes.get(at));
+                    outcomes.add(Batch.Outcome.of("I_done"));
+                }
+            }
+            return new Batch<>(outcomes, null, GitHubExceptions.WITHOUT_A_WORD);
+        };
+    }
+
+    /** TWO as it stands once its blockers are the ones given. */
+    private static ItemView blocked(final String... blockers) {
+        return item(TWO, Map.of(FieldNames.SIZE, "M"), STORY, List.of(), List.of(blockers));
     }
 
     @Test
-    void aLinkGitHubRefusesIsNotSavableAndOneAfterAnotherIsPartlySaved() {
-        // GitHub's own words may repeat what was sent, and a refusal after a written link told
-        // as nothing written would have the window retry what stands.
-        final GitHub first = github();
-        first.linkFailure = GitHubExceptions.refused(422, "Validation Failed");
+    void theBlockersOfFourItemsAreOneRequest() {
+        // Harm: a request and its pause for each link, so a save of many items outlasts its client.
+        final List<ItemView> waiting = new ArrayList<>();
+        final Map<String, List<String>> blockers = new LinkedHashMap<>();
+        for (int number = 21; number < 25; number++) {
+            waiting.add(item("example-lib#" + number, Map.of(), null, List.of(), List.of()));
+            blockers.put("example-lib#" + number, List.of(ONE));
+        }
+        Basis basis = Basis.none();
+        for (final ItemView each : waiting) {
+            basis = basis.with("example-lib#" + each.number(), ItemVersions.of(each));
+        }
+        waiting.addAll(List.of(story, one, two, three));
+        final ItemView[] all = waiting.toArray(ItemView[]::new);
+        final Snapshot board = snapshot(List.of(ONE, TWO), all);
+        final GitHub github = new GitHub().holding(all);
+
+        github.writer().setBlockedBy(board, basis, blockers);
+
+        assertThat(github.documents).as("the requests").hasSize(1);
+        assertThat(github.documents.getFirst()).as("the links").hasSize(4);
+    }
+
+    @Test
+    void nineLinksAreTwoRequestsAndEachIsMadeOnce() {
+        // Harm: a request of more than GitHub ends within its ten seconds, or one refused whole.
+        final List<ItemView> items = new ArrayList<>(List.of(story, one, two, three));
+        final List<String> blockers = new ArrayList<>();
+        for (int number = 21; number < 30; number++) {
+            blockers.add("example-lib#" + number);
+            items.add(item("example-lib#" + number, Map.of(), null, List.of(), List.of()));
+        }
+        final ItemView[] all = items.toArray(ItemView[]::new);
+        final GitHub github = new GitHub().holding(all);
+
+        github.writer().setBlockedBy(snapshot(List.of(ONE, TWO), all), SHOWN, THREE, blockers);
+
+        assertThat(github.documents.stream().map(List::size)).as("the parts").containsExactly(8, 1);
+        assertThat(github.documents.stream().flatMap(List::stream))
+                .as("each link once")
+                .doesNotHaveDuplicates()
+                .hasSize(9);
+    }
+
+    @Test
+    void aPlaceInAStoryIsWrittenAfterTheLinksItStandsOn() {
+        // Harm: an issue ordered before it is in the story, refused by GitHub.
+        final GitHub github = github();
+
+        github.writer().setStoryIssues(board(), SHOWN, STORY, List.of(THREE, ONE));
+
+        assertThat(github.documents).as("the links' one request").hasSize(1);
+        assertThat(github.calls.getLast()).as("then the place").startsWith("reprioritizeSubIssue ");
+    }
+
+    @Test
+    void aLinkGitHubRefusesIsNotSavableInFixedWords() {
+        // GitHub's own words may repeat what was sent.
+        final GitHub github = github();
+        github.linkAnswers.add(refusing(github, 0, 1));
+
         final StoreException.NotSavable refused =
                 catchThrowableOfType(
                         StoreException.NotSavable.class,
-                        () -> first.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE)));
-        assertThat(refused).as("the first link refused").isNotNull();
-        assertThat(refused.getMessage())
-                .as("in fixed words")
-                .isEqualTo("GitHub refused the call with status 422");
+                        () -> github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE)));
 
-        final GitHub second = github();
-        second.linkFailure = GitHubExceptions.refused(422, "Validation Failed");
-        second.linksBeforeFailure = 1;
+        assertThat(refused).as("nothing written").isNotNull();
+        assertThat(refused.getMessage())
+                .as("in fixed words, the link named")
+                .isEqualTo("GitHub refused the link of " + TWO + " to " + ONE);
+    }
+
+    @Test
+    void aLinkRefusedBesideOneWrittenIsPartlySavedAndOnlyItIsSentAgain() {
+        // Harm: what stands told as not written, or sent a second time.
+        final GitHub github = github();
+        github.linkAnswers.add(refusing(github, 1));
+
         final StoreException.PartlySaved partly =
                 catchThrowableOfType(
                         StoreException.PartlySaved.class,
-                        () -> second.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE)));
-        assertThat(partly).as("the second link refused after the first").isNotNull();
+                        () -> github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE)));
+
+        assertThat(partly).as("the second link refused beside the first").isNotNull();
         assertThat(partly.pushed()).as("the repository written").containsExactly("example-lib");
         assertThat(partly.getMessage())
                 .as("the link not written, named")
+                .contains("the link of " + TWO + " to " + THREE)
                 .endsWith("not known to be written: " + TWO + ".");
+
+        // The person's next try, on the board as GitHub then holds it.
+        final ItemView now = blocked();
+        github.holding(now);
+        github.writer()
+                .setBlockedBy(
+                        snapshot(List.of(ONE, TWO), story, one, now, three),
+                        SHOWN,
+                        TWO,
+                        List.of(THREE));
+        assertThat(github.documents.getLast())
+                .as("only the link that was refused")
+                .containsExactly(new GitHubGraphQl.ItemChange.AddBlocker(node(TWO), node(THREE)));
+    }
+
+    @Test
+    void aLinkRefusedInTheMiddleLeavesTheOnesAfterItWritten() {
+        // Harm: the links GitHub wrote after the refused one counted as not written.
+        final GitHub github = github();
+        github.linkAnswers.add(refusing(github, 0));
+
+        final StoreException.PartlySaved partly =
+                catchThrowableOfType(
+                        StoreException.PartlySaved.class,
+                        () -> github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE)));
+
+        assertThat(partly).as("the link after it stands").isNotNull();
+        assertThat(github.calls)
+                .as("the link after the refused one")
+                .contains("addBlocker " + node(TWO) + " " + node(THREE));
+    }
+
+    @Test
+    void aLinkGitHubRefusesThatStandsAlreadyIsDone() {
+        // Harm: a save refused for what is already as it was to be.
+        final GitHub github = github();
+        github.linkAnswers.add(
+                changes -> {
+                    github.holding(blocked(THREE));
+                    return refusing(github, 1).apply(changes);
+                });
+
+        assertThat(github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE)))
+                .as("the save")
+                .isTrue();
+        assertThat(github.documents).as("nothing sent again").hasSize(1);
+    }
+
+    /** Answers each part by a word: saved, limited or refused; one past the words is saved. */
+    private static Function<List<GitHubGraphQl.ItemChange>, Batch<String>> answering(
+            final GitHub github, final String... words) {
+        return changes -> {
+            final List<Batch.Outcome<String>> outcomes = new ArrayList<>();
+            for (int at = 0; at < changes.size(); at++) {
+                switch (at < words.length ? words[at] : "saved") {
+                    case "limited" -> outcomes.add(Batch.Outcome.rateLimited("slow down"));
+                    case "refused" -> outcomes.add(Batch.Outcome.refused("Validation failed"));
+                    default -> {
+                        github.apply(changes.get(at));
+                        outcomes.add(Batch.Outcome.of("I_done"));
+                    }
+                }
+            }
+            return new Batch<>(outcomes, null, GitHubExceptions.WITHOUT_A_WORD);
+        };
+    }
+
+    @Test
+    void aLinkRefusedAfterALimitedOneIsSentAgainWithItInTheirOrder() {
+        // Harm: a link refused only because the one before it was not written yet ends the save,
+        // and neither is written.
+        final GitHub github = github();
+        github.linkAnswers.add(answering(github, "limited", "refused"));
+
+        assertThat(github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE)))
+                .as("the save")
+                .isTrue();
+
+        assertThat(github.documents).as("the request and both again").hasSize(2);
+        assertThat(github.documents.getLast())
+                .as("in their order")
+                .isEqualTo(github.documents.getFirst());
+    }
+
+    @Test
+    void aLinkRefusedBeforeALimitedOneIsJudgedAfterTheLimitedOneIsWritten() {
+        // Harm: a limited link never sent again, as one that has nothing to do with it is refused.
+        final GitHub github = github();
+        github.linkAnswers.add(answering(github, "refused", "limited"));
+
+        final StoreException.PartlySaved partly =
+                catchThrowableOfType(
+                        StoreException.PartlySaved.class,
+                        () -> github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE)));
+
+        assertThat(github.documents).as("the limited one again").hasSize(2);
+        assertThat(github.documents.getLast())
+                .as("without the refused one")
+                .containsExactly(new GitHubGraphQl.ItemChange.AddBlocker(node(TWO), node(THREE)));
+        assertThat(partly).as("the refusal, beside what was written").isNotNull();
+        assertThat(partly.getMessage()).contains("the link of " + TWO + " to " + ONE);
+    }
+
+    @Test
+    void aLimitedLinkBesideASavedOneIsSentAgainAlone() {
+        // Harm: a saved link sent twice, or a limited one given up.
+        final GitHub github = github();
+        github.linkAnswers.add(answering(github, "saved", "limited"));
+
+        assertThat(github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE)))
+                .as("the save")
+                .isTrue();
+
+        assertThat(github.documents.getLast())
+                .as("only the limited one")
+                .containsExactly(new GitHubGraphQl.ItemChange.AddBlocker(node(TWO), node(THREE)));
+        assertThat(github.calls)
+                .as("each written once")
+                .containsOnlyOnce(
+                        "removeBlocker " + node(TWO) + " " + node(ONE),
+                        "addBlocker " + node(TWO) + " " + node(THREE));
+    }
+
+    @Test
+    void aLinkLimitedInEveryRoundEndsTheSaveNamingIt() {
+        // Harm: a save that never ends, or one told as written though a link is missing.
+        final GitHub github = github();
+        for (int round = 0; round < 9; round++) {
+            github.linkAnswers.add(answering(github, "limited", "refused"));
+        }
+
+        final StoreException.NotSavable refused =
+                catchThrowableOfType(
+                        StoreException.NotSavable.class,
+                        () -> github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE)));
+
+        assertThat(refused).as("nothing written").isNotNull();
+        assertThat(refused.getMessage())
+                .as("the limited link, not the one refused after it")
+                .endsWith("the link of " + TWO + " to " + ONE);
+        assertThat(github.documents).as("as often as a write is tried").hasSize(3);
+    }
+
+    @Test
+    void aRefusedLinkThatCannotBeReadIsNotToldAsNotWritten() {
+        // Harm: a link that stands already told as refused before anything was written.
+        final GitHub github = github();
+        github.linkAnswers.add(
+                changes -> {
+                    github.readFailure = GitHubExceptions.unanswered("timed out");
+                    return refusing(github, 0, 1).apply(changes);
+                });
+
+        final StoreException.PartlySaved partly =
+                catchThrowableOfType(
+                        StoreException.PartlySaved.class,
+                        () -> github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE)));
+
+        assertThat(partly).as("whether it stands is unknown").isNotNull();
+        assertThat(partly.pushed()).as("nothing is known written").isEmpty();
+    }
+
+    @Test
+    void aRequestOfLinksWithoutAnAnswerIsReadBackAndOnlyWhatIsMissingIsSentAgain() {
+        // Harm: a link that stands sent again and refused, or one never written taken as written.
+        final GitHub github = github();
+        github.linkAnswers.add(
+                changes -> {
+                    github.holding(blocked());
+                    throw GitHubExceptions.unanswered("timed out");
+                });
+
+        github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE));
+
+        assertThat(github.documents).as("the request and what was missing").hasSize(2);
+        assertThat(github.documents.getLast())
+                .as("the link that does not stand")
+                .containsExactly(new GitHubGraphQl.ItemChange.AddBlocker(node(TWO), node(THREE)));
+    }
+
+    @Test
+    void aRequestOfLinksNeverSentIsSentAgainWholeWithoutARead() {
+        // Harm: a save refused for a connection that was never made.
+        final GitHub github = github();
+        github.linkAnswers.add(
+                changes -> {
+                    throw GitHubExceptions.notSent("refused");
+                });
+
+        github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE));
+
+        assertThat(github.documents).as("twice the same").hasSize(2);
+        assertThat(github.documents.getLast()).isEqualTo(github.documents.getFirst());
+        assertThat(github.calls.stream().filter("issueBoard"::equals)).as("one read").hasSize(1);
+    }
+
+    @Test
+    void anAnswerThatCannotBeReadIsReadBackAndWhatStandsIsTold() {
+        // Harm: what GitHub wrote before its answer could not be read is told as not written.
+        final GitHub github = github();
+        github.linkAnswers.add(
+                changes -> {
+                    github.holding(blocked());
+                    throw GitHubExceptions.refused(200, "another id than the one sent");
+                });
+
+        final StoreException.PartlySaved partly =
+                catchThrowableOfType(
+                        StoreException.PartlySaved.class,
+                        () -> github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE)));
+
+        assertThat(partly).as("the first link stands").isNotNull();
+        assertThat(partly.pushed()).as("the repository written").containsExactly("example-lib");
+    }
+
+    @Test
+    void anAnswerThatCannotBeReadWhoseLinksAllStandIsASave() {
+        // Harm: a save that stands whole is told as failed.
+        final GitHub github = github();
+        github.linkAnswers.add(
+                changes -> {
+                    github.holding(blocked(THREE));
+                    throw GitHubExceptions.refused(200, "another id than the one sent");
+                });
+
+        assertThat(github.writer().setBlockedBy(board(), SHOWN, TWO, List.of(THREE))).isTrue();
+        assertThat(github.documents).as("nothing sent again").hasSize(1);
+    }
+
+    @Test
+    void aSubIssueReadBackIsJudgedByItsOwnParent() {
+        // Harm: a story's long list, read by one page, judges an issue in it as missing.
+        final GitHub github = github();
+        github.linkAnswers.add(
+                changes -> {
+                    github.holding(
+                            item(TWO, Map.of(FieldNames.SIZE, "M"), null, List.of(), List.of(ONE)));
+                    github.holding(item(THREE, Map.of(), STORY, List.of(), List.of()));
+                    throw GitHubExceptions.unanswered("timed out");
+                });
+
+        assertThat(github.writer().setStoryIssues(board(), SHOWN, STORY, List.of(ONE, THREE)))
+                .isTrue();
+        assertThat(github.documents).as("nothing sent again").hasSize(1);
     }
 
     @Test
