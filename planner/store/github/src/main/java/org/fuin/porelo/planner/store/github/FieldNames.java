@@ -13,6 +13,9 @@ public final class FieldNames {
         NUMBER
     }
 
+    /** GitHub's own field, the title of the item's issue. */
+    public static final String TITLE = "Title";
+
     /** The state, GitHub's own field, its options the workflow's states. */
     public static final String STATUS = "Status";
 

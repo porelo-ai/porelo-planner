@@ -1,0 +1,2 @@
+title: A board change of several issues that takes more than ten seconds no longer refuses an issue because of a title, a size or another part it wrote itself.
+type: fixed

@@ -357,6 +357,7 @@ final class StandInGitHub {
 
     private List<GitHubGraphQl.ProjectField> fields() {
         return List.of(
+                new GitHubGraphQl.ProjectField("F_title", "Title", "TITLE", List.of(), 11),
                 select(1, "F_status", FieldNames.STATUS, statuses),
                 select(2, "F_size", FieldNames.SIZE, List.of("XS", "S", "M", "L", "XL")),
                 select(3, "F_risk", FieldNames.RISK, List.of("harm", "ordinary", "small")),
@@ -367,6 +368,17 @@ final class StandInGitHub {
                 number(8, "F_vm", FieldNames.VM_MINUTES),
                 number(9, "F_tokens", FieldNames.TOKENS),
                 number(10, "F_stages", FieldNames.STAGES));
+    }
+
+    /**
+     * The item's values as a read gives them: its issue's title is the value of the field Title.
+     */
+    private List<GitHubGraphQl.ItemValue> values(final Held held) {
+        final List<GitHubGraphQl.ItemValue> values = new ArrayList<>(held.values.values());
+        values.add(
+                new GitHubGraphQl.ItemValue(
+                        "F_title", null, null, held.title, null, clock.instant()));
+        return values;
     }
 
     private void put(final Held held, final GitHubGraphQl.FieldValue value) {
@@ -445,9 +457,9 @@ final class StandInGitHub {
                                                 held.item,
                                                 false,
                                                 issue(held),
-                                                List.copyOf(held.values.values()),
+                                                values(held),
                                                 LAST,
-                                                held.values.size()))
+                                                held.values.size() + 1))
                         .toList(),
                 new GitHubGraphQl.PageInfo(
                         until < all.size(), until < all.size() ? String.valueOf(until) : null),
@@ -465,9 +477,9 @@ final class StandInGitHub {
                             : new GitHubGraphQl.IssueOnBoard(
                                     issue(held),
                                     held.item,
-                                    List.copyOf(held.values.values()),
+                                    values(held),
                                     LAST,
-                                    held.values.size()));
+                                    held.values.size() + 1));
         }
         return new GitHubGraphQl.IssueBoard(answered, COST);
     }

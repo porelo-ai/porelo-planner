@@ -164,6 +164,52 @@ class BoardChangeReadsTest {
     }
 
     @Test
+    void aLongCallsOwnTitleDoesNotRefuseItsNextStep() throws Exception {
+        // Harm: GitHub names the issue's title as a project field too, so the call's own title is
+        // taken for a person's change and the steps after it are refused.
+        final String issue = WritePathRig.free(0);
+        final ObjectNode body = sizes(issue);
+        ((ObjectNode) body.withArray("updates").get(0))
+                .put("title", "Another")
+                .putArray("blockedBy")
+                .add(WritePathRig.free(5));
+        atTheFirst("updateIssue", () -> rig.clock.pass(Duration.ofSeconds(11)));
+
+        applied(body).forEach(BoardChangeReadsTest::saved);
+
+        assertThat(rig.github.held(issue).title()).as("the title on GitHub").isEqualTo("Another");
+    }
+
+    @Test
+    void noStepOfALongCallIsRefusedForTheStepsBeforeIt() throws Exception {
+        // Harm: any part the call wrote itself, left out where a step is judged on what it wrote
+        // before, refuses the steps after it on a tracker slow enough.
+        final ObjectNode body = sizes(WritePathRig.free(0));
+        ((ObjectNode) body.withArray("updates").get(0))
+                .put("title", "Another")
+                .put("estimateMinutes", 90)
+                .put("priority", "Highest")
+                .put("worker", "MANUAL")
+                .put("story", WritePathRig.story(9))
+                .put("state", "Analyzed")
+                .putArray("blockedBy")
+                .add(WritePathRig.free(20));
+        rig.github.gate(
+                request -> {
+                    if (request.write()) {
+                        rig.clock.pass(Duration.ofSeconds(11));
+                    }
+                });
+
+        applied(body).forEach(BoardChangeReadsTest::saved);
+
+        assertThat(rig.issuesOf(9)).as("the story's issues").contains(WritePathRig.free(0));
+        assertThat(rig.board().issue(WritePathRig.free(0)).orElseThrow().state())
+                .as("the state")
+                .isEqualTo("Analyzed");
+    }
+
+    @Test
     void anIssueAPersonEditsAfterTheCallWroteItIsNotWrittenAgainOnceItsReadIsTooOld()
             throws Exception {
         // Harm: the story's list takes an issue a person changed long after the call's read, since

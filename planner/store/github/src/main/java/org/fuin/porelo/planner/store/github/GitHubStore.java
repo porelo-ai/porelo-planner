@@ -1833,7 +1833,7 @@ public final class GitHubStore implements PlanningStore {
     /** What the call read of a save's items already, nothing outside such a call. */
     private BoardWriter.ReadBefore beforeWriting(
             final Snapshot held, final Basis basis, final Writes writes) {
-        final BoardWriter.ReadBefore read = before(held, basis, targets(held, writes));
+        final BoardWriter.ReadBefore read = before(held, basis, targets(writes));
         if (callReads.isBound()) {
             writes.workers()
                     .keySet()
@@ -2178,8 +2178,8 @@ public final class GitHubStore implements PlanningStore {
                 });
     }
 
-    /** The node ids of the items a save writes, as the snapshot holds them. */
-    private static Set<String> targets(final Snapshot now, final Writes writes) {
+    /** The ids of the items a save writes. */
+    private static Set<String> targets(final Writes writes) {
         final Set<String> ids = new LinkedHashSet<>();
         ids.addAll(writes.issues().keySet());
         ids.addAll(writes.workers().keySet());
@@ -2187,8 +2187,13 @@ public final class GitHubStore implements PlanningStore {
         ids.addAll(writes.priorities().keySet());
         ids.addAll(writes.issueReasons().keySet());
         ids.addAll(writes.storyReasons().keySet());
+        return ids;
+    }
+
+    /** The node ids of the items a save writes, as the snapshot holds them. */
+    private static Set<String> targets(final Snapshot now, final Writes writes) {
         final Set<String> nodes = new LinkedHashSet<>();
-        for (final String id : ids) {
+        for (final String id : targets(writes)) {
             final ItemView item = now.items().get(id);
             if (item != null) {
                 nodes.add(item.issueId());

@@ -1975,6 +1975,8 @@ public final class ItemsBoardReader implements BoardReader {
 
     /**
      * Field values by field name, each as text as the board reads it; a field not named is skipped.
+     * GitHub's own field Title repeats the issue's title, which the item holds, so a title a save
+     * wrote would look like a field somebody else changed.
      *
      * @param given the values as GitHub gives them
      * @param fieldNames the fields' names by their ids
@@ -1986,7 +1988,10 @@ public final class ItemsBoardReader implements BoardReader {
         for (final GitHubGraphQl.ItemValue value : given) {
             final String field = fieldNames.get(value.fieldId());
             final String text = text(value);
-            if (field != null && !FieldNames.PRIORITY.equals(field) && text != null) {
+            if (field != null
+                    && !FieldNames.PRIORITY.equals(field)
+                    && !FieldNames.TITLE.equals(field)
+                    && text != null) {
                 values.put(field, text);
             }
         }
