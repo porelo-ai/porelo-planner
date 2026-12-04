@@ -12,9 +12,13 @@ work in Porelo's tasks.
 - **It plans the work**: which issue is built first, and by which agent and model.
 - **It writes back what happened**, with the person's own login.
 
+![The planner between the issue tracker and Porelo's tasks](doc/images/planner-bridge.svg)
+
 For example, a person opens the board in the Porelo window, asks for a story's work, and the planner proposes which
 issue is built first and by which agent and model; the window starts those tasks, and as each ends the planner moves
 its issue on in the tracker with the person's own login.
+
+<a href="doc/images/planner-board.png"><img src="doc/images/planner-board.png" width="320" alt="The board: the project's stories in columns by stage, each card with its priority, open issues and time left"></a>
 
 ## How it is installed
 
