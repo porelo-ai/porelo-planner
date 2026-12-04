@@ -23,6 +23,16 @@ public final class MockHeldSaves {
     /** The older held save's id, folded into the line of {@link #SAVE}. */
     public static final String FOLDED = "0b1d5a7e-4c2f-4e8a-9d3b-6f1e2a7c5d8f";
 
+    /** The review's save whose details are a long table: the blockers of eight issues. */
+    public static final String LONG = "0b1d5a7e-4c2f-4e8a-9d3b-6f1e2a7c5d91";
+
+    /** The review's save refused for what it would write, which can only be dropped. */
+    public static final String CONTENT = "0b1d5a7e-4c2f-4e8a-9d3b-6f1e2a7c5d92";
+
+    /** The issues whose blockers the long save would set, each blocked by the next. */
+    private static final List<String> BLOCKED =
+            java.util.stream.IntStream.rangeClosed(540, 548).mapToObj(n -> "B" + n).toList();
+
     /** The issue of the mock board it would change. */
     public static final String ISSUE = "PJ58"; // not-a-citation: a mock board id
 
@@ -58,14 +68,35 @@ public final class MockHeldSaves {
      * @return false for a project not given
      */
     public boolean hold(final String project) {
+        return given(project, List.of(FOLDED, SAVE));
+    }
+
+    /** Puts the project's held saves in one step, so no reader sees part of them. */
+    private boolean given(final String project, final List<String> ids) {
         try {
             projects.given(project);
         } catch (final Refusal notGiven) {
             return false;
         }
         final Set<String> saves = ConcurrentHashMap.newKeySet();
-        saves.addAll(List.of(FOLDED, SAVE));
+        saves.addAll(ids);
         held.put(project, saves);
+        return true;
+    }
+
+    /**
+     * Gives a project given before the two held saves and the review's two beside them, to look at
+     * the held saves by: {@link #LONG} and {@link #CONTENT}.
+     *
+     * @param project the project's name
+     * @return false for a project not given
+     */
+    public boolean holdForReview(final String project) {
+        if (!hold(project)) {
+            return false;
+        }
+        held.computeIfAbsent(project, p -> ConcurrentHashMap.newKeySet())
+                .addAll(List.of(LONG, CONTENT));
         return true;
     }
 
@@ -80,7 +111,7 @@ public final class MockHeldSaves {
             @Override
             public List<CommandOutbox.Group> groups() {
                 final Set<String> saves = held.getOrDefault(project, Set.of());
-                return List.of(FOLDED, SAVE).stream()
+                return List.of(FOLDED, SAVE, LONG, CONTENT).stream()
                         .filter(saves::contains)
                         .map(id -> group(project, id))
                         .toList();
@@ -114,6 +145,62 @@ public final class MockHeldSaves {
     private CommandOutbox.Group group(final String project, final String id) {
         final Projects.Given given = projects.given(project);
         final String branch = given.branch();
+        final CommandOutbox.Source source =
+                new CommandOutbox.Source(given.repository(), branch == null ? "" : branch);
+        if (LONG.equals(id)) {
+            final CommandOutbox.Why changed = new CommandOutbox.Why("Changed", "", "");
+            final java.util.ArrayList<CommandOutbox.Told> told = new java.util.ArrayList<>();
+            for (int i = 0; i + 1 < BLOCKED.size(); i++) {
+                told.add(
+                        new CommandOutbox.Told(
+                                id + "/" + i,
+                                "blockers",
+                                BLOCKED.get(i),
+                                i == 0 ? CommandOutbox.State.REFUSED : CommandOutbox.State.HELD,
+                                changed.failure(),
+                                List.of(),
+                                blockers(BLOCKED.get(i + 1))));
+            }
+            return new CommandOutbox.Group(
+                    source,
+                    id,
+                    told,
+                    false,
+                    "",
+                    List.of(
+                            new CommandOutbox.Try(
+                                    FIRST.plusSeconds(900),
+                                    CommandOutbox.State.REFUSED,
+                                    changed,
+                                    CommandOutbox.Answer.NONE)));
+        }
+        if (CONTENT.equals(id)) {
+            final CommandOutbox.Why refused =
+                    new CommandOutbox.Why(
+                            "NotSavable",
+                            ISSUE,
+                            "a part holds a blank line the tracker keeps apart");
+            return new CommandOutbox.Group(
+                    source,
+                    id,
+                    List.of(
+                            new CommandOutbox.Told(
+                                    id + "/0",
+                                    "text",
+                                    ISSUE,
+                                    CommandOutbox.State.REFUSED,
+                                    refused.failure(),
+                                    List.of(),
+                                    whyThisSize())),
+                    false,
+                    "",
+                    List.of(
+                            new CommandOutbox.Try(
+                                    FIRST.plusSeconds(1200),
+                                    CommandOutbox.State.REFUSED,
+                                    refused,
+                                    CommandOutbox.Answer.NONE)));
+        }
         final CommandOutbox.Why held = new CommandOutbox.Why("Unreachable", "", "");
         return new CommandOutbox.Group(
                 new CommandOutbox.Source(given.repository(), branch == null ? "" : branch),
@@ -157,6 +244,51 @@ public final class MockHeldSaves {
                         held,
                         new CommandOutbox.Answer(
                                 502, "Server Error; Try again later", REQUEST_ID)));
+    }
+
+    private static CommandOutbox.Changes blockers(final String by) {
+        final Map<String, Writes.Reason> none = Map.of();
+        return new CommandOutbox.Changes(
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                none,
+                none,
+                Map.of(),
+                Map.of(),
+                List.of(),
+                List.of(),
+                false,
+                List.of(by),
+                List.of(),
+                "",
+                List.of());
+    }
+
+    private static CommandOutbox.Changes whyThisSize() {
+        final Map<String, Writes.Reason> none = Map.of();
+        return new CommandOutbox.Changes(
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                none,
+                none,
+                Map.of(),
+                Map.of(
+                        "why_this_size",
+                        "Not worth building: its finding is no longer true. Checked against the"
+                                + " current main: the store the finding names was removed, so no"
+                                + " answered change can be dropped by a push conflict.\n\nProposed:"
+                                + " reject."),
+                List.of(),
+                List.of(),
+                false,
+                List.of(),
+                List.of(),
+                "",
+                List.of());
     }
 
     private static CommandOutbox.Changes priority() {

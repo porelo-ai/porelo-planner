@@ -69,6 +69,7 @@ class PlanningHeldSavesView extends StatelessWidget {
               _HeldSavesHead(
                 project: project,
                 machine: machine,
+                count: saves.length,
                 actions: [
                   if (resendable.isNotEmpty)
                     OutlinedButton(
@@ -92,7 +93,7 @@ class PlanningHeldSavesView extends StatelessWidget {
                 linkOf: _linkOf,
                 openLink: openLink,
               ),
-              if (board.actionProblem case final problem?)
+              if (board.heldSavesProblem case final problem? when problem == board.actionProblem)
                 Padding(
                   padding: const EdgeInsets.only(top: Space.small),
                   child: Text(problem, key: Key('held-saves-problem $project')),
@@ -204,7 +205,7 @@ class PlanningKeptHeldSavesView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _HeldSavesHead(project: project, machine: machine, actions: const []),
+            _HeldSavesHead(project: project, machine: machine, count: saves.length, actions: const []),
             PlanningHeldSaveLines(saves: saves, project: project, machine: machine),
           ],
         ),
@@ -215,10 +216,13 @@ class PlanningKeptHeldSavesView extends StatelessWidget {
 
 /// The section's head: its title and what it is, with [actions] at its top right, or under it when narrow.
 class _HeldSavesHead extends StatelessWidget {
-  const _HeldSavesHead({required this.project, required this.machine, required this.actions});
+  const _HeldSavesHead({required this.project, required this.machine, required this.count, required this.actions});
 
   final String project;
   final String? machine;
+
+  /// How many held saves the section shows, said in its title, since the window counts the section as one row.
+  final int count;
   final List<Widget> actions;
 
   @override
@@ -227,7 +231,7 @@ class _HeldSavesHead extends StatelessWidget {
     final words = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(planningHeldSavesTitle(project, machine), style: theme.textTheme.titleMedium),
+        Text(planningHeldSavesTitle(project, machine, count: count), style: theme.textTheme.titleMedium),
         const SizedBox(height: Space.tight),
         Text(
           planningHeldSavesExplanation,
@@ -260,9 +264,10 @@ class _HeldSavesHead extends StatelessWidget {
   }
 }
 
-/// The title of a project's held saves, naming the machine whose planner holds them when one is named.
-String planningHeldSavesTitle(String project, String? machine) =>
-    'Held saves · ${planningShown(project, multiline: false)}'
+/// The title of a project's held saves, naming the machine whose planner holds them when one is named, and how many
+/// there are when [count] is given.
+String planningHeldSavesTitle(String project, String? machine, {int? count}) =>
+    'Held saves${count == null ? '' : ' ($count)'} · ${planningShown(project, multiline: false)}'
     '${machine == null ? '' : ' on ${planningShown(machine, multiline: false)}'}';
 
 /// Held saves, one card each, every card opened in place for its details and closed again. A card stays open while a
@@ -744,6 +749,10 @@ class PlanningHeldSaveLine extends StatelessWidget {
     if (save.savesUnreadable) {
       return 'The planner\'s list of the saves in this line cannot be read, so it is neither resent nor dropped here.';
     }
+    if (!save.resendable && planningHeldSaveReasonShort(save) == 'Not allowed') {
+      return 'The planner refused this save for what it would write, so sending it again cannot pass. Drop it: the '
+          'board then shows GitHub\'s value again, and the change can be made anew.';
+    }
     if (!save.resendable) {
       return 'The planner does not send this save again. Drop it once you have checked the issue on GitHub: the '
           'board then shows GitHub\'s value again.';
@@ -848,7 +857,9 @@ String planningHeldSaveTitle(PlanHeldSave save) {
   final first = save.changes.first;
   final more = save.changes.length - 1;
   return planningShown(
-    '${planningHeldField(first.field)} → ${first.saved ?? 'removed'}${more == 0 ? '' : ' and $more more'}',
+    // A saved text's line breaks become one space each run, so its paragraphs do not run into each other.
+    '${planningHeldField(first.field)} → ${first.saved?.replaceAll(RegExp(r'[\r\n\u2028\u2029]+'), ' ') ?? 'removed'}'
+    '${more == 0 ? '' : ' and $more more'}',
     multiline: false,
   );
 }

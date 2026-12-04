@@ -679,6 +679,7 @@ class PlanningBoard extends ChangeNotifier {
     // A read's refusal holds until a later read starts or a new board arrives.
     if (_actionRefusal) _clearRefusal(action: true);
     actionProblem = null;
+    heldSavesProblem = null;
     moveNotice = null;
   }
 
@@ -986,6 +987,10 @@ class PlanningBoard extends ChangeNotifier {
 
   /// The last story action’s refusal, when one was reported.
   String? actionProblem;
+
+  /// Why the last Resend or Drop of a held save did not happen, or null; the held saves show it only while it is still
+  /// the board's [actionProblem], so another action's words, or a later one's, never stand there.
+  String? heldSavesProblem;
 
   /// Methods this machine explicitly cannot perform yet.
   final Map<String, String> unavailableActions = {};
@@ -1669,6 +1674,7 @@ class PlanningBoard extends ChangeNotifier {
     final held = heldSaves.where((each) => each.id == save).firstOrNull;
     if (held != null && !held.resendable) {
       actionProblem = 'The save was not resent: the planner does not resend it.';
+      heldSavesProblem = actionProblem;
       _changed();
       return false;
     }
@@ -1688,6 +1694,7 @@ class PlanningBoard extends ChangeNotifier {
   }) async {
     if (heldSaveUnavailable(save) case final reason?) {
       actionProblem = 'The save was not $done: $reason.';
+      heldSavesProblem = actionProblem;
       _changed();
       return false;
     }
@@ -1704,7 +1711,10 @@ class PlanningBoard extends ChangeNotifier {
       return true;
     } catch (error) {
       if (write != null) _endWrite(write);
-      if (_sameBoard(source, name)) reportActionProblem(error);
+      if (_sameBoard(source, name)) {
+        heldSavesProblem = planningFailureWords(error);
+        reportActionProblem(error);
+      }
       return false;
     } finally {
       if (_sameBoard(source, name)) _endAction();
@@ -1982,6 +1992,7 @@ class PlanningBoard extends ChangeNotifier {
       unavailableActions.clear();
       _clearRefusal(action: true);
       actionProblem = null;
+      heldSavesProblem = null;
       _queue.clear();
       _cardRefusals.clear();
     }

@@ -499,6 +499,47 @@ class MockModeTest {
         assertThat(heldSaves("held").size()).as("none held after a reset").isZero();
     }
 
+    @Test
+    void aSaveRefusedForWhatItWouldWriteIsHeldButNeverOfferedToBeResent() throws Exception {
+        // Sending a save the store refused for its content again can never pass: offered for a
+        // resend, it keeps the person retrying a save that is refused each time.
+        call(runtime, "PUT", "/projects/review", SOURCE);
+        assertThat(
+                        call(runtime, "POST", "/mock/projects/review/held?review=true", null)
+                                .statusCode())
+                .as("the review's saves asked for")
+                .isEqualTo(204);
+
+        final JsonNode saves = heldSaves("review");
+        final java.util.Map<String, JsonNode> byId = new java.util.HashMap<>();
+        saves.forEach(each -> byId.put(each.path("id").asString(), each));
+        assertThat(byId.keySet())
+                .as("the folded line and the review's two")
+                .containsExactlyInAnyOrder(
+                        MockHeldSaves.SAVE, MockHeldSaves.LONG, MockHeldSaves.CONTENT);
+        assertThat(byId.get(MockHeldSaves.LONG).path("changes").size())
+                .as("the long save's eight blockers")
+                .isEqualTo(8);
+        assertThat(byId.get(MockHeldSaves.LONG).path("resendable").asBoolean())
+                .as("a save refused as changed on the forge")
+                .isTrue();
+        assertThat(byId.get(MockHeldSaves.CONTENT).path("resendable").asBoolean())
+                .as("a save refused for what it would write")
+                .isFalse();
+        assertThat(
+                        call(
+                                        runtime,
+                                        "POST",
+                                        "/projects/review/saves/"
+                                                + MockHeldSaves.CONTENT
+                                                + "/resend",
+                                        null)
+                                .statusCode())
+                .as("its resend refused")
+                .isEqualTo(422);
+        assertThat(heldSaves("review").size()).as("all three still held").isEqualTo(3);
+    }
+
     /** The held saves of the first board a project's stream tells. */
     private static JsonNode heldSaves(final String project) throws Exception {
         final RuntimeDirectories.Address address = RuntimeDirectories.read(runtime);

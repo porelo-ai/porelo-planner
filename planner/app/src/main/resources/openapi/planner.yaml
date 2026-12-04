@@ -217,6 +217,17 @@ paths:
         mock board, and was tried three times, the last held with the forge's answer and its request id. A resend
         writes it as written whole and a drop removes it, each writing nothing to the mock board; a reset forgets it.
         Outside the mock mode a POST here answers 404, as for a path that does not exist.
+      parameters:
+        - name: review
+          in: query
+          required: false
+          description: >-
+            Also two saves to look at the held saves by: one whose details are a long table, the blockers of eight
+            issues refused as changed on the forge, and a text refused as not savable for its own words, which can
+            only be dropped.
+          schema:
+            type: boolean
+            default: false
       tags: [mock]
       responses:
         '204':
@@ -1852,7 +1863,8 @@ paths:
       x-mcp: false a held save is the person's to send again
       summary: Send a held save again
       description: >-
-        Sends a group of the board's `heldSaves` that is `resendable` again. A window's save turns back to queued
+        Sends a group of the board's `heldSaves` that is `resendable` again; a text refused as not savable for its
+        own words is refused again as `NotSavable` and stays held to be dropped. A window's save turns back to queued
         and runs again, judged on the versions it was judged on when first sent, never on the board as it stands
         now; its commands already written are not written again. A run's group, whose task end was refused before
         it wrote and whose run is not halted, is saved again by its run: the run lands the event it kept against
@@ -4616,7 +4628,8 @@ components:
           description: >-
             Whether the group can be resent, as the planner judges it: true for a window's save, and for a run's
             group whose task end was refused before it wrote while the run is not halted; false for a halted run's
-            group and for one kept from another source. A window offers Resend only when true.
+            group, for one kept from another source, and for a text the store refused as not savable for its own
+            words, which sent again could never pass. A window offers Resend only when true.
         repository:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: string

@@ -164,7 +164,11 @@ void main() {
     );
     await settle(tester);
 
-    expect(find.text('Held saves · demo'), findsOneWidget, reason: 'the section of Needs you');
+    expect(
+      find.textContaining(RegExp(r'^Held saves \(\d+\) · demo$')),
+      findsOneWidget,
+      reason: 'the section of Needs you',
+    );
     await tester.tap(find.byKey(const Key('held-save-open $_window')));
     await settle(tester);
     expect(
@@ -221,7 +225,11 @@ void main() {
     );
     await settle(tester);
 
-    expect(find.text('Held saves · demo on laptop'), findsOneWidget, reason: 'the machine whose planner acts');
+    expect(
+      find.textContaining(RegExp(r'^Held saves \(\d+\) · demo on laptop$')),
+      findsOneWidget,
+      reason: 'the machine whose planner acts',
+    );
   });
 
   // Harm: a save kept from another repository or branch is offered for a resend the planner never writes here.
@@ -605,7 +613,11 @@ void main() {
     );
 
     expect(find.byKey(const Key('held-saves-kept demo')), findsOneWidget);
-    expect(find.text('Held saves · demo on laptop'), findsOneWidget, reason: 'the same title');
+    expect(
+      find.textContaining(RegExp(r'^Held saves \(\d+\) · demo on laptop$')),
+      findsOneWidget,
+      reason: 'the same title',
+    );
     for (final save in saves) {
       expect(find.byKey(Key('held-save ${save.id}')), findsOneWidget, reason: 'every line');
       expect(find.byKey(Key('held-save-resend ${save.id}')), findsNothing, reason: 'no Resend');

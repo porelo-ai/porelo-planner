@@ -364,7 +364,9 @@ final class HeldSaveLines {
         final @Nullable HeldAnswer answer = tries.isEmpty() ? null : tries.getLast().answer();
         final boolean run = !group.story().isEmpty();
         final boolean resendable =
-                !group.earlier() && (!run || saves.runs().resavable(group.story(), group.id()));
+                !group.earlier()
+                        && !refusedForContent(group)
+                        && (!run || saves.runs().resavable(group.story(), group.id()));
         return Optional.of(
                 new HeldSave(
                         group.id(),
@@ -452,5 +454,23 @@ final class HeldSaveLines {
                 LogText.of(project),
                 why,
                 SAVE.matcher(group.id()).matches() ? group.id() : "no save's id");
+    }
+
+    /**
+     * Whether the store refused the group for the words it would write, so that sending the same
+     * words again can never pass: a text refused as not savable. A refusal judged on the board, a
+     * run's among them, can pass once the board changes, and stays resendable.
+     *
+     * @param group a held group
+     * @return true when its first stopped command is a text refused as not savable
+     */
+    static boolean refusedForContent(final CommandOutbox.Group group) {
+        return group.commands().stream()
+                .filter(t -> STOPPED.contains(t.state()))
+                .findFirst()
+                .filter(t -> "text".equals(t.kind()))
+                .map(CommandOutbox.Told::why)
+                .filter(why -> "NotSavable".equals(why.name()))
+                .isPresent();
     }
 }

@@ -170,7 +170,7 @@ class NeedsYouHeldSaves extends NeedsYouPanel {
   BlockUrgency get urgency => BlockUrgency.waiting;
 
   @override
-  String get title => planningShown('Held saves · $project on $provider', multiline: false);
+  String get title => planningShown('Held saves (${saves.length}) · $project on $provider', multiline: false);
 
   @override
   Object get shown => (id, machine, since, title, Object.hashAll(saves.map(identityHashCode)));

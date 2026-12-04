@@ -211,7 +211,7 @@ void main() {
       reason: 'the two saves the planner resends, not the halted one',
     );
     expect(find.text('Drop all'), findsOneWidget);
-    final title = tester.getRect(find.text('Held saves · demo'));
+    final title = tester.getRect(find.textContaining(RegExp(r'^Held saves \(\d+\) · demo$')));
     final resendAll = tester.getRect(find.byKey(const Key('held-saves-resend-all demo')));
     final dropAll = tester.getRect(find.byKey(const Key('held-saves-drop-all demo')));
     final firstCard = tester.getRect(find.byKey(const Key('held-save $_status')));

@@ -72,6 +72,12 @@ public class HeldSavesService {
                 throw WorkRefusal.saveFromElsewhere(
                         newest, group.source().repository(), group.source().branch());
             }
+            if (HeldSaveLines.refusedForContent(group)) {
+                // Sent again it would be refused for the same content; it is held to be dropped.
+                throw new StoreException.NotSavable(
+                        group.commands().getFirst().target(),
+                        "the planner refused this save for what it would write; drop it");
+            }
             final Board board;
             final Map<String, String> known;
             if (!group.story().isEmpty()) {

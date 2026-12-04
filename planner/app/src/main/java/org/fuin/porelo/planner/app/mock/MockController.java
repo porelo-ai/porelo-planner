@@ -18,6 +18,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -138,16 +139,19 @@ public class MockController {
      * carries until it is resent, dropped or the mock board reset.
      *
      * @param project the project
+     * @param review also the two saves of {@link MockHeldSaves#holdForReview}
      * @return no content, or not found for a project not given
      * @throws NoResourceFoundException outside the mock mode, as for any unknown path
      */
     @PostMapping(HELD)
-    public ResponseEntity<Void> held(@PathVariable("project") final String project)
+    public ResponseEntity<Void> held(
+            @PathVariable("project") final String project,
+            @RequestParam(name = "review", defaultValue = "false") final boolean review)
             throws NoResourceFoundException {
         if (mode.getIfAvailable() == null) {
             throw new NoResourceFoundException(HttpMethod.POST, HELD, HELD.substring(1));
         }
-        if (!held.hold(project)) {
+        if (!(review ? held.holdForReview(project) : held.hold(project))) {
             return ResponseEntity.notFound().build();
         }
         changes.saved(project);
