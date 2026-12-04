@@ -167,14 +167,10 @@ void main() {
 
     // Harm: a role a project names in its own words is dropped, or decides something by how its name reads.
     test("a project's own role is started with its parts, and kept by its name and how it ends", () async {
-      final tester = plannedRole(
-        'READER tester (2nd)',
-        'REPORTS_FINDINGS',
-        'foreign',
-        ['openThreads', 'report'],
-        projectServices: false,
-        writeAs: 'review',
-      );
+      final tester = plannedRole('READER tester (2nd)', 'REPORTS_FINDINGS', 'foreign', [
+        'openThreads',
+        'report',
+      ], projectServices: false);
       final order = PlanningTaskOrder.from(
         workOrder(tester, {
           'offer': '00000000-0000-4000-8000-0000000006b2',

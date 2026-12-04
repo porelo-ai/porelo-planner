@@ -204,7 +204,6 @@ class MockStoreTest {
                                 Role.Workspace.FOREIGN,
                                 false,
                                 false,
-                                Role.WriteAs.REVIEW,
                                 List.of(Role.Right.OPEN_THREADS, Role.Right.REPORT)));
         assertThat(roles.get("screener").rights())
                 .as("the screener's rights, its judgment among them")

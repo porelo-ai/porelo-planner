@@ -425,7 +425,6 @@ class PlannedTaskStarts {
       if (task.noGate) 'noGate': true,
       'place': ?task.place?.toJson(),
       if (task.readLanded.isNotEmpty) 'readLanded': task.readLanded,
-      'writeAs': ?task.writeAs,
     };
   }
 

@@ -22,7 +22,6 @@
     "workspace": "own",
     "rights": ["push", "reply"],
     "readLanded": [],
-    "writeAs": "author",
     "projectServices": true,
     "place": {
       "gatePush": {

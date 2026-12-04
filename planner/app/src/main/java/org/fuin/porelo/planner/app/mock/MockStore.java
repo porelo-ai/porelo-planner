@@ -176,7 +176,6 @@ public final class MockStore implements PlanningStore {
      * @param readLanded whether its task also reads the forwarded work of the tasks whose build it
      *     reads
      * @param projectServices whether its task has the project's services
-     * @param writeAs the account written as at a pull request, in Porelo's word
      * @param rights its rights, in Porelo's words
      */
     record RoleFile(
@@ -184,7 +183,6 @@ public final class MockStore implements PlanningStore {
             String workspace,
             boolean readLanded,
             boolean projectServices,
-            String writeAs,
             List<String> rights) {}
 
     /**
@@ -352,7 +350,6 @@ public final class MockStore implements PlanningStore {
                                 .orElseThrow(() -> unsound(name, "workspace")),
                         role.readLanded(),
                         role.projectServices(),
-                        Role.WriteAs.of(role.writeAs()).orElseThrow(() -> unsound(name, "writeAs")),
                         role.rights().stream()
                                 .map(
                                         right ->

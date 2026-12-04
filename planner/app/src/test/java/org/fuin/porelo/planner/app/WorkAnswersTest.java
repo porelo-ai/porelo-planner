@@ -966,7 +966,7 @@ class WorkAnswersTest {
                 new com.fasterxml.jackson.databind.ObjectMapper();
         final String tester =
                 "{\"name\":\"tester\",\"endKind\":\"REPORTS_FINDINGS\",\"workspace\":\"foreign\","
-                        + "\"readLanded\":false,\"projectServices\":false,\"writeAs\":\"review\","
+                        + "\"readLanded\":false,\"projectServices\":false,"
                         + "\"rights\":[\"openThreads\",\"report\"]}";
 
         assertThat(
@@ -1046,9 +1046,10 @@ class WorkAnswersTest {
     }
 
     // Harm: a role holding no right is started with Porelo's default rights, an account to write
-    // as reaches Start where it refuses one, or a task at another task's work starts at its own.
+    // as reaches Start, which refuses one everywhere, or a task at another task's work starts at
+    // its own.
     @Test
-    void rightsAreAlwaysNamedWriteAsOnlyAtAPullRequestAndAnotherTasksWorkOnlyAtItsPlace()
+    void rightsAreAlwaysNamedNoAccountToWriteAsAndAnotherTasksWorkOnlyAtItsPlace()
             throws Exception {
         final org.fuin.porelo.planner.store.Role holdsNothing =
                 new org.fuin.porelo.planner.store.Role(
@@ -1057,7 +1058,6 @@ class WorkAnswersTest {
                         org.fuin.porelo.planner.store.Role.Workspace.NONE,
                         false,
                         false,
-                        org.fuin.porelo.planner.store.Role.WriteAs.REVIEW,
                         List.of());
         final org.fuin.porelo.planner.core.WorkOrder.Task author = task(Roles.AUTHOR, "AGENT");
 
@@ -1081,7 +1081,7 @@ class WorkAnswersTest {
                 .isEqualTo("[]");
         assertThat(orders.getFirst().path("noGate").asBoolean()).as("and no workspace").isTrue();
         assertThat(orders)
-                .as("writeAs, the task run again and a name of the window's own, by place")
+                .as("no writeAs, the task run again and a name of the window's own, by place")
                 .extracting(
                         order -> order.path("writeAs").asText("absent"),
                         order -> order.path("task").asText("absent"),
@@ -1089,8 +1089,8 @@ class WorkAnswersTest {
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("absent", "absent", "absent"),
                         org.assertj.core.groups.Tuple.tuple("absent", "alpha-author-aa1", "absent"),
-                        org.assertj.core.groups.Tuple.tuple("author", "alpha-author-aa1", "absent"),
-                        org.assertj.core.groups.Tuple.tuple("review", "absent", "true"),
+                        org.assertj.core.groups.Tuple.tuple("absent", "alpha-author-aa1", "absent"),
+                        org.assertj.core.groups.Tuple.tuple("absent", "absent", "true"),
                         org.assertj.core.groups.Tuple.tuple("absent", "absent", "true"));
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () -> served(Map.of(), Roles.as(author, Roles.REVIEWER, null)))

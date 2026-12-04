@@ -14,7 +14,6 @@ final class Roles {
                     Role.Workspace.OWN,
                     false,
                     true,
-                    Role.WriteAs.AUTHOR,
                     List.of(Role.Right.PUSH, Role.Right.REPLY));
 
     private Roles() {}

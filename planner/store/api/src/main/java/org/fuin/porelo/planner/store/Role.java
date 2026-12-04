@@ -5,7 +5,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -19,7 +18,6 @@ import java.util.Optional;
  * @param readLanded whether a task of the role also reads the forwarded work of the tasks whose
  *     build it reads
  * @param projectServices whether a task of the role has the project's services
- * @param writeAs the account a task's released words are written as at a pull request
  * @param rights the role's actions and judgments in one list, in Porelo's order; empty for a role
  *     holding no right
  */
@@ -29,7 +27,6 @@ public record Role(
         Workspace workspace,
         boolean readLanded,
         boolean projectServices,
-        WriteAs writeAs,
         List<Right> rights) {
 
     /** Longest name of a role. */
@@ -100,38 +97,6 @@ public record Role(
             for (final Workspace kind : values()) {
                 if (kind.word.equals(word)) {
                     return Optional.of(kind);
-                }
-            }
-            return Optional.empty();
-        }
-    }
-
-    /** The account a task's released words are written as at a pull request, in Porelo's words. */
-    public enum WriteAs {
-        /** The account that opened the pull request. */
-        AUTHOR,
-        /** The forge's account for reviews. */
-        REVIEW;
-
-        /**
-         * Answers Porelo's word for the account.
-         *
-         * @return the word
-         */
-        public String word() {
-            return name().toLowerCase(Locale.ROOT);
-        }
-
-        /**
-         * Answers the account Porelo's word names.
-         *
-         * @param word the word
-         * @return the account, or empty for a word Porelo does not have
-         */
-        public static Optional<WriteAs> of(final String word) {
-            for (final WriteAs account : values()) {
-                if (account.word().equals(word)) {
-                    return Optional.of(account);
                 }
             }
             return Optional.empty();

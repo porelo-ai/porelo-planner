@@ -16,7 +16,6 @@ class WorkRuleTest {
                     Role.Workspace.OWN,
                     false,
                     true,
-                    Role.WriteAs.AUTHOR,
                     List.of(Role.Right.PUSH, Role.Right.REPLY));
 
     private static final Role ANALYST =
@@ -26,7 +25,6 @@ class WorkRuleTest {
                     Role.Workspace.READ_ONLY,
                     false,
                     true,
-                    Role.WriteAs.AUTHOR,
                     List.of(Role.Right.REPORT));
 
     private static WorkRule rule(final WorkRule.Result result, final Role role) {
@@ -83,7 +81,6 @@ class WorkRuleTest {
                         Role.Workspace.OWN,
                         false,
                         false,
-                        Role.WriteAs.AUTHOR,
                         List.of(Role.Right.PUSH));
         assertThatThrownBy(
                         () ->

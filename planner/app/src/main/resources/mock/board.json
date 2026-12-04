@@ -85,7 +85,6 @@
       "workspace": "own",
       "readLanded": false,
       "projectServices": true,
-      "writeAs": "author",
       "rights": [
         "push",
         "reply"
@@ -96,7 +95,6 @@
       "workspace": "foreign",
       "readLanded": false,
       "projectServices": false,
-      "writeAs": "review",
       "rights": [
         "reply",
         "openThreads"
@@ -107,7 +105,6 @@
       "workspace": "foreign",
       "readLanded": false,
       "projectServices": false,
-      "writeAs": "review",
       "rights": [
         "openThreads",
         "report"
@@ -118,7 +115,6 @@
       "workspace": "foreign",
       "readLanded": false,
       "projectServices": false,
-      "writeAs": "review",
       "rights": [
         "reply",
         "openThreads",
@@ -130,7 +126,6 @@
       "workspace": "readOnly",
       "readLanded": false,
       "projectServices": true,
-      "writeAs": "author",
       "rights": [
         "report"
       ]
@@ -140,7 +135,6 @@
       "workspace": "readOnly",
       "readLanded": true,
       "projectServices": true,
-      "writeAs": "review",
       "rights": [
         "report"
       ]

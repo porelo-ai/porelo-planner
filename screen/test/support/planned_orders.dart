@@ -12,14 +12,12 @@ Map<String, dynamic> plannedRole(
   List<String> rights, {
   bool readLanded = false,
   bool projectServices = true,
-  String writeAs = 'author',
 }) => <String, dynamic>{
   'name': name,
   'endKind': endKind,
   'workspace': workspace,
   'readLanded': readLanded,
   'projectServices': projectServices,
-  'writeAs': writeAs,
   'rights': rights,
 };
 
@@ -33,14 +31,10 @@ final builderRole = plannedRole('builder', 'PUSHES_WORK', 'own', ['push', 'reply
 final stageRole = plannedRole('analyst', 'HANDS_BACK_RESULT', 'readOnly', ['report']);
 
 /// A role that reads another task's work at its place and gives points there.
-final reviewerRole = plannedRole(
-  'reviewer',
-  'GIVES_POINTS',
-  'foreign',
-  ['reply', 'openThreads'],
-  projectServices: false,
-  writeAs: 'review',
-);
+final reviewerRole = plannedRole('reviewer', 'GIVES_POINTS', 'foreign', [
+  'reply',
+  'openThreads',
+], projectServices: false);
 
 /// A role that reads the landed work of other tasks and reports what it found.
 final readerRole = plannedRole('reader', 'REPORTS_FINDINGS', 'readOnly', ['report'], readLanded: true);

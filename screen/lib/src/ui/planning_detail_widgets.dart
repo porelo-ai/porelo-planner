@@ -199,8 +199,8 @@ String planningRunFacts(PlanWorkTask task) =>
     ' · held ${task.held ?? 'unknown'}';
 
 /// A role by its name, with how its task ends, its workspace, its rights apart from the judgment, what it reads
-/// besides, the account it writes as and whether it has the project's services. [readLanded] names the tasks whose
-/// work a started task reads besides; null for an offer, which says only whether its role reads any.
+/// besides and whether it has the project's services. [readLanded] names the tasks whose work a started task reads
+/// besides; null for an offer, which says only whether its role reads any.
 String planningRoleText(PlanningTaskRole? role, {List<String>? readLanded}) {
   if (role == null) return 'role not reported';
   final rights = [
@@ -233,7 +233,6 @@ String planningRoleText(PlanningTaskRole? role, {List<String>? readLanded}) {
       'also reads the work of the tasks whose build it reads'
     else if (reads != null && reads.isNotEmpty)
       'also reads the work of $reads',
-    role.writeAs == 'author' ? 'writes as the author' : 'writes as the review account',
     role.projectServices ? "with the project's services" : "without the project's services",
   ].join(' · ');
 }

@@ -24,7 +24,6 @@ Map<String, dynamic> _discussion() => {
 Map<String, dynamic> _atPullRequest(String role) => servedFollowUp(1, role: role)
   ..addAll({
     'place': {'pullRequest': 'https://github.com/acme/shop/pull/12'},
-    'writeAs': mockRole(role)['writeAs'],
   });
 
 /// A stage of the analyst, which hands back a result, over PR1.
@@ -109,8 +108,8 @@ void main() {
   test('a role of any name is read with its end kind and parts, and one not of its shape refuses the task', () {
     final role = PlanningTaskOrder.from(_atPullRequest('tester')).role!;
     expect(
-      [role.name, role.endKind, role.workspace, role.readLanded, role.projectServices, role.writeAs, role.rights],
-      ['tester', PlanningEndKind.reportsFindings, 'foreign', false, false, 'review', ?mockRole('tester')['rights']],
+      [role.name, role.endKind, role.workspace, role.readLanded, role.projectServices, role.rights],
+      ['tester', PlanningEndKind.reportsFindings, 'foreign', false, false, ?mockRole('tester')['rights']],
     );
     expect(role.readsWork, isTrue, reason: 'it reports findings, so it reads the work');
     expect(role.toJson(), mockRole('tester'), reason: 'it reads back as served');
@@ -134,7 +133,7 @@ void main() {
       'services at another task\'s work': roled({'projectServices': true}),
       'an unknown end kind': roled({'endKind': 'READS'}),
       'an unknown workspace': roled({'workspace': 'mine'}),
-      'an unknown account': roled({'writeAs': 'own'}),
+      'an account to write as, a part Porelo does not take': roled({'writeAs': 'review'}),
       'readLanded not a flag': roled({'readLanded': 'yes'}),
       'project services not a flag': roled({'projectServices': null}),
       'a right Porelo does not know': roled({
@@ -144,7 +143,7 @@ void main() {
         'rights': ['report', 'report'],
       }),
       'another member': servedFollowUp(1)..['role'] = {...mockRole('tester'), 'runRole': 'x'},
-      'a member missing': servedFollowUp(1)..['role'] = ({...mockRole('tester')}..remove('writeAs')),
+      'a member missing': servedFollowUp(1)..['role'] = ({...mockRole('tester')}..remove('readLanded')),
     };
     for (final MapEntry(key: name, value: map) in changes.entries) {
       expect(() => PlanningTaskOrder.from(map), throwsFormatException, reason: name);
@@ -166,7 +165,6 @@ void main() {
         order.rights,
         order.readLanded,
         order.projectServices,
-        order.writeAs,
         order.noGate,
         order.readOnly,
         order.allRepositories,
@@ -176,7 +174,6 @@ void main() {
         ['reply', 'openThreads', 'reject'],
         <String>[],
         false,
-        'review',
         false,
         false,
         false,
@@ -213,12 +210,9 @@ void main() {
       // A task at another task's work always names that work's place, and asks Start under a name of its own.
       'another task\'s work at no place': servedFollowUp(1, role: 'tester'),
       'another task\'s work under its own task\'s name': _atPullRequest('tester')..remove('ownTask'),
+      // Start refuses an account to write as everywhere: a task writes under its person's account.
       'an account at no pull request': servedFollowUp(1)..['writeAs'] = 'review',
-      'an account Porelo does not know': servedFollowUp(1)
-        ..addAll({
-          'place': {'pullRequest': 'https://github.com/acme/shop/pull/12'},
-          'writeAs': 'own',
-        }),
+      'an account at a pull request': _atPullRequest('tester')..['writeAs'] = 'review',
       for (final key in ['opensTerminal', 'readOnly', 'allRepositories', 'noGate']) ...{
         '$key as false': servedFollowUp(1)..[key] = false,
         '$key as a word': servedFollowUp(1)..[key] = 'true',
@@ -248,7 +242,6 @@ void main() {
         servedFollowUp(1, role: 'author')..addAll({
           'task': 'builder-task',
           'place': {'ownPullRequest': true},
-          'writeAs': 'author',
         }),
       ).task,
       'builder-task',
@@ -266,14 +259,12 @@ void main() {
         ..addAll({
           'task': 'builder-task',
           'place': {'pullRequest': 'https://github.com/acme/shop/pull/12'},
-          'writeAs': 'author',
         }),
       'at the gate push of another task': Map.of(rework)..['task'] = 'other-task',
       'sent back to its gate push without the task': Map.of(rework)..remove('task'),
       'sent back to its own pull request without the task': servedFollowUp(1, role: 'author')
         ..addAll({
           'place': {'ownPullRequest': true},
-          'writeAs': 'author',
         }),
     };
     for (final MapEntry(key: name, value: map) in changes.entries) {
@@ -288,7 +279,6 @@ void main() {
       ..addAll({
         'ownTask': true,
         'place': {'pullRequest': 'https://github.com/acme/shop/pull/12'},
-        'writeAs': 'review',
       });
     expect(PlanningTaskOrder.from(reviewer).ownTask, isTrue);
     expect(PlanningTaskOrder.from(servedFollowUp(1, role: 'author')).ownTask, isFalse, reason: 'absent is false');
@@ -469,7 +459,7 @@ void main() {
       (
         'the offered role by its name with other parts',
         [
-          task(1, 'PR1')..['role'] = {...mockRole('reader'), 'writeAs': 'author'},
+          task(1, 'PR1')..['role'] = {...mockRole('reader'), 'projectServices': false},
           task(2, 'PR2'),
         ],
       ),

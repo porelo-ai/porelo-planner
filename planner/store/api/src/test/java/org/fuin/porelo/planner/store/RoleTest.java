@@ -9,7 +9,6 @@ import org.fuin.porelo.planner.store.Role.Broken;
 import org.fuin.porelo.planner.store.Role.End;
 import org.fuin.porelo.planner.store.Role.Right;
 import org.fuin.porelo.planner.store.Role.Workspace;
-import org.fuin.porelo.planner.store.Role.WriteAs;
 import org.junit.jupiter.api.Test;
 
 /** A role answers what a task of it does by its parts, and names every rule it breaks. */
@@ -20,7 +19,7 @@ class RoleTest {
             final Workspace workspace,
             final boolean services,
             final Right... rights) {
-        return new Role("tester", end, workspace, false, services, WriteAs.REVIEW, List.of(rights));
+        return new Role("tester", end, workspace, false, services, List.of(rights));
     }
 
     @Test
@@ -33,7 +32,6 @@ class RoleTest {
                         Workspace.OWN,
                         false,
                         true,
-                        WriteAs.AUTHOR,
                         List.of(Right.PUSH, Right.REPLY));
         final Role reviewer =
                 role(End.GIVES_POINTS, Workspace.FOREIGN, false, Right.REPLY, Right.OPEN_THREADS);
@@ -156,7 +154,6 @@ class RoleTest {
                                         Workspace.NONE,
                                         true,
                                         true,
-                                        WriteAs.AUTHOR,
                                         List.of(Right.REPORT))
                                 .broken())
                 .as("landed work read without a workspace to read it in")
@@ -173,14 +170,7 @@ class RoleTest {
                 new ArrayList<>(List.of(Right.REPORT, Right.OPEN_THREADS, Right.REPORT));
         final Role tester = role(End.REPORTS_FINDINGS, Workspace.FOREIGN, false);
         final Role withRights =
-                new Role(
-                        tester.name(),
-                        tester.end(),
-                        tester.workspace(),
-                        true,
-                        false,
-                        WriteAs.REVIEW,
-                        given);
+                new Role(tester.name(), tester.end(), tester.workspace(), true, false, given);
         given.clear();
         assertThat(withRights.rights())
                 .as("each right once, in Porelo's order")
@@ -208,10 +198,8 @@ class RoleTest {
                                 assertThat(Workspace.of(kind.word()))
                                         .as("the kind %s", kind)
                                         .contains(kind));
-        assertThat(WriteAs.of("review")).as("the review account").contains(WriteAs.REVIEW);
         assertThat(Right.of("readOthers")).as("no right of Porelo's").isEmpty();
         assertThat(Workspace.of("foreignWork")).as("no workspace kind").isEmpty();
-        assertThat(WriteAs.of("operator")).as("no account").isEmpty();
         assertThat(Right.RESOLVE_THREADS.word())
                 .as("Porelo's spelling")
                 .isEqualTo("resolveThreads");
@@ -242,7 +230,6 @@ class RoleTest {
                                             Workspace.FOREIGN,
                                             false,
                                             false,
-                                            WriteAs.REVIEW,
                                             List.of(Right.REPLY)))
                     .as("the name '%s'", name)
                     .isInstanceOf(IllegalArgumentException.class);

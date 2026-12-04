@@ -300,7 +300,6 @@ final class SerializationCheck {
                     Role.Workspace.OWN,
                     false,
                     true,
-                    Role.WriteAs.AUTHOR,
                     List.of(Role.Right.PUSH, Role.Right.REPLY));
 
     /** A role that reads another task's work at its place and gives points there. */
@@ -311,7 +310,6 @@ final class SerializationCheck {
                     Role.Workspace.FOREIGN,
                     false,
                     false,
-                    Role.WriteAs.REVIEW,
                     List.of(Role.Right.REPLY, Role.Right.OPEN_THREADS));
 
     /** An author's rework offered at its kept push, as a read of that place offers it. */

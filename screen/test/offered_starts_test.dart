@@ -7,7 +7,7 @@ import 'support/fake_planning.dart';
 import 'support/served_story_work.dart';
 
 /// An offer of [role] at [place], by default the gate push of the author's task, with the members the planner names
-/// there: the task an author at its own work runs again, and the account it writes as at a pull request.
+/// there: the task an author at its own work runs again.
 Map<String, dynamic> _rework(int number, {Map<String, dynamic>? place, String role = 'author'}) {
   final at =
       place ??
@@ -20,7 +20,6 @@ Map<String, dynamic> _rework(int number, {Map<String, dynamic>? place, String ro
     if (at['gatePush'] case final Map<String, dynamic> gate) order['task'] = gate['name'];
     if (at['ownPullRequest'] == true) order['task'] = 'author-task';
   }
-  if (at.containsKey('pullRequest') || at['ownPullRequest'] == true) order['writeAs'] = bound['writeAs'];
   return order;
 }
 

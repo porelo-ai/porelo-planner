@@ -18,7 +18,6 @@ final class Roles {
                     Role.Workspace.OWN,
                     false,
                     true,
-                    Role.WriteAs.AUTHOR,
                     List.of(Role.Right.PUSH, Role.Right.REPLY));
 
     /** Reads a build's landed work and reports findings. */
@@ -29,7 +28,6 @@ final class Roles {
                     Role.Workspace.READ_ONLY,
                     true,
                     true,
-                    Role.WriteAs.REVIEW,
                     List.of(Role.Right.REPORT));
 
     /** Gives points where another task's work waits. */
@@ -40,7 +38,6 @@ final class Roles {
                     Role.Workspace.FOREIGN,
                     false,
                     false,
-                    Role.WriteAs.REVIEW,
                     List.of(Role.Right.REPLY, Role.Right.OPEN_THREADS));
 
     /** A project's own role: reports findings about another task's work, opening threads there. */
@@ -51,7 +48,6 @@ final class Roles {
                     Role.Workspace.FOREIGN,
                     false,
                     false,
-                    Role.WriteAs.REVIEW,
                     List.of(Role.Right.OPEN_THREADS, Role.Right.REPORT));
 
     /** Hands back a result file. */
@@ -62,7 +58,6 @@ final class Roles {
                     Role.Workspace.READ_ONLY,
                     false,
                     true,
-                    Role.WriteAs.AUTHOR,
                     List.of(Role.Right.REPORT));
 
     private Roles() {}

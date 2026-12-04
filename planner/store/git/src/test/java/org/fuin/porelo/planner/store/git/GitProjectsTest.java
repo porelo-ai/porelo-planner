@@ -146,7 +146,7 @@ class GitProjectsTest {
     private static String rules(final String role) {
         return """
         roles:
-          %s: {end: findings, workspace: foreign, writeAs: review, rights: [openThreads, report]}
+          %s: {end: findings, workspace: foreign, rights: [openThreads, report]}
         work: {}
         """
                 .formatted(role);

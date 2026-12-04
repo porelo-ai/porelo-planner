@@ -218,7 +218,6 @@ Map<String, Object?> orderFields(PlanningTaskOrder task) => {
   if (task.readOnly) 'readOnly': true,
   if (task.allRepositories) 'allRepositories': true,
   if (task.noGate) 'noGate': true,
-  if (task.writeAs != null) 'writeAs': task.writeAs,
   if (task.task != null) 'task': task.task,
   if (task.ownTask) 'ownTask': true,
   if (task.place != null) 'place': task.place!.toJson(),

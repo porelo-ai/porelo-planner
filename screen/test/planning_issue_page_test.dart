@@ -437,7 +437,6 @@ void main() {
             'workspace': 'foreign',
             'readLanded': true,
             'projectServices': false,
-            'writeAs': 'review',
             'rights': ['openThreads', 'report'],
           },
           readLanded: ['build-cart'],
@@ -451,7 +450,7 @@ void main() {
     expect(facts, contains("in another task's work"), reason: 'its workspace');
     expect(facts, contains('also reads the work of build-cart'), reason: 'what it reads besides');
     expect(facts, contains('rights: openThreads, report'), reason: 'what it may do');
-    expect(facts, contains('writes as the review account'));
+    expect(facts, isNot(contains('writes as')), reason: 'a task writes under its person\'s account, named nowhere');
     expect(facts, contains("without the project's services"));
   });
 
@@ -468,7 +467,6 @@ void main() {
           'workspace': 'foreign',
           'readLanded': false,
           'projectServices': false,
-          'writeAs': 'review',
           'rights': ['reply', 'openThreads', 'reject'],
         }),
       ],

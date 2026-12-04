@@ -47,7 +47,6 @@ class WorkReaderTest {
                     Role.Workspace.OWN,
                     false,
                     true,
-                    Role.WriteAs.AUTHOR,
                     List.of(Role.Right.PUSH, Role.Right.REPLY));
 
     private static final Role READER =
@@ -57,12 +56,11 @@ class WorkReaderTest {
                     Role.Workspace.READ_ONLY,
                     true,
                     true,
-                    Role.WriteAs.AUTHOR,
                     List.of(Role.Right.REPORT));
 
     /** The sound role of a tester at another task's work, as a project defines it. */
     private static final String TESTER =
-            "{end: findings, workspace: foreign, writeAs: review, rights: [openThreads, report]}";
+            "{end: findings, workspace: foreign, rights: [openThreads, report]}";
 
     /**
      * A file whose roles are an author and a tester defined as given, and whose one rule, Building,
@@ -148,7 +146,6 @@ class WorkReaderTest {
                                 Role.Workspace.FOREIGN,
                                 false,
                                 false,
-                                Role.WriteAs.REVIEW,
                                 List.of(Role.Right.OPEN_THREADS, Role.Right.REPORT)));
         assertThat(work.roles().keySet())
                 .as("every role that loaded, also one no rule offers, in the file's order")
@@ -286,28 +283,25 @@ class WorkReaderTest {
 
     // Prevents a role from loading with a part Porelo does not know, read as some other part.
     @Test
-    void anUnknownEndWorkspaceWriteAsOrRightFailsTheRoleNamingTheWordAndTheKnownOnes() {
+    void anUnknownEndWorkspaceOrRightFailsTheRoleNamingTheWordAndTheKnownOnes() {
         refusedTester(
-                "{end: judge, workspace: foreign, writeAs: review, rights: [report]}",
+                "{end: judge, workspace: foreign, rights: [report]}",
                 "end 'judge' is none of push, findings, points and result");
         refusedTester(
-                "{end: findings, workspace: shared, writeAs: review, rights: [report]}",
+                "{end: findings, workspace: shared, rights: [report]}",
                 "workspace 'shared' is none of own, foreign, readOnly, allRepositories and none");
         refusedTester(
-                "{end: findings, workspace: foreign, writeAs: bot, rights: [report]}",
-                "writeAs 'bot' is neither author nor review");
-        refusedTester(
-                "{end: findings, workspace: foreign, writeAs: review, rights: [report, approve]}",
+                "{end: findings, workspace: foreign, rights: [report, approve]}",
                 "right 'approve' is none of push, reply, openThreads, resolveThreads, start, stop,"
                         + " done, report and reject");
         refusedTester(
-                "{end: findings, workspace: foreign, writeAs: review, rights: [Report]}",
+                "{end: findings, workspace: foreign, rights: [Report]}",
                 "right 'Report' is none of push, reply, openThreads, resolveThreads, start, stop,"
                         + " done, report and reject");
     }
 
     // Prevents a role from carrying credentials, a clearance or an upstream into a task, which a
-    // role does not grant, or the old place from being read as a role's.
+    // role does not grant, or a place or an account to write as from being read as a role's.
     @Test
     void anUnknownKeyFailsTheRole() {
         for (final String key :
@@ -315,11 +309,10 @@ class WorkReaderTest {
                         "credentials: [github]",
                         "clearance: high",
                         "upstream: true",
-                        "place: work")) {
+                        "place: work",
+                        "writeAs: review")) {
             refusedTester(
-                    "{end: findings, workspace: foreign, writeAs: review, rights: [report], "
-                            + key
-                            + "}",
+                    "{end: findings, workspace: foreign, rights: [report], " + key + "}",
                     "unknown key '" + key.substring(0, key.indexOf(':')) + "'");
         }
     }

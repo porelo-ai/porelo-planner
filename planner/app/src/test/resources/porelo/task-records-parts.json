@@ -40,7 +40,6 @@
     "workspace": "own",
     "readLanded": [],
     "projectServices": true,
-    "writeAs": "author",
     "rights": [
       "push",
       "reply"
@@ -98,7 +97,6 @@
       "a1"
     ],
     "projectServices": true,
-    "writeAs": "author",
     "rights": [
       "report"
     ],
@@ -147,7 +145,6 @@
     "workspace": "own",
     "readLanded": [],
     "projectServices": true,
-    "writeAs": "author",
     "rights": [
       "reply"
     ],

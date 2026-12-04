@@ -19,7 +19,6 @@ the planner hands it only the parts.
   task's work reads that work through its place.
 - **`projectServices`**: whether the task has the project's services; when absent, `true`, except at `foreign`, where
   it is `false`.
-- **`writeAs`**: the account its released words are written as at a pull request, `author` when absent, or `review`.
 - **`rights`**: a list of Porelo's words. No role loads with an empty list.
 
 `end`, `workspace` and `rights` are required. Where a role's findings go:
@@ -41,9 +40,9 @@ Roles stand under `roles:`, and each rule offers one role by `role:`; a role no 
 ```yaml
 roles:
   author: {end: push, workspace: own, rights: [push, reply]}
-  reviewer: {end: points, workspace: foreign, writeAs: review, rights: [reply, openThreads]}
-  tester: {end: findings, workspace: foreign, writeAs: review, rights: [openThreads, report]}
-  screener: {end: points, workspace: foreign, writeAs: review, rights: [reply, openThreads, reject]}
+  reviewer: {end: points, workspace: foreign, rights: [reply, openThreads]}
+  tester: {end: findings, workspace: foreign, rights: [openThreads, report]}
+  screener: {end: points, workspace: foreign, rights: [reply, openThreads, reject]}
 work:
   Building:
     from: [Backlog]
@@ -74,12 +73,12 @@ work:
     role: author
 ```
 
-| Role | End | Workspace | Services | Account | [Rights](https://porelo-ai.github.io/core/rights/#the-four-parts-of-a-start) |
-|---|---|---|---|---|---|
-| author | push | own | yes | author | push, reply |
-| reviewer | points | foreign | no | review | reply, openThreads |
-| tester | findings | foreign | no | review | openThreads, report |
-| screener | points | foreign | no | review | reply, openThreads, reject |
+| Role | End | Workspace | Services | [Rights](https://porelo-ai.github.io/core/rights/#the-four-parts-of-a-start) |
+|---|---|---|---|---|
+| author | push | own | yes | push, reply |
+| reviewer | points | foreign | no | reply, openThreads |
+| tester | findings | foreign | no | openThreads, report |
+| screener | points | foreign | no | reply, openThreads, reject |
 
 ## What fails the load
 
@@ -93,9 +92,8 @@ of its faults.
 - A role named `operator` in any case: `the name operator is taken by the person at the machine`.
 - A role without one of its parts: `end is missing`, `workspace is missing`, `rights is missing`.
 - An unknown word: `unknown key '<key>'`, `end '<word>' is none of push, findings, points and result`,
-  `workspace '<word>' is none of own, foreign, readOnly, allRepositories and none`, `writeAs '<word>' is neither
-  author nor review`, `right '<word>' is none of push, reply, openThreads, resolveThreads, start, stop, done, report
-  and reject`.
+  `workspace '<word>' is none of own, foreign, readOnly, allRepositories and none`, `right '<word>' is none of push,
+  reply, openThreads, resolveThreads, start, stop, done, report and reject`.
 - Checked against the workflow, a rule: `the role '<name>' <end>, so the rule names blocked`,
   `the rule names blocked, and the role '<name>' <end>`, `blocked '<state>' is no work on what was found: its role
   '<name>' <end>` when the role at `blocked` pushes no work, `the role '<name>' <end>, so the rule names no then`,

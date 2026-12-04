@@ -527,8 +527,7 @@ void main() {
     final pushed = PlanningTaskOrder.from(source.work.reworkOrder(atPush, offer.repository!));
     final pulled = PlanningTaskOrder.from(source.work.reworkOrder(atPull, offer.repository!, task: 'demo-author-task'));
 
-    expect([pushed.task, pushed.writeAs], ['demo-author-task', null]);
-    expect([pulled.task, pulled.writeAs], ['demo-author-task', 'author']);
+    expect([pushed.task, pulled.task], ['demo-author-task', 'demo-author-task']);
   });
 
   // Harm: the stand-in serves a reading at another task's work or a held-back build under a task's own name, so the
@@ -550,7 +549,7 @@ void main() {
       source.work.offerHeldBack('demo', story['id'] as String, issue, offer.repository!),
     );
 
-    expect([reading.ownTask, reading.task, reading.readLanded, reading.writeAs], [true, null, <String>[], 'review']);
+    expect([reading.ownTask, reading.task, reading.readLanded], [true, null, <String>[]]);
     expect(reading.rights, contains('reject'));
     expect([held.ownTask, held.task, held.place], [true, null, null]);
   });

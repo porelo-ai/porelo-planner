@@ -79,7 +79,6 @@ class MockStoryWork {
       ..._order(offer, repository, issues, bound, 'Read the work of ${issues.join(', ')} at its place.'),
       'ownTask': true,
       'place': place,
-      if (place.containsKey('pullRequest')) 'writeAs': bound['writeAs'],
     };
   }
 
@@ -142,7 +141,6 @@ class MockStoryWork {
       ),
       'task': again,
       'place': place,
-      if (place['ownPullRequest'] == true) 'writeAs': mockRole('author')['writeAs'],
     };
   }
 

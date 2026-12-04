@@ -87,7 +87,6 @@ class TaskRolesPageTest {
             final String name,
             final Role.End end,
             final boolean services,
-            final Role.WriteAs writeAs,
             final Role.Right... rights) {
         return new Role(
                 name,
@@ -95,7 +94,6 @@ class TaskRolesPageTest {
                 end == Role.End.PUSHES_WORK ? Role.Workspace.OWN : Role.Workspace.FOREIGN,
                 false,
                 services,
-                writeAs,
                 List.of(rights));
     }
 
@@ -118,20 +116,13 @@ class TaskRolesPageTest {
         final Map<String, Role> roles = new LinkedHashMap<>();
         roles.put(
                 "author",
-                role(
-                        "author",
-                        Role.End.PUSHES_WORK,
-                        true,
-                        Role.WriteAs.AUTHOR,
-                        Role.Right.PUSH,
-                        Role.Right.REPLY));
+                role("author", Role.End.PUSHES_WORK, true, Role.Right.PUSH, Role.Right.REPLY));
         roles.put(
                 "reviewer",
                 role(
                         "reviewer",
                         Role.End.GIVES_POINTS,
                         false,
-                        Role.WriteAs.REVIEW,
                         Role.Right.REPLY,
                         Role.Right.OPEN_THREADS));
         roles.put(
@@ -140,7 +131,6 @@ class TaskRolesPageTest {
                         "tester",
                         Role.End.REPORTS_FINDINGS,
                         false,
-                        Role.WriteAs.REVIEW,
                         Role.Right.OPEN_THREADS,
                         Role.Right.REPORT));
         roles.put(
@@ -149,7 +139,6 @@ class TaskRolesPageTest {
                         "screener",
                         Role.End.GIVES_POINTS,
                         false,
-                        Role.WriteAs.REVIEW,
                         Role.Right.REPLY,
                         Role.Right.OPEN_THREADS,
                         Role.Right.REJECT));
@@ -191,7 +180,6 @@ class TaskRolesPageTest {
                             word(role.end()),
                             role.workspace().word(),
                             role.projectServices() ? "yes" : "no",
-                            role.writeAs().word(),
                             role.rights().stream()
                                     .map(Role.Right::word)
                                     .collect(Collectors.joining(", ")));

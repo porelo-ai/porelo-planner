@@ -31,10 +31,10 @@ void main() {
   });
 
   // Harm: an offer's role is shown without what it may do, so the person starts a task whose rights they never saw.
-  test('an offered role says how it ends, its workspace, rights, account and services', () {
+  test('an offered role says how it ends, its workspace, rights and services', () {
     expect(
       planningRoleText(PlanningTaskRole.fromJson(mockRole('author'))),
-      "role author · pushes work · in its own work · rights: push, reply · writes as the author · "
+      "role author · pushes work · in its own work · rights: push, reply · "
       "with the project's services",
     );
     expect(

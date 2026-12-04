@@ -124,7 +124,6 @@ class PoreloTaskRecordsTest {
         other.put("workspace", "foreign");
         other.set("rights", JSON.readTree("[\"openThreads\", \"report\"]"));
         other.set("readLanded", JSON.readTree("[\"cart\"]"));
-        other.put("writeAs", "review");
         other.put("projectServices", false);
         other.set(
                 "place",
@@ -186,7 +185,6 @@ class PoreloTaskRecordsTest {
                 "rights=\"push\"",
                 "readLanded=[1]",
                 "readLanded=[\"../x\"]",
-                "writeAs=\"operator\"",
                 "projectServices=\"yes\"",
                 "held=-1",
                 "held=1.5"
@@ -226,9 +224,9 @@ class PoreloTaskRecordsTest {
     }
 
     // Prevents the planner from deriving a part Porelo did not write out: a record without its
-    // workspace, rights, read tasks, account or services fails the whole answer, naming the field.
+    // workspace, rights, read tasks or services fails the whole answer, naming the field.
     @ParameterizedTest
-    @ValueSource(strings = {"workspace", "rights", "readLanded", "writeAs", "projectServices"})
+    @ValueSource(strings = {"workspace", "rights", "readLanded", "projectServices"})
     void aRecordWithoutAPartOfItsStartFailsTheAnswerNamingIt(final String member) throws Exception {
         final ObjectNode record = record();
         record.remove(member);
@@ -778,7 +776,6 @@ class PoreloTaskRecordsTest {
                           "workspace": "own",
                           "rights": ["push", "reply"],
                           "readLanded": [],
-                          "writeAs": "author",
                           "projectServices": true,
                           "unknownExtra": {"ignored": true},
                           "toolCalls": [

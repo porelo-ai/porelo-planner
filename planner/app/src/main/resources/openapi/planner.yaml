@@ -6644,8 +6644,8 @@ components:
       required: [offer, kind, issues, agent, model, mode, prompt, rights, readLanded, projectServices]
       description: >-
         One task for Porelo's Start. The members `readOnly`, `allRepositories`, `noGate`, `place`, `rights`,
-        `readLanded`, `writeAs` and `projectServices` are named as Start takes them and are handed to it as given:
-        the window derives none of them and adds none. The order has no other member for Start's parts, and none for
+        `readLanded` and `projectServices` are named as Start takes them and are handed to it as given: the window
+        derives none of them and adds none. The order has no other member for Start's parts, and none for
         `credentials`, `clearance` or `upstream`, which the planner never hands on. No member names the kind of the
         workspace: `readOnly` (with `allRepositories` where every repository is read) is read only, `noGate` is no
         workspace, a `place` at another task's push or pull request is that task's work, and anything else is the
@@ -6769,13 +6769,6 @@ components:
           description: >-
             Start's `projectServices`, always named: whether the task has the project's services; always false for a
             task at another task's work.
-        writeAs:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          description: >-
-            Start's `writeAs`, the account the task's released words are written as; present only where the place is
-            a pull request, since Start refuses it anywhere else.
-          allOf:
-            - $ref: '#/components/schemas/WriteAs'
         work:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           description: >-
@@ -6873,16 +6866,10 @@ components:
         One of Porelo's fixed words for what a task may do, as its Start takes them: the actions at its place
         (push, reply, openThreads, resolveThreads), the rights of its own endpoint (start, stop, done, report) and
         the one judgment, reject. What each allows is Porelo's to say.
-    WriteAs:
-      type: string
-      enum: [author, review]
-      description: >-
-        The account a task's released words are written as at a pull request, in Porelo's words: author, the
-        account that opened it, or review, the forge's account for reviews.
     TaskRole:
       type: object
       additionalProperties: false
-      required: [name, endKind, workspace, readLanded, projectServices, writeAs, rights]
+      required: [name, endKind, workspace, readLanded, projectServices, rights]
       description: >-
         A role of the project's tasks, as its work rules define it: a name, how its task ends and the parts of a
         start. The planner knows no role by its name, so a role a project adds is served like any other; Porelo is
@@ -6916,8 +6903,6 @@ components:
         projectServices:
           type: boolean
           description: Whether a task of the role has the project's services; never true for another task's work.
-        writeAs:
-          $ref: '#/components/schemas/WriteAs'
         rights:
           type: array
           maxItems: 9

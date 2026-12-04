@@ -384,9 +384,9 @@ public final class PoreloTaskRecords implements TaskRecords {
 
         /**
          * Checks the parts the record's start recorded beside its workspace, each written out by
-         * Porelo: the rights, the tasks whose landed work it reads, the account it writes as and
-         * whether it has the project's services. The planner keeps its own record of what it handed
-         * Start and derives nothing from these, so they are checked and not kept.
+         * Porelo: the rights, the tasks whose landed work it reads and whether it has the project's
+         * services. The planner keeps its own record of what it handed Start and derives nothing
+         * from these, so they are checked and not kept.
          */
         private void parts() {
             for (final JsonNode right : list("rights")) {
@@ -398,9 +398,6 @@ public final class PoreloTaskRecords implements TaskRecords {
                 if (!read.isTextual() || !TASK.matcher(read.textValue()).matches()) {
                     throw refused("readLanded", "names no task");
                 }
-            }
-            if (Role.WriteAs.of(text(record, "writeAs", "writeAs")).isEmpty()) {
-                throw refused("writeAs", "is neither author nor review");
             }
             if (!present(record, "projectServices", "projectServices").isBoolean()) {
                 throw refused("projectServices", "is neither true nor false");

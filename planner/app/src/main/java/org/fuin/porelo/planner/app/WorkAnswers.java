@@ -27,7 +27,6 @@ import org.fuin.porelo.planner.app.answers.StoryWorkProposal;
 import org.fuin.porelo.planner.app.answers.TaskEnded;
 import org.fuin.porelo.planner.app.answers.TaskRole;
 import org.fuin.porelo.planner.app.answers.TrackedWork;
-import org.fuin.porelo.planner.app.answers.WriteAs;
 import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.NextStep;
@@ -80,7 +79,6 @@ public final class WorkAnswers {
                 List.of(),
                 true,
                 null,
-                null,
                 null);
     }
 
@@ -98,7 +96,6 @@ public final class WorkAnswers {
                 TaskRole.WorkspaceEnum.fromValue(role.workspace().word()),
                 role.readLanded(),
                 role.projectServices(),
-                WriteAs.fromValue(role.writeAs().word()),
                 rights(role.rights()));
     }
 
@@ -284,10 +281,6 @@ public final class WorkAnswers {
                 rights(role.rights()),
                 task.readLanded(),
                 role.projectServices(),
-                // Start refuses an account to write as anywhere but at a pull request.
-                place != null && (place.pullRequest() != null || place.ownPullRequest() != null)
-                        ? WriteAs.fromValue(role.writeAs().word())
-                        : null,
                 work == null ? null : new TrackedWork(work.issue(), work.phase()),
                 place == null ? null : place(place));
     }

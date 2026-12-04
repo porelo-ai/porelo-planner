@@ -1300,7 +1300,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "workspace": "own",
               "readLanded": false,
               "projectServices": true,
-              "writeAs": "author",
               "rights": ["push", "reply"]
             },
             "readLanded": [],
@@ -1325,7 +1324,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "workspace": "own",
               "readLanded": false,
               "projectServices": true,
-              "writeAs": "author",
               "rights": ["push", "reply"]
             },
             "readLanded": [],
@@ -1527,7 +1525,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "workspace": "own",
               "readLanded": false,
               "projectServices": true,
-              "writeAs": "author",
               "rights": ["push", "reply"]
             },
             "readLanded": [],
@@ -1552,7 +1549,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "workspace": "own",
               "readLanded": false,
               "projectServices": true,
-              "writeAs": "author",
               "rights": ["push", "reply"]
             },
             "readLanded": [],
@@ -1732,7 +1728,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "workspace": "own",
               "readLanded": false,
               "projectServices": true,
-              "writeAs": "author",
               "rights": ["push", "reply"]
             },
             "readLanded": [],
@@ -1757,7 +1752,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "workspace": "own",
               "readLanded": false,
               "projectServices": true,
-              "writeAs": "author",
               "rights": ["push", "reply"]
             },
             "readLanded": [],
@@ -1827,7 +1821,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "workspace": "own",
               "readLanded": false,
               "projectServices": true,
-              "writeAs": "author",
               "rights": ["push", "reply"]
             },
             "readLanded": [],
@@ -1852,7 +1845,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "workspace": "own",
               "readLanded": false,
               "projectServices": true,
-              "writeAs": "author",
               "rights": ["push", "reply"]
             },
             "readLanded": [],
@@ -1899,7 +1891,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "workspace": "own",
               "readLanded": false,
               "projectServices": true,
-              "writeAs": "author",
               "rights": ["push", "reply"]
             },
             "readLanded": [],
@@ -1924,7 +1915,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "workspace": "own",
               "readLanded": false,
               "projectServices": true,
-              "writeAs": "author",
               "rights": ["push", "reply"]
             },
             "readLanded": [],

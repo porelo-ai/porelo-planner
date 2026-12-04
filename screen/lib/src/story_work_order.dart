@@ -372,7 +372,6 @@ enum PlanningEndKind {
 }
 
 const _workspaces = {'own', 'foreign', 'readOnly', 'allRepositories', 'none'};
-const _writeAs = {'author', 'review'};
 
 /// A role of the project's tasks, as its work rules define it: its name, how its task ends and the parts of a start.
 /// The screen knows no role by its name; what it decides, it decides by the end kind and the rights.
@@ -385,13 +384,12 @@ class PlanningTaskRole {
     required this.workspace,
     required this.readLanded,
     required this.projectServices,
-    required this.writeAs,
     required this.rights,
   });
 
   /// Reads the planner's role, refusing anything but its exact shape.
   factory PlanningTaskRole.fromJson(Object? value) {
-    const keys = {'name', 'endKind', 'workspace', 'readLanded', 'projectServices', 'writeAs', 'rights'};
+    const keys = {'name', 'endKind', 'workspace', 'readLanded', 'projectServices', 'rights'};
     if (value is! Map<String, dynamic> || value.length != keys.length || !value.keys.every(keys.contains)) {
       _invalid('The task role is not a role.');
     }
@@ -408,8 +406,6 @@ class PlanningTaskRole {
     if (endKind == null) _invalid('The task role has an invalid end kind.');
     final workspace = value['workspace'];
     if (workspace is! String || !_workspaces.contains(workspace)) _invalid('The task role has an invalid workspace.');
-    final writeAs = value['writeAs'];
-    if (writeAs is! String || !_writeAs.contains(writeAs)) _invalid('The task role writes as no known account.');
     if (value['readLanded'] is! bool || value['projectServices'] is! bool) _invalid('The task role is not a role.');
     // A task at another task's work reads it with that task's checkout and never runs the project's services there.
     if (workspace == 'foreign' && value['projectServices'] == true) {
@@ -421,7 +417,6 @@ class PlanningTaskRole {
       workspace: workspace,
       readLanded: value['readLanded'] as bool,
       projectServices: value['projectServices'] as bool,
-      writeAs: writeAs,
       rights: _rights(value['rights']),
     );
   }
@@ -450,9 +445,6 @@ class PlanningTaskRole {
   /// Whether a task of the role has the project's services.
   final bool projectServices;
 
-  /// The account its released words are written as at a pull request: `author` or `review`.
-  final String writeAs;
-
   /// Its actions and judgments, in Porelo's words.
   final List<String> rights;
 
@@ -472,7 +464,6 @@ class PlanningTaskRole {
     'workspace': workspace,
     'readLanded': readLanded,
     'projectServices': projectServices,
-    'writeAs': writeAs,
     'rights': rights,
   };
 
@@ -484,12 +475,10 @@ class PlanningTaskRole {
       other.workspace == workspace &&
       other.readLanded == readLanded &&
       other.projectServices == projectServices &&
-      other.writeAs == writeAs &&
       listEquals(other.rights, rights);
 
   @override
-  int get hashCode =>
-      Object.hash(name, endKind, workspace, readLanded, projectServices, writeAs, Object.hashAll(rights));
+  int get hashCode => Object.hash(name, endKind, workspace, readLanded, projectServices, Object.hashAll(rights));
 }
 
 /// Reads a list of Porelo's rights, each once, refusing a word Porelo does not know.
@@ -556,7 +545,6 @@ class PlanningTaskOrder {
     this.rights = const [],
     this.readLanded = const [],
     this.projectServices = false,
-    this.writeAs,
     this.task,
     this.ownTask = false,
   });
@@ -589,7 +577,6 @@ class PlanningTaskOrder {
     'rights',
     'readLanded',
     'projectServices',
-    'writeAs',
     'work',
     'place',
   };
@@ -645,15 +632,6 @@ class PlanningTaskOrder {
       _invalid('The task offer is not a UUID.');
     }
     final place = map.containsKey('place') ? PlanningRunPlace.fromJson(map['place']) : null;
-    String? writeAs;
-    if (map.containsKey('writeAs')) {
-      writeAs = map['writeAs'] is String && _writeAs.contains(map['writeAs']) ? map['writeAs'] as String : null;
-      if (writeAs == null) _invalid('The task writes as no known account.');
-      // Start refuses an account to write as anywhere but at a pull request.
-      if (place?.pullRequest == null && place?.ownPullRequest != true) {
-        _invalid('Only a task at a pull request writes as an account.');
-      }
-    }
     String? task;
     if (map.containsKey('task')) {
       task = map['task'] is String && validTaskLabel(map['task'] as String) ? map['task'] as String : null;
@@ -721,7 +699,6 @@ class PlanningTaskOrder {
       rights: rights,
       readLanded: readLanded,
       projectServices: projectServices,
-      writeAs: writeAs,
       task: task,
       ownTask: ownTask,
     );
@@ -800,10 +777,6 @@ class PlanningTaskOrder {
 
   /// Start's `projectServices`: whether the task has the project's services.
   final bool projectServices;
-
-  /// Start's `writeAs`, `author` or `review`, the account its released words are written as at a pull request;
-  /// null elsewhere.
-  final String? writeAs;
 
   /// Start's `task`: the existing Porelo task an author sent back to its own work runs again; null for a new task.
   final String? task;

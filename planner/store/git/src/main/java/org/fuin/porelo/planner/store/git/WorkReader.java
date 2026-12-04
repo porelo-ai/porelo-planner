@@ -51,7 +51,7 @@ public final class WorkReader {
     private static final Set<String> RISK_KEYS = Set.of("models", "effort");
 
     private static final Set<String> ROLE_KEYS =
-            Set.of("end", "workspace", "writeAs", "rights", "readLanded", "projectServices");
+            Set.of("end", "workspace", "rights", "readLanded", "projectServices");
 
     /** The name the person at the machine goes by, so no task's role may take it. */
     private static final String OPERATOR = "operator";
@@ -164,7 +164,6 @@ public final class WorkReader {
                         flag(node, "readLanded", false),
                         // Another task's work is read without the services, which would lead out.
                         flag(node, "projectServices", workspace != Role.Workspace.FOREIGN),
-                        writeAs(optional(node, "writeAs")),
                         rights(node));
         final List<Role.Broken> broken = role.broken();
         if (!broken.isEmpty()) {
@@ -227,22 +226,6 @@ public final class WorkReader {
                                                         Arrays.stream(Role.Workspace.values())
                                                                 .map(Role.Workspace::word)
                                                                 .toList())));
-    }
-
-    private static Role.WriteAs writeAs(final @Nullable String word) throws Fault {
-        if (word == null) {
-            return Role.WriteAs.AUTHOR;
-        }
-        return Role.WriteAs.of(word)
-                .orElseThrow(
-                        () ->
-                                new Fault(
-                                        "writeAs '"
-                                                + word
-                                                + "' is neither "
-                                                + Role.WriteAs.AUTHOR.word()
-                                                + " nor "
-                                                + Role.WriteAs.REVIEW.word()));
     }
 
     private static List<Role.Right> rights(final JsonNode node) throws Fault {
