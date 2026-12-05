@@ -11,6 +11,8 @@ import java.util.function.BiFunction;
 import java.util.function.LongSupplier;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Version;
+import org.fuin.porelo.planner.store.issues.ItemVersions;
+import org.fuin.porelo.planner.store.issues.ItemView;
 import org.jspecify.annotations.Nullable;
 
 /**

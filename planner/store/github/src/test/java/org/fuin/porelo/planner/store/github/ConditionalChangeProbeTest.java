@@ -29,6 +29,7 @@ import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.cache.ChangeCursor;
+import org.fuin.porelo.planner.store.issues.Waited;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -1197,9 +1198,9 @@ class ConditionalChangeProbeTest {
 
     /** A board whose issues wait on issues of the repositories named, with their owners. */
     private static Snapshot waitingOn(final String... repositories) {
-        final Map<String, Snapshot.Waited> waits = new java.util.LinkedHashMap<>();
+        final Map<String, Waited> waits = new java.util.LinkedHashMap<>();
         for (int at = 0; at < repositories.length; at++) {
-            waits.put("I_wait_" + at, new Snapshot.Waited(repositories[at], at + 1, false));
+            waits.put("I_wait_" + at, new Waited(repositories[at], at + 1, false));
         }
         final Snapshot plain = snapshot("waiting");
         return new Snapshot(

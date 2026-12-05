@@ -1,0 +1,82 @@
+package org.fuin.porelo.planner.store.github;
+
+import java.util.Collection;
+import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.ItemView;
+import org.fuin.porelo.planner.store.issues.StoryStates;
+import org.fuin.porelo.planner.store.issues.Waited;
+
+/** Maps a GitHub project's items by what its project reading holds. */
+final class GitHubMapping {
+
+    private GitHubMapping() {}
+
+    /**
+     * Maps the items, each known by its tracker reference. Archived items are not on the board.
+     *
+     * @param items every item of the project
+     * @param config the project's repositories and workflow
+     * @param states derives an open story's state from its issues'
+     * @return the stories, the issues and the faults
+     */
+    static IssueMapping.Mapped read(
+            final Collection<ItemView> items,
+            final ProjectConfig config,
+            final StoryStates states) {
+        return read(items, Set.of(), config, states);
+    }
+
+    /**
+     * Maps the items, each known by its tracker reference. Archived items are not on the board; an
+     * item read past one page is shown warned, and a link to an item the board does not place is
+     * cut and warned, or, to an archived issue GitHub has closed, a wait that is done.
+     *
+     * @param items every item of the project
+     * @param pastPage the item ids of items read past one page of GitHub's answer, each shown
+     *     warned
+     * @param config the project's repositories and workflow
+     * @param states derives an open story's state from its issues'
+     * @return the stories, the issues and the faults
+     */
+    static IssueMapping.Mapped read(
+            final Collection<ItemView> items,
+            final Set<String> pastPage,
+            final ProjectConfig config,
+            final StoryStates states) {
+        return read(items, pastPage, config, states, Map.of());
+    }
+
+    /**
+     * Maps the items as {@link #read(Collection, Set, ProjectConfig, StoryStates)} does; an issue
+     * blocked by an issue that is no item of the project waits on it, with its state as read.
+     *
+     * @param items every item of the project
+     * @param pastPage the item ids of items read past one page of GitHub's answer, each shown
+     *     warned
+     * @param config the project's repositories and workflow
+     * @param states derives an open story's state from its issues'
+     * @param waits the blockers that are no items of the project, by their node ids, as last read
+     * @return the stories, the issues and the faults
+     */
+    static IssueMapping.Mapped read(
+            final Collection<ItemView> items,
+            final Set<String> pastPage,
+            final ProjectConfig config,
+            final StoryStates states,
+            final Map<String, Waited> waits) {
+        return IssueMapping.read(
+                items,
+                pastPage,
+                new IssueMapping.Mapping(
+                        config.workflow(),
+                        config.names(),
+                        config.forge(),
+                        config.project().owner(),
+                        config.work(),
+                        config.priorities()),
+                states,
+                waits);
+    }
+}

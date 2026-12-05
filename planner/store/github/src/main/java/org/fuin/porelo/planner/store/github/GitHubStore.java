@@ -57,6 +57,13 @@ import org.fuin.porelo.planner.store.cache.BoardCopies;
 import org.fuin.porelo.planner.store.cache.BoardCopy;
 import org.fuin.porelo.planner.store.cache.ChangeCursor;
 import org.fuin.porelo.planner.store.cache.TrackedItem;
+import org.fuin.porelo.planner.store.issues.BodySections;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.ItemVersions;
+import org.fuin.porelo.planner.store.issues.ItemView;
+import org.fuin.porelo.planner.store.issues.StoryStates;
+import org.fuin.porelo.planner.store.issues.Waited;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -1325,7 +1332,7 @@ public final class GitHubStore implements PlanningStore {
                                         ref.id(),
                                         Map.of(
                                                 ref.id(),
-                                                new Snapshot.Waited(
+                                                new Waited(
                                                         ref.repository(),
                                                         ref.number(),
                                                         held.board()
@@ -2810,7 +2817,7 @@ public final class GitHubStore implements PlanningStore {
                                     gone.add(issue.id());
                                 }
                             });
-            final Map<String, Snapshot.Waited> waits = new LinkedHashMap<>(looked.waits());
+            final Map<String, Waited> waits = new LinkedHashMap<>(looked.waits());
             waits.entrySet()
                     .removeIf(wait -> wait.getValue().equals(base.waits().get(wait.getKey())));
             if (put.isEmpty() && gone.isEmpty() && waits.isEmpty()) {
@@ -3065,7 +3072,7 @@ public final class GitHubStore implements PlanningStore {
         if (over == null) {
             return result;
         }
-        final Map<String, Snapshot.Waited> waits = new LinkedHashMap<>();
+        final Map<String, Waited> waits = new LinkedHashMap<>();
         if (previous != null) {
             // An item laid over keeps the waits it was read with, which the lagging list lacks.
             previous.waits().forEach(waits::put);

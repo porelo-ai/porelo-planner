@@ -9,6 +9,9 @@ import java.util.Map;
 import java.util.stream.IntStream;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.store.Version;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.ItemVersions;
+import org.fuin.porelo.planner.store.issues.ItemView;
 import org.junit.jupiter.api.Test;
 
 class ItemVersionsTest {
@@ -79,7 +82,7 @@ class ItemVersionsTest {
                         null,
                         List.of(),
                         labels);
-        return ItemVersions.of(
+        return LiveVersions.of(
                 new GitHubGraphQl.IssueOnBoard(
                         issue,
                         "PVTI_1",
@@ -159,7 +162,7 @@ class ItemVersionsTest {
                         false);
 
         final Version live =
-                ItemVersions.of(
+                LiveVersions.of(
                         new GitHubGraphQl.IssueOnBoard(
                                 issue,
                                 "PVTI_1",

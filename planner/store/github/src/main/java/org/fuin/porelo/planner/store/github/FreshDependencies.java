@@ -11,6 +11,9 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Dependencies;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.ItemView;
 
 /**
  * The dependencies a write's rules read, read afresh from GitHub inside the store's write lock: the

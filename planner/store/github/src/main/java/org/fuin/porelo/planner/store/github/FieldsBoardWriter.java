@@ -47,6 +47,14 @@ import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
+import org.fuin.porelo.planner.store.issues.BodySections;
+import org.fuin.porelo.planner.store.issues.CommentView;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.IssuePriority;
+import org.fuin.porelo.planner.store.issues.ItemVersions;
+import org.fuin.porelo.planner.store.issues.ItemView;
+import org.fuin.porelo.planner.store.issues.StageComment;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
@@ -471,7 +479,7 @@ public final class FieldsBoardWriter implements BoardWriter {
                         offered.nodeId(),
                         read.databaseId(),
                         story,
-                        IssuePriority.held(read)));
+                        PriorityField.held(read)));
     }
 
     /** The refusal of a write whose item changed: by its revision or by the item's version. */
@@ -1478,7 +1486,7 @@ public final class FieldsBoardWriter implements BoardWriter {
             }
             final String owner = current.config().project().owner();
             final IssueField field =
-                    IssuePriority.field("", IssuePriority.fields(github, current.config(), token));
+                    PriorityField.field("", PriorityField.fields(github, current.config(), token));
             priorities.forEach(
                     (id, priority) -> {
                         final ItemView item = Objects.requireNonNull(items.get(id));
@@ -1486,11 +1494,11 @@ public final class FieldsBoardWriter implements BoardWriter {
                                 github.issueFieldValues(
                                         token, owner, item.repository(), item.number());
                         if (!Objects.equals(
-                                item.fields().get(FieldNames.PRIORITY), IssuePriority.held(held))) {
+                                item.fields().get(FieldNames.PRIORITY), PriorityField.held(held))) {
                             throw new StoreException.StaleRevision(
                                     current.board().revision().value(), id);
                         }
-                        final var values = IssuePriority.update(id, field, held, priority);
+                        final var values = PriorityField.update(id, field, held, priority);
                         if (values != null) {
                             issueFields.put(id, values);
                         }
@@ -3168,7 +3176,7 @@ public final class FieldsBoardWriter implements BoardWriter {
                         changed.add(id);
                         continue;
                     }
-                    if (seen != null && !seen.equals(ItemVersions.of(live, fieldNames, item))) {
+                    if (seen != null && !seen.equals(LiveVersions.of(live, fieldNames, item))) {
                         changed.add(id);
                     }
                     reads.put(item.issueId(), live.issue());

@@ -1,4 +1,4 @@
-package org.fuin.porelo.planner.store.github;
+package org.fuin.porelo.planner.store.issues;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;

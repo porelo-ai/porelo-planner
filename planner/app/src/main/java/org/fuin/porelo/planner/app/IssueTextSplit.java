@@ -6,7 +6,7 @@ import java.util.Map;
 import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.github.BodySections;
+import org.fuin.porelo.planner.store.issues.BodySections;
 import org.jspecify.annotations.Nullable;
 
 /**

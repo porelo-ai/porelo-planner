@@ -19,7 +19,7 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Tracker;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.planner.store.github.FieldNames;
+import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;

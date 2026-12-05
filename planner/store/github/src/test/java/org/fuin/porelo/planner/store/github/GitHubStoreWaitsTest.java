@@ -19,6 +19,9 @@ import org.fuin.porelo.planner.store.Wait;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.ItemView;
+import org.fuin.porelo.planner.store.issues.Waited;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -115,7 +118,7 @@ class GitHubStoreWaitsTest {
                 List.of(),
                 Map.of(),
                 Map.of(),
-                Map.of("I_far_7", new Snapshot.Waited("other-org/elsewhere", 7, done)),
+                Map.of("I_far_7", new Waited("other-org/elsewhere", 7, done)),
                 List.of());
     }
 
@@ -153,8 +156,8 @@ class GitHubStoreWaitsTest {
 
         private final AtomicInteger waitReads = new AtomicInteger();
 
-        private volatile Map<String, Snapshot.Waited> now =
-                Map.of("I_far_7", new Snapshot.Waited("other-org/elsewhere", 7, false));
+        private volatile Map<String, Waited> now =
+                Map.of("I_far_7", new Waited("other-org/elsewhere", 7, false));
 
         /** Whether the board read names a blocker GitHub counts but does not name. */
         private volatile boolean hidden;
@@ -226,7 +229,7 @@ class GitHubStoreWaitsTest {
                 .as("the board's wait")
                 .extracting(Wait::done)
                 .containsExactly(false);
-        reader.now = Map.of("I_far_7", new Snapshot.Waited("other-org/elsewhere", 7, null));
+        reader.now = Map.of("I_far_7", new Waited("other-org/elsewhere", 7, null));
 
         assertThat(store.waitsNow(List.of("example-lib#3", "example-lib#99")))
                 .as("the wait as read now, an issue the board lacks left out")
@@ -245,8 +248,8 @@ class GitHubStoreWaitsTest {
         store.refresh();
         reader.now =
                 Map.of(
-                        "I_far_7", new Snapshot.Waited("other-org/elsewhere", 7, true),
-                        "I_new_9", new Snapshot.Waited("other-org/new", 9, null));
+                        "I_far_7", new Waited("other-org/elsewhere", 7, true),
+                        "I_new_9", new Waited("other-org/new", 9, null));
         reader.blockersNow =
                 Map.of(
                         "I_lib_3",
@@ -277,7 +280,7 @@ class GitHubStoreWaitsTest {
         reader.hidden = true;
         final GitHubStore store = store(reader, new Probe());
         store.refresh();
-        reader.now = Map.of("I_far_7", new Snapshot.Waited("other-org/elsewhere", 7, true));
+        reader.now = Map.of("I_far_7", new Waited("other-org/elsewhere", 7, true));
         reader.blockersNow =
                 Map.of(
                         "I_lib_3",

@@ -50,6 +50,11 @@
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-planner-store-issues</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-planner-store-cache</artifactId>
             <version>${project.version}</version>
         </dependency>

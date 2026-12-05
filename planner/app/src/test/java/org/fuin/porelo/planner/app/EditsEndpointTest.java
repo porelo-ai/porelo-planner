@@ -26,7 +26,7 @@ import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.github.BodySections;
+import org.fuin.porelo.planner.store.issues.BodySections;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

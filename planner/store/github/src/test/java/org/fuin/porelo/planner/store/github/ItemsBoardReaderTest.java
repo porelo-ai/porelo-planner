@@ -47,6 +47,10 @@ import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.cache.BoardCopy;
 import org.fuin.porelo.planner.store.cache.ChangeCursor;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.StoryStates;
+import org.fuin.porelo.planner.store.issues.Waited;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -3514,8 +3518,8 @@ class ItemsBoardReaderTest {
                 .containsExactly("I_far_7", "I_far_8");
         assertThat(read.waits())
                 .as("the known wait read, the new one not known done")
-                .containsEntry("I_far_7", new Snapshot.Waited("other-org/elsewhere", 7, true))
-                .containsEntry("I_far_8", new Snapshot.Waited("other-org/private", 8, null));
+                .containsEntry("I_far_7", new Waited("other-org/elsewhere", 7, true))
+                .containsEntry("I_far_8", new Waited("other-org/private", 8, null));
         assertThat(read.unread()).as("nothing unread").isEmpty();
     }
 

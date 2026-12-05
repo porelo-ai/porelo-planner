@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Writes;
+import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.jspecify.annotations.Nullable;
 
 /**

@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.List;
 import org.fuin.porelo.planner.store.Writes;
+import org.fuin.porelo.planner.store.issues.CommentView;
+import org.fuin.porelo.planner.store.issues.StageComment;
 import org.junit.jupiter.api.Test;
 
 /** The comment that keeps a person's reason with the item a move closes. */

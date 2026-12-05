@@ -31,7 +31,7 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.UnlistedIssue;
 import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.github.BodySections;
+import org.fuin.porelo.planner.store.issues.BodySections;
 import org.jspecify.annotations.Nullable;
 
 /** Maps board and run snapshots to the contract records without HTTP. */

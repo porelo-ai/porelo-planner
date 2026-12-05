@@ -4,6 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.Version;
+import org.fuin.porelo.planner.store.issues.ItemVersions;
+import org.fuin.porelo.planner.store.issues.ItemView;
 import org.jspecify.annotations.Nullable;
 
 /**

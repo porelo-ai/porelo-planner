@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store.github;
 
+import org.fuin.porelo.planner.store.issues.Waited;
 import org.jspecify.annotations.Nullable;
 
 /** Reads the whole GitHub project and maps it to a board. */
@@ -139,7 +140,7 @@ public interface BoardReader {
                             java.util.List<org.fuin.porelo.forge.github.GitHubGraphQl.IssueRef>>
                     blockers,
             java.util.Set<String> unread,
-            java.util.Map<String, Snapshot.Waited> waits) {
+            java.util.Map<String, Waited> waits) {
 
         /** Copies the collections. */
         public StartRead {

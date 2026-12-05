@@ -1,4 +1,4 @@
-package org.fuin.porelo.planner.store.github;
+package org.fuin.porelo.planner.store.issues;
 
 import java.net.URI;
 import java.time.Instant;
@@ -31,10 +31,10 @@ import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Maps a GitHub project's items to the planner's stories and issues and back. An item a person
- * edited by hand into something the board cannot hold is shown, warned where it cannot be held;
- * only an item that cannot be named, or one of a repository the project does not plan, is left out
- * as a fault. Never a crash.
+ * Maps a tracker's items to the planner's stories and issues and back. An item a person edited by
+ * hand into something the board cannot hold is shown, warned where it cannot be held; only an item
+ * that cannot be named, or one of a repository the project does not plan, is left out as a fault.
+ * Never a crash.
  */
 public final class IssueMapping {
 
@@ -83,73 +83,6 @@ public final class IssueMapping {
     private IssueMapping() {}
 
     /**
-     * Maps the items, each known by its tracker reference. Archived items are not on the board.
-     *
-     * @param items every item of the project
-     * @param config the project's repositories and workflow
-     * @param states derives an open story's state from its issues'
-     * @return the stories, the issues and the faults
-     */
-    public static Mapped read(
-            final Collection<ItemView> items,
-            final ProjectConfig config,
-            final StoryStates states) {
-        return read(items, Set.of(), config, states);
-    }
-
-    /**
-     * Maps the items, each known by its tracker reference. Archived items are not on the board; an
-     * item read past one page is shown warned, and a link to an item the board does not place is
-     * cut and warned, or, to an archived issue GitHub has closed, a wait that is done.
-     *
-     * @param items every item of the project
-     * @param pastPage the item ids of items read past one page of GitHub's answer, each shown
-     *     warned
-     * @param config the project's repositories and workflow
-     * @param states derives an open story's state from its issues'
-     * @return the stories, the issues and the faults
-     */
-    public static Mapped read(
-            final Collection<ItemView> items,
-            final Set<String> pastPage,
-            final ProjectConfig config,
-            final StoryStates states) {
-        return read(items, pastPage, config, states, Map.of());
-    }
-
-    /**
-     * Maps the items as {@link #read(Collection, Set, ProjectConfig, StoryStates)} does; an issue
-     * blocked by an issue that is no item of the project waits on it, with its state as read.
-     *
-     * @param items every item of the project
-     * @param pastPage the item ids of items read past one page of GitHub's answer, each shown
-     *     warned
-     * @param config the project's repositories and workflow
-     * @param states derives an open story's state from its issues'
-     * @param waits the blockers that are no items of the project, by their node ids, as last read
-     * @return the stories, the issues and the faults
-     */
-    public static Mapped read(
-            final Collection<ItemView> items,
-            final Set<String> pastPage,
-            final ProjectConfig config,
-            final StoryStates states,
-            final Map<String, Snapshot.Waited> waits) {
-        return read(
-                items,
-                pastPage,
-                new Mapping(
-                        config.workflow(),
-                        config.names(),
-                        config.forge(),
-                        config.project().owner(),
-                        config.work(),
-                        config.priorities()),
-                states,
-                waits);
-    }
-
-    /**
      * Maps local items with the same fields and link warnings, without a forge or external waits.
      *
      * @param items the local items
@@ -174,14 +107,23 @@ public final class IssueMapping {
     /**
      * What the items are mapped by; without work rules, as for local items, no correction is
      * offered, and without priorities the organization's field holds, no priority's.
+     *
+     * @param workflow the workflow
+     * @param repositories the project's repositories, its own first
+     * @param forge the forge the links of items outside the project are made on, or null for none
+     * @param owner the owner of the project, or null for none
+     * @param work the work rules, or null for none
+     * @param priorities the priorities the tracker's field holds
      */
-    private record Mapping(
+    public record Mapping(
             Workflow workflow,
             List<String> repositories,
             @Nullable URI forge,
             @Nullable String owner,
             @Nullable Work work,
             List<String> priorities) {
+
+        /** The repository that holds the stories. */
         String own() {
             return repositories.getFirst();
         }
@@ -207,12 +149,25 @@ public final class IssueMapping {
                 .toList();
     }
 
-    private static Mapped read(
+    /**
+     * Maps the items as the tracker's mapping gives them: archived items are not on the board, and
+     * an issue blocked by an issue that is no item of the project waits on it, with its state as
+     * read.
+     *
+     * @param items every item of the project
+     * @param pastPage the item ids of items read past one page of the tracker's answer, each shown
+     *     warned
+     * @param config what the items are mapped by
+     * @param states derives an open story's state from its issues'
+     * @param waits the blockers that are no items of the project, by their node ids, as last read
+     * @return the stories, the issues and the faults
+     */
+    public static Mapped read(
             final Collection<ItemView> items,
             final Set<String> pastPage,
             final Mapping config,
             final StoryStates states,
-            final Map<String, Snapshot.Waited> waits) {
+            final Map<String, Waited> waits) {
         final Workflow workflow = config.workflow();
         final List<String> faults = new ArrayList<>();
         // A workflow the rule cannot read is the board's fault; its open stories get no state.
@@ -416,15 +371,13 @@ public final class IssueMapping {
     private static final class Context {
         private final Mapping config;
         private final Set<String> pastPage;
-        private final Map<String, Snapshot.Waited> waits;
+        private final Map<String, Waited> waits;
         private final Map<String, ItemView> byIssueId = new HashMap<>();
         private final Map<String, String> idOf = new HashMap<>();
         private final Set<String> twice = new HashSet<>();
 
         private Context(
-                final Mapping config,
-                final Set<String> pastPage,
-                final Map<String, Snapshot.Waited> waits) {
+                final Mapping config, final Set<String> pastPage, final Map<String, Waited> waits) {
             this.config = config;
             this.pastPage = pastPage;
             this.waits = waits;
@@ -661,12 +614,12 @@ public final class IssueMapping {
      * GitHub has it closed, and unknown when it could not be read; a blocker GitHub names in no
      * form an address can have is a wait on something not readable.
      */
-    static Wait wait(
+    public static Wait wait(
             final ItemView item,
             final String blocker,
-            final Map<String, Snapshot.Waited> waits,
+            final Map<String, Waited> waits,
             final URI forge) {
-        final Snapshot.Waited read = waits.get(blocker);
+        final Waited read = waits.get(blocker);
         String repository = read == null ? null : read.repository();
         int number = read == null ? 0 : read.number();
         if (repository == null) {
@@ -1062,7 +1015,7 @@ public final class IssueMapping {
      * @param reason why GitHub closed it, or null
      * @return true for one not planned or a duplicate
      */
-    static boolean rejecting(final @Nullable String reason) {
+    public static boolean rejecting(final @Nullable String reason) {
         return reason != null && REJECTING.contains(reason.toLowerCase(Locale.ROOT));
     }
 
@@ -1152,7 +1105,7 @@ public final class IssueMapping {
      * @param item the item
      * @return the reference, or null when the repository or the number cannot make one
      */
-    static @Nullable String idOf(final ItemView item) {
+    public static @Nullable String idOf(final ItemView item) {
         final String id = item.repository() + "#" + item.number();
         return Ids.isReference(id) ? id : null;
     }
@@ -1163,7 +1116,7 @@ public final class IssueMapping {
      * @param item the item, or null
      * @return true for a story
      */
-    static boolean isStory(final @Nullable ItemView item) {
+    public static boolean isStory(final @Nullable ItemView item) {
         return item != null && STORY_TYPE.equals(item.issueType());
     }
 

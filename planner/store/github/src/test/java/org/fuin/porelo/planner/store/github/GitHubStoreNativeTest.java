@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.Map;
 import org.fuin.porelo.planner.store.StageEntry;
+import org.fuin.porelo.planner.store.issues.CommentView;
+import org.fuin.porelo.planner.store.issues.StageComment;
 import org.junit.jupiter.api.Test;
 
 /**

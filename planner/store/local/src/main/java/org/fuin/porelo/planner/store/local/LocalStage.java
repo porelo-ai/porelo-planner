@@ -5,8 +5,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.time.Instant;
 import org.fuin.porelo.planner.store.StageEntry;
-import org.fuin.porelo.planner.store.github.CommentView;
-import org.fuin.porelo.planner.store.github.StageComment;
+import org.fuin.porelo.planner.store.issues.CommentView;
+import org.fuin.porelo.planner.store.issues.StageComment;
 
 /**
  * A stage in an item file: the JSON block a stage comment holds, checked as one is, and the instant

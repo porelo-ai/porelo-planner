@@ -33,8 +33,8 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.planner.store.github.IssueMapping;
-import org.fuin.porelo.planner.store.github.ItemView;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.ItemView;
 
 /**
  * Reads the items directory: only regular files of an item's name, none followed through a link,
@@ -281,7 +281,7 @@ final class LocalReader {
                                 project.repositories()),
                         // The whole rule, its warnings and its fault with it, as the GitHub store
                         // takes it.
-                        org.fuin.porelo.planner.store.github.StoryStates.following(
+                        org.fuin.porelo.planner.store.issues.StoryStates.following(
                                 project::storyStates));
         faults.addAll(mapped.faults());
         final List<Issue> issues = new ArrayList<>();

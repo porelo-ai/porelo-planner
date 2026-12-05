@@ -22,6 +22,8 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 

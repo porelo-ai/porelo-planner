@@ -63,6 +63,12 @@ import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
+import org.fuin.porelo.planner.store.issues.BodySections;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.ItemVersions;
+import org.fuin.porelo.planner.store.issues.ItemView;
+import org.fuin.porelo.planner.store.issues.StageComment;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -4217,7 +4223,7 @@ class FieldsBoardWriterTest {
         assertThat(written.path("result").asText()).as("the stage result").isEqualTo("done");
 
         final IssueMapping.Mapped mapped =
-                IssueMapping.read(
+                GitHubMapping.read(
                         List.of(asGitHubHolds(one, github)),
                         CONFIG,
                         states -> states.isEmpty() ? null : states.get(0));
@@ -4365,8 +4371,8 @@ class FieldsBoardWriterTest {
         final Map<String, String> fields = new LinkedHashMap<>(one.fields());
         final Map<String, FieldValue> taken = github.values.getOrDefault(one.itemId(), Map.of());
         final List<IssueFieldValue> organization = github.organizationValues.get(one.number());
-        if (organization != null && IssuePriority.held(organization) != null) {
-            fields.put(FieldNames.PRIORITY, IssuePriority.held(organization));
+        if (organization != null && PriorityField.held(organization) != null) {
+            fields.put(FieldNames.PRIORITY, PriorityField.held(organization));
         }
         for (final Map.Entry<String, String> name :
                 Map.of(
@@ -5830,7 +5836,7 @@ class FieldsBoardWriterTest {
                                                                                             .number()))));
                                         });
                         final String priority =
-                                IssuePriority.held(
+                                PriorityField.held(
                                         github.organizationValues.getOrDefault(
                                                 issue.number(), List.of()));
                         if (priority != null) {

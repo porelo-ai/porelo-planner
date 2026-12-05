@@ -19,6 +19,13 @@ import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.issues.BodySections;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.ItemVersions;
+import org.fuin.porelo.planner.store.issues.ItemView;
+import org.fuin.porelo.planner.store.issues.StoryStates;
+import org.fuin.porelo.planner.store.issues.Waited;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -107,7 +114,7 @@ class IssueMappingTest {
     }
 
     private static IssueMapping.Mapped read(final ProjectConfig config, final Item... items) {
-        return IssueMapping.read(
+        return GitHubMapping.read(
                 java.util.Arrays.stream(items).map(Item::view).toList(), config, FIRST_OPEN);
     }
 
@@ -393,13 +400,12 @@ class IssueMappingTest {
     }
 
     private static IssueMapping.Mapped read(final Item... items) {
-        return IssueMapping.read(
+        return GitHubMapping.read(
                 java.util.Arrays.stream(items).map(Item::view).toList(), CONFIG, FIRST_OPEN);
     }
 
-    private static IssueMapping.Mapped read(
-            final Map<String, Snapshot.Waited> waits, final Item... items) {
-        return IssueMapping.read(
+    private static IssueMapping.Mapped read(final Map<String, Waited> waits, final Item... items) {
+        return GitHubMapping.read(
                 java.util.Arrays.stream(items).map(Item::view).toList(),
                 java.util.Set.of(),
                 CONFIG,
@@ -427,7 +433,7 @@ class IssueMappingTest {
         story.sub(issue);
 
         final IssueMapping.Mapped mapped =
-                IssueMapping.read(
+                GitHubMapping.read(
                         java.util.stream.Stream.of(story, issue).map(Item::view).toList(),
                         CONFIG,
                         none);
@@ -536,7 +542,7 @@ class IssueMappingTest {
         story.sub(started).sub(waiting);
 
         final IssueMapping.Mapped mapped =
-                IssueMapping.read(
+                GitHubMapping.read(
                         java.util.stream.Stream.of(story, started, waiting)
                                 .map(Item::view)
                                 .toList(),
@@ -1297,7 +1303,7 @@ class IssueMappingTest {
         whole.sub(alsoDone);
 
         final IssueMapping.Mapped mapped =
-                IssueMapping.read(
+                GitHubMapping.read(
                         java.util.stream.Stream.of(partial, done, whole, alsoDone)
                                 .map(Item::view)
                                 .toList(),
@@ -1353,7 +1359,7 @@ class IssueMappingTest {
                 new Item("example-project", 8).story().field(FieldNames.STATUS, "Rejected");
 
         final IssueMapping.Mapped mapped =
-                IssueMapping.read(
+                GitHubMapping.read(
                         java.util.stream.Stream.of(
                                         rejected,
                                         dropped,
@@ -1447,7 +1453,7 @@ class IssueMappingTest {
                         Map.of());
 
         final IssueMapping.Mapped mapped =
-                IssueMapping.read(
+                GitHubMapping.read(
                         java.util.stream.Stream.of(
                                         rejected,
                                         dropped,
@@ -1611,8 +1617,8 @@ class IssueMappingTest {
         final IssueMapping.Mapped mapped =
                 read(
                         Map.of(
-                                "I_far_7", new Snapshot.Waited("other-org/elsewhere", 7, false),
-                                "I_far_8", new Snapshot.Waited("other-org/elsewhere", 8, true)),
+                                "I_far_7", new Waited("other-org/elsewhere", 7, false),
+                                "I_far_8", new Waited("other-org/elsewhere", 8, true)),
                         story,
                         blocked,
                         part,
@@ -1661,7 +1667,7 @@ class IssueMappingTest {
                         .blockedByElsewhere("I_odd", "no owner", 3);
 
         final IssueMapping.Mapped mapped =
-                read(Map.of("I_far_7", new Snapshot.Waited("other-org/private", 7, null)), blocked);
+                read(Map.of("I_far_7", new Waited("other-org/private", 7, null)), blocked);
 
         assertThat(mapped.issues().getFirst().waitsOn())
                 .as("the unread state unknown, the odd name not readable")

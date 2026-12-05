@@ -1,4 +1,4 @@
-package org.fuin.porelo.planner.store.github;
+package org.fuin.porelo.planner.store.issues;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;

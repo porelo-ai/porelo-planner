@@ -11,48 +11,17 @@ import org.fuin.porelo.forge.github.model.IssuesCreateRequestIssueFieldValuesInn
 import org.fuin.porelo.forge.github.model.IssuesUpdateRequestIssueFieldValuesInner;
 import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.IssuePriority;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The organization's issue field Priority and its translation to the planner's words: Highest is
  * Urgent on GitHub, High, Medium and Low keep their words, and Lowest has no option there.
  */
-final class IssuePriority {
+final class PriorityField {
 
-    /** The refusal of a priority GitHub's issue field cannot hold, in fixed words. */
-    static final String NO_OPTION = "a priority on GitHub is Highest, High, Medium or Low";
-
-    private IssuePriority() {}
-
-    /**
-     * The planner's word for an option of the field.
-     *
-     * @param option the option's name, or null for none
-     * @return the planner's priority, or null for none or an option the planner does not know
-     */
-    static @Nullable String read(final @Nullable String option) {
-        return switch (option) {
-            case "Urgent" -> "Highest";
-            case "High", "Medium", "Low" -> option;
-            case null, default -> null;
-        };
-    }
-
-    /**
-     * The field's option for a planner's priority.
-     *
-     * @param id the item the priority is for, named in a refusal
-     * @param priority the planner's priority
-     * @return the option's name
-     * @throws StoreException.NotSavable for Lowest, none or a word the planner does not know
-     */
-    static String option(final String id, final @Nullable String priority) {
-        return switch (priority) {
-            case "Highest" -> "Urgent";
-            case "High", "Medium", "Low" -> priority;
-            case null, default -> throw new StoreException.NotSavable(id, NO_OPTION);
-        };
-    }
+    private PriorityField() {}
 
     /** The organization's issue fields, asked once in a call. */
     static List<IssueField> fields(
@@ -149,7 +118,7 @@ final class IssuePriority {
                         .filter(Objects::nonNull)
                         .toList();
         return HOLDABLE.stream()
-                .filter(priority -> offered.contains(option("", priority)))
+                .filter(priority -> offered.contains(IssuePriority.option("", priority)))
                 .toList();
     }
 
@@ -177,7 +146,7 @@ final class IssuePriority {
     /** The issue field values a new issue is made with: its priority alone. */
     static List<IssuesCreateRequestIssueFieldValuesInner> create(
             final IssueField field, final String priority) {
-        final String option = option("", priority);
+        final String option = IssuePriority.option("", priority);
         accepts("", field, option);
         return List.of(new IssuesCreateRequestIssueFieldValuesInner(field.id(), option));
     }
@@ -199,7 +168,7 @@ final class IssuePriority {
             final IssueField field,
             final List<IssueFieldValue> held,
             final String priority) {
-        final String option = option(id, priority);
+        final String option = IssuePriority.option(id, priority);
         if (option.equals(held(held))) {
             return null;
         }

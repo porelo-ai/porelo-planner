@@ -18,6 +18,7 @@
         <module>files</module>
         <module>git</module>
         <module>github</module>
+        <module>issues</module>
         <module>local</module>
     </modules>
 </project>

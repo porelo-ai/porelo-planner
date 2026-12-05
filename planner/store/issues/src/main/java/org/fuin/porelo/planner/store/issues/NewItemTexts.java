@@ -1,4 +1,4 @@
-package org.fuin.porelo.planner.store.github;
+package org.fuin.porelo.planner.store.issues;
 
 import java.util.Collection;
 import java.util.regex.Pattern;

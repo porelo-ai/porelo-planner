@@ -102,7 +102,7 @@ class ProjectWritesWireTest {
                 null,
                 null,
                 null,
-                IssuePriority.update(
+                PriorityField.update(
                         "example-lib#7",
                         priority,
                         List.of(OrganizationFields.priority("High"), team),
@@ -129,7 +129,7 @@ class ProjectWritesWireTest {
                 "Title",
                 "Body",
                 null,
-                IssuePriority.create(priority, "Highest"));
+                PriorityField.create(priority, "Highest"));
         final JsonNode create = new ObjectMapper().readTree(http.asked.getLast().body());
         assertThat(create.path("issue_field_values").get(0).path("value").asText())
                 .as("the option name on create")

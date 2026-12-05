@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.issues.ItemView;
+import org.fuin.porelo.planner.store.issues.Waited;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -37,15 +39,6 @@ public record Snapshot(
         Map<String, Long> restFieldIds,
         Map<String, Waited> waits,
         List<Unlisted> unlisted) {
-
-    /**
-     * An issue an item's issue is blocked by that is no item of the project.
-     *
-     * @param repository its repository with its owner, as GitHub names it
-     * @param number its number in its repository
-     * @param closed whether GitHub has it closed, or null when the person's token could not read it
-     */
-    public record Waited(String repository, int number, @Nullable Boolean closed) {}
 
     /**
      * An open issue of one of the project's repositories, as the repository's list gave it.

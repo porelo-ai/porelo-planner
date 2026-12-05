@@ -34,7 +34,7 @@ import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.git.ResultText;
-import org.fuin.porelo.planner.store.github.BodySections;
+import org.fuin.porelo.planner.store.issues.BodySections;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;

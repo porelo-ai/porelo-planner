@@ -23,9 +23,9 @@ import java.util.Set;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.github.FieldNames;
-import org.fuin.porelo.planner.store.github.IssueMapping;
-import org.fuin.porelo.planner.store.github.ItemView;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.ItemView;
 import org.jspecify.annotations.Nullable;
 
 /**

@@ -25,6 +25,12 @@ import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.Worker;
+import org.fuin.porelo.planner.store.issues.BodySections;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.IssuePriority;
+import org.fuin.porelo.planner.store.issues.ItemView;
+import org.fuin.porelo.planner.store.issues.NewItemTexts;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -481,8 +487,8 @@ final class NewItems {
             final IssueField field;
             try {
                 field =
-                        IssuePriority.field(
-                                "", IssuePriority.fields(github, current.config(), token));
+                        PriorityField.field(
+                                "", PriorityField.fields(github, current.config(), token));
             } catch (final StoreException e) {
                 throw e;
             } catch (final RuntimeException e) {
@@ -491,7 +497,7 @@ final class NewItems {
             priorityField = field;
             priorities.forEach(
                     priority ->
-                            IssuePriority.accepts("", field, IssuePriority.option("", priority)));
+                            PriorityField.accepts("", field, IssuePriority.option("", priority)));
         }
         pace = paces.apply(token);
         return projectId;
@@ -550,7 +556,7 @@ final class NewItems {
         }
         if (taken == null
                 && !IssuePriority.option("", planned.priority)
-                        .equals(IssuePriority.held(planned.made().fieldValues()))) {
+                        .equals(PriorityField.held(planned.made().fieldValues()))) {
             throw partly(
                     planned.repository,
                     "GitHub made " + planned.reference() + " without the requested Priority");
@@ -659,7 +665,7 @@ final class NewItems {
                             ? item == null
                                             && !IssuePriority.option("", planned.priority)
                                                     .equals(
-                                                            IssuePriority.held(
+                                                            PriorityField.held(
                                                                     issue.issue().fieldValues()))
                                     || cutOff(issue.issue().nodeId(), under)
                             : leftUnder(issue, item, parent, planned);
@@ -1013,7 +1019,7 @@ final class NewItems {
                                         planned.title,
                                         planned.body,
                                         planned.story ? IssueMapping.STORY_TYPE : null,
-                                        IssuePriority.create(
+                                        PriorityField.create(
                                                 Objects.requireNonNull(priorityField),
                                                 planned.priority),
                                         planned.labels));
@@ -1036,7 +1042,7 @@ final class NewItems {
         } catch (final RuntimeException e) {
             throw failed(e, planned.repository, token);
         }
-        if (IssuePriority.held(held) != null) {
+        if (PriorityField.held(held) != null) {
             // A Priority set on GitHub since the board was read is the person's, never
             // overwritten.
             if (planned.existing) {
@@ -1047,7 +1053,7 @@ final class NewItems {
             // values.
             return null;
         }
-        return IssuePriority.update(
+        return PriorityField.update(
                 planned.reference(), Objects.requireNonNull(priorityField), held, planned.priority);
     }
 

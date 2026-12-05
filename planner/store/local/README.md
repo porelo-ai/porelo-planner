@@ -4,7 +4,7 @@ This module keeps a project's stories and issues as Markdown files in one direct
 computer, outside every repository, for a project whose `planner.yml` names `tracker: {kind: local}`.
 By default the directory is `$XDG_DATA_HOME/porelo-planner/items/<project>/`, made at the project's first opening as the account's alone; a directory chosen elsewhere
 must exist and is never made. It uses the [private file checks and locks](../files/README.md) and
-the [GitHub store's item shape](../github/README.md) - fields, warnings, body sections and stage
+the [shape of an issue item](../issues/README.md) - fields, warnings, body sections and stage
 entries; it calls no forge and commits nothing.
 
 An item is one file `<repository>-<number>.md`: a JSON head of the form

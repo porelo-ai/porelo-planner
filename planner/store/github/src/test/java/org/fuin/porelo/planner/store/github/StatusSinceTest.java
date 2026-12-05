@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
+import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.junit.jupiter.api.Test;
 
 /** The time an item's Status value last changed, as GitHub gives it, and nothing else. */

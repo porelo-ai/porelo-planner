@@ -1,4 +1,4 @@
-package org.fuin.porelo.planner.store.github;
+package org.fuin.porelo.planner.store.issues;
 
 import java.net.URI;
 import java.time.Instant;
@@ -497,7 +497,7 @@ public record ItemView(
      * @param read how many the read named
      * @return how many it did not name
      */
-    static int unseen(final int count, final int read) {
+    public static int unseen(final int count, final int read) {
         return Math.max(0, count - read);
     }
 }

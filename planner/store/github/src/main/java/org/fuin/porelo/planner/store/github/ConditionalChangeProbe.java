@@ -24,6 +24,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.forge.github.GitHubException;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TokenSource;
+import org.fuin.porelo.planner.store.issues.Waited;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -342,7 +343,7 @@ public final class ConditionalChangeProbe implements ChangeProbe, Pace {
         final ProjectConfig config = current.config();
         final long heldAtStart = pace.holdsNow();
         final Set<String> repositories = new TreeSet<>();
-        for (final Snapshot.Waited wait : current.waits().values()) {
+        for (final Waited wait : current.waits().values()) {
             // A name GitHub gave in no form of an address is a wait the board holds as unknown.
             if (wait.repository().indexOf('/') > 0 && !planned(wait.repository(), config)) {
                 repositories.add(wait.repository());

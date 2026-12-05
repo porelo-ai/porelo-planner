@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.store.github;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
+import org.fuin.porelo.planner.store.issues.Waited;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,7 +23,7 @@ record Reread(
         Map<String, GitHubGraphQl.ProjectItem> put,
         Set<String> issues,
         Map<String, Boolean> archived,
-        Map<String, Snapshot.Waited> waits) {
+        Map<String, Waited> waits) {
 
     /** Copies the parts. */
     Reread {

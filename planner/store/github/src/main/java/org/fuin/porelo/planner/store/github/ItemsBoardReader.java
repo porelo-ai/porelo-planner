@@ -39,6 +39,11 @@ import org.fuin.porelo.planner.store.cache.TrackedItem;
 import org.fuin.porelo.planner.store.cache.TrackedWait;
 import org.fuin.porelo.planner.store.cache.TrackerBoard;
 import org.fuin.porelo.planner.store.files.Seconds;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.ItemView;
+import org.fuin.porelo.planner.store.issues.StoryStates;
+import org.fuin.porelo.planner.store.issues.Waited;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -607,8 +612,7 @@ public final class ItemsBoardReader implements BoardReader {
                     reads,
                     current.lacksAny(lagging) ? "still lacked them" : "then held them");
         }
-        final Map<String, Snapshot.Waited> waits =
-                readWaits(call, read, offBoard(current.items(), read));
+        final Map<String, Waited> waits = readWaits(call, read, offBoard(current.items(), read));
         return snapshot(
                 read,
                 faults,
@@ -632,7 +636,7 @@ public final class ItemsBoardReader implements BoardReader {
         }
         final String owner = config.project().owner();
         try {
-            return IssuePriority.offered(
+            return PriorityField.offered(
                     call.of(
                             "the organization's issue fields",
                             () -> fields.read(call.token, owner),
@@ -641,11 +645,11 @@ public final class ItemsBoardReader implements BoardReader {
             if (e.status() == NOT_FOUND) {
                 return List.of();
             }
-            faults.add(IssuePriority.unread("GitHub answered HTTP " + e.status()));
+            faults.add(PriorityField.unread("GitHub answered HTTP " + e.status()));
             return List.of();
         } catch (final StoreException e) {
             faults.add(
-                    IssuePriority.unread(
+                    PriorityField.unread(
                             e instanceof StoreException.Unreachable
                                     ? "GitHub could not be reached in time"
                                     : "GitHub refused the read"));
@@ -801,7 +805,7 @@ public final class ItemsBoardReader implements BoardReader {
         }
         LOG.info("Read {} issues again after a save, in place of the whole project", all.size());
         final Map<String, GitHubGraphQl.IssueRef> blockers = offBoard(items, read);
-        final Map<String, Snapshot.Waited> waits = new LinkedHashMap<>();
+        final Map<String, Waited> waits = new LinkedHashMap<>();
         final Map<String, GitHubGraphQl.IssueRef> unread = new LinkedHashMap<>();
         final Set<String> named = new HashSet<>();
         for (final GitHubGraphQl.ProjectItem item : items.values()) {
@@ -811,7 +815,7 @@ public final class ItemsBoardReader implements BoardReader {
             }
         }
         for (final Map.Entry<String, GitHubGraphQl.IssueRef> blocker : blockers.entrySet()) {
-            final Snapshot.Waited kept = held.waits().get(blocker.getKey());
+            final Waited kept = held.waits().get(blocker.getKey());
             // Only the touched issues' blockers are read again; one first seen is read too.
             if (kept == null || named.contains(blocker.getKey())) {
                 unread.put(blocker.getKey(), blocker.getValue());
@@ -860,7 +864,7 @@ public final class ItemsBoardReader implements BoardReader {
                             fresh.valuesPage(),
                             fresh.valueCount()));
         }
-        final Map<String, Snapshot.Waited> waits = new LinkedHashMap<>(newest.waits());
+        final Map<String, Waited> waits = new LinkedHashMap<>(newest.waits());
         waits.putAll(delta.waits());
         return snapshot(
                 read,
@@ -879,8 +883,7 @@ public final class ItemsBoardReader implements BoardReader {
         }
         final Call call =
                 new Call(config, tokens.token(config.forge()), clock.instant().plus(deadline));
-        final Map<String, Snapshot.Waited> waits =
-                readWaits(call, read, offBoard(held.raw(), read));
+        final Map<String, Waited> waits = readWaits(call, read, offBoard(held.raw(), read));
         if (waits.equals(held.waits())) {
             return null;
         }
@@ -898,7 +901,7 @@ public final class ItemsBoardReader implements BoardReader {
                 new Call(config, tokens.token(config.forge()), clock.instant().plus(deadline));
         final Map<String, GitHubGraphQl.ProjectItem> items = new LinkedHashMap<>(held.raw());
         final Map<String, GitHubGraphQl.IssueRef> blockers = offBoard(items, read);
-        final Map<String, Snapshot.Waited> waits = readWaits(call, read, blockers);
+        final Map<String, Waited> waits = readWaits(call, read, blockers);
         if (waits.equals(held.waits())) {
             return held;
         }
@@ -939,7 +942,7 @@ public final class ItemsBoardReader implements BoardReader {
         final ProjectConfig read = held.config();
         final Map<String, List<GitHubGraphQl.IssueRef>> named = new LinkedHashMap<>();
         final Set<String> unread = new HashSet<>();
-        final Map<String, Snapshot.Waited> waits = new LinkedHashMap<>();
+        final Map<String, Waited> waits = new LinkedHashMap<>();
         // The issues and their known waits in one call, a hundred to a call.
         for (int from = 0; from < asked.size(); from += GitHubGraphQl.MAX_ISSUES) {
             final List<String> chunk =
@@ -971,9 +974,9 @@ public final class ItemsBoardReader implements BoardReader {
                     waits.put(
                             id,
                             issue != null
-                                    ? new Snapshot.Waited(
+                                    ? new Waited(
                                             issue.repository(), issue.number(), done(issue.state()))
-                                    : new Snapshot.Waited(ref.repository(), ref.number(), null));
+                                    : new Waited(ref.repository(), ref.number(), null));
                 }
             }
         }
@@ -981,7 +984,7 @@ public final class ItemsBoardReader implements BoardReader {
         for (final List<GitHubGraphQl.IssueRef> refs : named.values()) {
             for (final GitHubGraphQl.IssueRef ref : refs) {
                 if (!onBoard.contains(ref.id()) && !waits.containsKey(ref.id())) {
-                    waits.put(ref.id(), new Snapshot.Waited(ref.repository(), ref.number(), null));
+                    waits.put(ref.id(), new Waited(ref.repository(), ref.number(), null));
                 }
             }
         }
@@ -1026,12 +1029,11 @@ public final class ItemsBoardReader implements BoardReader {
     }
 
     /** The waits in the order the blockers are named. */
-    private static Map<String, Snapshot.Waited> ordered(
-            final Map<String, GitHubGraphQl.IssueRef> blockers,
-            final Map<String, Snapshot.Waited> waits) {
-        final Map<String, Snapshot.Waited> ordered = new LinkedHashMap<>();
+    private static Map<String, Waited> ordered(
+            final Map<String, GitHubGraphQl.IssueRef> blockers, final Map<String, Waited> waits) {
+        final Map<String, Waited> ordered = new LinkedHashMap<>();
         for (final String id : blockers.keySet()) {
-            final Snapshot.Waited wait = waits.get(id);
+            final Waited wait = waits.get(id);
             if (wait != null) {
                 ordered.put(id, wait);
             }
@@ -1052,11 +1054,11 @@ public final class ItemsBoardReader implements BoardReader {
         return "OPEN".equals(state) ? Boolean.FALSE : null;
     }
 
-    private Map<String, Snapshot.Waited> readWaits(
+    private Map<String, Waited> readWaits(
             final Call call,
             final ProjectConfig read,
             final Map<String, GitHubGraphQl.IssueRef> blockers) {
-        final Map<String, Snapshot.Waited> waits = new LinkedHashMap<>();
+        final Map<String, Waited> waits = new LinkedHashMap<>();
         final List<String> all = List.copyOf(blockers.keySet());
         for (int from = 0; from < all.size(); from += GitHubGraphQl.MAX_ISSUES) {
             final List<String> chunk =
@@ -1074,8 +1076,8 @@ public final class ItemsBoardReader implements BoardReader {
                 waits.put(
                         chunk.get(at),
                         issue == null || !issue.id().equals(chunk.get(at))
-                                ? new Snapshot.Waited(ref.repository(), ref.number(), null)
-                                : new Snapshot.Waited(
+                                ? new Waited(ref.repository(), ref.number(), null)
+                                : new Waited(
                                         issue.repository(), issue.number(), done(issue.state())));
             }
         }
@@ -1151,11 +1153,9 @@ public final class ItemsBoardReader implements BoardReader {
         for (final TrackedItem item : copy.items()) {
             items.putIfAbsent(item.id(), BoardCopyMapping.item(item));
         }
-        final Map<String, Snapshot.Waited> waits = new LinkedHashMap<>();
+        final Map<String, Waited> waits = new LinkedHashMap<>();
         for (final TrackedWait wait : copy.waits()) {
-            waits.put(
-                    wait.id(),
-                    new Snapshot.Waited(wait.repository(), wait.number(), wait.closed()));
+            waits.put(wait.id(), new Waited(wait.repository(), wait.number(), wait.closed()));
         }
         final List<Snapshot.Unlisted> repositoryIssues =
                 copy.unlisted().stream()
@@ -1336,7 +1336,7 @@ public final class ItemsBoardReader implements BoardReader {
             List<String> faults,
             IssueMapping.Mapped mapped,
             Set<String> missing,
-            Map<String, Snapshot.Waited> waits) {
+            Map<String, Waited> waits) {
 
         /** Whether the list still lacks one of the issues given. */
         boolean lacksAny(final Set<String> issueIds) {
@@ -1502,7 +1502,7 @@ public final class ItemsBoardReader implements BoardReader {
             final Map<String, GitHubGraphQl.ProjectItem> items,
             final ProjectConfig read,
             final Map<String, String> fieldNames,
-            final Map<String, Snapshot.Waited> waits) {
+            final Map<String, Waited> waits) {
         final List<String> faults = new ArrayList<>();
         final List<ItemView> views = new ArrayList<>();
         final Set<String> overflowing = new HashSet<>();
@@ -1518,7 +1518,7 @@ public final class ItemsBoardReader implements BoardReader {
             }
         }
         final IssueMapping.Mapped mapped =
-                IssueMapping.read(views, overflowing, read, states, waits);
+                GitHubMapping.read(views, overflowing, read, states, waits);
         faults.addAll(mapped.faults());
         // A sub-issue the list holds lies in a repository the project does not plan: no lag.
         final Set<String> missing = new LinkedHashSet<>(mapped.outside());
@@ -2004,7 +2004,7 @@ public final class ItemsBoardReader implements BoardReader {
             final Map<String, String> fieldNames,
             final GitHubGraphQl.@Nullable BoardIssue issue) {
         final Map<String, String> values = values(given, fieldNames);
-        final String priority = issue == null ? null : IssuePriority.held(issue);
+        final String priority = issue == null ? null : PriorityField.held(issue);
         if (priority != null) {
             values.put(FieldNames.PRIORITY, priority);
         }
@@ -2043,7 +2043,7 @@ public final class ItemsBoardReader implements BoardReader {
             final Iterable<GitHubGraphQl.ProjectItem> items,
             final Map<String, String> fieldNames,
             final List<String> faults,
-            final Map<String, Snapshot.Waited> waits,
+            final Map<String, Waited> waits,
             final List<UnlistedIssue> unlisted) {
         final MessageDigest digest;
         try {
@@ -2107,9 +2107,9 @@ public final class ItemsBoardReader implements BoardReader {
             }
         }
         // A wait's state changes the board's, as a blocker on it closing offers its issue.
-        final Map<String, Snapshot.Waited> sortedWaits = new TreeMap<>(waits);
+        final Map<String, Waited> sortedWaits = new TreeMap<>(waits);
         add(digest, Integer.toString(sortedWaits.size()));
-        for (final Map.Entry<String, Snapshot.Waited> wait : sortedWaits.entrySet()) {
+        for (final Map.Entry<String, Waited> wait : sortedWaits.entrySet()) {
             add(digest, wait.getKey());
             add(digest, wait.getValue().repository());
             add(digest, Integer.toString(wait.getValue().number()));

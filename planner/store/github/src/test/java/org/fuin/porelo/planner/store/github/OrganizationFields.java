@@ -6,6 +6,7 @@ import org.fuin.porelo.forge.github.model.IssueFieldOptionsInner;
 import org.fuin.porelo.forge.github.model.IssueFieldValue;
 import org.fuin.porelo.forge.github.model.IssueFieldValueSingleSelectOption;
 import org.fuin.porelo.forge.github.model.IssuesCreateRequestIssueFieldValuesInner;
+import org.fuin.porelo.planner.store.issues.FieldNames;
 
 /** The organization's issue fields and values as a fake GitHub answers them. */
 final class OrganizationFields {

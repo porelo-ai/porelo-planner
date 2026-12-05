@@ -47,7 +47,7 @@
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-planner-store-github</artifactId>
+            <artifactId>porelo-planner-store-issues</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
@@ -61,6 +61,35 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <!-- The local store never reaches a tracker's forge, not even through another module. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>no-forge-in-the-local-store</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <searchTransitive>true</searchTransitive>
+                                    <excludes>
+                                        <exclude>org.fuin.porelo:porelo-planner-store-github</exclude>
+                                        <exclude>org.fuin.porelo:porelo-forge-client-*</exclude>
+                                    </excludes>
+                                    <message>The local directory store depends on no tracker's store and no forge client.</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
     <profiles>
         <!-- Its native test, set up by the parts' 'native' profile. -->
         <profile>
