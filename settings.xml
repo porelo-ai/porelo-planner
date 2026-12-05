@@ -22,6 +22,14 @@
 
     <profiles>
 
+        <!-- The client jar's signing, for a release: the passphrase from the environment, never in this file. -->
+        <profile>
+            <id>central-sonatype-release</id>
+            <properties>
+                <gpg.passphrase>${env.OSS_SONATYPE_GPG_PASSPHRASE}</gpg.passphrase>
+            </properties>
+        </profile>
+
         <profile>
 
             <id>standard</id>

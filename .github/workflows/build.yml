@@ -91,6 +91,20 @@ jobs:
                   # The build tools' check over the pushed range, as the Shared rules check runs it.
                   ./mvnw -B -s settings.xml -N exec:exec@release -Drelease.args="check-commits $start..$GITHUB_SHA"
 
+            # The client jar's deploy, run on every build with both upload URLs at a port on this runner where nothing
+            # listens: the module must go through the publishing plugin and nothing may leave the machine. Its upload
+            # failing against the dead port is expected; porelo-release check-deploy reads the log, so a broken publish
+            # shows before a push to main or a tag needs it.
+            - name: Deploy dry run
+              run: |
+                  set -u
+                  mkdir -p target
+                  ./mvnw -B -s settings.xml deploy -Pcentral-sonatype-release -DskipTests -pl planner/client \
+                      -Dgpg.skip=true -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -DskipInternalPublishing=true \
+                      -DcentralBaseUrl=http://127.0.0.1:9 -DcentralSnapshotsUrl=http://127.0.0.1:9/ \
+                      > target/deploy-dry-run.log 2>&1 || true
+                  ./mvnw -B -q -s settings.xml -N exec:exec@release -Drelease.args="check-deploy $PWD/target/deploy-dry-run.log"
+
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: packages
@@ -140,6 +154,47 @@ jobs:
                   # -Pall: check-releases refuses an effective pom that leaves out a profile's module, here screen.
                   ./mvnw -B -s settings.xml -Pall help:effective-pom -Doutput=target/effective-pom.xml
                   ./mvnw -B -s settings.xml -N exec:exec@check-releases
+
+            # The planner's callers, such as porelo-mcp, take porelo-planner-client from Central, as porelo's deploy job
+            # publishes porelo-wire. Only a release is signed: Central validates no snapshot. The key reaches only the
+            # runner's keyring; Maven's signing takes the passphrase with loopback pinentry, from settings.xml.
+            - name: Import the signing key
+              if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+              env:
+                  GPG_PRIVATE_KEY: ${{ secrets.OSS_SONATYPE_GPG_PRIVATE_KEY }}
+              run: |
+                  set -eu
+                  printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --quiet --import
+                  gpg --batch --list-secret-keys --with-colons | grep -q '^sec:' \
+                      || { echo "::error::no secret key was imported, so nothing could be signed"; exit 1; }
+
+            # The client module alone, its pom flattened so it names no parent of the planner's. A snapshot goes unsigned,
+            # without sources and javadoc jars; a release carries them all. Central answers 429 to a burst of uploads:
+            # fewer at once, and each throttled request tried again after a pause. Before the packages, as porelo's job: a
+            # failed deploy then leaves no release package behind that a rerun would refuse as published already.
+            - name: Deploy the client jar
+              timeout-minutes: 20
+              if: ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
+              env:
+                  OSS_SONATYPE_USERNAME: ${{ secrets.OSS_SONATYPE_USERNAME }}
+                  OSS_SONATYPE_TOKEN: ${{ secrets.OSS_SONATYPE_TOKEN }}
+                  OSS_SONATYPE_GPG_PASSPHRASE: ${{ secrets.OSS_SONATYPE_GPG_PASSPHRASE }}
+                  CHANNEL: ${{ steps.channel.outputs.channel }}
+              run: |
+                  set -eu
+                  [ -n "$OSS_SONATYPE_USERNAME" ] && [ -n "$OSS_SONATYPE_TOKEN" ] \
+                      || { echo "::error::secrets OSS_SONATYPE_USERNAME and OSS_SONATYPE_TOKEN are not both set"; exit 1; }
+                  set --
+                  case "$CHANNEL" in
+                      snapshots) set -- -Dgpg.skip=true -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -DskipInternalPublishing=true ;;
+                      releases) [ -n "$OSS_SONATYPE_GPG_PASSPHRASE" ] \
+                          || { echo "::error::secret OSS_SONATYPE_GPG_PASSPHRASE is not set, so a release cannot be signed"; exit 1; } ;;
+                      *) echo "::error::unknown channel '$CHANNEL'"; exit 1 ;;
+                  esac
+                  ./mvnw -B deploy -Pcentral-sonatype-release -s settings.xml -DskipTests -pl planner/client \
+                      -Daether.connector.http.retryHandler.count=8 \
+                      -Daether.connector.http.retryHandler.interval=15000 \
+                      -Daether.connector.basic.threads=2 "$@"
 
             # tool/artifactory.sh says how the token reaches curl and when a file counts as published. A .deb without its
             # properties is stored and never indexed.
