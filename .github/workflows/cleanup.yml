@@ -37,7 +37,7 @@ jobs:
               uses: ./.github/actions/pinned-jdk
 
             - name: The clean-up's choice, built
-              run: ./mvnw -B -s settings.xml -pl cleanup -am install -DskipTests
+              run: ./mvnw -B -s settings.xml -f tool/cleanup/pom.xml install
 
             # Anonymous over https: the project file and every repository it names, each on its default branch. A
             # repository that cannot be read stops the run here, before anything is listed or deleted.
@@ -53,7 +53,7 @@ jobs:
                   # Before the first clone, so a pin moved while the pins are read names a build younger than 7 days then.
                   date -u +%Y-%m-%dT%H:%M:%SZ > "$work/pins-read.txt"
                   git clone --quiet --depth 1 --no-tags -- "$PROJECT" "$work/project"
-                  ./mvnw -B -q -s settings.xml -pl cleanup exec:exec@cleanup \
+                  ./mvnw -B -q -s settings.xml -f tool/cleanup/pom.xml exec:exec@cleanup \
                       -Dcleanup.args="repositories $work/project/project.yml $work/repositories.txt"
                   while read -r name url; do
                       [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ && "$url" == https://* ]] \
@@ -89,7 +89,7 @@ jobs:
               run: |
                   set -euo pipefail
                   work="$RUNNER_TEMP/cleanup"
-                  ./mvnw -B -q -s settings.xml -pl cleanup exec:exec@cleanup \
+                  ./mvnw -B -q -s settings.xml -f tool/cleanup/pom.xml exec:exec@cleanup \
                       -Dcleanup.args="choose $work/listing.json $work/project/project.yml $work/checkouts $work/pins-read.txt $work/chosen.txt"
 
             # Each chosen folder is checked against the rule's shape once more, deleted, and named. Only a 2xx is a

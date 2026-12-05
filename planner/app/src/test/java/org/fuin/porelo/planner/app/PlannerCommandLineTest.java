@@ -35,10 +35,12 @@ class PlannerCommandLineTest {
         "stories, false",
         "stage, false",
         "check-pushes, false",
+        "check-commits, false",
         "issues, true",
         "stories, true",
         "stage, true",
-        "check-pushes, true"
+        "check-pushes, true",
+        "check-commits, true"
     })
     void aRemovedCommandEndsBeforeTheServerStarts(final String command, final boolean withLimits) {
         // Harm: a script still calling a removed command starts a server and hangs.
@@ -86,8 +88,8 @@ class PlannerCommandLineTest {
 
     @Test
     void theOptionAfterAWorkCommandIsRefusedWith64() {
-        // Harm: a build's check run at limits other than those its command line names.
-        final Answer answer = work("check-commits", "HEAD", "--limits", "polling=2");
+        // Harm: the release notes run at limits other than those its command line names.
+        final Answer answer = work("release-notes", "--limits", "polling=2");
 
         assertThat(answer.code()).as("the exit code").hasValue(64);
         assertThat(answer.err())
@@ -118,11 +120,15 @@ class PlannerCommandLineTest {
 
     @Test
     void aWorkCommandAfterTheLineRuns() {
-        // Harm: a build that hands its check the limits line starting a server instead.
-        final Answer answer = work("--limits", "services=2.0,retries=1.5", "check-commits");
+        // Harm: a script that hands the release notes the limits line starting a server instead.
+        final Answer answer = work("--limits", "services=2.0,retries=1.5", "release-notes");
 
-        assertThat(answer.code()).as("the check's own exit code, %s", answer.err()).hasValue(2);
-        assertThat(answer.err()).as("the check's own words").startsWith("usage: check-commits ");
+        assertThat(answer.code())
+                .as("the release notes' own exit code, %s", answer.err())
+                .hasValue(2);
+        assertThat(answer.err())
+                .as("the release notes' own words")
+                .startsWith("usage: release-notes ");
     }
 
     @Test

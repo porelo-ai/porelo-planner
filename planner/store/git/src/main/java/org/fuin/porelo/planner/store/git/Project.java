@@ -83,19 +83,6 @@ public record Project(
         return central;
     }
 
-    /**
-     * Where a repository's pages are linked: {@code https://}, its central's host and its path
-     * without {@code .git}, so a link names the project's own host and owner.
-     *
-     * @param name the name of a repository of the project
-     * @return the repository's address on the web, without a trailing slash
-     * @throws IllegalArgumentException when the project names no repository {@code name}, or its
-     *     central is no clone URL
-     */
-    public String web(String name) {
-        return Central.read("centrals." + Central.shown(name), "central", central(name)).web();
-    }
-
     /** The prefixes in the order given, since a new issue takes a repository's first one. */
     private static Set<String> ordered(final Set<String> prefixes) {
         return Collections.unmodifiableSet(new LinkedHashSet<>(List.copyOf(prefixes)));

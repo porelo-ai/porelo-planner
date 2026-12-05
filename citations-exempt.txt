@@ -2,6 +2,7 @@
 # made-up stories, moved in from the window, the planner's mock board served from them, and the store's and the app's
 # tests, whose made-up issues need ids of that shape.
 screen/lib/src/fake/planning_data.dart
+screen/test/served/mock_board.json
 screen/test/mock_planning_test.dart
 screen/test/planned_task_reports_test.dart
 screen/test/planned_task_starts_test.dart
@@ -39,10 +40,8 @@ planner/app/src/test/java/org/fuin/porelo/planner/app/IssuesEndpointTest.java
 planner/core/src/test/java/org/fuin/porelo/planner/core/WorkProposalTest.java
 planner/core/src/test/java/org/fuin/porelo/planner/core/WorkOrderTest.java
 planner/app/src/test/java/org/fuin/porelo/planner/app/StoryWorkHttpTest.java
-planner/app/src/test/java/org/fuin/porelo/planner/app/CommitCommandTest.java
 # These tests name issues and stories on purpose, in commit messages, workflows and boards, to watch the reading
 # take them.
-planner/store/git/src/test/java/org/fuin/porelo/planner/store/git/CommitRulesTest.java
 planner/store/git/src/test/java/org/fuin/porelo/planner/store/git/WorkflowTest.java
 planner/app/src/test/java/org/fuin/porelo/planner/app/WorkerEndpointTest.java
 planner/app/src/test/java/org/fuin/porelo/planner/app/LogLinesTest.java

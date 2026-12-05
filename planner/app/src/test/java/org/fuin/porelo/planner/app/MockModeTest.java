@@ -27,8 +27,8 @@ class MockModeTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    /** The window's own mock board, which its planning tests assert against. */
-    private static final Path WINDOW_MOCK = Path.of("../../screen/lib/src/fake/planning_data.dart");
+    /** The window's own mock board as JSON, which its planning tests assert against. */
+    private static final Path WINDOW_MOCK = Path.of("../../screen/test/served/mock_board.json");
 
     private static final String SOURCE =
             "{\"repository\": \"https://example.org/porelo/porelo.git\"}";
@@ -676,14 +676,7 @@ class MockModeTest {
     }
 
     private static JsonNode windowMock() throws IOException {
-        final String dart = Files.readString(WINDOW_MOCK, StandardCharsets.UTF_8);
-        final String open = "jsonDecode(r'''";
-        final int start = dart.indexOf(open);
-        final int end = dart.indexOf("\n''')", start);
-        assertThat(start)
-                .as("the start of the window's mock board in %s", WINDOW_MOCK)
-                .isPositive();
-        return JSON.readTree(dart.substring(start + open.length(), end));
+        return JSON.readTree(Files.readString(WINDOW_MOCK, StandardCharsets.UTF_8));
     }
 
     private static List<String> ids(final JsonNode stories) {

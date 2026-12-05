@@ -34,5 +34,5 @@ project's settings from its Git repository, and reads and writes the stories and
 Issues and Projects or a local directory, with the person's own login. Its [parts](planner/README.md)
 are compiled into that one executable; the window's planning [screen](screen/README.md), a Flutter package the window
 embeds, is built beside it, with a [test app](screen-app/README.md) that shows the screen alone and is only run from
-the source. The CI's [clean-up](cleanup/README.md) of old snapshot executables is built beside them and never shipped.
+the source. The CI's [clean-up](tool/cleanup/README.md) of old snapshot executables is built on its own, outside the reactor, and never shipped.
 See the [documentation](doc/index.md), [contributing guide](CONTRIBUTING.md), and [security policy](SECURITY.md).

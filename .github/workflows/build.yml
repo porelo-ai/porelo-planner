@@ -66,6 +66,10 @@ jobs:
                   SKIP_TESTS: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main') && '-DskipTests' || '' }}
               run: ./mvnw -B -U -s settings.xml -Pnative,dist verify -Dplanner.snapshot.run=${{ github.run_number }} $SKIP_TESTS
 
+            # The CI's clean-up lies outside the reactor, so its own tests run here, on every push and pull request.
+            - name: The clean-up's tests
+              run: ./mvnw -B -s settings.xml -f tool/cleanup/pom.xml verify
+
             # A direct push to main never meets the pull request's check, so the push's own range is read here, by the
             # rule this commit carries, with the executable the step above built. A tag checks the commit it names. A new branch or a branch pushed over has no start
             # this checkout holds, so its range starts at main; main itself cannot be pushed over.

@@ -15,7 +15,7 @@ final class Evaluator {
     static Answer run(final Plan plan, final List<@Nullable Object[]> rows) {
         final int width = plan.view().columns().size();
         final List<@Nullable Object[]> kept = new ArrayList<>();
-        final Test where = plan.where();
+        final RowCondition where = plan.where();
         for (final @Nullable Object[] row : rows) {
             if (row.length != width) {
                 throw new IllegalStateException(

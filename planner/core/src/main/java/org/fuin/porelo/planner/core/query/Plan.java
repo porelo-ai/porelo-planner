@@ -16,7 +16,7 @@ record Plan(
         View view,
         int[] selected,
         List<Column> columns,
-        @Nullable Test where,
+        @Nullable RowCondition where,
         List<SortKey> order) {
 
     /**

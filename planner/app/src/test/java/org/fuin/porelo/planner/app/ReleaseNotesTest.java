@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.planner.store.FinishedStory;
 import org.fuin.porelo.planner.store.PlanningStore;
-import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 
 /** The command that prints a release's notes from the store's list of finished stories. */
@@ -29,7 +28,6 @@ class ReleaseNotesTest {
                 line,
                 new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8),
-                LimitFactors.DEFAULT,
                 opener);
     }
 

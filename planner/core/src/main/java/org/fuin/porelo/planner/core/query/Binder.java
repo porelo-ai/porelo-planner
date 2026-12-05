@@ -49,7 +49,7 @@ final class Binder {
         for (final Statement.Key key : select.order()) {
             binder.resolve(key.column());
         }
-        final Test where = select.where() == null ? null : binder.compile(select.where());
+        final RowCondition where = select.where() == null ? null : binder.compile(select.where());
         final List<Plan.SortKey> order = new ArrayList<>();
         for (final Statement.Key key : select.order()) {
             final int at = binder.resolve(key.column());
@@ -112,26 +112,26 @@ final class Binder {
                 view.name(), column.text(), type, operation, column.position());
     }
 
-    private Test compile(final Condition condition) {
+    private RowCondition compile(final Condition condition) {
         return switch (condition) {
             case Condition.And and -> {
-                final Test left = compile(and.left());
-                final Test right = compile(and.right());
+                final RowCondition left = compile(and.left());
+                final RowCondition right = compile(and.right());
                 yield row -> {
                     final Truth first = left.test(row);
                     return first == Truth.FALSE ? Truth.FALSE : first.and(right.test(row));
                 };
             }
             case Condition.Or or -> {
-                final Test left = compile(or.left());
-                final Test right = compile(or.right());
+                final RowCondition left = compile(or.left());
+                final RowCondition right = compile(or.right());
                 yield row -> {
                     final Truth first = left.test(row);
                     return first == Truth.TRUE ? Truth.TRUE : first.or(right.test(row));
                 };
             }
             case Condition.Not not -> {
-                final Test inner = compile(not.condition());
+                final RowCondition inner = compile(not.condition());
                 yield row -> inner.test(row).not();
             }
             case Condition.Compare compare -> compare(compare);
@@ -149,7 +149,7 @@ final class Binder {
         };
     }
 
-    private Test compare(final Condition.Compare compare) {
+    private RowCondition compare(final Condition.Compare compare) {
         final Name column = (Name) compare.left();
         final int at = resolve(column);
         final Type type = view.columns().get(at).type();
@@ -206,7 +206,7 @@ final class Binder {
                 : type.ordinal();
     }
 
-    private Test in(final Condition.In in) {
+    private RowCondition in(final Condition.In in) {
         final int at = resolve(in.column());
         final Type type = view.columns().get(at).type();
         if (type == Type.LIST) {
@@ -231,7 +231,7 @@ final class Binder {
         };
     }
 
-    private Test between(final Condition.Between between) {
+    private RowCondition between(final Condition.Between between) {
         final int at = resolve(between.column());
         final Type type = view.columns().get(at).type();
         if (type == Type.LIST || type == Type.BOOLEAN) {
@@ -252,7 +252,7 @@ final class Binder {
         };
     }
 
-    private Test like(final Condition.Like like) {
+    private RowCondition like(final Condition.Like like) {
         final int at = resolve(like.column());
         final Type type = view.columns().get(at).type();
         if (type != Type.STRING) {

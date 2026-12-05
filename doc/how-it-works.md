@@ -37,8 +37,8 @@ branch, whichever branch the project names. They define the roles of the project
 
 ## The work tools
 
-The same executable checks a range of commits when its first argument is `check-commits`. It starts no server, opens
-no port and reads no planner configuration; it answers and exits. Run it from the repository's root:
+The same executable runs a work tool when its first argument names one. It starts no server, opens no port and
+reads no planner configuration; it answers and exits.
 
 `release-notes --after <yyyy-mm-dd> --project <name> --repository <clone-url> [--branch <branch>]` prints, as
 Markdown, one line per story closed as completed after that UTC day, oldest first: its title, then its id as a link when
@@ -47,35 +47,14 @@ so a running planner's clones stay as they are. When `GH_TOKEN` is set, it is th
 alone; otherwise the login Porelo lends through `PORELO_EXECUTABLE` is used. It exits 2 with the reason on stderr when a
 store keeps no close times, the login is refused or an option is missing or given twice.
 
-`check-commits <range> [--outside]` checks each commit of a Git range against the shared rules on commit messages.
-It reads nothing from a commit's tree. A commit passes when:
-
-- its subject has at most 72 characters, with only trailers below it;
-- it holds no issue number, told by its shape or as a GitHub reference;
-- it names or credits nobody, in the trailers too, a sign-off's name apart;
-- its trailers are only `Assisted-by:`, `Signed-off-by:`, Porelo's own, and one
-  `Porelo-Issue: <owner>/<repository>#<number>` per issue, the one place a number may stand;
-- no closing keyword such as `Fixes` stands before an issue reference anywhere.
-
-The options:
-
-- **`--outside`**: each commit also carries its author's `Signed-off-by:`.
-- **`--event`** instead of a range: the range, and whether it comes from outside, are read from the workflow's event.
-- **GitHub's and Dependabot's own commits are exempt**, except with `--outside`, where a commit's recorded names are
-  the pull request's own word.
-
 What it answers:
 
-- **Exit 0** is a pass, with one `OK` line on standard output. **Exit 1** is a refusal: each fault on standard error,
-  then their count. **Exit 2** is no answer: something could not be read or written, or the arguments are no command,
-  in which case the usage is said.
-- **`check-commits` reads the Git repository it is run in** and refuses a range that starts with `-`. A log that does
-  not split into its commits, because a name, address or message holds Git's separators, is no answer.
-- **`issues`, `stories`, `stage` and `check-pushes` are unknown commands.** Each exits with code 2 and says so on
-  standard error, before the server starts, with or without a leading `--limits` line.
+- **Exit 0** is the release notes printed. **Exit 2** is no answer: something could not be read or written, or the arguments
+  are no command, in which case the usage is said.
+- **`issues`, `stories`, `stage`, `check-pushes` and `check-commits` are unknown commands.** Each exits with code 2 and
+  says so on standard error, before the server starts, with or without a leading `--limits` line.
 - **A character from a repository that could steer a terminal** - a control, format or line separator character - is
   written as its `\uXXXX` escape in every line the tools say.
-- From the packages it is `/usr/libexec/porelo/planner check-commits HEAD~1..HEAD`.
 - **A repository's CI downloads the bare executable** from Artifactory's `porelo-files` repository, pinned by version
   and SHA-256: `porelo-files/porelo-planner/<version>/porelo-planner-<version>-linux-x86_64`. Every push to `main`
   publishes one under its package version, `x.y.z~snapshot.<run>`, and every release under `x.y.z`; the Build's summary

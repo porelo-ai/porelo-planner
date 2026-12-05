@@ -17,7 +17,6 @@
         <module>core</module>
         <module>store</module>
         <module>app</module>
-        <module>test-support</module>
     </modules>
     <properties>
         <!-- A library module names its one native test class here and sets planner.native.skip to false. -->

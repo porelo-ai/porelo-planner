@@ -223,7 +223,7 @@
                     </dependency>
                 </dependencies>
             </plugin>
-            <!-- The planner's check-commits or check-serialization, in a JVM at the repository's root:
+            <!-- The planner's check-serialization, in a JVM at the repository's root:
                  '-pl planner/app exec:exec@planner -Dplanner.args=...' after an install. -->
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
@@ -328,6 +328,34 @@
                                     <files>
                                         <file>${project.build.directory}/planner-commit.properties</file>
                                     </files>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <!-- The measurements of the write path, in a source set of their own that no other build compiles: -Pmeasure
+             -Dtest=MeasurementsTest writes the table, with measure.factor, measure.repeats and the other measure.*
+             properties given as -D. -->
+        <profile>
+            <id>measure</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>measure-sources</id>
+                                <phase>generate-test-sources</phase>
+                                <goals>
+                                    <goal>add-test-source</goal>
+                                </goals>
+                                <configuration>
+                                    <sources>
+                                        <source>${project.basedir}/src/measure/java</source>
+                                    </sources>
                                 </configuration>
                             </execution>
                         </executions>

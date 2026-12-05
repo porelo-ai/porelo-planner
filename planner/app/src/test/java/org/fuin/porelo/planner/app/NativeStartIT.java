@@ -12,11 +12,9 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import org.fuin.porelo.planner.store.git.ServedRepositories;
 import org.fuin.porelo.wire.varlink.TasksContract;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -24,7 +22,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /** The native executable, started and called as the window will; run by {@code -Pnative verify}. */
 class NativeStartIT {
@@ -670,72 +667,19 @@ class NativeStartIT {
     }
 
     @ParameterizedTest
-    @CsvSource({
-        "range, false, 0",
-        "range, true, 1",
-        "event, false, 0",
-        "event, true, 1",
-        "missing-event, false, 2"
-    })
-    void theNativeExecutableChecksCommitsAsTheJvmDoes(
-            final String mode, final boolean outside, final int code, @TempDir final Path dir)
-            throws Exception {
-        // Harm: a native commit check passes an unsigned outside commit or cannot read an event.
-        final ServedRepositories repositories = new ServedRepositories(dir);
-        final String name = "Describe the work";
-        repositories.repository(name, Map.of("sample", "before"));
-        final String base = repositories.head(name);
-        repositories.repository(name, Map.of("sample", "after"));
-        final String head = repositories.head(name);
-        final Path root = repositories.work(name);
-        final List<String> args = new ArrayList<>(List.of("check-commits"));
-        final Map<String, String> environment = new HashMap<>();
-        if (mode.equals("range")) {
-            args.add(base + ".." + head);
-            if (outside) args.add("--outside");
-        } else {
-            args.add("--event");
-            final Path event = dir.resolve("event.json");
-            if (mode.equals("event")) {
-                Files.writeString(
-                        event,
-                        """
-                        {"pull_request": {
-                          "base": {"sha": "%s"},
-                          "head": {"sha": "%s", "repo": {"full_name": "example/sample"}},
-                          "author_association": "%s", "user": {"login": "jane"}
-                        }}
-                        """
-                                .formatted(base, head, outside ? "CONTRIBUTOR" : "MEMBER"));
-            }
-            environment.putAll(
-                    Map.of(
-                            "GITHUB_EVENT_PATH", event.toString(),
-                            "GITHUB_EVENT_NAME", "pull_request",
-                            "GITHUB_SHA", head,
-                            "GITHUB_REPOSITORY", "example/sample",
-                            "GITHUB_SERVER_URL", "https://github.com"));
-        }
-        final CommandAnswer expected = command(root, "jvm", args, environment);
-        assertThat(expected.code()).as("the fixture's JVM result: %s", expected).isEqualTo(code);
-        final CommandAnswer actual = command(root, "native", args, environment);
-
-        assertThat(actual).as("the native exit code and both streams").isEqualTo(expected);
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
+    @CsvSource({"stories, false", "stories, true", "check-commits, false", "check-commits, true"})
     void theNativeExecutableRejectsARemovedCommandBeforeStartingTheServer(
-            final boolean withLimits, @TempDir final Path dir) throws Exception {
+            final String command, final boolean withLimits, @TempDir final Path dir)
+            throws Exception {
         // Harm: an old script starts a native server and hangs instead of receiving exit 2.
         final List<String> args =
-                withLimits ? List.of("--limits", "services=2.0", "stories") : List.of("stories");
+                withLimits ? List.of("--limits", "services=2.0", command) : List.of(command);
         final CommandAnswer expected = command(dir, "jvm", args, Map.of());
         assertThat(expected.code()).as("the removed command exits before Spring").isEqualTo(2);
         assertThat(expected.out()).as("no command or server output").isEmpty();
         assertThat(expected.err())
                 .as("the removed command is named in the refusal")
-                .contains("stories", "unknown command");
+                .contains(command, "unknown command");
 
         assertThat(command(dir, "native", args, Map.of()))
                 .as("the native rejection matches the JVM")

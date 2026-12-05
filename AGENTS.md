@@ -15,7 +15,6 @@ review. Porelo itself knows no stories or issues; the window starts tasks with P
 - **The flow - story states, moves, work rules, the work proposal, reading rounds - is plain Java in `core`**, without
   Spring, proven by unit tests over fakes; the app only wires it to HTTP.
 - **The OpenAPI description is the contract with the window**, written first; the app serves exactly what it describes.
-- **`check-commits` gives the build tools' lines and exit codes**, and a test runs both on one fixture.
 - **The window's planning screen is a Flutter package in `screen/`**, because the window is Flutter and embeds it by a
   Git ref and the path `screen`. It is one building block of the window, `PlanningBlock`: it implements the window's
   contract `porelo_block` and asks the window through that contract alone. Maven drives Flutter there as the window's build does; the module is listed only

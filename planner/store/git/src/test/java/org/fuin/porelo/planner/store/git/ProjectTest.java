@@ -57,36 +57,26 @@ class ProjectTest {
         assertThat(project.repositories().keySet())
                 .as("each repository named by its central's last path part, without .git")
                 .containsExactly("plans", "widget-api", "widget-ui");
-        assertThat(project.web("widget-ui"))
-                .as("the pages linked on the central's own host, under its own owner")
-                .isEqualTo("https://git.example.org/acme/team/widget-ui");
-        assertThat(project.web("plans"))
-                .as("the own repository's pages on its own host")
-                .isEqualTo("https://git.example.org/acme/plans");
     }
 
     // Prevents a central in one of the clone URL shapes Git takes from being refused or misnamed.
     @ParameterizedTest
     @CsvSource({
-        "https://git.example.org/acme/widget.git, widget, https://git.example.org/acme/widget",
-        "https://git.example.org:8443/acme/tools/widget, widget,"
-                + " https://git.example.org:8443/acme/tools/widget",
-        "ssh://git@git.example.org:2222/acme/widget.git, widget,"
-                + " https://git.example.org/acme/widget",
-        "ssh://git.example.org/acme/widget.js.git, widget.js,"
-                + " https://git.example.org/acme/widget.js",
-        "git@git.example.org:acme/widget.git, widget, https://git.example.org/acme/widget",
-        "git@git.example.org:/srv/acme/widget, widget, https://git.example.org/srv/acme/widget",
-        "https://github.com/Acme/Widget-T.git, widget-t, https://github.com/Acme/Widget-T"
+        "https://git.example.org/acme/widget.git, widget",
+        "https://git.example.org:8443/acme/tools/widget, widget",
+        "ssh://git@git.example.org:2222/acme/widget.git, widget",
+        "ssh://git.example.org/acme/widget.js.git, widget.js",
+        "git@git.example.org:acme/widget.git, widget",
+        "git@git.example.org:/srv/acme/widget, widget",
+        "https://github.com/Acme/Widget-T.git, widget-t"
     })
-    void eachCloneUrlShapeIsReadWithItsNameAndHost(String central, String name, String web) {
+    void eachCloneUrlShapeIsReadWithItsName(String central, String name) {
         final Project project = readCentral(central);
 
         assertThat(project.repositories().keySet())
                 .as("the repository named by the central's last path part")
                 .containsExactly("plans", name);
         assertThat(project.central(name)).as("the central kept as written").isEqualTo(central);
-        assertThat(project.web(name)).as("the pages on the central's host").isEqualTo(web);
     }
 
     // Prevents a central that is no clone URL from reaching Git, a file name or a link.
@@ -204,16 +194,6 @@ class ProjectTest {
                 .hasMessageStartingWith("project.yml repositories.other: central https://");
     }
 
-    // Prevents a link with an uppercase host from differing from the same repository's other links.
-    @Test
-    void aCentralsHostIsLinkedInLowerCaseWithItsPort() {
-        final Project project = readCentral("https://Git.Example.Org:65535/acme/widget.git");
-
-        assertThat(project.web("widget"))
-                .as("the host lower-cased, the port kept")
-                .isEqualTo("https://git.example.org:65535/acme/widget");
-    }
-
     // Prevents a huge value from filling a log line and a separator from breaking it.
     @Test
     void aRefusalShowsALongValueCutAndEveryLineSeparatorAndFormatCharacterEscaped() {
@@ -244,18 +224,6 @@ class ProjectTest {
                 .as("the refusal names the file and the key")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageStartingWith("project.yml project: central file:///x ");
-    }
-
-    // Prevents a name the caller passes from writing a line separator into a log line.
-    @Test
-    void anUnknownRepositoryIsNamedEscaped() {
-        final Project project = readCentral("https://git.example.org/acme/widget.git");
-
-        assertThatThrownBy(() -> project.web("a\u2028b"))
-                .as("the name escaped")
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("a\\u2028b")
-                .hasMessageNotContaining("\u2028");
     }
 
     // Prevents a password in a refused central from being shown in the refusal.
