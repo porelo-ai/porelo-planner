@@ -1,0 +1,120 @@
+package org.fuin.porelo.planner.core.work;
+
+import java.util.Map;
+import org.fuin.porelo.planner.core.HandedIdeas;
+import org.fuin.porelo.planner.core.HandedResults;
+import org.fuin.porelo.planner.core.ReportTaking;
+import org.fuin.porelo.planner.core.WorkRefusal;
+
+/**
+ * The current runs, the ideas taken from reports by task and number, the stage offers whose results
+ * were handed in, the offers whose tasks' reports are read and the last report taken of each task's
+ * name, with a monotonically increasing local generation.
+ *
+ * @param generation the record's generation
+ * @param runs the runs, by story
+ * @param ideas the ideas saved or being saved, by {@link HandedIdeas#key}
+ * @param results the stages' results, by offer
+ * @param followed the offers whose tasks' reports are read, by offer
+ * @param reports the last report taken, by the task's container name
+ */
+public record Snapshot(
+        long generation,
+        Map<String, Run> runs,
+        Map<String, HandedIdeas.Handed> ideas,
+        Map<String, HandedResults.Handed> results,
+        Map<String, ReportTaking.Followed> followed,
+        Map<String, ReportTaking.Mark> reports) {
+    /** Prevents actions from mutating an already published generation. */
+    public Snapshot {
+        if (generation < 0) {
+            throw WorkRefusal.invalidSettings();
+        }
+        runs = Map.copyOf(runs);
+        ideas = Map.copyOf(ideas);
+        results = Map.copyOf(results);
+        followed = Map.copyOf(followed);
+        reports = Map.copyOf(reports);
+    }
+
+    /** A snapshot that follows no offer's reports and has taken none. */
+    public Snapshot(
+            final long generation,
+            final Map<String, Run> runs,
+            final Map<String, HandedIdeas.Handed> ideas,
+            final Map<String, HandedResults.Handed> results) {
+        this(generation, runs, ideas, results, Map.of(), Map.of());
+    }
+
+    /**
+     * This record at another generation with other runs, all else kept.
+     *
+     * @param generation the generation
+     * @param runs the runs
+     * @return the record
+     */
+    public Snapshot withRuns(final long generation, final Map<String, Run> runs) {
+        return new Snapshot(generation, runs, ideas, results, followed, reports);
+    }
+
+    /**
+     * This record at another generation with other ideas, all else kept.
+     *
+     * @param generation the generation
+     * @param ideas the ideas
+     * @return the record
+     */
+    public Snapshot withIdeas(final long generation, final Map<String, HandedIdeas.Handed> ideas) {
+        return new Snapshot(generation, runs, ideas, results, followed, reports);
+    }
+
+    /**
+     * This record at another generation with other results, all else kept.
+     *
+     * @param generation the generation
+     * @param results the results
+     * @return the record
+     */
+    public Snapshot withResults(
+            final long generation, final Map<String, HandedResults.Handed> results) {
+        return new Snapshot(generation, runs, ideas, results, followed, reports);
+    }
+
+    /**
+     * This record at another generation with other followed offers and report marks.
+     *
+     * @param generation the generation
+     * @param followed the followed offers
+     * @param reports the report marks
+     * @return the record
+     */
+    public Snapshot withReading(
+            final long generation,
+            final Map<String, ReportTaking.Followed> followed,
+            final Map<String, ReportTaking.Mark> reports) {
+        return new Snapshot(generation, runs, ideas, results, followed, reports);
+    }
+
+    /**
+     * This record at another generation, all else kept.
+     *
+     * @param generation the generation
+     * @return the record
+     */
+    public Snapshot withGeneration(final long generation) {
+        return new Snapshot(generation, runs, ideas, results, followed, reports);
+    }
+
+    /** A snapshot of runs and handed-in ideas without a handed-in result. */
+    public Snapshot(
+            final long generation,
+            final Map<String, Run> runs,
+            final Map<String, HandedIdeas.Handed> ideas) {
+        this(generation, runs, ideas, Map.of());
+    }
+
+    /** A snapshot of runs without a handed-in idea or result. */
+    public Snapshot(final long generation, final Map<String, Run> runs) {
+        this(generation, runs, Map.of());
+    }
+}

@@ -34,6 +34,9 @@ import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.WorkInputs;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
@@ -123,7 +126,7 @@ public class BoardController {
             final ReportReading reading,
             final TaskHelds helds) {
         this(
-                new BoardService(projects, changes, queues, Problems.ITEMS, CallBudget.DEFAULT),
+                BoardService.of(projects, changes, queues, Problems.ITEMS, CallBudget.DEFAULT),
                 new WorkService(projects, changes, reading, helds));
     }
 
@@ -618,7 +621,7 @@ public class BoardController {
     static org.fuin.porelo.planner.app.answers.Board boardOf(
             final TaskHelds.Counts held,
             final Board board,
-            final WorkRun.Snapshot snapshot,
+            final Snapshot snapshot,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
             final List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves) {
@@ -847,8 +850,8 @@ public class BoardController {
             @PathVariable("task") final String task,
             final HttpServletRequest request) {
         final String name = name(project);
-        final WorkRun.Report report = WorkRequests.event(WorkRequests.read(request, 131072));
-        WorkRun.checkedReport(task, report);
+        final Report report = WorkRequests.event(WorkRequests.read(request, 131072));
+        WorkInputs.checkedReport(task, report);
         return work.taskEvent(name, task, report);
     }
 

@@ -61,7 +61,7 @@ class StageResultHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
                                 new EditsController(
-                                        new BoardService(
+                                        BoardService.of(
                                                 projects,
                                                 changes,
                                                 CommandQueues.DIRECT,
@@ -234,7 +234,7 @@ class StageResultHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
                                 new EditsController(
-                                        new BoardService(
+                                        BoardService.of(
                                                 projects,
                                                 changes,
                                                 CommandQueues.DIRECT,

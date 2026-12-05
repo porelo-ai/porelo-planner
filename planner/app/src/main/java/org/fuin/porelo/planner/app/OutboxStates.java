@@ -1,0 +1,564 @@
+package org.fuin.porelo.planner.app;
+
+import static org.fuin.porelo.planner.app.CommandOutbox.AS;
+import static org.fuin.porelo.planner.app.CommandOutbox.PARAGRAPH;
+import static org.fuin.porelo.planner.app.CommandOutbox.SECTION;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.planner.app.CommandOutbox.CallData;
+import org.fuin.porelo.planner.app.CommandOutbox.Changes;
+import org.fuin.porelo.planner.app.CommandOutbox.Entry;
+import org.fuin.porelo.planner.app.CommandOutbox.Group;
+import org.fuin.porelo.planner.app.CommandOutbox.IssueData;
+import org.fuin.porelo.planner.app.CommandOutbox.Source;
+import org.fuin.porelo.planner.app.CommandOutbox.State;
+import org.fuin.porelo.planner.app.CommandOutbox.Told;
+import org.fuin.porelo.planner.app.CommandOutbox.Try;
+import org.fuin.porelo.planner.app.CommandOutbox.Why;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.Fields;
+import org.fuin.porelo.planner.store.NewIdea;
+import org.fuin.porelo.planner.store.NewIssue;
+import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.RepositoryWarning;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.StoryFromIssues;
+import org.fuin.porelo.planner.store.TextEdit;
+import org.fuin.porelo.planner.store.Version;
+import org.fuin.porelo.planner.store.Worker;
+import org.fuin.porelo.planner.store.Writes;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The states the outbox keeps its commands in: a command as the entry the file holds and back as
+ * the command the store is sent, and the entries of a group told as the owner account sees them. It
+ * holds no file and no queue.
+ */
+final class OutboxStates {
+
+    private OutboxStates() {}
+
+    static List<Try> oldestFirst(final List<Try> tries) {
+        final List<Try> sorted = new ArrayList<>(tries);
+        sorted.sort(java.util.Comparator.comparing(Try::at));
+        return List.copyOf(sorted);
+    }
+
+    static Entry entry(
+            final String group,
+            final Command command,
+            final String repository,
+            final String story,
+            final String caller) {
+        final Map<String, String> judged = new LinkedHashMap<>();
+        command.basis().items().forEach((id, version) -> judged.put(id, version.value()));
+        final Changes none = Changes.NONE;
+        final String kind;
+        final String target;
+        Changes changes = none;
+        switch (command) {
+            case Command.Write write -> {
+                kind = "write";
+                target = write.target();
+                final Writes writes = write.writes();
+                final Map<String, String> workers = new LinkedHashMap<>();
+                writes.workers().forEach((id, worker) -> workers.put(id, worker.name()));
+                changes =
+                        new Changes(
+                                writes.issues(),
+                                writes.stories(),
+                                workers,
+                                writes.priorities(),
+                                writes.issueReasons(),
+                                writes.storyReasons(),
+                                Map.of(),
+                                Map.of(),
+                                List.of(),
+                                List.of(),
+                                false,
+                                List.of(),
+                                List.of(),
+                                "",
+                                List.of(),
+                                writes.landings());
+            }
+            case Command.SetFields set -> {
+                kind = "fields";
+                target = set.issue();
+                final Map<String, String> values = new LinkedHashMap<>();
+                final Fields fields = set.fields();
+                for (final Fields.Field field :
+                        EnumSet.copyOf(
+                                fields.named().isEmpty()
+                                        ? EnumSet.noneOf(Fields.Field.class)
+                                        : fields.named())) {
+                    final Object value =
+                            switch (field) {
+                                case SIZE -> fields.size();
+                                case ESTIMATE -> fields.estimateMinutes();
+                                case PRIORITY -> fields.priority();
+                                case RANK -> fields.rank();
+                            };
+                    values.put(field.name(), value == null ? "" : value.toString());
+                }
+                changes = values(values);
+            }
+            case Command.SetText set -> {
+                kind = "text";
+                target = set.item();
+                final TextEdit edit = set.edit();
+                final Map<String, String> values = new LinkedHashMap<>();
+                values.put("kind", edit.kind().name());
+                if (edit.title() != null) {
+                    values.put("title", edit.title());
+                }
+                final Map<String, String> parts = new LinkedHashMap<>();
+                edit.written().entrySet().stream()
+                        .sorted(Map.Entry.comparingByKey())
+                        .forEach(each -> parts.put(each.getKey().name(), each.getValue()));
+                final List<String> removed =
+                        edit.removed().stream().sorted().map(Enum::name).toList();
+                for (final TextEdit.Section section : edit.sections()) {
+                    final String text = section.text();
+                    parts.put(SECTION + section.heading(), text == null ? "" : text);
+                    final String as = section.as();
+                    if (as != null) {
+                        values.put(AS + section.heading(), as);
+                    }
+                }
+                int ordinal = 0;
+                for (final TextEdit.Paragraph paragraph : edit.paragraphs()) {
+                    final String now = paragraph.now();
+                    final String key = PARAGRAPH + ordinal++;
+                    values.put(key, paragraph.text());
+                    parts.put(key, now == null ? "" : now);
+                }
+                changes =
+                        new Changes(
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                values,
+                                parts,
+                                removed,
+                                edit.labels() == null ? List.of() : edit.labels(),
+                                edit.labels() != null,
+                                List.of(),
+                                List.of(),
+                                "",
+                                List.of());
+            }
+            case Command.SetBlockers set -> {
+                kind = "blockers";
+                target = set.issue();
+                changes = ids(set.blockedBy());
+            }
+            case Command.SetStoryIssues set -> {
+                kind = "storyIssues";
+                target = set.story();
+                changes = ids(set.issues());
+            }
+            case Command.CorrectLabels labels -> {
+                kind = "labels";
+                target = labels.repository();
+                final List<CallData> calls = new ArrayList<>();
+                for (final RepositoryWarning.Call call : labels.calls()) {
+                    final Map<String, String> set = new LinkedHashMap<>();
+                    if (call.color() != null) {
+                        set.put("color", call.color());
+                    }
+                    if (call.description() != null) {
+                        set.put("description", call.description());
+                    }
+                    calls.add(new CallData(call.action().name(), call.label(), set));
+                }
+                changes =
+                        new Changes(
+                                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
+                                Map.of(), Map.of(), List.of(), List.of(), false, List.of(), calls,
+                                "", List.of());
+            }
+            case Command.Comment comment -> {
+                kind = "comment";
+                target = comment.issue();
+                changes =
+                        new Changes(
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                List.of(),
+                                List.of(),
+                                false,
+                                List.of(),
+                                List.of(),
+                                comment.text(),
+                                List.of());
+            }
+            case Command.CreateIssue create -> {
+                kind = "createIssue";
+                target = create.issue().repository();
+                changes = issues(Map.of(), List.of(), List.of(create.issue()));
+            }
+            case Command.CreateIdea create -> {
+                kind = "createIdea";
+                final NewIdea idea = create.idea();
+                target = repository;
+                changes =
+                        issues(
+                                story(idea.title(), idea.gain(), idea.test(), idea.priority()),
+                                List.of(),
+                                idea.issues());
+            }
+            case Command.CreateStory create -> {
+                kind = "createStory";
+                final StoryFromIssues made = create.story();
+                target = repository;
+                changes =
+                        issues(
+                                story(made.title(), made.gain(), made.test(), made.priority()),
+                                made.existing(),
+                                List.of());
+            }
+            case Command.AddUnlisted add -> {
+                kind = "addUnlisted";
+                target = add.issue();
+            }
+        }
+        return new Entry(
+                group,
+                command.id(),
+                kind,
+                target,
+                judged,
+                changes,
+                State.QUEUED,
+                Why.NONE,
+                false,
+                story,
+                caller,
+                List.of());
+    }
+
+    static Map<String, String> story(
+            final String title, final String gain, final String test, final String priority) {
+        final Map<String, String> values = new LinkedHashMap<>();
+        values.put("title", title);
+        values.put("gain", gain);
+        values.put("test", test);
+        values.put("priority", priority);
+        return values;
+    }
+
+    static Changes values(final Map<String, String> values) {
+        return new Changes(
+                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), values, Map.of(),
+                List.of(), List.of(), false, List.of(), List.of(), "", List.of());
+    }
+
+    static Changes ids(final List<String> ids) {
+        return new Changes(
+                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
+                List.of(), List.of(), false, ids, List.of(), "", List.of());
+    }
+
+    static Changes issues(
+            final Map<String, String> values, final List<String> ids, final List<NewIssue> issues) {
+        final List<IssueData> data = new ArrayList<>();
+        for (final NewIssue issue : issues) {
+            final Map<String, String> set = new LinkedHashMap<>();
+            if (issue.size() != null) {
+                set.put("size", issue.size());
+            }
+            if (issue.estimateMinutes() != null) {
+                set.put("estimate", issue.estimateMinutes().toString());
+            }
+            if (issue.task() != null) {
+                set.put("task", issue.task());
+            }
+            if (issue.priority() != null) {
+                set.put("priority", issue.priority());
+            }
+            if (issue.story() != null) {
+                set.put("story", issue.story());
+            }
+            if (issue.state() != null) {
+                set.put("state", issue.state());
+            }
+            issue.parts().entrySet().stream()
+                    .sorted(java.util.Comparator.comparing(each -> each.getKey().name()))
+                    .forEach(each -> set.put(PART + each.getKey().name(), each.getValue()));
+            data.add(
+                    new IssueData(
+                            issue.repository(),
+                            issue.title(),
+                            issue.mustBeTrue(),
+                            issue.worker().name(),
+                            issue.labels(),
+                            set));
+        }
+        return new Changes(
+                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), values, Map.of(),
+                List.of(), List.of(), false, ids, List.of(), "", data);
+    }
+
+    /**
+     * The command an entry keeps, its rule only the versions it was judged on: every item of them
+     * is read again from the store and must stand at its version, not only the target.
+     */
+    static Command command(final Entry entry) {
+        final Map<String, Version> versions = new LinkedHashMap<>();
+        entry.judged().forEach((id, version) -> versions.put(id, new Version(version)));
+        final Basis basis = new Basis(versions);
+        final Recheck recheck = fresh(versions);
+        final Changes changes = entry.changes();
+        return switch (entry.kind()) {
+            case "write" -> {
+                final Map<String, Worker> workers = new LinkedHashMap<>();
+                changes.workers().forEach((id, worker) -> workers.put(id, Worker.valueOf(worker)));
+                yield new Command.Write(
+                        entry.id(),
+                        entry.target(),
+                        new Writes(
+                                changes.issueStates(),
+                                changes.storyStates(),
+                                workers,
+                                changes.priorities(),
+                                changes.issueReasons(),
+                                changes.storyReasons(),
+                                changes.landings()),
+                        basis,
+                        recheck);
+            }
+            case "fields" -> {
+                final Map<String, String> values = changes.values();
+                final Set<Fields.Field> named = EnumSet.noneOf(Fields.Field.class);
+                values.keySet().forEach(name -> named.add(Fields.Field.valueOf(name)));
+                yield new Command.SetFields(
+                        entry.id(),
+                        entry.target(),
+                        new Fields(
+                                named,
+                                values.get("SIZE"),
+                                number(values.get("ESTIMATE")),
+                                values.get("PRIORITY"),
+                                number(values.get("RANK"))),
+                        basis,
+                        recheck);
+            }
+            case "text" -> {
+                final Map<TextEdit.Part, String> written = new EnumMap<>(TextEdit.Part.class);
+                final List<TextEdit.Section> sections = new ArrayList<>();
+                final List<TextEdit.Paragraph> paragraphs = new ArrayList<>();
+                changes.parts()
+                        .forEach(
+                                (part, text) -> {
+                                    if (part.startsWith(SECTION)) {
+                                        sections.add(
+                                                new TextEdit.Section(
+                                                        part.substring(SECTION.length()),
+                                                        text.isEmpty() ? null : text,
+                                                        changes.values()
+                                                                .get(
+                                                                        AS
+                                                                                + part.substring(
+                                                                                        SECTION
+                                                                                                .length()))));
+                                    } else if (part.startsWith(PARAGRAPH)) {
+                                        paragraphs.add(
+                                                new TextEdit.Paragraph(
+                                                        need(changes.values(), part),
+                                                        text.isEmpty() ? null : text));
+                                    } else {
+                                        written.put(TextEdit.Part.valueOf(part), text);
+                                    }
+                                });
+                final Set<TextEdit.Part> removed = EnumSet.noneOf(TextEdit.Part.class);
+                changes.removed().forEach(part -> removed.add(TextEdit.Part.valueOf(part)));
+                yield new Command.SetText(
+                        entry.id(),
+                        entry.target(),
+                        new TextEdit(
+                                TextEdit.Kind.valueOf(need(changes.values(), "kind")),
+                                changes.values().get("title"),
+                                written,
+                                removed,
+                                changes.labelsSet() ? changes.labels() : null,
+                                sections,
+                                paragraphs),
+                        basis,
+                        recheck);
+            }
+            case "blockers" ->
+                    new Command.SetBlockers(
+                            entry.id(), entry.target(), changes.ids(), basis, recheck);
+            case "storyIssues" ->
+                    new Command.SetStoryIssues(
+                            entry.id(), entry.target(), changes.ids(), basis, recheck);
+            case "labels" -> {
+                final List<RepositoryWarning.Call> calls = new ArrayList<>();
+                for (final CallData call : changes.calls()) {
+                    calls.add(
+                            new RepositoryWarning.Call(
+                                    RepositoryWarning.Call.Action.valueOf(call.action()),
+                                    call.label(),
+                                    call.set().get("color"),
+                                    call.set().get("description")));
+                }
+                yield new Command.CorrectLabels(entry.id(), entry.target(), calls);
+            }
+            case "comment" -> new Command.Comment(entry.id(), entry.target(), changes.text());
+            case "createIssue" -> {
+                if (changes.issues().size() != 1) {
+                    throw new IllegalArgumentException("one issue");
+                }
+                yield new Command.CreateIssue(
+                        entry.id(), issue(changes.issues().getFirst()), basis, recheck);
+            }
+            case "createIdea" -> {
+                final Map<String, String> values = changes.values();
+                yield new Command.CreateIdea(
+                        entry.id(),
+                        new NewIdea(
+                                need(values, "title"),
+                                need(values, "gain"),
+                                need(values, "test"),
+                                need(values, "priority"),
+                                changes.issues().stream().map(OutboxStates::issue).toList()),
+                        basis,
+                        recheck);
+            }
+            case "createStory" -> {
+                final Map<String, String> values = changes.values();
+                yield new Command.CreateStory(
+                        entry.id(),
+                        new StoryFromIssues(
+                                need(values, "title"),
+                                need(values, "gain"),
+                                need(values, "test"),
+                                need(values, "priority"),
+                                changes.ids()),
+                        basis,
+                        recheck);
+            }
+            case "addUnlisted" ->
+                    new Command.AddUnlisted(entry.id(), entry.target(), basis, recheck);
+            default -> throw new IllegalArgumentException("an unknown kind");
+        };
+    }
+
+    static String need(final Map<String, String> values, final String name) {
+        final String value = values.get(name);
+        if (value == null) {
+            throw new IllegalArgumentException("a value missing");
+        }
+        return value;
+    }
+
+    static @Nullable Integer number(final @Nullable String value) {
+        return value == null ? null : Integer.valueOf(value);
+    }
+
+    /** What the name of a new issue's other part starts with among its values. */
+    static final String PART = "part ";
+
+    static NewIssue issue(final IssueData data) {
+        final Map<String, String> set = data.set();
+        final Map<TextEdit.Part, String> parts = new java.util.EnumMap<>(TextEdit.Part.class);
+        set.forEach(
+                (name, value) -> {
+                    if (name.startsWith(PART)) {
+                        parts.put(TextEdit.Part.valueOf(name.substring(PART.length())), value);
+                    } else if (!Set.of("size", "estimate", "task", "priority", "story", "state")
+                            .contains(name)) {
+                        throw new IllegalArgumentException("an unknown value");
+                    }
+                });
+        return new NewIssue(
+                data.repository(),
+                data.title(),
+                data.mustBeTrue(),
+                set.get("size"),
+                Worker.valueOf(data.worker()),
+                set.get("task"),
+                set.get("priority"),
+                set.get("story"),
+                set.get("state"),
+                data.labels(),
+                number(set.get("estimate")),
+                parts);
+    }
+
+    /**
+     * The rule a command read from the file is checked by: every item it was judged on is read
+     * again from the store and must stand at the version judged; one moved refuses it as changed.
+     */
+    static Recheck fresh(final Map<String, Version> judged) {
+        if (judged.isEmpty()) {
+            return Recheck.none();
+        }
+        // A need makes the store read the items named afresh; the parent is the least it reads.
+        return new Recheck(
+                Set.of(Recheck.Need.PARENT),
+                judged.keySet(),
+                dependencies -> {
+                    final Basis now = Basis.of(dependencies.board());
+                    final List<String> moved =
+                            judged.entrySet().stream()
+                                    .filter(e -> !e.getValue().equals(now.of(e.getKey())))
+                                    .map(Map.Entry::getKey)
+                                    .sorted()
+                                    .toList();
+                    if (!moved.isEmpty()) {
+                        throw new StoreException.Changed(moved);
+                    }
+                });
+    }
+
+    static List<Group> groups(final Source source, final List<Entry> list, final boolean earlier) {
+        final Map<String, List<Told>> byGroup = new LinkedHashMap<>();
+        final Map<String, String> stories = new HashMap<>();
+        final Map<String, List<Try>> tries = new HashMap<>();
+        for (final Entry entry : list) {
+            stories.put(entry.group(), entry.story());
+            tries.computeIfAbsent(entry.group(), id -> new ArrayList<>()).addAll(entry.tries());
+            byGroup.computeIfAbsent(entry.group(), id -> new ArrayList<>())
+                    .add(
+                            new Told(
+                                    entry.id(),
+                                    entry.kind(),
+                                    entry.target(),
+                                    entry.state(),
+                                    entry.why().equals(Why.NONE) ? null : entry.why().failure(),
+                                    entry.why().places(),
+                                    entry.changes()));
+        }
+        final List<Group> groups = new ArrayList<>();
+        byGroup.forEach(
+                (id, told) ->
+                        groups.add(
+                                new Group(
+                                        source,
+                                        id,
+                                        told,
+                                        earlier,
+                                        stories.getOrDefault(id, ""),
+                                        oldestFirst(tries.getOrDefault(id, List.of())))));
+        return groups;
+    }
+}

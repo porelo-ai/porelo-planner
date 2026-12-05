@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
@@ -212,7 +214,7 @@ class ChangesTest {
         // Harm: a window's event stream, and every poll, stand still behind a task's save to
         // GitHub while the changes' own monitor is held, so no window opens or hears of a change.
         final WorkRunTest.Fixture f = new WorkRunTest.Fixture();
-        final WorkRun.Offered offer = f.order().tasks().getFirst();
+        final Offered offer = f.order().tasks().getFirst();
         final Changes held = new Changes(f.store, idle::incrementAndGet, f.run);
         final Changes.Subscription early = held.subscribe();
         final Board before = f.store.current;
@@ -238,7 +240,7 @@ class ChangesTest {
             assertThat(saving.await(5, java.util.concurrent.TimeUnit.SECONDS))
                     .as("the task's save is at GitHub")
                     .isTrue();
-            final WorkRun.Snapshot recorded = f.run.snapshot();
+            final Snapshot recorded = f.run.snapshot();
             f.store.current =
                     new Board(
                             new Revision("outside"),

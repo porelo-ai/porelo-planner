@@ -12,6 +12,11 @@ import org.fuin.porelo.planner.core.ReviewOpen;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Role;
@@ -53,7 +58,7 @@ public final class MockSeed {
      * @return the record, its story's reviewer offered at the issue's gate push
      * @throws IllegalStateException if the flow offers no reviewer there
      */
-    public static WorkRun.Snapshot of(final Board board) {
+    public static Snapshot of(final Board board) {
         try (WorkRecord scratch = new WorkRecord(Map.of(), true)) {
             final WorkRun.Record record = scratch.open("mock-seed", "porelo-project", null);
             final WorkRun run =
@@ -61,7 +66,7 @@ public final class MockSeed {
                             new MockStore(reviewed(board)),
                             record,
                             Clock.fixed(AT, ZoneOffset.UTC));
-            final WorkRun.Offered build =
+            final Offered build =
                     run.order(
                                     STORY,
                                     BUILT,
@@ -71,16 +76,15 @@ public final class MockSeed {
                             .getFirst();
             run.report(
                     TASK,
-                    new WorkRun.Report(
-                            build.offer(), WorkRun.Event.STARTED, "mock-box", "workstation", null));
+                    new Report(build.offer(), Event.STARTED, "mock-box", "workstation", null));
             run.report(
                     TASK,
-                    new WorkRun.Report(
+                    new Report(
                             build.offer(),
-                            WorkRun.Event.ENDED,
+                            Event.ENDED,
                             "mock-box",
                             "workstation",
-                            new WorkRun.Ended(AT.toString(), true, "", "Built", 0, List.of())));
+                            new Ended(AT.toString(), true, "", "Built", 0, List.of())));
             final WorkRun.PlaceOutcome outcome =
                     run.placeRead(
                             STORY,

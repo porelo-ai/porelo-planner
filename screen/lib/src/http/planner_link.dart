@@ -7,7 +7,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import '../client.dart';
-import 'planner_source.dart';
+import 'planner_address_file.dart';
 
 /// Why a listener on the planner's port was not taken for this account's planner, for the log alone.
 enum PlannerProofFailure {

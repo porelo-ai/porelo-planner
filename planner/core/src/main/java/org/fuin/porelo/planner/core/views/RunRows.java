@@ -10,6 +10,8 @@ import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.query.Column;
 import org.fuin.porelo.planner.core.query.Type;
 import org.fuin.porelo.planner.core.query.View;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Run;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -57,15 +59,15 @@ final class RunRows {
 
     private RunRows() {}
 
-    static List<WorkRun.Run> seen(final Lookup lookup) {
+    static List<Run> seen(final Lookup lookup) {
         return lookup.snapshot.runs().values().stream()
                 .filter(lookup.visibility::sees)
                 .sorted(
                         Comparator.comparing(
-                                        (WorkRun.Run run) -> Rows.time(run.since()),
+                                        (Run run) -> Rows.time(run.since()),
                                         Comparator.nullsLast(
                                                 Comparator.<java.time.Instant>naturalOrder()))
-                                .thenComparing(WorkRun.Run::id))
+                                .thenComparing(Run::id))
                 .toList();
     }
 
@@ -75,7 +77,7 @@ final class RunRows {
 
     private static List<@Nullable Object[]> rows(final Lookup lookup, final Held held) {
         final List<@Nullable Object[]> rows = Rows.list();
-        for (final WorkRun.Run run : seen(lookup)) {
+        for (final Run run : seen(lookup)) {
             final boolean owned = lookup.visibility.owns(run);
             rows.add(
                     Rows.row(
@@ -104,9 +106,9 @@ final class RunRows {
         return rows;
     }
 
-    private static @Nullable Long held(final WorkRun.Run run, final Held held) {
+    private static @Nullable Long held(final Run run, final Held held) {
         Long sum = null;
-        for (final WorkRun.Offer offer : run.offers()) {
+        for (final Offer offer : run.offers()) {
             final String task = offer.task();
             if (task != null && offer.status().equals("STARTED")) {
                 final Integer count = held.of(task);

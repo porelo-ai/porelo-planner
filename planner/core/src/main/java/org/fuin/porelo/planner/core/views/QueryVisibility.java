@@ -1,6 +1,6 @@
 package org.fuin.porelo.planner.core.views;
 
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Run;
 
 /**
  * The one place that decides what a caller sees of the running work: a member sees every run's
@@ -17,12 +17,12 @@ final class QueryVisibility {
     }
 
     /** Whether the caller sees the run at all. */
-    boolean sees(final WorkRun.Run run) {
+    boolean sees(final Run run) {
         return caller.member();
     }
 
     /** Whether the caller owns the run; never asked of a run the caller does not see. */
-    boolean owns(final WorkRun.Run run) {
+    boolean owns(final Run run) {
         return caller.member() && owners.of(run).equals(caller.person());
     }
 }

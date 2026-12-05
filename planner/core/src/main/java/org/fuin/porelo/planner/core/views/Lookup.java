@@ -11,6 +11,9 @@ import org.fuin.porelo.planner.core.OpenWork;
 import org.fuin.porelo.planner.core.StoryState;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
@@ -24,7 +27,7 @@ final class Lookup {
     record Behind(Story story, List<String> ids, Warning warning) {}
 
     final Board board;
-    final WorkRun.Snapshot snapshot;
+    final Snapshot snapshot;
     final QueryVisibility visibility;
 
     private @Nullable Map<String, Issue> byId;
@@ -34,7 +37,7 @@ final class Lookup {
     private @Nullable List<Behind> behind;
     private @Nullable Set<String> atWork;
 
-    Lookup(final Board board, final WorkRun.Snapshot snapshot, final QueryVisibility visibility) {
+    Lookup(final Board board, final Snapshot snapshot, final QueryVisibility visibility) {
         this.board = board;
         this.snapshot = snapshot;
         this.visibility = visibility;
@@ -160,11 +163,11 @@ final class Lookup {
     Set<String> atWork() {
         if (atWork == null) {
             final Set<String> set = new HashSet<>();
-            for (final WorkRun.Run run : snapshot.runs().values()) {
+            for (final Run run : snapshot.runs().values()) {
                 if (!visibility.sees(run)) {
                     continue;
                 }
-                for (final WorkRun.Offer offer : run.offers()) {
+                for (final Offer offer : run.offers()) {
                     if (WorkRun.atWork(run, offer, null)) {
                         set.addAll(offer.binding().issues());
                     }

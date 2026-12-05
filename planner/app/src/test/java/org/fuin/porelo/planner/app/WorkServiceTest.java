@@ -19,7 +19,11 @@ import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.WorkRefusal;
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -108,18 +112,17 @@ class WorkServiceTest {
         return projects.work("project").snapshot().runs().get("ST1").offers().getFirst().id();
     }
 
-    private WorkRun.Report started(final String offer) {
-        return new WorkRun.Report(
-                offer, WorkRun.Event.STARTED, "box-" + offer, "workstation", null);
+    private Report started(final String offer) {
+        return new Report(offer, Event.STARTED, "box-" + offer, "workstation", null);
     }
 
-    private WorkRun.Report ended(final String offer, final String answer, final boolean landed) {
-        return new WorkRun.Report(
+    private Report ended(final String offer, final String answer, final boolean landed) {
+        return new Report(
                 offer,
-                WorkRun.Event.ENDED,
+                Event.ENDED,
                 "box-" + offer,
                 "workstation",
-                new WorkRun.Ended(
+                new Ended(
                         Instant.EPOCH.toString(),
                         true,
                         "",
@@ -150,7 +153,7 @@ class WorkServiceTest {
             final String offer = offer();
             assertThat(projects.work("project").snapshot().runs().get("ST1").offers())
                     .as("the offered task is kept before it can start")
-                    .extracting(WorkRun.Offer::id)
+                    .extracting(Offer::id)
                     .containsExactly(offer);
             assertThat(store.saves).as("an offer changes no planning state").isEqualTo(1);
             assertThat(announced(window).work().runs())
@@ -334,7 +337,7 @@ class WorkServiceTest {
         // Harm: an old stop would cancel a replacement run, or another window would offer
         // follow-ups.
         offer();
-        final WorkRun.Run run = projects.work("project").snapshot().runs().get("ST1");
+        final Run run = projects.work("project").snapshot().runs().get("ST1");
         final WorkRefusal refusal =
                 (WorkRefusal)
                         catchThrowable(
@@ -513,6 +516,7 @@ class WorkServiceTest {
                         threads.submit(
                                 () ->
                                         projects.work("project")
+                                                .gate()
                                                 .alone(
                                                         () -> {
                                                             held.countDown();
@@ -679,9 +683,9 @@ class WorkServiceTest {
                                         service.taskEvent(
                                                 "project",
                                                 "other",
-                                                new WorkRun.Report(
+                                                new Report(
                                                         offer,
-                                                        WorkRun.Event.STARTED,
+                                                        Event.STARTED,
                                                         "another-box",
                                                         "workstation",
                                                         null)));

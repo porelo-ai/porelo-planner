@@ -122,7 +122,7 @@ class ListIssueEndpointTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new EditsController(
-                                        new BoardService(
+                                        BoardService.of(
                                                 projects,
                                                 changes,
                                                 CommandQueues.DIRECT,

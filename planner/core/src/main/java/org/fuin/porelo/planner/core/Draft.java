@@ -1,0 +1,201 @@
+package org.fuin.porelo.planner.core;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.Run;
+import org.jspecify.annotations.Nullable;
+
+/** The run as one save edits it, frozen into the run when the edit is done. */
+final class Draft {
+    final Run original;
+    final String story;
+    final String comment;
+    final List<Offer> offers;
+    final Map<String, NextStep.Progress> progress;
+    final Map<String, String> unavailable = new LinkedHashMap<>();
+    final Map<String, IssuePlace> places;
+    final List<String> placeOffers;
+    final List<WorkProposal.Repository> repositories;
+    final List<String> heldBack;
+    boolean stopped;
+    boolean halted;
+    @Nullable PendingSave pending;
+
+    Draft(final Run run) {
+        original = run;
+        story = run.story();
+        comment = run.comment();
+        offers = new ArrayList<>(run.offers());
+        progress = new LinkedHashMap<>(run.issues());
+        places = new LinkedHashMap<>(run.places());
+        placeOffers = new ArrayList<>(run.placeOffers());
+        repositories = new ArrayList<>(run.repositories());
+        heldBack = new ArrayList<>(run.heldBack());
+        stopped = run.stopped();
+        halted = run.halted();
+        pending = run.pending();
+    }
+
+    void set(final Offer offer) {
+        offers.replaceAll(old -> old.id().equals(offer.id()) ? offer : old);
+    }
+
+    NextStep.Progress progress(final String id) {
+        return java.util.Objects.requireNonNull(
+                progress.get(id), "Owned issues have recorded progress");
+    }
+
+    /** Asks the person about the issue, keeping the one line that says why. */
+    void unavailable(final String id, final NextStep.Progress from, final String why) {
+        progress.put(id, from.attention("NEXT_STEP_UNAVAILABLE"));
+        unavailable.put(id, why);
+    }
+
+    void setFollowing(final String offer, final List<String> following) {
+        offers.replaceAll(
+                o ->
+                        !o.id().equals(offer)
+                                ? o
+                                : new Offer(
+                                        o.id(),
+                                        o.arguments(),
+                                        o.binding(),
+                                        o.status(),
+                                        o.task(),
+                                        o.containerId(),
+                                        o.machine(),
+                                        o.since(),
+                                        o.ended(),
+                                        o.fingerprint(),
+                                        following,
+                                        o.deferred(),
+                                        o.refusal(),
+                                        o.reviewAnyway(),
+                                        o.reworkComment(),
+                                        o.rework(),
+                                        o.startRefusal()));
+    }
+
+    /** Drops what an ended offer no longer needs; current names the offer just judged, if any. */
+    void compact(final @Nullable String current) {
+        final @Nullable Offer latest =
+                current == null
+                        ? null
+                        : offers.stream()
+                                .filter(o -> o.id().equals(current))
+                                .findFirst()
+                                .orElseThrow();
+        offers.replaceAll(
+                o -> {
+                    if (o.status().equals("OFFERED") || o.status().equals("STARTED")) {
+                        return o;
+                    }
+                    final WorkOrder.Task arguments = o.arguments();
+                    final Ended end = o.ended();
+                    final boolean olderReading =
+                            latest != null
+                                    && !o.id().equals(current)
+                                    && ReportIntake.reads(o)
+                                    && o.binding().issues().stream()
+                                            .anyMatch(latest.binding().issues()::contains)
+                                    && ReportIntake.reads(latest)
+                                    && latest.ended() != null;
+                    return new Offer(
+                            o.id(),
+                            new WorkOrder.Task(
+                                    arguments.repository(),
+                                    arguments.issues(),
+                                    arguments.role(),
+                                    arguments.agent(),
+                                    arguments.model(),
+                                    arguments.effort(),
+                                    arguments.mode(),
+                                    "",
+                                    arguments.readLanded(),
+                                    arguments.basis(),
+                                    arguments.used(),
+                                    arguments.result(),
+                                    List.of(),
+                                    arguments.work(),
+                                    arguments.lead(),
+                                    arguments.again(),
+                                    arguments.place()),
+                            o.binding(),
+                            o.status(),
+                            o.task(),
+                            o.containerId(),
+                            o.machine(),
+                            o.since(),
+                            end == null || !olderReading
+                                    ? end
+                                    : new Ended(
+                                            end.at(),
+                                            end.finished(),
+                                            end.why(),
+                                            "",
+                                            end.unpushed(),
+                                            end.landed(),
+                                            end.outcome()),
+                            o.fingerprint(),
+                            o.following(),
+                            o.deferred(),
+                            o.refusal(),
+                            o.reviewAnyway(),
+                            o.reworkComment(),
+                            o.rework(),
+                            o.startRefusal());
+                });
+    }
+
+    void voidOffers() {
+        offers.replaceAll(
+                o ->
+                        !o.status().equals("OFFERED")
+                                ? o
+                                : new Offer(
+                                        o.id(),
+                                        o.arguments(),
+                                        o.binding(),
+                                        "VOID",
+                                        o.task(),
+                                        o.containerId(),
+                                        o.machine(),
+                                        o.since(),
+                                        o.ended(),
+                                        o.fingerprint(),
+                                        List.of(),
+                                        List.of(),
+                                        o.refusal(),
+                                        o.reviewAnyway(),
+                                        o.reworkComment(),
+                                        o.rework(),
+                                        o.startRefusal()));
+    }
+
+    Run freeze() {
+        return new Run(
+                original.id(),
+                story,
+                original.to(),
+                original.mode(),
+                comment,
+                original.coordinator(),
+                original.readingRounds(),
+                original.issueReadingRounds(),
+                repositories,
+                original.since(),
+                offers,
+                progress,
+                stopped,
+                halted,
+                pending,
+                places,
+                placeOffers,
+                heldBack);
+    }
+}

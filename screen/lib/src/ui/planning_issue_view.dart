@@ -5,6 +5,7 @@ import '../models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../planning_board.dart';
 import '../planning_detail.dart';
 import 'planning_detail_widgets.dart';
 import 'planning_text.dart';

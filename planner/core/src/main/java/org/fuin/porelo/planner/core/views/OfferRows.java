@@ -8,6 +8,8 @@ import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.query.Column;
 import org.fuin.porelo.planner.core.query.Type;
 import org.fuin.porelo.planner.core.query.View;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Run;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -67,9 +69,9 @@ final class OfferRows {
 
     private static List<@Nullable Object[]> rows(final Lookup lookup) {
         final List<@Nullable Object[]> rows = Rows.list();
-        for (final WorkRun.Run run : RunRows.seen(lookup)) {
+        for (final Run run : RunRows.seen(lookup)) {
             final boolean owned = lookup.visibility.owns(run);
-            for (final WorkRun.Offer offer : run.offers()) {
+            for (final Offer offer : run.offers()) {
                 rows.add(
                         Rows.row(
                                 run.id(),

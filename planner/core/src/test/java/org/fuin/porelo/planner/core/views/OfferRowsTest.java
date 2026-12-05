@@ -6,20 +6,22 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.core.WorkOrder;
-import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.query.Catalog;
 import org.fuin.porelo.planner.core.query.Query;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.junit.jupiter.api.Test;
 
 /** The view of the offers: which role works where, for the runs a caller sees. */
 class OfferRowsTest {
 
     /** The run of the fakes, its one started offer given a container and a machine. */
-    private static WorkRun.Run placed(final WorkRun.Run run) {
-        final List<WorkRun.Offer> offers = new ArrayList<>();
-        for (final WorkRun.Offer offer : run.offers()) {
+    private static Run placed(final Run run) {
+        final List<Offer> offers = new ArrayList<>();
+        for (final Offer offer : run.offers()) {
             offers.add(
-                    new WorkRun.Offer(
+                    new Offer(
                             offer.id(),
                             offer.arguments(),
                             offer.binding(),
@@ -35,9 +37,9 @@ class OfferRowsTest {
                             null));
         }
         // An offer not started yet knows no task, container or machine.
-        final WorkRun.Offer first = offers.getFirst();
+        final Offer first = offers.getFirst();
         offers.add(
-                new WorkRun.Offer(
+                new Offer(
                         "offered1",
                         first.arguments(),
                         first.binding(),
@@ -51,7 +53,7 @@ class OfferRowsTest {
                         List.of(),
                         List.of(),
                         null));
-        return new WorkRun.Run(
+        return new Run(
                 run.id(),
                 run.story(),
                 run.to(),
@@ -73,10 +75,10 @@ class OfferRowsTest {
     }
 
     private static Catalog catalog(final Caller caller) {
-        final WorkRun.Snapshot base = Fakes.snapshot();
+        final Snapshot base = Fakes.snapshot();
         return ModelViews.of(
                 Fakes.board(),
-                new WorkRun.Snapshot(
+                new Snapshot(
                         base.generation(),
                         Map.of(
                                 "own#100",
@@ -180,9 +182,9 @@ class OfferRowsTest {
     @Test
     void anOfferOfAnIdeaHasNoRoleAndARunWithNoOfferHasNoRow() {
         // Harm: an idea's offer is given a role, or a run without offers is given a row.
-        final WorkRun.Snapshot base = Fakes.snapshot();
-        final WorkRun.Run run = base.runs().get("own#100");
-        final WorkRun.Offer started = run.offers().getFirst();
+        final Snapshot base = Fakes.snapshot();
+        final Run run = base.runs().get("own#100");
+        final Offer started = run.offers().getFirst();
         final WorkOrder.Task task = started.arguments();
         final WorkOrder.Task idea =
                 new WorkOrder.Task(
@@ -203,11 +205,11 @@ class OfferRowsTest {
                         task.lead(),
                         task.again(),
                         task.place());
-        final WorkRun.Run discussing =
+        final Run discussing =
                 withOffers(
                         run,
                         List.of(
-                                new WorkRun.Offer(
+                                new Offer(
                                         "idea0001",
                                         idea,
                                         started.binding(),
@@ -221,11 +223,11 @@ class OfferRowsTest {
                                         List.of(),
                                         List.of(),
                                         null)));
-        final WorkRun.Run empty = withOffers(base.runs().get("own#200"), List.of());
+        final Run empty = withOffers(base.runs().get("own#200"), List.of());
         final Catalog catalog =
                 ModelViews.of(
                         Fakes.board(),
-                        new WorkRun.Snapshot(
+                        new Snapshot(
                                 base.generation(),
                                 Map.of("own#100", discussing, "own#200", empty),
                                 Map.of(),
@@ -241,8 +243,8 @@ class OfferRowsTest {
                 .containsExactly(java.util.Arrays.asList(Fakes.RUN_ME, null));
     }
 
-    private static WorkRun.Run withOffers(final WorkRun.Run run, final List<WorkRun.Offer> offers) {
-        return new WorkRun.Run(
+    private static Run withOffers(final Run run, final List<Offer> offers) {
+        return new Run(
                 run.id(),
                 run.story(),
                 run.to(),
@@ -272,11 +274,11 @@ class OfferRowsTest {
     @Test
     void anEndedOfferStaysInTheView() {
         // Harm: a query cannot ask which role worked where once the task ended.
-        final WorkRun.Snapshot base = Fakes.snapshot();
-        final WorkRun.Run run = base.runs().get("own#100");
-        final WorkRun.Offer started = run.offers().getFirst();
-        final WorkRun.Run ended =
-                new WorkRun.Run(
+        final Snapshot base = Fakes.snapshot();
+        final Run run = base.runs().get("own#100");
+        final Offer started = run.offers().getFirst();
+        final Run ended =
+                new Run(
                         run.id(),
                         run.story(),
                         run.to(),
@@ -288,7 +290,7 @@ class OfferRowsTest {
                         run.repositories(),
                         run.since(),
                         List.of(
-                                new WorkRun.Offer(
+                                new Offer(
                                         started.id(),
                                         started.arguments(),
                                         started.binding(),
@@ -312,7 +314,7 @@ class OfferRowsTest {
         final Catalog catalog =
                 ModelViews.of(
                         Fakes.board(),
-                        new WorkRun.Snapshot(
+                        new Snapshot(
                                 base.generation(),
                                 Map.of("own#100", ended),
                                 Map.of(),

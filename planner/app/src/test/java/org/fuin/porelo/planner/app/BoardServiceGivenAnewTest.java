@@ -93,7 +93,7 @@ class BoardServiceGivenAnewTest {
                         Executors.newSingleThreadScheduledExecutor());
         try {
             final BoardService edits =
-                    new BoardService(
+                    BoardService.of(
                             projects,
                             changes,
                             CommandQueues.DIRECT,

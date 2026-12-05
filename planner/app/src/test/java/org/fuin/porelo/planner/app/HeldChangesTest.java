@@ -436,7 +436,7 @@ class HeldChangesTest {
                 "write",
                 "AA1",
                 CommandOutbox.State.REFUSED,
-                new org.fuin.porelo.planner.core.WorkRun.SaveFailure("Changed", subject, List.of()),
+                new org.fuin.porelo.planner.core.work.SaveFailure("Changed", subject, List.of()),
                 List.of(),
                 told(move).changes());
     }

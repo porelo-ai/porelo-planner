@@ -1,23 +1,12 @@
 package org.fuin.porelo.planner.app;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
@@ -26,20 +15,16 @@ import org.fuin.porelo.planner.app.answers.ReadingReply;
 import org.fuin.porelo.planner.app.answers.TaskEventReply;
 import org.fuin.porelo.planner.core.HandedIdeas;
 import org.fuin.porelo.planner.core.HandedResults;
-import org.fuin.porelo.planner.core.IssuePlace;
-import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReportTaking;
-import org.fuin.porelo.planner.core.ReviewOpen;
-import org.fuin.porelo.planner.core.StageOrder;
-import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.Ids;
-import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.files.Seconds;
 import org.fuin.porelo.planner.store.git.LogText;
@@ -50,10 +35,8 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 /** Owns the private, bounded work record and refuses writers from another planner process. */
 public final class WorkRecord implements AutoCloseable {
@@ -214,7 +197,7 @@ public final class WorkRecord implements AutoCloseable {
      * @return false when the project was not given
      * @throws IllegalStateException for durable records, which only the planner's flow writes
      */
-    public boolean plant(final String project, final WorkRun.Snapshot record) {
+    public boolean plant(final String project, final Snapshot record) {
         if (!memory) {
             throw new IllegalStateException("A durable work record is written only by its flow");
         }
@@ -235,7 +218,7 @@ public final class WorkRecord implements AutoCloseable {
             String repository,
             @Nullable String branch,
             long generation,
-            Map<String, WorkRun.Run> runs,
+            Map<String, Run> runs,
             Map<String, HandedIdeas.Handed> ideas,
             Map<String, HandedResults.Handed> results,
             Map<String, ReportTaking.Followed> followed,
@@ -266,7 +249,7 @@ public final class WorkRecord implements AutoCloseable {
             if (!memory) {
                 // The file guard is taken here and held until the record closes, so a second
                 // planner on the same state directory is refused before it answers anything.
-                entry.acquire();
+                entry.file.acquire();
                 entry.load();
             }
             entries.put(project, entry);
@@ -364,7 +347,12 @@ public final class WorkRecord implements AutoCloseable {
                 throw new IllegalStateException("The work record of the project is not open.");
             }
             return new ProjectQueues.Place(
-                    environment, entry.opened(), project, entry.repository, entry.branch, files);
+                    environment,
+                    entry.file.opened(),
+                    project,
+                    entry.repository,
+                    entry.branch,
+                    files);
         }
     }
 
@@ -394,31 +382,8 @@ public final class WorkRecord implements AutoCloseable {
         return gates.computeIfAbsent(project, any -> new Object());
     }
 
-    private Path directory(final String project) throws IOException {
-        try {
-            final List<String> steps = new ArrayList<>(files.steps(PrivateFiles.Kind.STATE));
-            steps.add(project);
-            return files.directories(
-                    files.base(PrivateFiles.Kind.STATE, environment),
-                    true,
-                    PrivateFiles.Kind.STATE,
-                    steps);
-        } catch (final IllegalStateException | UncheckedIOException refused) {
-            throw new IOException(refused.getMessage(), refused);
-        }
-    }
-
-    /** Refuses a record file that is a link, another account's, open to others or linked twice. */
-    private void privateFile(final Path path) throws IOException {
-        try {
-            files.requireOwnFile(path, true);
-        } catch (final IllegalStateException | UncheckedIOException refused) {
-            throw new IOException(refused.getMessage(), refused);
-        }
-    }
-
     /** Refuses the record with the reason in words, every local path relative to its base. */
-    private WorkRefusal unavailable(final String project, final String why) {
+    WorkRefusal unavailable(final String project, final String why) {
         final String reason = paths.relative(why);
         LOG.warn(
                 "The work record of project {} is unavailable: {}",
@@ -428,8 +393,7 @@ public final class WorkRecord implements AutoCloseable {
     }
 
     /** Refuses the record for a failed step, with the check's or the system's own words. */
-    private WorkRefusal unavailable(
-            final String project, final String step, final Exception failed) {
+    WorkRefusal unavailable(final String project, final String step, final Exception failed) {
         final String words = failed.getMessage();
         return unavailable(
                 project,
@@ -438,12 +402,6 @@ public final class WorkRecord implements AutoCloseable {
                         + (words == null || words.isBlank()
                                 ? failed.getClass().getSimpleName()
                                 : words));
-    }
-
-    private static void present(final @Nullable Object... values) {
-        for (final @Nullable Object value : values) {
-            java.util.Objects.requireNonNull(value);
-        }
     }
 
     /**
@@ -493,24 +451,23 @@ public final class WorkRecord implements AutoCloseable {
          * and on each of its writes; a write after a step changed the record is refused. Guarded by
          * {@code writers}.
          */
-        private WorkRun.@Nullable Snapshot expected;
+        private @Nullable Snapshot expected;
 
-        private @Nullable FileChannel lockChannel;
-        private @Nullable FileLock fileLock;
-        private @Nullable Path directory;
+        private final RecordFile file;
+        private final RecordCodec codec;
 
         /**
          * The generation last written, a save's pending mark included: read from the disk once, at
          * open, and replaced only once a write is in place and synced, so it never runs ahead of
          * the disk.
          */
-        private volatile WorkRun.Snapshot stored = new WorkRun.Snapshot(0, Map.of());
+        private volatile Snapshot stored = new Snapshot(0, Map.of());
 
         /**
          * The last generation read or written with no save in flight, answered to readers from
          * memory: no other writer reaches the record while this entry holds its lock file.
          */
-        private volatile WorkRun.@Nullable Snapshot settled;
+        private volatile @Nullable Snapshot settled;
 
         /** Set once the record's file guard is let go: nothing is answered any more. */
         private volatile boolean closed;
@@ -523,6 +480,8 @@ public final class WorkRecord implements AutoCloseable {
             this.project = project;
             this.repository = repository;
             this.branch = branch;
+            this.file = new RecordFile(WorkRecord.this, project, environment, files, replace);
+            this.codec = new RecordCodec(WorkRecord.this, project, repository, branch);
         }
 
         /**
@@ -710,8 +669,7 @@ public final class WorkRecord implements AutoCloseable {
          * @return the mark, for its outcome
          */
         @Override
-        public Mark mark(
-                final String id, final java.util.function.UnaryOperator<WorkRun.Snapshot> change) {
+        public Mark mark(final String id, final java.util.function.UnaryOperator<Snapshot> change) {
             if (id.isBlank()) {
                 throw new IllegalArgumentException("A mark needs an id");
             }
@@ -743,9 +701,8 @@ public final class WorkRecord implements AutoCloseable {
          * @return the record as it now stands
          */
         @Override
-        public WorkRun.Snapshot outcome(
-                final WorkRun.Mark given,
-                final java.util.function.UnaryOperator<WorkRun.Snapshot> change) {
+        public Snapshot outcome(
+                final WorkRun.Mark given, final java.util.function.UnaryOperator<Snapshot> change) {
             final Mark mark = ownMark(given);
             mutex.lock();
             try {
@@ -823,11 +780,10 @@ public final class WorkRecord implements AutoCloseable {
         }
 
         /** Writes the next generation of the record as it stands, changed; under the mutex. */
-        private void writeNext(final java.util.function.UnaryOperator<WorkRun.Snapshot> change) {
-            final WorkRun.Snapshot now = stored;
-            final WorkRun.Snapshot changed = change.apply(now);
-            final WorkRun.Snapshot next =
-                    changed.withGeneration(Math.addExact(now.generation(), 1));
+        private void writeNext(final java.util.function.UnaryOperator<Snapshot> change) {
+            final Snapshot now = stored;
+            final Snapshot changed = change.apply(now);
+            final Snapshot next = changed.withGeneration(Math.addExact(now.generation(), 1));
             preflight(next);
             store(next);
         }
@@ -861,14 +817,14 @@ public final class WorkRecord implements AutoCloseable {
          * the save in flight for its end.
          */
         @Override
-        public WorkRun.Snapshot latest() {
+        public Snapshot latest() {
             if (closed) {
                 throw unavailable(project, "The work record of " + project + " was closed.");
             }
             if (memory) {
                 return stored;
             }
-            final WorkRun.Snapshot held = settled;
+            final Snapshot held = settled;
             return held != null ? held : stored;
         }
 
@@ -879,11 +835,11 @@ public final class WorkRecord implements AutoCloseable {
          */
         private void load() {
             try {
-                final Document doc = readDocument(opened());
+                final Document doc = readDocument();
                 stored =
                         doc == null || !matches(doc)
-                                ? new WorkRun.Snapshot(0, Map.of())
-                                : snapshot(doc);
+                                ? new Snapshot(0, Map.of())
+                                : RecordCodec.snapshot(doc);
                 settle(stored);
             } catch (final RuntimeException | Error failed) {
                 try {
@@ -895,55 +851,8 @@ public final class WorkRecord implements AutoCloseable {
             }
         }
 
-        /** Takes the record's file guard once, at open; refused while another planner holds it. */
-        private void acquire() {
-            try {
-                final Path dir;
-                try {
-                    dir = WorkRecord.this.directory(project);
-                } catch (final IOException | IllegalArgumentException failed) {
-                    throw unavailable(project, "The work record's directory is refused", failed);
-                }
-                directory = dir;
-                final Path path = dir.resolve("work.lock");
-                try {
-                    Files.createFile(path, files.ownerOnlyFile());
-                } catch (final java.nio.file.FileAlreadyExistsException exists) {
-                    /* The stable lock name survives record replacement. */
-                }
-                privateFile(path);
-                final FileChannel channel =
-                        FileChannel.open(path, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
-                final FileLock acquired;
-                try {
-                    acquired = channel.tryLock();
-                } catch (final IOException failed) {
-                    channel.close();
-                    throw failed;
-                } catch (final OverlappingFileLockException inThisProcess) {
-                    channel.close();
-                    throw heldElsewhere();
-                }
-                if (acquired == null) {
-                    channel.close();
-                    throw heldElsewhere();
-                }
-                lockChannel = channel;
-                fileLock = acquired;
-            } catch (final IOException
-                    | IllegalArgumentException
-                    | UnsupportedOperationException failed) {
-                throw unavailable(project, "The work record's lock cannot be taken", failed);
-            }
-        }
-
-        private WorkRefusal heldElsewhere() {
-            return unavailable(
-                    project, "Another planner holds the work record of " + project + ".");
-        }
-
         /** Holds a whole record in memory, taking both locks in their order. */
-        private void start(final WorkRun.Snapshot record) {
+        private void start(final Snapshot record) {
             writers.lock();
             try {
                 mutex.lock();
@@ -960,7 +869,7 @@ public final class WorkRecord implements AutoCloseable {
 
         /** Answers the generation held in memory, read from the disk once, at open. */
         @Override
-        public WorkRun.Snapshot read() {
+        public Snapshot read() {
             return stored;
         }
 
@@ -968,14 +877,13 @@ public final class WorkRecord implements AutoCloseable {
          * Keeps a generation for readers: every run as written, but a run whose save's pending mark
          * stands in it as it was last settled, so one save in flight holds back no other run.
          */
-        private WorkRun.Snapshot settle(final WorkRun.Snapshot snapshot) {
-            final WorkRun.Snapshot held = settled;
-            final Map<String, WorkRun.Run> runs = new java.util.LinkedHashMap<>();
+        private Snapshot settle(final Snapshot snapshot) {
+            final Snapshot held = settled;
+            final Map<String, Run> runs = new java.util.LinkedHashMap<>();
             snapshot.runs()
                     .forEach(
                             (story, run) -> {
-                                final WorkRun.Run before =
-                                        held == null ? null : held.runs().get(story);
+                                final Run before = held == null ? null : held.runs().get(story);
                                 if (run.pending() == null) {
                                     runs.put(story, run);
                                 } else if (before != null) {
@@ -986,12 +894,9 @@ public final class WorkRecord implements AutoCloseable {
             return snapshot;
         }
 
-        private @Nullable Document readDocument(final Path dir) {
-            final Path path = dir.resolve("work.json");
-            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
-                return null;
-            }
-            return document(tree(recorded(path)));
+        private @Nullable Document readDocument() {
+            final byte[] bytes = file.recorded();
+            return bytes == null ? null : codec.document(codec.tree(bytes));
         }
 
         private boolean matches(final Document doc) {
@@ -999,267 +904,13 @@ public final class WorkRecord implements AutoCloseable {
                     && java.util.Objects.equals(branch, doc.branch());
         }
 
-        private static WorkRun.Snapshot snapshot(final Document doc) {
-            return new WorkRun.Snapshot(
-                    doc.generation(),
-                    doc.runs(),
-                    doc.ideas(),
-                    doc.results(),
-                    doc.followed(),
-                    doc.reports());
-        }
-
-        private Path opened() {
-            final Path dir = directory;
-            if (dir == null) {
-                throw unavailable(project, "The work record of " + project + " is not open.");
-            }
-            return dir;
-        }
-
-        /** Reads the record's bytes only once it is checked as the account's and bounded. */
-        private byte[] recorded(final Path path) {
-            final byte[] bytes;
-            try {
-                privateFile(path);
-                if (Files.size(path) > MOST_RECORD) {
-                    throw tooLarge();
-                }
-                try (var in =
-                        java.nio.channels.Channels.newInputStream(
-                                FileChannel.open(
-                                        path,
-                                        StandardOpenOption.READ,
-                                        LinkOption.NOFOLLOW_LINKS))) {
-                    bytes = in.readNBytes(MOST_RECORD + 1);
-                }
-            } catch (final IOException | IllegalArgumentException failed) {
-                throw unavailable(project, "The work record cannot be read", failed);
-            }
-            if (bytes.length > MOST_RECORD) {
-                throw tooLarge();
-            }
-            return bytes;
-        }
-
-        private WorkRefusal tooLarge() {
-            return unavailable(project, "The work record is larger than 16 MB.");
-        }
-
-        // A parser's own words can quote the record's content, so they are never passed on.
-        private JsonNode tree(final byte[] bytes) {
-            final JsonNode tree;
-            try {
-                tree = JSON.readTree(bytes);
-            } catch (final JacksonException invalid) {
-                throw unavailable(project, "The work record is not valid JSON.");
-            }
-            if (tree == null || tree.isMissingNode()) {
-                throw unavailable(project, "The work record is not valid JSON.");
-            }
-            // A record written before ideas were handed in holds none.
-            if (tree instanceof ObjectNode root && !root.has("ideas")) {
-                root.putObject("ideas");
-            }
-            // An idea kept under a discussion's offer guarded a hand-in that is gone: ideas are
-            // taken from reports now, each kept under its task's name and number.
-            if (tree.path("ideas") instanceof ObjectNode ideas) {
-                final List<String> offers = new java.util.ArrayList<>();
-                ideas.propertyNames()
-                        .forEach(
-                                key -> {
-                                    if (HandedIdeas.offerKey(key)) {
-                                        offers.add(key);
-                                    }
-                                });
-                offers.forEach(ideas::remove);
-            }
-            // A record written before reports were read follows no offer and has taken none.
-            if (tree instanceof ObjectNode root && !root.has("followed")) {
-                root.putObject("followed");
-            }
-            // An offer followed before its task names were kept names none.
-            for (final JsonNode followed : tree.path("followed")) {
-                if (followed instanceof ObjectNode offer && !offer.has("names")) {
-                    offer.putArray("names");
-                }
-            }
-            if (tree instanceof ObjectNode root && !root.has("reports")) {
-                root.putObject("reports");
-            }
-            // A record written before stages handed in their results holds none.
-            if (tree instanceof ObjectNode root && !root.has("results")) {
-                root.putObject("results");
-            }
-            // A result written before saves were named names none.
-            for (final JsonNode result : tree.path("results")) {
-                if (result instanceof ObjectNode handed && !handed.has("save")) {
-                    handed.put("save", "");
-                }
-            }
-            for (final JsonNode run : tree.path("runs")) {
-                // A run written before saves were named carries a bare mark: none, or one whose
-                // save the repair at open halts.
-                if (run instanceof ObjectNode marked && marked.path("pending").isBoolean()) {
-                    if (marked.path("pending").booleanValue()) {
-                        final ObjectNode mark = marked.putObject("pending");
-                        mark.put("id", "");
-                        mark.putArray("items");
-                    } else {
-                        marked.putNull("pending");
-                    }
-                }
-                // A run written before issues' places were kept keeps none.
-                if (run instanceof ObjectNode placed && !placed.has("places")) {
-                    placed.putObject("places");
-                }
-                // A run written before reads of kept places offered work holds none of theirs.
-                if (run instanceof ObjectNode placed && !placed.has("placeOffers")) {
-                    placed.putArray("placeOffers");
-                }
-                // A run written before Starts remembered the issues they held back holds none.
-                if (run instanceof ObjectNode placed && !placed.has("heldBack")) {
-                    placed.putArray("heldBack");
-                }
-                // A place kept before reviewers ran there names no head a reviewer was offered at.
-                for (final JsonNode place : run.path("places")) {
-                    if (place instanceof ObjectNode kept && !kept.has("reviewed")) {
-                        kept.putNull("reviewed");
-                    }
-                    // A place kept before runs started by hand were taken there names none.
-                    if (place instanceof ObjectNode kept && !kept.has("again")) {
-                        kept.putNull("again");
-                    }
-                }
-                for (final JsonNode repository : run.path("repositories")) {
-                    olderChoice(repository.path("main"));
-                    // A main recorded before the rule's offered agents were proposed names none.
-                    if (repository.path("main") instanceof ObjectNode main
-                            && !main.has("offered")) {
-                        main.putArray("offered");
-                    }
-                    for (final JsonNode sub : repository.path("subAgents")) {
-                        olderChoice(sub);
-                    }
-                }
-                for (final JsonNode offer : run.path("offers")) {
-                    // Only the newer fields may be absent in older records.
-                    for (final String newer : List.of("machine", "rework", "startRefusal")) {
-                        if (offer instanceof ObjectNode object && !object.has(newer)) {
-                            object.putNull(newer);
-                        }
-                    }
-                    if (offer.path("ended") instanceof ObjectNode ended) {
-                        if (!ended.has("landed")) {
-                            ended.putArray("landed");
-                        }
-                        if (!ended.has("outcome")) {
-                            ended.putNull("outcome");
-                        }
-                    }
-                    // A record written before runs named a place names none, so Start's default
-                    // holds for it.
-                    if (offer.path("arguments") instanceof ObjectNode arguments
-                            && !arguments.has("place")) {
-                        arguments.putNull("place");
-                    }
-                    // A record written before the risks names no effort and no rule's risks.
-                    if (offer.path("arguments") instanceof ObjectNode arguments
-                            && !arguments.has("effort")) {
-                        arguments.putNull("effort");
-                    }
-                    // A record written before the effort was offered names no basis and no effort
-                    // used.
-                    if (offer.path("arguments") instanceof ObjectNode arguments) {
-                        if (!arguments.has("basis")) {
-                            arguments.put("basis", "");
-                        }
-                        if (!arguments.has("used")) {
-                            arguments.putNull("used");
-                        }
-                    }
-                    if (offer.path("binding").path("rule") instanceof ObjectNode rule
-                            && !rule.has("risks")) {
-                        rule.putObject("risks");
-                    }
-                    // A record written before stages handed back results names none and no files.
-                    if (offer.path("binding").path("rule") instanceof ObjectNode rule
-                            && !rule.has("result")) {
-                        rule.putNull("result");
-                    }
-                    // A refusal kept before a forge's missing right was told names no right.
-                    if (offer.path("refusal") instanceof ObjectNode refusal
-                            && !refusal.has("right")) {
-                        refusal.putNull("right");
-                    }
-                    // One kept before a refused save's group was kept names none: it is not saved
-                    // again by the owner account, only by the task's repeated report.
-                    if (offer.path("refusal") instanceof ObjectNode refusal
-                            && !refusal.has("group")) {
-                        refusal.putNull("group");
-                    }
-                    if (offer.path("arguments") instanceof ObjectNode arguments) {
-                        if (!arguments.has("result")) {
-                            arguments.putNull("result");
-                        }
-                        if (!arguments.has("given")) {
-                            arguments.putArray("given");
-                        }
-                        // A task recorded before a tracker's work was handed to Start names none.
-                        if (!arguments.has("work")) {
-                            arguments.putNull("work");
-                        }
-                    }
-                }
-            }
-            return tree;
-        }
-
-        // A repository's main or sub-agent written before the risks names no effort and no basis.
-        private static void olderChoice(final JsonNode participant) {
-            if (participant instanceof ObjectNode object) {
-                if (!object.has("effort")) {
-                    object.putNull("effort");
-                }
-                if (!object.has("basis")) {
-                    object.put("basis", "");
-                }
-            }
-        }
-
-        private Document document(final JsonNode tree) {
-            final Document doc;
-            try {
-                doc = JSON.treeToValue(tree, Document.class);
-            } catch (final JacksonException | IllegalArgumentException | NullPointerException e) {
-                throw unavailable(project, "The work record does not have the record's form.");
-            }
-            if (doc.version() != 1
-                    || !project.equals(doc.project())
-                    || doc.generation() < 0
-                    || doc.repository().isBlank()) {
-                throw unavailable(
-                        project,
-                        "The work record is not a record of version 1 for " + project + ".");
-            }
-            try {
-                validate(doc);
-            } catch (final JacksonException
-                    | IllegalArgumentException
-                    | NullPointerException
-                    | WorkRefusal invalid) {
-                throw unavailable(project, "The work record has a run that fails its check.");
-            }
-            return doc;
-        }
-
         /**
          * Reserves enough capacity for every outstanding end, so cancellation cannot fill the
          * record.
          */
         @Override
-        public void preflight(final WorkRun.Snapshot snapshot) {
-            final byte[] bytes = bytes(snapshot);
+        public void preflight(final Snapshot snapshot) {
+            final byte[] bytes = codec.bytes(snapshot);
             final long outstanding =
                     snapshot.runs().values().stream()
                             .flatMap(r -> r.offers().stream())
@@ -1279,11 +930,11 @@ public final class WorkRecord implements AutoCloseable {
                 throw WorkRefusal.recordUnavailable(project, "The work record is full.");
             }
             try {
-                for (final WorkRun.Run run : snapshot.runs().values()) {
+                for (final Run run : snapshot.runs().values()) {
                     final var offers =
                             run.offers().stream()
                                     .filter(o -> o.status().equals("OFFERED"))
-                                    .map(o -> new WorkRun.Offered(o.id(), o.arguments()))
+                                    .map(o -> new Offered(o.id(), o.arguments()))
                                     .toList();
                     // A person's issue answers within the same reserve, so the bound needs no
                     // board.
@@ -1310,27 +961,26 @@ public final class WorkRecord implements AutoCloseable {
 
         /** Checks the complete reading envelope, including the store's current issue fields. */
         @Override
-        public void preflightIssue(
-                final WorkRun.Snapshot snapshot, final Board board, final String issue) {
+        public void preflightIssue(final Snapshot snapshot, final Board board, final String issue) {
             preflight(snapshot);
             WorkRefusal.unlessFree(board, issue, "", "");
             final var found = board.issue(issue).orElseThrow();
             try {
-                for (final WorkRun.Run run : snapshot.runs().values()) {
+                for (final Run run : snapshot.runs().values()) {
                     if (!run.issues().containsKey(issue)) {
                         continue;
                     }
                     final var offers =
                             run.offers().stream()
                                     .filter(o -> o.status().equals("OFFERED"))
-                                    .map(o -> new WorkRun.Offered(o.id(), o.arguments()))
+                                    .map(o -> new Offered(o.id(), o.arguments()))
                                     .toList();
                     final var answer =
                             new ReadingReply(
                                     WorkAnswers.issue(
                                             board,
                                             found,
-                                            new WorkRun.Snapshot(0, Map.of(run.story(), run))),
+                                            new Snapshot(0, Map.of(run.story(), run))),
                                     WorkAnswers.knownWork(board, run, TaskHelds.Counts.NONE),
                                     board.revision().value(),
                                     WorkAnswers.starts(offers, run.places()));
@@ -1357,13 +1007,13 @@ public final class WorkRecord implements AutoCloseable {
          * offer's idea or result, that the caller's write changes too.
          */
         @Override
-        public void write(final WorkRun.Snapshot snapshot) {
+        public void write(final Snapshot snapshot) {
             final boolean writer = writers.isHeldByCurrentThread();
             mutex.lock();
             try {
-                final WorkRun.Snapshot seen = expected;
-                final WorkRun.Snapshot now = stored;
-                final WorkRun.Snapshot written =
+                final Snapshot seen = expected;
+                final Snapshot now = stored;
+                final Snapshot written =
                         writer && seen != null && seen != now
                                 ? laid(seen, now, snapshot)
                                 : snapshot;
@@ -1379,11 +1029,8 @@ public final class WorkRecord implements AutoCloseable {
         }
 
         /** The caller's changes since {@code seen} laid onto the record as it now stands. */
-        private WorkRun.Snapshot laid(
-                final WorkRun.Snapshot seen,
-                final WorkRun.Snapshot now,
-                final WorkRun.Snapshot written) {
-            return new WorkRun.Snapshot(
+        private Snapshot laid(final Snapshot seen, final Snapshot now, final Snapshot written) {
+            return new Snapshot(
                     Math.max(written.generation(), Math.addExact(now.generation(), 1)),
                     laid(seen.runs(), now.runs(), written.runs(), true),
                     laid(seen.ideas(), now.ideas(), written.ideas(), false),
@@ -1425,442 +1072,24 @@ public final class WorkRecord implements AutoCloseable {
         }
 
         /** Writes the record and holds it; under the mutex. */
-        private void store(final WorkRun.Snapshot snapshot) {
-            final byte[] bytes = bytes(snapshot);
+        private void store(final Snapshot snapshot) {
+            final byte[] bytes = codec.bytes(snapshot);
             if (memory) {
                 stored = snapshot;
                 return;
             }
-            final Path dir = opened();
-            Path temporary = null;
-            String step = "The work record cannot be replaced";
-            try {
-                final Path target = dir.resolve("work.json");
-                if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-                    privateFile(target);
-                }
-                step = "The work record cannot be written";
-                temporary = dir.resolve("work-" + UUID.randomUUID() + ".tmp");
-                try (FileChannel channel =
-                        FileChannel.open(
-                                temporary,
-                                Set.of(
-                                        StandardOpenOption.CREATE_NEW,
-                                        StandardOpenOption.WRITE,
-                                        LinkOption.NOFOLLOW_LINKS),
-                                files.ownerOnlyFile())) {
-                    final ByteBuffer buffer = ByteBuffer.wrap(bytes);
-                    while (buffer.hasRemaining()) {
-                        channel.write(buffer);
-                    }
-                    channel.force(true);
-                }
-                final Path written = temporary;
-                step = "The work record cannot be put in place";
-                replace.move(written, target);
-                temporary = null;
-                step = "The work record's directory cannot be synced";
-                try (FileChannel channel =
-                        FileChannel.open(dir, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-                    channel.force(true);
-                }
-                // Only a generation in place and synced is held, so a failed write leaves memory
-                // at the last one on the disk.
-                stored = snapshot;
-                settle(snapshot);
-            } catch (final IOException | UnsupportedOperationException failed) {
-                throw unavailable(project, step, failed);
-            } finally {
-                if (temporary != null) {
-                    try {
-                        Files.deleteIfExists(temporary);
-                    } catch (final IOException ignored) {
-                        // A temporary file is left only after a failed write, whose own reason is
-                        // the one the person must see.
-                    }
-                }
-            }
-        }
-
-        private byte[] bytes(final WorkRun.Snapshot snapshot) {
-            try {
-                final byte[] bytes =
-                        JSON.writeValueAsBytes(
-                                new Document(
-                                        1,
-                                        project,
-                                        repository,
-                                        branch,
-                                        snapshot.generation(),
-                                        snapshot.runs(),
-                                        snapshot.ideas(),
-                                        snapshot.results(),
-                                        snapshot.followed(),
-                                        snapshot.reports()));
-                if (bytes.length > MOST_RECORD) {
-                    throw WorkRefusal.recordUnavailable(project, "The work record is full.");
-                }
-                return bytes;
-            } catch (final JacksonException failed) {
-                throw unavailable(project, "The work record cannot be written as JSON.");
-            }
-        }
-
-        private void validate(final Document doc) {
-            doc.ideas().forEach(HandedIdeas::validate);
-            doc.followed()
-                    .keySet()
-                    .forEach(
-                            offer -> {
-                                if (!HandedIdeas.offerKey(offer)) {
-                                    throw new IllegalArgumentException(
-                                            "a followed offer fails its check");
-                                }
-                            });
-            doc.reports().keySet().forEach(Ids::task);
-            doc.results().forEach(HandedResults::validate);
-            final Set<String> ids = new HashSet<>();
-            doc.runs()
-                    .forEach(
-                            (story, run) -> {
-                                Ids.story(story);
-                                present(
-                                        run.to(),
-                                        run.mode(),
-                                        run.comment(),
-                                        run.coordinator(),
-                                        run.since());
-                                if (!story.equals(run.story())
-                                        || !UUID.fromString(run.id()).toString().equals(run.id())
-                                        || run.readingRounds() < 1) {
-                                    throw new IllegalArgumentException("a run fails its check");
-                                }
-                                final WorkRun.PendingSave mark = run.pending();
-                                if (mark != null) {
-                                    WorkRun.PendingSave.checked(mark);
-                                }
-                                run.issues()
-                                        .forEach(
-                                                (id, progress) -> {
-                                                    Ids.issue(id);
-                                                    present(progress.reason(), progress.answer());
-                                                    progress.findings()
-                                                            .forEach(
-                                                                    f ->
-                                                                            present(
-                                                                                    f.severity(),
-                                                                                    f.text()));
-                                                    if (progress.rounds().rounds() < 0
-                                                            || progress.rounds().roundsMost() < 1
-                                                            || progress.findings().size() > 100) {
-                                                        throw new IllegalArgumentException(
-                                                                "an issue fails its check");
-                                                    }
-                                                });
-                                for (final WorkRun.Offer offer : run.offers()) {
-                                    final String machine = offer.machine();
-                                    if (machine != null) {
-                                        WorkRun.checkedMachine(machine);
-                                    }
-                                    // The parts Start is handed are the rule's role's, and a role
-                                    // the work rules would not load is none a record may hold.
-                                    final org.fuin.porelo.planner.store.Role role =
-                                            offer.arguments().role();
-                                    if (role == null
-                                            || !role.equals(offer.binding().role())
-                                            || !role.broken().isEmpty()) {
-                                        throw new IllegalArgumentException(
-                                                "an offer fails its check");
-                                    }
-                                    present(
-                                            offer.arguments().agent(),
-                                            offer.arguments().model(),
-                                            offer.arguments().mode(),
-                                            offer.arguments().prompt(),
-                                            offer.binding().role().name(),
-                                            offer.binding().state(),
-                                            offer.binding().mode(),
-                                            offer.binding().rule().done(),
-                                            offer.binding().rule().per(),
-                                            offer.status(),
-                                            offer.fingerprint(),
-                                            offer.reworkComment());
-                                    if (!ids.add(offer.id())
-                                            || offer.reworkComment()
-                                                            .codePointCount(
-                                                                    0,
-                                                                    offer.reworkComment().length())
-                                                    > 4000
-                                            || !UUID.fromString(offer.id())
-                                                    .toString()
-                                                    .equals(offer.id())
-                                            || !story.equals(offer.binding().story())
-                                            || !offer.arguments()
-                                                    .issues()
-                                                    .equals(offer.binding().issues())
-                                            || !offer.arguments()
-                                                    .repository()
-                                                    .equals(offer.binding().repository())
-                                            || !Set.of(
-                                                            "OFFERED", "STARTED", "ENDED",
-                                                            "STOPPED", "VOID")
-                                                    .contains(offer.status())) {
-                                        throw new IllegalArgumentException(
-                                                "an offer fails its check");
-                                    }
-                                    final String effort = offer.arguments().effort();
-                                    final String used = offer.arguments().used();
-                                    if (effort != null && !WorkRule.sound(effort)
-                                            || used != null && !WorkRule.sound(used)
-                                            || offer.arguments().basis().length() > 4000
-                                            || !givenFits(offer.arguments())
-                                            || offer.arguments().work() != null
-                                                    && offer.arguments().discussion()) {
-                                        throw new IllegalArgumentException(
-                                                "an offer fails its check");
-                                    }
-                                    final WorkRun.SaveFailure refusal = offer.refusal();
-                                    if (refusal != null) {
-                                        checkedRefusal(refusal);
-                                    }
-                                    final WorkRun.StartRefusal startRefusal = offer.startRefusal();
-                                    if (startRefusal != null) {
-                                        // Only an offer never started stands refused, still
-                                        // offered or voided since.
-                                        if (!Set.of("OFFERED", "VOID").contains(offer.status())) {
-                                            throw new IllegalArgumentException(
-                                                    "an offer fails its check");
-                                        }
-                                        try {
-                                            WorkRun.checkedStartRefusal(startRefusal);
-                                        } catch (final WorkRefusal invalid) {
-                                            throw new IllegalArgumentException(
-                                                    "an offer fails its check", invalid);
-                                        }
-                                    }
-                                    final NextStep.Settings rework = offer.rework();
-                                    if (rework != null) {
-                                        present(rework.mode(), rework.agent(), rework.model());
-                                        if (rework.mode().length() > 128
-                                                || rework.agent().length() > 128
-                                                || rework.model().length() > 128) {
-                                            throw new IllegalArgumentException(
-                                                    "an offer fails its check");
-                                        }
-                                    }
-                                    if (Set.of("STARTED", "ENDED", "STOPPED")
-                                            .contains(offer.status())) {
-                                        present(offer.task(), offer.containerId(), offer.since());
-                                    }
-                                    // A void offer keeps its end, if it had one, as a carried
-                                    // run does; every other bound offer has ended exactly when
-                                    // its status says so.
-                                    if (offer.task() != null
-                                            && !offer.status().equals("VOID")
-                                            && offer.status().equals("ENDED")
-                                                    != (offer.ended() != null)) {
-                                        throw new IllegalArgumentException(
-                                                "an offer fails its check");
-                                    }
-                                    if (offer.task() != null) {
-                                        WorkRun.checkedReport(
-                                                offer.task(),
-                                                new WorkRun.Report(
-                                                        offer.id(),
-                                                        offer.ended() != null
-                                                                ? WorkRun.Event.ENDED
-                                                                : WorkRun.Event.STARTED,
-                                                        String.valueOf(offer.containerId()),
-                                                        machine == null ? "unknown" : machine,
-                                                        offer.ended()));
-                                    }
-                                }
-                                run.places().forEach((id, place) -> checkedPlace(run, id, place));
-                                checkedPlaceOffers(run);
-                                checkedHeldBack(run);
-                            });
-        }
-
-        /**
-         * Refuses a kept place of an issue the run does not hold, one whose reviewed head is no
-         * commit, one whose run started by hand started at no instant, or one whose author run is
-         * no ended or void offer of the run owning the issue whose role pushes work, bound to the
-         * place's task in a container; and one marked at work by hand whose start lies before its
-         * last author run's end.
-         */
-        private static void checkedPlace(
-                final WorkRun.Run run, final String issue, final IssuePlace place) {
-            Ids.issue(issue);
-            if (!run.issues().containsKey(issue)) {
-                throw new IllegalArgumentException("a place fails its check");
-            }
-            final String reviewed = place.reviewed();
-            if (reviewed != null && !ReviewOpen.commit(reviewed)) {
-                throw new IllegalArgumentException("a place fails its check");
-            }
-            final String again = place.again();
-            java.time.Instant startedByHand = null;
-            if (again != null) {
-                try {
-                    startedByHand = java.time.Instant.parse(again);
-                } catch (final java.time.format.DateTimeParseException noTime) {
-                    throw new IllegalArgumentException("a place fails its check", noTime);
-                }
-            }
-            for (final String id : place.authorRuns()) {
-                if (run.offers().stream()
-                        .noneMatch(
-                                o ->
-                                        o.id().equals(id)
-                                                && o.binding().issues().contains(issue)
-                                                && o.binding().role().pushesWork()
-                                                && Set.of("ENDED", "VOID").contains(o.status())
-                                                && o.ended() != null
-                                                && place.task().equals(o.task())
-                                                && o.containerId() != null)) {
-                    throw new IllegalArgumentException("a place fails its check");
-                }
-            }
-            if (startedByHand != null) {
-                final String last = place.authorRuns().getLast();
-                final WorkRun.Ended end =
-                        run.offers().stream()
-                                .filter(o -> o.id().equals(last))
-                                .findFirst()
-                                .map(WorkRun.Offer::ended)
-                                .orElseThrow();
-                try {
-                    if (startedByHand.isBefore(WorkRun.reportedAt(end.at()))) {
-                        throw new IllegalArgumentException("a place fails its check");
-                    }
-                } catch (final java.time.format.DateTimeParseException noTime) {
-                    throw new IllegalArgumentException("a place fails its check", noTime);
-                }
-            }
-        }
-
-        /**
-         * Refuses an offer a read of a kept place or a freed issue made that is named twice, or
-         * that is neither an offer of the run sent back to its own work at a gate push or at its
-         * task's own pull request, nor one that reads another task's work at a place, nor the
-         * building work at no place of one issue of the run's, that hands back no result and reads
-         * nothing.
-         */
-        private static void checkedPlaceOffers(final WorkRun.Run run) {
-            if (Set.copyOf(run.placeOffers()).size() != run.placeOffers().size()) {
-                throw new IllegalArgumentException("a place's offer fails its check");
-            }
-            for (final String id : run.placeOffers()) {
-                if (run.offers().stream()
-                        .noneMatch(
-                                o ->
-                                        o.id().equals(id)
-                                                && (o.arguments().place() != null
-                                                                && (o.arguments().again()
-                                                                                && (o.arguments()
-                                                                                                        .place()
-                                                                                                        .gatePush()
-                                                                                                != null
-                                                                                        || o.arguments()
-                                                                                                        .place()
-                                                                                                        .ownPullRequest()
-                                                                                                != null)
-                                                                        || o.arguments()
-                                                                                        .atAnothersWork()
-                                                                                && o.binding()
-                                                                                        .reading())
-                                                        || WorkRun.freedOffer(run, o)
-                                                                && o.binding()
-                                                                        .story()
-                                                                        .equals(run.story())
-                                                                && run.issues()
-                                                                        .containsKey(
-                                                                                o.binding()
-                                                                                        .issues()
-                                                                                        .getFirst())))) {
-                    throw new IllegalArgumentException("a place's offer fails its check");
-                }
-            }
-        }
-
-        /** Refuses an issue held back that is no issue's id, or is named twice. */
-        private static void checkedHeldBack(final WorkRun.Run run) {
-            run.heldBack().forEach(Ids::issue);
-            if (Set.copyOf(run.heldBack()).size() != run.heldBack().size()) {
-                throw new IllegalArgumentException("an issue held back fails its check");
-            }
+            file.write(bytes);
+            // Only a generation in place and synced is held, so a failed write leaves memory at
+            // the last one on the disk.
+            stored = snapshot;
+            settle(snapshot);
         }
 
         /** Lets go of the file guard; called with no save that can still run. */
         private void release() {
             closing = true;
             closed = true;
-            try {
-                final FileLock held = fileLock;
-                final FileChannel channel = lockChannel;
-                if (held != null) {
-                    held.close();
-                }
-                if (channel != null) {
-                    channel.close();
-                }
-            } catch (final IOException failed) {
-                throw unavailable(project, "The work record's lock cannot be released", failed);
-            }
+            file.release();
         }
-    }
-
-    /**
-     * Refuses a kept refusal that could not be told again as it was made: the window offers a token
-     * for the forge and right a missing access names, so neither may be other than the store's.
-     */
-    private static void checkedRefusal(final WorkRun.SaveFailure refusal) {
-        final String group = refusal.group();
-        if (group != null && !java.util.UUID.fromString(group).toString().equals(group)) {
-            // A group is named as the planner made it: a lowercase UUID.
-            throw new IllegalArgumentException("a refusal fails its check");
-        }
-        if (refusal.name().equals("NoForgeAccess")) {
-            if (!new StoreException.NoForgeAccess(refusal.subject(), refusal.right())
-                    .subject()
-                    .equals(refusal.subject())) {
-                throw new IllegalArgumentException("a refusal fails its check");
-            }
-        } else if (refusal.right() != null) {
-            throw new IllegalArgumentException("a refusal fails its check");
-        }
-    }
-
-    /**
-     * Whether an offer's result and given files are what its role is served: none for a discussion,
-     * which reports its idea back, a stage's file for its main or builder, then each owned issue at
-     * most once by its id within the bounds a task is given, and no file for work that pushes.
-     */
-    private static boolean givenFits(final WorkOrder.Task task) {
-        final String result = task.result();
-        final boolean stage =
-                result != null
-                        && java.util.Arrays.stream(WorkRule.Result.values())
-                                .anyMatch(kind -> kind.file().equals(result));
-        if (result != null && (task.discussion() || !stage || task.reading())) {
-            return false;
-        }
-        // An ended stage's offer is kept compacted, its result named and its files dropped.
-        if (!stage && !task.given().isEmpty() || task.given().size() > StageOrder.MOST_FILES) {
-            return false;
-        }
-        final java.util.Set<String> names = new java.util.HashSet<>();
-        int all = 0;
-        for (final WorkOrder.Given given : task.given()) {
-            final int bytes = given.text().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
-            all += bytes;
-            if (bytes > StageOrder.MOST_TEXT
-                    || !names.add(given.name())
-                    || task.issues().stream()
-                            .noneMatch(id -> given.name().equals(StageOrder.given(id)))) {
-                return false;
-            }
-        }
-        return all <= StageOrder.MOST_ALL;
     }
 }

@@ -18,7 +18,8 @@ import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.WorkEnds;
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
@@ -487,8 +488,8 @@ class BoardReadsTest {
                         true,
                         "STOPPED",
                         "");
-        final WorkRun.Run run =
-                new WorkRun.Run(
+        final Run run =
+                new Run(
                         "run",
                         "ST1",
                         "Implementing",
@@ -507,7 +508,7 @@ class BoardReadsTest {
         records.open("alpha", "git@example.org:a/porelo-store.git", null)
                 .locked(
                         session -> {
-                            session.write(new WorkRun.Snapshot(1, Map.of("ST1", run)));
+                            session.write(new Snapshot(1, Map.of("ST1", run)));
                             return true;
                         });
     }

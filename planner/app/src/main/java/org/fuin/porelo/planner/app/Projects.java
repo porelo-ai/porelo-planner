@@ -10,6 +10,9 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.DirectQueue;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -355,10 +358,10 @@ public final class Projects {
      * @param queue the project's queue, its outbox open
      * @param snapshot the work record as it stands, a save's pending marks included
      */
-    static void reconciled(final ProjectQueue queue, final WorkRun.Snapshot snapshot) {
+    static void reconciled(final ProjectQueue queue, final Snapshot snapshot) {
         final java.util.Set<String> marked = new java.util.HashSet<>();
-        for (final WorkRun.Run run : snapshot.runs().values()) {
-            final WorkRun.@Nullable PendingSave pending = run.pending();
+        for (final Run run : snapshot.runs().values()) {
+            final @Nullable PendingSave pending = run.pending();
             if (pending != null) {
                 marked.add(pending.id());
             }

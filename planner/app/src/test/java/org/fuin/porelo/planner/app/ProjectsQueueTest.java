@@ -19,6 +19,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
@@ -221,7 +224,7 @@ class ProjectsQueueTest {
                 .locked(
                         session -> {
                             session.write(
-                                    new WorkRun.Snapshot(
+                                    new Snapshot(
                                             1,
                                             Map.of(
                                                     "ST1", marked("ST1", "1", flight),
@@ -264,7 +267,7 @@ class ProjectsQueueTest {
                                                                 .isNotEqualTo(
                                                                         CommandOutbox.State
                                                                                 .QUEUED)));
-        final WorkRun.Snapshot after = records.open("alpha", A, null).locked(WorkRun.Session::read);
+        final Snapshot after = records.open("alpha", A, null).locked(WorkRun.Session::read);
         assertThat(after.runs().values())
                 .allSatisfy(
                         run -> {
@@ -317,15 +320,18 @@ class ProjectsQueueTest {
         final org.fuin.porelo.planner.store.CommandQueue queue =
                 projects.queue("alpha", projects.store("alpha"));
 
-        work.movingIssues(
-                java.util.Set.of("AA1"),
-                (running, runs) -> {
-                    moving.countDown();
-                    queue.submit(new CommandGroup(first, List.of(stage(first, "AA1", "Ready"))));
-                    queue.submit(
-                            new CommandGroup(second, List.of(stage(second, "AA1", "Building"))));
-                    return true;
-                });
+        work.gate()
+                .movingIssues(
+                        java.util.Set.of("AA1"),
+                        (running, runs) -> {
+                            moving.countDown();
+                            queue.submit(
+                                    new CommandGroup(first, List.of(stage(first, "AA1", "Ready"))));
+                            queue.submit(
+                                    new CommandGroup(
+                                            second, List.of(stage(second, "AA1", "Building"))));
+                            return true;
+                        });
 
         assertThat(told.await(10, TimeUnit.SECONDS)).as("the resume ended").isTrue();
         assertThat(order)
@@ -641,9 +647,7 @@ class ProjectsQueueTest {
         assertThat(made).hasSize(1);
         final Fake queue = made.getFirst();
         assertThat(projects.queue("alpha", projects.store("alpha"))).isSameAs(queue);
-        final java.lang.reflect.Field field = WorkRun.class.getDeclaredField("queue");
-        field.setAccessible(true);
-        final Object named = field.get(projects.work("alpha"));
+        final Object named = org.fuin.porelo.planner.core.WorkRunQueue.of(projects.work("alpha"));
         assertThat(named).as("the run's queue names a task's call").isInstanceOf(CallerQueue.class);
         final java.lang.reflect.Field wrapped = CallerQueue.class.getDeclaredField("queue");
         wrapped.setAccessible(true);
@@ -743,7 +747,7 @@ class ProjectsQueueTest {
                 .locked(
                         session -> {
                             session.write(
-                                    new WorkRun.Snapshot(
+                                    new Snapshot(
                                             1,
                                             Map.of(
                                                     "ST1", marked("ST1", "1", GROUP_NONE),
@@ -772,7 +776,7 @@ class ProjectsQueueTest {
         assertThat(made.getFirst().marksWhenHeld)
                 .as("each group settled while its run's mark still stood")
                 .containsExactly(3, 3, 3);
-        final WorkRun.Snapshot after = records.open("alpha", A, null).locked(WorkRun.Session::read);
+        final Snapshot after = records.open("alpha", A, null).locked(WorkRun.Session::read);
         assertThat(after.runs().values())
                 .allSatisfy(
                         run -> {
@@ -861,14 +865,14 @@ class ProjectsQueueTest {
         assertThat(stores.getLast().retired).as("the store retired").isTrue();
     }
 
-    private static WorkRun.Run marked(final String story, final String id, final String group) {
-        return run(story, id, new WorkRun.PendingSave(group, List.of("AA" + id)));
+    private static Run marked(final String story, final String id, final String group) {
+        return run(story, id, new PendingSave(group, List.of("AA" + id)));
     }
 
     /** A run of the story on issue AA and the id's number, its save in flight or none. */
-    private static WorkRun.Run run(
-            final String story, final String id, final WorkRun.@Nullable PendingSave pending) {
-        return new WorkRun.Run(
+    private static Run run(
+            final String story, final String id, final @Nullable PendingSave pending) {
+        return new Run(
                 "00000000-0000-0000-0000-00000000000" + id,
                 story,
                 "Building",

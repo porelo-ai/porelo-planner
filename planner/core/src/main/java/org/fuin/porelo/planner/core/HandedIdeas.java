@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -156,11 +157,11 @@ public final class HandedIdeas {
             final PlanningStore store,
             final CommandQueue queue,
             final WorkRun.Session session,
-            final WorkRun.Snapshot snapshot,
+            final Snapshot snapshot,
             final String key,
             final NewIdeas.Idea idea,
             final List<String> shape,
-            final java.util.function.UnaryOperator<WorkRun.Snapshot> taken) {
+            final java.util.function.UnaryOperator<Snapshot> taken) {
         final Handed known = snapshot.ideas().get(key);
         if (known != null) {
             return known(known);
@@ -169,9 +170,9 @@ public final class HandedIdeas {
         final NewIdea checked = NewIdeas.check(board, idea, shape);
         // A run whose story is gone would be taken over by a new story saved under its ID; it goes
         // in the same write that records the save as pending, so no stop between them keeps it.
-        final WorkRun.Snapshot pending =
+        final Snapshot pending =
                 with(
-                        WorkRun.withoutGoneRuns(snapshot, board),
+                        RunSaves.withoutGoneRuns(snapshot, board),
                         key,
                         new Handed(PENDING, null, List.of(), next(snapshot)));
         session.preflight(pending);
@@ -220,7 +221,7 @@ public final class HandedIdeas {
         }
         // A refusal that may have written keeps the report pending, so no read again makes a
         // second idea.
-        throw WorkRun.passedOn(refused);
+        throw RunSaves.passedOn(refused);
     }
 
     private static String known(final Handed known) {
@@ -235,12 +236,11 @@ public final class HandedIdeas {
         throw WorkRefusal.ideaRefused(reason, List.of("report: " + reason), known.pushed());
     }
 
-    private static long next(final WorkRun.Snapshot snapshot) {
+    private static long next(final Snapshot snapshot) {
         return snapshot.generation() + 1;
     }
 
-    private static WorkRun.Snapshot with(
-            final WorkRun.Snapshot snapshot, final String key, final Handed handed) {
+    private static Snapshot with(final Snapshot snapshot, final String key, final Handed handed) {
         final Map<String, Handed> ideas = new LinkedHashMap<>(snapshot.ideas());
         ideas.put(key, handed);
         while (ideas.values().stream().filter(h -> DONE.equals(h.status())).count() > MOST_DONE) {
@@ -253,7 +253,7 @@ public final class HandedIdeas {
         return snapshot.withIdeas(next(snapshot), ideas);
     }
 
-    private static WorkRun.Snapshot without(final WorkRun.Snapshot snapshot, final String key) {
+    private static Snapshot without(final Snapshot snapshot, final String key) {
         final Map<String, Handed> ideas = new LinkedHashMap<>(snapshot.ideas());
         ideas.remove(key);
         return snapshot.withIdeas(next(snapshot), ideas);

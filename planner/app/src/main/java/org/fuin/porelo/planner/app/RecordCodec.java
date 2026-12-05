@@ -1,0 +1,279 @@
+package org.fuin.porelo.planner.app;
+
+import java.util.List;
+import org.fuin.porelo.planner.core.HandedIdeas;
+import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * One project's record as JSON: bytes read into the tree of the form this planner writes, older
+ * forms brought up to it, the tree bound to the record's document and checked, and a snapshot
+ * written back as bytes within the record's bound. It knows no file.
+ */
+final class RecordCodec {
+
+    private final WorkRecord owner;
+    private final String project;
+    private final String repository;
+    private final @Nullable String branch;
+
+    /**
+     * Keeps the codec of one project's record.
+     *
+     * @param owner the work record, which words a refusal
+     * @param project the project
+     * @param repository the repository the record is of
+     * @param branch the branch, or null for none
+     */
+    RecordCodec(
+            final WorkRecord owner,
+            final String project,
+            final String repository,
+            final @Nullable String branch) {
+        this.owner = owner;
+        this.project = project;
+        this.repository = repository;
+        this.branch = branch;
+    }
+
+    static Snapshot snapshot(final WorkRecord.Document doc) {
+        return new Snapshot(
+                doc.generation(),
+                doc.runs(),
+                doc.ideas(),
+                doc.results(),
+                doc.followed(),
+                doc.reports());
+    }
+
+    // A parser's own words can quote the record's content, so they are never passed on.
+    JsonNode tree(final byte[] bytes) {
+        final JsonNode tree;
+        try {
+            tree = WorkRecord.JSON.readTree(bytes);
+        } catch (final JacksonException invalid) {
+            throw owner.unavailable(project, "The work record is not valid JSON.");
+        }
+        if (tree == null || tree.isMissingNode()) {
+            throw owner.unavailable(project, "The work record is not valid JSON.");
+        }
+        // A record written before ideas were handed in holds none.
+        if (tree instanceof ObjectNode root && !root.has("ideas")) {
+            root.putObject("ideas");
+        }
+        // An idea kept under a discussion's offer guarded a hand-in that is gone: ideas are
+        // taken from reports now, each kept under its task's name and number.
+        if (tree.path("ideas") instanceof ObjectNode ideas) {
+            final List<String> offers = new java.util.ArrayList<>();
+            ideas.propertyNames()
+                    .forEach(
+                            key -> {
+                                if (HandedIdeas.offerKey(key)) {
+                                    offers.add(key);
+                                }
+                            });
+            offers.forEach(ideas::remove);
+        }
+        // A record written before reports were read follows no offer and has taken none.
+        if (tree instanceof ObjectNode root && !root.has("followed")) {
+            root.putObject("followed");
+        }
+        // An offer followed before its task names were kept names none.
+        for (final JsonNode followed : tree.path("followed")) {
+            if (followed instanceof ObjectNode offer && !offer.has("names")) {
+                offer.putArray("names");
+            }
+        }
+        if (tree instanceof ObjectNode root && !root.has("reports")) {
+            root.putObject("reports");
+        }
+        // A record written before stages handed in their results holds none.
+        if (tree instanceof ObjectNode root && !root.has("results")) {
+            root.putObject("results");
+        }
+        // A result written before saves were named names none.
+        for (final JsonNode result : tree.path("results")) {
+            if (result instanceof ObjectNode handed && !handed.has("save")) {
+                handed.put("save", "");
+            }
+        }
+        for (final JsonNode run : tree.path("runs")) {
+            // A run written before saves were named carries a bare mark: none, or one whose
+            // save the repair at open halts.
+            if (run instanceof ObjectNode marked && marked.path("pending").isBoolean()) {
+                if (marked.path("pending").booleanValue()) {
+                    final ObjectNode mark = marked.putObject("pending");
+                    mark.put("id", "");
+                    mark.putArray("items");
+                } else {
+                    marked.putNull("pending");
+                }
+            }
+            // A run written before issues' places were kept keeps none.
+            if (run instanceof ObjectNode placed && !placed.has("places")) {
+                placed.putObject("places");
+            }
+            // A run written before reads of kept places offered work holds none of theirs.
+            if (run instanceof ObjectNode placed && !placed.has("placeOffers")) {
+                placed.putArray("placeOffers");
+            }
+            // A run written before Starts remembered the issues they held back holds none.
+            if (run instanceof ObjectNode placed && !placed.has("heldBack")) {
+                placed.putArray("heldBack");
+            }
+            // A place kept before reviewers ran there names no head a reviewer was offered at.
+            for (final JsonNode place : run.path("places")) {
+                if (place instanceof ObjectNode kept && !kept.has("reviewed")) {
+                    kept.putNull("reviewed");
+                }
+                // A place kept before runs started by hand were taken there names none.
+                if (place instanceof ObjectNode kept && !kept.has("again")) {
+                    kept.putNull("again");
+                }
+            }
+            for (final JsonNode repository : run.path("repositories")) {
+                olderChoice(repository.path("main"));
+                // A main recorded before the rule's offered agents were proposed names none.
+                if (repository.path("main") instanceof ObjectNode main && !main.has("offered")) {
+                    main.putArray("offered");
+                }
+                for (final JsonNode sub : repository.path("subAgents")) {
+                    olderChoice(sub);
+                }
+            }
+            for (final JsonNode offer : run.path("offers")) {
+                // Only the newer fields may be absent in older records.
+                for (final String newer : List.of("machine", "rework", "startRefusal")) {
+                    if (offer instanceof ObjectNode object && !object.has(newer)) {
+                        object.putNull(newer);
+                    }
+                }
+                if (offer.path("ended") instanceof ObjectNode ended) {
+                    if (!ended.has("landed")) {
+                        ended.putArray("landed");
+                    }
+                    if (!ended.has("outcome")) {
+                        ended.putNull("outcome");
+                    }
+                }
+                // A record written before runs named a place names none, so Start's default
+                // holds for it.
+                if (offer.path("arguments") instanceof ObjectNode arguments
+                        && !arguments.has("place")) {
+                    arguments.putNull("place");
+                }
+                // A record written before the risks names no effort and no rule's risks.
+                if (offer.path("arguments") instanceof ObjectNode arguments
+                        && !arguments.has("effort")) {
+                    arguments.putNull("effort");
+                }
+                // A record written before the effort was offered names no basis and no effort
+                // used.
+                if (offer.path("arguments") instanceof ObjectNode arguments) {
+                    if (!arguments.has("basis")) {
+                        arguments.put("basis", "");
+                    }
+                    if (!arguments.has("used")) {
+                        arguments.putNull("used");
+                    }
+                }
+                if (offer.path("binding").path("rule") instanceof ObjectNode rule
+                        && !rule.has("risks")) {
+                    rule.putObject("risks");
+                }
+                // A record written before stages handed back results names none and no files.
+                if (offer.path("binding").path("rule") instanceof ObjectNode rule
+                        && !rule.has("result")) {
+                    rule.putNull("result");
+                }
+                // A refusal kept before a forge's missing right was told names no right.
+                if (offer.path("refusal") instanceof ObjectNode refusal && !refusal.has("right")) {
+                    refusal.putNull("right");
+                }
+                // One kept before a refused save's group was kept names none: it is not saved
+                // again by the owner account, only by the task's repeated report.
+                if (offer.path("refusal") instanceof ObjectNode refusal && !refusal.has("group")) {
+                    refusal.putNull("group");
+                }
+                if (offer.path("arguments") instanceof ObjectNode arguments) {
+                    if (!arguments.has("result")) {
+                        arguments.putNull("result");
+                    }
+                    if (!arguments.has("given")) {
+                        arguments.putArray("given");
+                    }
+                    // A task recorded before a tracker's work was handed to Start names none.
+                    if (!arguments.has("work")) {
+                        arguments.putNull("work");
+                    }
+                }
+            }
+        }
+        return tree;
+    }
+
+    // A repository's main or sub-agent written before the risks names no effort and no basis.
+    private static void olderChoice(final JsonNode participant) {
+        if (participant instanceof ObjectNode object) {
+            if (!object.has("effort")) {
+                object.putNull("effort");
+            }
+            if (!object.has("basis")) {
+                object.put("basis", "");
+            }
+        }
+    }
+
+    WorkRecord.Document document(final JsonNode tree) {
+        final WorkRecord.Document doc;
+        try {
+            doc = WorkRecord.JSON.treeToValue(tree, WorkRecord.Document.class);
+        } catch (final JacksonException | IllegalArgumentException | NullPointerException e) {
+            throw owner.unavailable(project, "The work record does not have the record's form.");
+        }
+        if (doc.version() != 1
+                || !project.equals(doc.project())
+                || doc.generation() < 0
+                || doc.repository().isBlank()) {
+            throw owner.unavailable(
+                    project, "The work record is not a record of version 1 for " + project + ".");
+        }
+        try {
+            RecordValidation.validate(doc);
+        } catch (final JacksonException
+                | IllegalArgumentException
+                | NullPointerException
+                | WorkRefusal invalid) {
+            throw owner.unavailable(project, "The work record has a run that fails its check.");
+        }
+        return doc;
+    }
+
+    byte[] bytes(final Snapshot snapshot) {
+        try {
+            final byte[] bytes =
+                    WorkRecord.JSON.writeValueAsBytes(
+                            new WorkRecord.Document(
+                                    1,
+                                    project,
+                                    repository,
+                                    branch,
+                                    snapshot.generation(),
+                                    snapshot.runs(),
+                                    snapshot.ideas(),
+                                    snapshot.results(),
+                                    snapshot.followed(),
+                                    snapshot.reports()));
+            if (bytes.length > WorkRecord.MOST_RECORD) {
+                throw WorkRefusal.recordUnavailable(project, "The work record is full.");
+            }
+            return bytes;
+        } catch (final JacksonException failed) {
+            throw owner.unavailable(project, "The work record cannot be written as JSON.");
+        }
+    }
+}

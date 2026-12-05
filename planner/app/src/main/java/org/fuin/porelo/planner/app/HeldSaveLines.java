@@ -13,7 +13,7 @@ import org.fuin.porelo.planner.app.answers.HeldChange;
 import org.fuin.porelo.planner.app.answers.HeldCommand;
 import org.fuin.porelo.planner.app.answers.HeldSave;
 import org.fuin.porelo.planner.app.answers.HeldTry;
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.git.LogText;
@@ -351,7 +351,7 @@ final class HeldSaveLines {
                         .filter(t -> STOPPED.contains(t.state()))
                         .findFirst()
                         .orElseThrow();
-        final WorkRun.@Nullable SaveFailure why = stopped.why();
+        final @Nullable SaveFailure why = stopped.why();
         final String reason =
                 why == null
                         ? HeldReasons.of("", "")
@@ -414,7 +414,7 @@ final class HeldSaveLines {
             return Optional.empty();
         }
         final HeldCommand.StateEnum state = HeldCommand.StateEnum.fromValue(told.state().name());
-        final WorkRun.@Nullable SaveFailure why = told.why();
+        final @Nullable SaveFailure why = told.why();
         final HeldCommand.ReasonEnum reason;
         try {
             reason =

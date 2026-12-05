@@ -11,7 +11,7 @@ import '../models.dart';
 import '../story_work_order.dart';
 import '../ui/actions.dart';
 import '../ui/open_work_figures.dart';
-import '../ui/planning_view.dart';
+import '../ui/planning_screen.dart';
 import 'block_place.dart';
 import 'block_window.dart';
 import 'block_work.dart';

@@ -25,6 +25,9 @@ import org.fuin.porelo.planner.core.NewIdeas;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.PassOver;
+import org.fuin.porelo.planner.core.work.WorkInputs;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.BeanDefinition;
@@ -184,7 +187,7 @@ class ApiMatchesDescriptionTest {
                     Map.entry("PriorityRequest", WorkRequests.PriorityRequest.class),
                     Map.entry("StoryWorkProposalRequest", WorkRequests.Proposal.class),
                     Map.entry("StoryWorkRequest", WorkRequests.Request.class),
-                    Map.entry("PassOver", WorkRun.PassOver.class),
+                    Map.entry("PassOver", PassOver.class),
                     Map.entry("StopRequest", WorkRequests.StopRequest.class),
                     Map.entry("TaskEventRequest", WorkRequests.TaskEventRequest.class),
                     Map.entry("ReadingRequest", WorkRequests.ReadingRequest.class),
@@ -954,7 +957,7 @@ class ApiMatchesDescriptionTest {
                 Set.of(
                         WorkRequests.Proposal.class,
                         WorkRequests.Request.class,
-                        WorkRun.PassOver.class,
+                        PassOver.class,
                         WorkRequests.StopRequest.class,
                         WorkRequests.Repository.class,
                         WorkRequests.Main.class,
@@ -1244,7 +1247,7 @@ class ApiMatchesDescriptionTest {
         schemas.at("/TaskEventRequest/properties/event/enum")
                 .forEach(event -> events.add(event.asText()));
         final Set<String> taken = new TreeSet<>();
-        Arrays.stream(WorkRun.Event.values()).forEach(event -> taken.add(event.name()));
+        Arrays.stream(Event.values()).forEach(event -> taken.add(event.name()));
         assertThat(events).as("the events the window may report").isEqualTo(taken);
         final java.util.regex.Pattern name =
                 java.util.regex.Pattern.compile(schemas.at("/RefName/pattern").asText());
@@ -1297,14 +1300,14 @@ class ApiMatchesDescriptionTest {
                             && length <= schemas.at("/RefName/maxLength").asInt();
             assertThat(described)
                     .as("the description and the planner agree on the name %s", sample)
-                    .isEqualTo(WorkRun.isBranch(sample));
+                    .isEqualTo(WorkInputs.isBranch(sample));
             final boolean describedRef =
                     ref.matcher(sample).matches()
                             && length <= schemas.at("/Landing/properties/ref/maxLength").asInt();
             assertThat(describedRef)
                     .as("the description and the planner agree on the ref %s", sample)
                     .isEqualTo(
-                            WorkRun.isLanding(
+                            WorkInputs.isLanding(
                                     new NextStep.Landing("main", sample, "origin/main", sha)));
         }
         for (final String sample :
@@ -1312,7 +1315,7 @@ class ApiMatchesDescriptionTest {
             assertThat(commit.matcher(sample).matches())
                     .as("the description and the planner agree on the commit %s", sample)
                     .isEqualTo(
-                            WorkRun.isLanding(
+                            WorkInputs.isLanding(
                                     new NextStep.Landing(
                                             "main", "refs/main", "origin/main", sample)));
         }

@@ -12,8 +12,8 @@ import org.fuin.porelo.planner.app.answers.ItemResult;
 import org.fuin.porelo.planner.core.FieldsOfMany;
 import org.fuin.porelo.planner.core.MovePreview;
 import org.fuin.porelo.planner.core.StoryRules;
+import org.fuin.porelo.planner.core.WorkRecordGate;
 import org.fuin.porelo.planner.core.WorkRefusal;
-import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.WrittenVersions;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -86,9 +86,10 @@ public class FieldsOfManyService {
         final Projects.Given given = projects.given(name);
         try {
             return given.work()
+                    .gate()
                     .movingIssuesBeside(
                             board ->
-                                    new WorkRun.Items(
+                                    new WorkRecordGate.Items(
                                             issuesOf(board, issues, stories),
                                             storiesOf(board, issues, stories)),
                             (running, runs) ->

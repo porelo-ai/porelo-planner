@@ -280,7 +280,7 @@ class EditsEndpointTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new EditsController(
-                                        new BoardService(
+                                        BoardService.of(
                                                 projects,
                                                 changes,
                                                 CommandQueues.DIRECT,
@@ -315,7 +315,7 @@ class EditsEndpointTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new EditsController(
-                                        new BoardService(
+                                        BoardService.of(
                                                 projects,
                                                 changes,
                                                 projects::queue,

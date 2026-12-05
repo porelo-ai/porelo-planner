@@ -197,6 +197,7 @@ final class BoardChangeWrites {
             reads.read(Set.copyOf(unwritten));
         }
         given.work()
+                .gate()
                 .alone(
                         () -> {
                             final List<Step> steps = new ArrayList<>();
@@ -229,6 +230,7 @@ final class BoardChangeWrites {
             final TextEdit text = item.text();
             if (text != null) {
                 given.work()
+                        .gate()
                         .aloneBeside(
                                 Set.of(issue),
                                 Set.of(),
@@ -254,6 +256,7 @@ final class BoardChangeWrites {
             final Fields set = item.fields();
             if (set != null) {
                 given.work()
+                        .gate()
                         .aloneBeside(
                                 Set.of(issue),
                                 Set.of(),
@@ -289,6 +292,7 @@ final class BoardChangeWrites {
             final Worker worker = item.worker();
             if (worker != null) {
                 given.work()
+                        .gate()
                         .worker(
                                 issue,
                                 () -> {
@@ -487,7 +491,10 @@ final class BoardChangeWrites {
             final Tried tried;
             try {
                 reads.read(Set.copyOf(unwritten));
-                tried = given.work().alone(() -> storyWritten(story, trying, raises, refused));
+                tried =
+                        given.work()
+                                .gate()
+                                .alone(() -> storyWritten(story, trying, raises, refused));
             } catch (final RuntimeException failure) {
                 // A lock not had or a queue that drains refuses the items, never the whole call.
                 return new StoryWritten(refused, Set.of(), Set.of(), failure);
@@ -569,6 +576,7 @@ final class BoardChangeWrites {
             try {
                 final Map<String, String> more =
                         given.work()
+                                .gate()
                                 .storyIssues(
                                         story,
                                         with,

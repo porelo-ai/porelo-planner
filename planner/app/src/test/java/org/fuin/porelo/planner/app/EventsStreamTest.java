@@ -26,7 +26,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.planner.app.answers.Board;
 import org.fuin.porelo.planner.core.Changes;
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ReadProgress;
@@ -675,7 +675,7 @@ class EventsStreamTest {
         return BoardController.boardOf(
                 TaskHelds.Counts.NONE,
                 board,
-                new WorkRun.Snapshot(0, Map.of()),
+                new Snapshot(0, Map.of()),
                 false,
                 Tracker.GITHUB,
                 List.of());

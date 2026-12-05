@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
@@ -226,8 +226,7 @@ class BoardFaultsTest {
                                 + " no story.\"}]");
         assertThat(
                         mapper().valueToTree(
-                                        WorkAnswers.issue(
-                                                board, urgent, new WorkRun.Snapshot(0, Map.of())))
+                                        WorkAnswers.issue(board, urgent, new Snapshot(0, Map.of())))
                                 .path("priority")
                                 .asString())
                 .as("the issue's priority as the board answers it")
@@ -298,7 +297,7 @@ class BoardFaultsTest {
         return BoardController.boardOf(
                 TaskHelds.Counts.NONE,
                 board,
-                new WorkRun.Snapshot(0, Map.of()),
+                new Snapshot(0, Map.of()),
                 false,
                 org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
                 List.of());

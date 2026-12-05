@@ -23,6 +23,7 @@ import org.fuin.porelo.planner.core.OpenWork;
 import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.WorkRules;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.RepositoryWarning;
@@ -83,7 +84,7 @@ final class WorkViews {
     static org.fuin.porelo.planner.app.answers.Board boardOf(
             final TaskHelds.Counts held,
             final Board board,
-            final WorkRun.Snapshot snapshot,
+            final Snapshot snapshot,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
             final List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves) {
@@ -200,7 +201,7 @@ final class WorkViews {
     static StoryReply storyDetail(
             final TaskHelds.Counts held,
             final Board board,
-            final WorkRun.Snapshot snapshot,
+            final Snapshot snapshot,
             final String checked,
             final String format) {
         final Story story = found(board, checked);
@@ -230,7 +231,7 @@ final class WorkViews {
 
     static List<org.fuin.porelo.planner.app.answers.Issue> noStory(
             final Board board,
-            final WorkRun.Snapshot snapshot,
+            final Snapshot snapshot,
             final Map<String, Double> minutes,
             final java.util.function.Predicate<Issue> selected) {
         final Set<String> assigned = StoryRules.inStories(board);
@@ -263,10 +264,7 @@ final class WorkViews {
     }
 
     static IssueReply issueDetail(
-            final Board board,
-            final WorkRun.Snapshot snapshot,
-            final String checked,
-            final String format) {
+            final Board board, final Snapshot snapshot, final String checked, final String format) {
         final Issue issue =
                 board.issue(checked).orElseThrow(() -> new StoreException.NoSuchIssue(checked));
         final org.fuin.porelo.planner.app.answers.Issue view = issue(board, issue, snapshot);
@@ -337,7 +335,7 @@ final class WorkViews {
             final TaskHelds.Counts held,
             final Board board,
             final Story story,
-            final WorkRun.Snapshot snapshot,
+            final Snapshot snapshot,
             final OpenWork.Counter counter,
             final @Nullable String leastPriority) {
         return new org.fuin.porelo.planner.app.answers.Story(
@@ -386,7 +384,7 @@ final class WorkViews {
     static List<org.fuin.porelo.planner.app.answers.Issue> issues(
             final Board board,
             final Story story,
-            final WorkRun.Snapshot snapshot,
+            final Snapshot snapshot,
             final Map<String, Double> minutes) {
         final List<org.fuin.porelo.planner.app.answers.Issue> issues = new ArrayList<>();
         for (final String id : story.issues()) {
@@ -401,7 +399,7 @@ final class WorkViews {
     }
 
     static org.fuin.porelo.planner.app.answers.Issue issue(
-            final Board board, final Issue issue, final WorkRun.Snapshot snapshot) {
+            final Board board, final Issue issue, final Snapshot snapshot) {
         return WorkAnswers.issue(board, issue, snapshot);
     }
 

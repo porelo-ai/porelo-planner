@@ -67,7 +67,7 @@ final class MeasureRig implements AutoCloseable {
         final CommandQueues queues = new StoreConfiguration().commandQueues(projects);
         final CallBudget budget = new CallBudget(LimitFactors.DEFAULT, System::nanoTime);
         final BoardService service =
-                new BoardService(projects, changes, queues, Problems.ITEMS, budget);
+                BoardService.of(projects, changes, queues, Problems.ITEMS, budget);
         final var builder =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes, queues),

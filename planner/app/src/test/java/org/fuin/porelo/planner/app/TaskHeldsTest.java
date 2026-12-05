@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.planner.core.TaskRecord;
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Started;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -52,10 +52,10 @@ class TaskHeldsTest {
         // Harm: the counts of every task ever read are kept while the planner runs.
         final TaskHelds helds = new TaskHelds();
         final List<TaskRecord> records = new ArrayList<>();
-        final List<WorkRun.Started> asked = new ArrayList<>();
+        final List<Started> asked = new ArrayList<>();
         for (int i = 0; i <= TaskHelds.MOST; i++) {
             records.add(record("box-" + i, 1));
-            asked.add(new WorkRun.Started("box-" + i, null, true));
+            asked.add(new Started("box-" + i, null, true));
         }
         helds.read("project", records, asked);
 
@@ -111,10 +111,10 @@ class TaskHeldsTest {
 
         for (final String project : List.of("one", "two")) {
             final List<TaskRecord> records = new ArrayList<>();
-            final List<WorkRun.Started> asked = new ArrayList<>();
+            final List<Started> asked = new ArrayList<>();
             for (int i = 0; i < 600; i++) {
                 records.add(record("box-" + i, 1));
-                asked.add(new WorkRun.Started("box-" + i, null, true));
+                asked.add(new Started("box-" + i, null, true));
             }
             helds.read(project, records, asked);
         }
@@ -128,21 +128,19 @@ class TaskHeldsTest {
         // Harm: a task's count read while it worked stays on its card after it ended, though
         // Porelo counted anew at its end.
         final TaskHelds helds = new TaskHelds();
-        final WorkRun.Started ended = new WorkRun.Started("box", null, false);
+        final Started ended = new Started("box", null, false);
 
         assertThat(helds.due("project", ended)).as("never read").isTrue();
         helds.read("project", List.of(record("box", 1)), working("box"));
-        assertThat(helds.due("project", new WorkRun.Started("box", null, true)))
-                .as("at work")
-                .isTrue();
+        assertThat(helds.due("project", new Started("box", null, true))).as("at work").isTrue();
         assertThat(helds.due("project", ended)).as("ended, last read at work").isTrue();
         helds.read("project", List.of(record("box", 3)), List.of(ended));
         assertThat(helds.of("project", "box")).isEqualTo(3);
         assertThat(helds.due("project", ended)).as("read once after its end").isFalse();
     }
 
-    private static List<WorkRun.Started> working(final String task) {
-        return List.of(new WorkRun.Started(task, null, true));
+    private static List<Started> working(final String task) {
+        return List.of(new Started(task, null, true));
     }
 
     private static TaskRecord record(final String task, final @Nullable Integer held) {

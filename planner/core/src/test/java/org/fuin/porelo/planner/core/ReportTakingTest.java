@@ -10,6 +10,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -228,7 +233,7 @@ class ReportTakingTest {
                 .as("the name Porelo recorded its task under")
                 .containsExactly(TASK);
 
-        WorkRun.Snapshot snapshot = record.value;
+        Snapshot snapshot = record.value;
         for (int i = 0; i <= ReportTaking.MOST_MARKS; i++) {
             snapshot = ReportTaking.marked(snapshot, "t-" + i, 1);
         }
@@ -331,17 +336,10 @@ class ReportTakingTest {
         // Harm: an idea a run's task reports is lost, or an ended run's task read forever.
         final WorkRunTest.Fixture f = new WorkRunTest.Fixture();
         final var offer = f.order().tasks().getFirst();
+        f.run.report("task", new Report(offer.offer(), Event.STARTED, "box", "box", null));
         f.run.report(
                 "task",
-                new WorkRun.Report(offer.offer(), WorkRun.Event.STARTED, "box", "box", null));
-        f.run.report(
-                "task",
-                new WorkRun.Report(
-                        offer.offer(),
-                        WorkRun.Event.ENDED,
-                        "box",
-                        "box",
-                        WorkRunTest.ended("Built")));
+                new Report(offer.offer(), Event.ENDED, "box", "box", WorkRunTest.ended("Built")));
         record.value = f.record.value;
         final Board bare = NewIdeasTest.BOARD;
         // The run's story stays on the board, so the idea's save keeps its run.
@@ -391,7 +389,7 @@ class ReportTakingTest {
     @Test
     void theMarksAreBoundedTheOldestOtherDropped() {
         // Harm: marks growing with every task name ever read would one day fill the record.
-        WorkRun.Snapshot snapshot = record.value;
+        Snapshot snapshot = record.value;
         for (int i = 0; i <= ReportTaking.MOST_MARKS; i++) {
             snapshot = ReportTaking.marked(snapshot, "t-" + i, 1);
         }
@@ -403,21 +401,19 @@ class ReportTakingTest {
     }
 
     /** A run whose one offer started and ended at the given time, loaded into the record. */
-    private WorkRun.Offered endedRun(final String endedAt, final boolean end) {
+    private Offered endedRun(final String endedAt, final boolean end) {
         final WorkRunTest.Fixture f = new WorkRunTest.Fixture();
         final var offer = f.order().tasks().getFirst();
-        f.run.report(
-                "task",
-                new WorkRun.Report(offer.offer(), WorkRun.Event.STARTED, "box", "box", null));
+        f.run.report("task", new Report(offer.offer(), Event.STARTED, "box", "box", null));
         if (end) {
             f.run.report(
                     "task",
-                    new WorkRun.Report(
+                    new Report(
                             offer.offer(),
-                            WorkRun.Event.ENDED,
+                            Event.ENDED,
                             "box",
                             "box",
-                            new WorkRun.Ended(
+                            new Ended(
                                     endedAt,
                                     true,
                                     "",
@@ -480,7 +476,7 @@ class ReportTakingTest {
     void theMarkOfAnOpenRunOffersTaskIsNeverDropped() {
         // Harm: a mark dropped for the bound makes the task's reports read again from the start.
         endedRun("2026-01-01T00:00:00Z", false);
-        WorkRun.Snapshot snapshot = ReportTaking.marked(record.value, "box", 3);
+        Snapshot snapshot = ReportTaking.marked(record.value, "box", 3);
         for (int i = 0; i <= ReportTaking.MOST_MARKS; i++) {
             snapshot = ReportTaking.marked(snapshot, "t-" + i, 1);
         }

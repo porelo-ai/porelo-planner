@@ -20,6 +20,13 @@ import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.Workers;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.PassOver;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Start;
+import org.fuin.porelo.planner.core.work.StartRefusal;
+import org.fuin.porelo.planner.core.work.WorkInputs;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Role;
@@ -70,7 +77,7 @@ public final class WorkRequests {
                     @Nullable List<IssueLimit> issueReadingRounds,
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable List<String> issues,
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String replaces,
-            @JsonInclude(JsonInclude.Include.NON_NULL) WorkRun.@Nullable PassOver passOver) {}
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable PassOver passOver) {}
 
     /**
      * A stop's body, which may name the run the person saw.
@@ -876,24 +883,24 @@ public final class WorkRequests {
         }
     }
 
-    static WorkRun.Report event(final JsonNode body) {
+    static Report event(final JsonNode body) {
         fields(
                 body,
                 Set.of("offer", "event", "container", "machine", "ended", "landed", "refusal"));
         final String machine = text(body, "machine");
-        WorkRun.checkedMachine(machine);
-        final WorkRun.Event event;
+        WorkInputs.checkedMachine(machine);
+        final Event event;
         try {
-            event = WorkRun.Event.valueOf(text(body, "event"));
+            event = Event.valueOf(text(body, "event"));
         } catch (final IllegalArgumentException invalid) {
             throw WorkRefusal.invalidSettings();
         }
-        final boolean refused = event == WorkRun.Event.REFUSED;
+        final boolean refused = event == Event.REFUSED;
         if (refused == body.has("container") || refused != body.has("refusal")) {
             // A refused Start started no container, and every other event names its own.
             throw WorkRefusal.invalidSettings();
         }
-        WorkRun.Ended ended = null;
+        Ended ended = null;
         if (body.has("ended")) {
             final JsonNode end = body.path("ended");
             fields(end, Set.of("at", "finished", "why", "answer", "unpushed", "landed", "outcome"));
@@ -901,7 +908,7 @@ public final class WorkRequests {
                 throw WorkRefusal.invalidSettings();
             }
             ended =
-                    new WorkRun.Ended(
+                    new Ended(
                             text(end, "at"),
                             end.path("finished").asBoolean(),
                             text(end, "why"),
@@ -910,10 +917,10 @@ public final class WorkRequests {
                             landings(end),
                             declared(end));
         }
-        if (body.has("landed") && event != WorkRun.Event.LANDED) {
+        if (body.has("landed") && event != Event.LANDED) {
             throw WorkRefusal.invalidSettings();
         }
-        return new WorkRun.Report(
+        return new Report(
                 text(body, "offer"),
                 event,
                 refused ? "" : text(body, "container"),
@@ -924,7 +931,7 @@ public final class WorkRequests {
     }
 
     /** Reads what Porelo refused a Start with, exactly its three names and strings only. */
-    private static WorkRun.StartRefusal startRefusal(final JsonNode node) {
+    private static StartRefusal startRefusal(final JsonNode node) {
         fields(node, Set.of("name", "parameters", "detail"));
         final JsonNode parameters = node.path("parameters");
         if (!parameters.isObject()) {
@@ -934,7 +941,7 @@ public final class WorkRequests {
         for (final String key : parameters.propertyNames()) {
             given.put(key, text(parameters, key));
         }
-        return new WorkRun.StartRefusal(text(node, "name"), given, text(node, "detail"));
+        return new StartRefusal(text(node, "name"), given, text(node, "detail"));
     }
 
     /** Reads the outcome a task declared, exactly one of its names; none when absent. */
@@ -1075,7 +1082,7 @@ public final class WorkRequests {
     }
 
     /** Reads the reason a Start passes over, each field checked before it is used. */
-    private static WorkRun.PassOver passOver(final JsonNode node) {
+    private static PassOver passOver(final JsonNode node) {
         if (!node.isObject()
                 || !Set.of("issue", "reason", "run").equals(Set.copyOf(node.propertyNames()))) {
             throw WorkRefusal.invalidSettings();
@@ -1090,7 +1097,7 @@ public final class WorkRequests {
         if (!WorkRun.PASSABLE.contains(reason)) {
             throw WorkRefusal.invalidSettings();
         }
-        return new WorkRun.PassOver(issue, reason, run(node, "run"));
+        return new PassOver(issue, reason, run(node, "run"));
     }
 
     /**
@@ -1099,8 +1106,8 @@ public final class WorkRequests {
      * @param request the checked request
      * @return the run it replaces and the reason it passes over
      */
-    static WorkRun.Start start(final Request request) {
-        return new WorkRun.Start(request.replaces(), request.passOver());
+    static Start start(final Request request) {
+        return new Start(request.replaces(), request.passOver());
     }
 
     /**

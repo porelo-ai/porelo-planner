@@ -298,12 +298,12 @@ class SerializationCheckTest {
         final WorkRecord.Document record =
                 WorkRecord.JSON.readValue(
                         WorkRecord.JSON.writeValueAsString(sample), WorkRecord.Document.class);
-        final org.fuin.porelo.planner.core.WorkRun.Run run = record.runs().get("ST1");
+        final org.fuin.porelo.planner.core.work.Run run = record.runs().get("ST1");
 
         assertThat(run.placeOffers())
                 .as("the read's offers")
                 .containsExactly(SerializationCheck.REWORK, SerializationCheck.REVIEW);
-        final org.fuin.porelo.planner.core.WorkRun.Offer rework =
+        final org.fuin.porelo.planner.core.work.Offer rework =
                 run.offers().stream()
                         .filter(o -> o.id().equals(SerializationCheck.REWORK))
                         .findFirst()

@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.StageResult;
@@ -815,8 +816,8 @@ public final class HandedResults {
      * @param reason why the result is missing, empty unless missing
      * @return the record with the outcome
      */
-    static WorkRun.Snapshot with(
-            final WorkRun.Snapshot snapshot,
+    static Snapshot with(
+            final Snapshot snapshot,
             final String offer,
             final String status,
             final String task,
@@ -839,8 +840,8 @@ public final class HandedResults {
      * @param save the save's own id
      * @return the record with the pending result
      */
-    static WorkRun.Snapshot pending(
-            final WorkRun.Snapshot snapshot,
+    static Snapshot pending(
+            final Snapshot snapshot,
             final String offer,
             final String task,
             final List<String> issues,
@@ -855,8 +856,8 @@ public final class HandedResults {
      * Records an offer's outcome as given, dropping the oldest beyond {@value #MOST_KEPT}, or
      * removes the offer's outcome when none is given.
      */
-    static WorkRun.Snapshot kept(
-            final WorkRun.Snapshot snapshot, final String offer, final @Nullable Handed handed) {
+    static Snapshot kept(
+            final Snapshot snapshot, final String offer, final @Nullable Handed handed) {
         final Map<String, Handed> results = new LinkedHashMap<>(snapshot.results());
         if (handed == null) {
             results.remove(offer);

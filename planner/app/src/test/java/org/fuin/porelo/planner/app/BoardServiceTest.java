@@ -165,7 +165,7 @@ class BoardServiceTest {
                 });
         changes = new ChangesRegistry(projects, Duration.ofHours(1), scheduler);
         edits =
-                new BoardService(
+                BoardService.of(
                         projects,
                         changes,
                         CommandQueues.DIRECT,

@@ -106,7 +106,7 @@ class RepositoryCorrectionsTest {
         // Harm: the person confirmed calls the preview did not show, or the preview wrote.
         final LabelStore store = new LabelStore(true, warning());
 
-        final Corrections.Labels preview = run(store).labelsPreview(asked());
+        final Corrections.Labels preview = run(store).gate().labelsPreview(asked());
 
         assertThat(preview.calls())
                 .extracting(c -> c.action().spelled() + " " + c.label())
@@ -120,15 +120,16 @@ class RepositoryCorrectionsTest {
         // Harm: a confirm sent twice wrote the labels twice, or a stale preview's calls were made.
         final LabelStore store = new LabelStore(true, warning());
         final WorkRun run = run(store);
-        final String digest = run.labelsPreview(asked()).digest(OWN, "main");
+        final String digest = run.gate().labelsPreview(asked()).digest(OWN, "main");
 
-        final Board after = run.labels(asked(), digest, OWN, "main");
+        final Board after = run.gate().labels(asked(), digest, OWN, "main");
 
         assertThat(after.repositoryWarnings()).isEmpty();
         assertThat(store.corrections).hasSize(1);
         assertThat(store.corrections.get(0)).isEqualTo(warning().calls());
 
-        final Throwable again = catchThrowable(() -> run.labels(asked(), digest, OWN, "main"));
+        final Throwable again =
+                catchThrowable(() -> run.gate().labels(asked(), digest, OWN, "main"));
         assertThat(again)
                 .as("the second confirm")
                 .isInstanceOf(Moves.Refused.class)
@@ -142,7 +143,7 @@ class RepositoryCorrectionsTest {
         // Harm: the calls made were not the ones the person saw.
         final LabelStore store = new LabelStore(true, warning());
         final WorkRun run = run(store);
-        final String digest = run.labelsPreview(asked()).digest(OWN, "main");
+        final String digest = run.gate().labelsPreview(asked()).digest(OWN, "main");
         store.board =
                 PLAIN.withRepositories(
                         List.of(
@@ -156,7 +157,8 @@ class RepositoryCorrectionsTest {
                                         .offered()),
                         List.of());
 
-        final Throwable changed = catchThrowable(() -> run.labels(asked(), digest, OWN, "main"));
+        final Throwable changed =
+                catchThrowable(() -> run.gate().labels(asked(), digest, OWN, "main"));
 
         assertThat(changed).isInstanceOf(WorkRefusal.class);
         assertThat(((WorkRefusal) changed).name()).isEqualTo("PreviewChanged");
@@ -182,7 +184,7 @@ class RepositoryCorrectionsTest {
         final LabelStore store = new LabelStore(true, withDefaults("bug", "wontfix"));
         store.changed = withDefaults("bug");
 
-        final Corrections.Labels preview = run(store).labelsPreview(asked());
+        final Corrections.Labels preview = run(store).gate().labelsPreview(asked());
 
         assertThat(store.rereads).as("the repository read anew").containsExactly(REPO);
         assertThat(preview.calls())
@@ -197,10 +199,11 @@ class RepositoryCorrectionsTest {
         // the preview.
         final LabelStore store = new LabelStore(true, warning());
         final WorkRun run = run(store);
-        final String digest = run.labelsPreview(asked()).digest(OWN, "main");
+        final String digest = run.gate().labelsPreview(asked()).digest(OWN, "main");
         store.changed = withDefaults("bug", "wontfix");
 
-        final Throwable changed = catchThrowable(() -> run.labels(asked(), digest, OWN, "main"));
+        final Throwable changed =
+                catchThrowable(() -> run.gate().labels(asked(), digest, OWN, "main"));
 
         assertThat(store.rereads).as("read anew by the preview and the confirm").hasSize(2);
         assertThat(changed).isInstanceOf(WorkRefusal.class);
@@ -238,6 +241,7 @@ class RepositoryCorrectionsTest {
                         catchThrowable(
                                 () ->
                                         run(store)
+                                                .gate()
                                                 .labelsPreview(
                                                         new Corrections.Repository(
                                                                 "elsewhere",
@@ -249,6 +253,7 @@ class RepositoryCorrectionsTest {
                         catchThrowable(
                                 () ->
                                         run(store)
+                                                .gate()
                                                 .labelsPreview(
                                                         new Corrections.Repository(
                                                                 REPO,
@@ -258,12 +263,16 @@ class RepositoryCorrectionsTest {
                 .hasMessage("The choice is none of those the correction offers.");
         assertThat(
                         catchThrowable(
-                                () -> run(new LabelStore(false, warning())).labelsPreview(asked())))
+                                () ->
+                                        run(new LabelStore(false, warning()))
+                                                .gate()
+                                                .labelsPreview(asked())))
                 .isInstanceOf(UnsupportedOperationException.class);
         assertThat(
                         catchThrowable(
                                 () ->
                                         run(new LabelStore(false, warning()))
+                                                .gate()
                                                 .labels(asked(), "x", OWN, null)))
                 .isInstanceOf(UnsupportedOperationException.class);
         assertThat(
@@ -278,6 +287,7 @@ class RepositoryCorrectionsTest {
                                                                 List.of("bug"),
                                                                 List.of(),
                                                                 null)))
+                                                .gate()
                                                 .labelsPreview(asked())))
                 .as("a warning offering no correction")
                 .isInstanceOf(UnsupportedOperationException.class);

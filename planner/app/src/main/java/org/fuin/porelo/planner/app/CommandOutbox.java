@@ -1,13 +1,9 @@
 package org.fuin.porelo.planner.app;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -16,25 +12,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRefusal;
-import org.fuin.porelo.planner.core.WorkRun;
-import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
-import org.fuin.porelo.planner.store.CommandShown;
-import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.ForgeAnswer;
-import org.fuin.porelo.planner.store.Ids;
-import org.fuin.porelo.planner.store.NewIdea;
-import org.fuin.porelo.planner.store.NewIssue;
-import org.fuin.porelo.planner.store.Recheck;
-import org.fuin.porelo.planner.store.RepositoryWarning;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.StoryFromIssues;
-import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.Version;
-import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.Written;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
@@ -42,9 +26,6 @@ import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.ObjectNode;
 
 /**
  * One project's commands on disk, in the planner's state directory beside the work record: every
@@ -195,9 +176,8 @@ final class CommandOutbox implements AutoCloseable {
         }
 
         /** The refusal as a run keeps it. */
-        WorkRun.SaveFailure failure() {
-            return new WorkRun.SaveFailure(
-                    name, subject, List.of(), right.isEmpty() ? null : right);
+        SaveFailure failure() {
+            return new SaveFailure(name, subject, List.of(), right.isEmpty() ? null : right);
         }
     }
 
@@ -527,7 +507,7 @@ final class CommandOutbox implements AutoCloseable {
             String kind,
             String target,
             State state,
-            WorkRun.@Nullable SaveFailure why,
+            @Nullable SaveFailure why,
             List<String> places,
             Changes changes) {
 
@@ -537,7 +517,7 @@ final class CommandOutbox implements AutoCloseable {
                 final String kind,
                 final String target,
                 final State state,
-                final WorkRun.@Nullable SaveFailure why,
+                final @Nullable SaveFailure why,
                 final List<String> places) {
             this(id, kind, target, state, why, places, Changes.NONE);
         }
@@ -580,9 +560,7 @@ final class CommandOutbox implements AutoCloseable {
 
     private final String project;
     private final Source source;
-    private final Path file;
-    private final DurableFile durable;
-    private final LocalPaths paths;
+    private final OutboxFile disk;
     private final Clock clock;
     private List<Entry> entries = List.of();
 
@@ -666,9 +644,9 @@ final class CommandOutbox implements AutoCloseable {
         this.project = project;
         this.clock = clock;
         this.source = new Source(repository, branch == null ? "" : branch);
-        this.file = directory.resolve(FILE);
-        this.durable = durable;
-        this.paths = LocalPaths.of(environment);
+        this.disk =
+                new OutboxFile(
+                        project, directory.resolve(FILE), durable, LocalPaths.of(environment));
     }
 
     /**
@@ -685,27 +663,18 @@ final class CommandOutbox implements AutoCloseable {
         if (opened) {
             throw new IllegalStateException("The outbox is open already.");
         }
-        final byte[] bytes;
-        try {
-            durable.removeLeftovers(file);
-            bytes = durable.read(file, MOST);
-        } catch (final DurableFile.TooLarge large) {
-            throw unavailable("The outbox is larger than 16 MB.");
-        } catch (final IOException failed) {
-            throw unavailable("The outbox cannot be read", failed);
-        }
-        final Document read = bytes == null ? null : document(bytes);
+        final Document read = disk.read();
         List<Entry> now = read == null ? List.of() : read.entries();
         List<Earlier> kept = read == null ? List.of() : read.earlier();
         List<RecordDue> due = read == null ? List.of() : read.recordsDue();
         if (read != null && !read.source().equals(source)) {
-            kept = keptAside(kept, read.source(), now, clock);
+            kept = OutboxRecovery.keptAside(kept, read.source(), now, clock);
             now = List.of();
             // Its items are another source's, which this one never writes to.
             due = List.of();
         }
         final Map<String, State> settled = new LinkedHashMap<>();
-        now = settledAtOpen(now, board, settled, clock);
+        now = OutboxRecovery.settledAtOpen(now, board, settled, clock);
         // Each record due from before the stop, then each of a task's command found standing now.
         final Map<String, RecordDue> marks = new LinkedHashMap<>();
         due.forEach(mark -> marks.put(mark.id(), mark));
@@ -722,11 +691,16 @@ final class CommandOutbox implements AutoCloseable {
         final List<RecordDue> nextDue = List.copyOf(marks.values());
         final Document next =
                 new Document(
-                        FORMAT, project, source, pruned(now, nextDue), prunedKept(kept), nextDue);
+                        FORMAT,
+                        project,
+                        source,
+                        OutboxRecovery.pruned(now, nextDue),
+                        OutboxRecovery.prunedKept(kept),
+                        nextDue);
         if (read == null
                 ? !next.entries().isEmpty() || !next.earlier().isEmpty()
                 : !next.equals(read)) {
-            write(next, MOST, () -> {});
+            disk.write(next, MOST, () -> {});
         }
         entries = next.entries();
         earlier = next.earlier();
@@ -760,13 +734,19 @@ final class CommandOutbox implements AutoCloseable {
                 throw new IllegalArgumentException(
                         "The outbox holds the command " + command.id() + ".");
             }
-            next.add(entry(group.id(), command, group.story(), group.caller()));
+            next.add(
+                    OutboxStates.entry(
+                            group.id(),
+                            command,
+                            source.repository(),
+                            group.story(),
+                            group.caller()));
         }
         final Document document = new Document(FORMAT, project, source, next, earlier, recordsDue);
         if (worst(document) > MOST - RESERVE) {
-            throw unavailable("The outbox has no room for this save.");
+            throw disk.unavailable("The outbox has no room for this save.");
         }
-        write(
+        disk.write(
                 document,
                 MOST,
                 () -> {
@@ -900,7 +880,7 @@ final class CommandOutbox implements AutoCloseable {
         final Why why = Why.of(cause);
         // A command begun before this run may stand in part, whatever refuses it now.
         final boolean may = mayHaveWritten || entry.resumed();
-        if (may && board != null && shows(command(entry), board)) {
+        if (may && board != null && OutboxRecovery.shows(command(entry), board)) {
             final List<RecordDue> due = new ArrayList<>(recordsDue);
             if (!entry.caller().isEmpty()) {
                 due.add(RecordDue.of(id, null));
@@ -926,7 +906,7 @@ final class CommandOutbox implements AutoCloseable {
         ended(
                 at,
                 entry.resumed() ? State.HELD : State.REFUSED,
-                new Why("Changed", subject(entry.target()), "", places),
+                new Why("Changed", OutboxRecovery.subject(entry.target()), "", places),
                 Answer.NONE);
     }
 
@@ -1192,7 +1172,7 @@ final class CommandOutbox implements AutoCloseable {
         // free; the tries a command keeps bound only how much one command grows it.
         if (worst(new Document(FORMAT, project, source, next, earlier, recordsDue))
                 > MOST - RESERVE) {
-            throw unavailable("The outbox has no room for this save.");
+            throw disk.unavailable("The outbox has no room for this save.");
         }
         replace(at, again, false);
     }
@@ -1224,7 +1204,7 @@ final class CommandOutbox implements AutoCloseable {
      * @return its commands in order
      */
     synchronized List<Told> told(final String group) {
-        return groups(source, group(group), false).getFirst().commands();
+        return OutboxStates.groups(source, group(group), false).getFirst().commands();
     }
 
     /**
@@ -1236,13 +1216,7 @@ final class CommandOutbox implements AutoCloseable {
     synchronized List<Try> tries(final String group) {
         final List<Try> tries = new ArrayList<>();
         all(group).forEach(entry -> tries.addAll(entry.tries()));
-        return oldestFirst(tries);
-    }
-
-    private static List<Try> oldestFirst(final List<Try> tries) {
-        final List<Try> sorted = new ArrayList<>(tries);
-        sorted.sort(java.util.Comparator.comparing(Try::at));
-        return List.copyOf(sorted);
+        return OutboxStates.oldestFirst(tries);
     }
 
     private List<Entry> group(final String group) {
@@ -1275,7 +1249,7 @@ final class CommandOutbox implements AutoCloseable {
         gone.forEach(e -> ids.add(e.id()));
         final List<RecordDue> due =
                 recordsDue.stream().filter(mark -> !ids.contains(mark.id())).toList();
-        write(
+        disk.write(
                 new Document(FORMAT, project, source, left, kept, due),
                 MOST,
                 () -> {
@@ -1305,6 +1279,27 @@ final class CommandOutbox implements AutoCloseable {
     }
 
     /**
+     * The command an entry keeps, its rule only the versions it was judged on.
+     *
+     * @param entry the entry
+     * @return the command
+     */
+    static Command command(final Entry entry) {
+        return OutboxStates.command(entry);
+    }
+
+    /**
+     * The bytes of a document as it would stand with every open command held for the longest
+     * reason.
+     *
+     * @param document the document
+     * @return the size of its file
+     */
+    static int worst(final Document document) {
+        return OutboxFile.worst(document);
+    }
+
+    /**
      * The command to send: the one queued in this run with its own rules, or one read from the
      * file, checked only by the versions it was judged on, each read again from the store.
      *
@@ -1323,13 +1318,14 @@ final class CommandOutbox implements AutoCloseable {
      */
     synchronized List<Group> pending() {
         final List<Group> groups = new ArrayList<>();
-        for (final Group group : groups(source, entries, false)) {
+        for (final Group group : OutboxStates.groups(source, entries, false)) {
             // One written whole stays in the file only for its records due: it is not pending.
             if (group.commands().stream().anyMatch(told -> told.state() != State.DONE)) {
                 groups.add(group);
             }
         }
-        earlier.forEach(each -> groups.addAll(groups(each.source(), each.entries(), true)));
+        earlier.forEach(
+                each -> groups.addAll(OutboxStates.groups(each.source(), each.entries(), true)));
         return List.copyOf(groups);
     }
 
@@ -1337,943 +1333,6 @@ final class CommandOutbox implements AutoCloseable {
     @Override
     public synchronized void close() {
         closed = true;
-    }
-
-    // --- reading and checking the file
-
-    private Document document(final byte[] bytes) {
-        final JsonNode tree;
-        try {
-            tree = WorkRecord.JSON.readTree(bytes);
-        } catch (final JacksonException invalid) {
-            throw unavailable("The outbox is not readable JSON.");
-        }
-        if (tree == null || !tree.isObject() || holdsNull(tree)) {
-            throw unavailable("The outbox does not have its form.");
-        }
-        final JsonNode format = tree.get("format");
-        if (format == null || !format.isInt() || format.intValue() < 1) {
-            throw unavailable("The outbox does not have its form.");
-        }
-        if (format.intValue() > FORMAT) {
-            throw unavailable("The outbox was written by a newer planner.");
-        }
-        if (format.intValue() < FORMAT && !upgraded(tree, format.intValue())) {
-            throw unavailable("The outbox does not have its form.");
-        }
-        landed(tree);
-        final JsonNode named = tree.get("project");
-        if (named == null || !named.isString() || !named.stringValue().equals(project)) {
-            throw unavailable("The outbox is another project's.");
-        }
-        final Document document;
-        try {
-            document = WorkRecord.JSON.treeToValue(tree, Document.class);
-        } catch (final JacksonException | IllegalArgumentException invalid) {
-            throw unavailable("The outbox does not have its form.");
-        }
-        try {
-            checked(document);
-        } catch (final RuntimeException invalid) {
-            throw unavailable("The outbox has a command that fails its check.");
-        }
-        return document;
-    }
-
-    /**
-     * Reads a file of an earlier form as this form: a command of form 1, which kept no tries, gets
-     * an empty list of them; a try of form 2, which kept no forge's answer, gets none; a command of
-     * form 3 or earlier, which kept no caller, is the window's or a run's; a file of form 4 or
-     * earlier, which kept no record due, has none.
-     *
-     * @return false when the file holds what its form did not keep, or is not of its form
-     */
-    private static boolean upgraded(final JsonNode tree, final int format) {
-        if (!(tree instanceof ObjectNode document) || document.has("recordsDue")) {
-            return false;
-        }
-        // A form before the marks named each task's save in the run that wrote it.
-        document.putArray("recordsDue");
-        final List<JsonNode> lists = new ArrayList<>();
-        lists.add(tree.get("entries"));
-        final JsonNode kept = tree.get("earlier");
-        if (kept != null && kept.isArray()) {
-            kept.values().forEach(each -> lists.add(each.get("entries")));
-        }
-        for (final JsonNode list : lists) {
-            if (list == null || !list.isArray()) {
-                return false;
-            }
-            for (final JsonNode entry : list.values()) {
-                if (!(entry instanceof ObjectNode command)) {
-                    return false;
-                }
-                if (format == 1) {
-                    if (command.has("tries")) {
-                        return false;
-                    }
-                    command.putArray("tries");
-                } else if (format == 2 && !answerless(command.get("tries"))) {
-                    return false;
-                }
-                if (format >= 4) {
-                    continue;
-                }
-                if (command.has("caller")) {
-                    return false;
-                }
-                // A form before the caller wrote only the window's and the runs' saves.
-                command.put("caller", "");
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Gives each command written before landings were kept none, so it is judged as it was: by the
-     * board alone.
-     */
-    private static void landed(final JsonNode tree) {
-        final List<JsonNode> lists = new ArrayList<>();
-        lists.add(tree.get("entries"));
-        final JsonNode kept = tree.get("earlier");
-        if (kept != null && kept.isArray()) {
-            kept.values().forEach(each -> lists.add(each.get("entries")));
-        }
-        for (final JsonNode list : lists) {
-            if (list == null || !list.isArray()) {
-                continue;
-            }
-            for (final JsonNode entry : list.values()) {
-                if (entry.get("changes") instanceof ObjectNode changes
-                        && !changes.has("landings")) {
-                    changes.putObject("landings");
-                }
-            }
-        }
-    }
-
-    /** Gives each try of form 2 no forge's answer; false for tries not of that form. */
-    private static boolean answerless(final @Nullable JsonNode tries) {
-        if (tries == null || !tries.isArray()) {
-            return false;
-        }
-        for (final JsonNode each : tries.values()) {
-            if (!(each instanceof ObjectNode tried) || tried.has("answer")) {
-                return false;
-            }
-            tried.set("answer", WorkRecord.JSON.valueToTree(Answer.NONE));
-        }
-        return true;
-    }
-
-    private static boolean holdsNull(final JsonNode node) {
-        if (node.isNull()) {
-            return true;
-        }
-        for (final JsonNode each : node.values()) {
-            if (holdsNull(each)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Checks every command and every group's order of states; throws for the first fault. */
-    private static void checked(final Document document) {
-        final Set<String> ids = new HashSet<>();
-        final Set<String> groups = new HashSet<>();
-        sound(document.source());
-        order(document.entries(), ids, groups, true, document.source().repository());
-        final Set<Source> sources = new HashSet<>();
-        for (final Earlier each : document.earlier()) {
-            sound(each.source());
-            if (each.source().equals(document.source())
-                    || !sources.add(each.source())
-                    || each.entries().isEmpty()) {
-                throw new IllegalArgumentException("a source kept twice");
-            }
-            order(each.entries(), ids, groups, false, each.source().repository());
-        }
-        marked(document.recordsDue(), document.entries());
-    }
-
-    /**
-     * Checks the records due: each of a command of this source's own that stands written and was
-     * made by a task, each once, naming what a create made as item ids, or nothing.
-     */
-    private static void marked(final List<RecordDue> due, final List<Entry> entries) {
-        final Set<String> tasks = new HashSet<>();
-        entries.stream()
-                .filter(e -> e.state() == State.DONE && !e.caller().isEmpty())
-                .forEach(e -> tasks.add(e.id()));
-        final Set<String> seen = new HashSet<>();
-        for (final RecordDue mark : due) {
-            if (!tasks.contains(mark.id()) || !seen.add(mark.id())) {
-                throw new IllegalArgumentException("a record due of no task's written command");
-            }
-            if (mark.made().isEmpty() ? !mark.issues().isEmpty() : !item(mark.made())) {
-                throw new IllegalArgumentException("a record due naming no item");
-            }
-            if (!mark.issues().stream().allMatch(CommandOutbox::item)) {
-                throw new IllegalArgumentException("a record due naming no item");
-            }
-        }
-    }
-
-    /** Whether a text is an item's id as a store answers one: short, with no space or control. */
-    private static boolean item(final String id) {
-        return !id.isEmpty()
-                && id.length() <= MOST_SUBJECT
-                && id.codePoints()
-                        .noneMatch(c -> Character.isWhitespace(c) || Character.isISOControl(c));
-    }
-
-    private static void sound(final Source source) {
-        if (source.repository().isBlank() || !source.branch().equals(source.branch().strip())) {
-            throw new IllegalArgumentException("no source");
-        }
-    }
-
-    /**
-     * Checks the commands' groups: each whole and once, each command once, a command's changes of
-     * its kind, and the states in an order the outbox makes: the done first, then at most one
-     * begun, refused or held, then waiting ones, or held ones behind a refused or held one.
-     */
-    private static void order(
-            final List<Entry> list,
-            final Set<String> ids,
-            final Set<String> groups,
-            final boolean runs,
-            final String repository) {
-        String group = null;
-        State stop = null;
-        for (final Entry entry : list) {
-            if (!ids.add(entry.id())) {
-                throw new IllegalArgumentException("a command twice");
-            }
-            if (!entry.group().equals(group)) {
-                if (!groups.add(entry.group())) {
-                    throw new IllegalArgumentException("a group in two places");
-                }
-                group = entry.group();
-                stop = null;
-            }
-            final Command command = command(entry);
-            if (!entry.story().isEmpty()) {
-                Ids.story(entry.story());
-            }
-            if (!entry.caller().isEmpty()) {
-                CommandGroup.task(entry.caller());
-            }
-            if (!entry(entry.group(), command, repository, entry.story(), entry.caller())
-                    .to(entry.state(), entry.why())
-                    .resumed(entry.resumed())
-                    .tried(entry.tries())
-                    .equals(entry)) {
-                throw new IllegalArgumentException("changes not of their kind");
-            }
-            final boolean reasoned = entry.state() == State.REFUSED || entry.state() == State.HELD;
-            if (reasoned ? !entry.why().sound() : !entry.why().equals(Why.NONE)) {
-                throw new IllegalArgumentException("a reason out of place");
-            }
-            if (!entry.tries().stream().allMatch(Try::sound)) {
-                throw new IllegalArgumentException("a try out of place");
-            }
-            if (!runs && (entry.state() == State.QUEUED || entry.state() == State.IN_FLIGHT)) {
-                throw new IllegalArgumentException("a kept command to run");
-            }
-            final State state = entry.state();
-            if (stop == null) {
-                if (state != State.DONE) {
-                    stop = state;
-                }
-            } else if (stop == State.QUEUED || stop == State.IN_FLIGHT) {
-                // Commands begun together are begun one after another in their group's order.
-                if (state == State.QUEUED) {
-                    stop = State.QUEUED;
-                } else if (state != State.IN_FLIGHT || stop != State.IN_FLIGHT) {
-                    throw new IllegalArgumentException("a state out of order");
-                }
-            } else if (state != State.HELD) {
-                throw new IllegalArgumentException("a state out of order");
-            }
-        }
-    }
-
-    // --- settling
-
-    /**
-     * Settles each begun command against the board, holds the rest of a held one's group, and keeps
-     * one begun behind a command that waits again waiting behind it, as one that may stand.
-     */
-    private static List<Entry> settledAtOpen(
-            final List<Entry> list,
-            final Supplier<Board> boards,
-            final Map<String, State> settled,
-            final Clock clock) {
-        final List<Entry> next = new ArrayList<>();
-        Entry heldBy = null;
-        Entry waitsBy = null;
-        Board board = null;
-        for (final Entry entry : list) {
-            if (waitsBy != null
-                    && entry.group().equals(waitsBy.group())
-                    && entry.state() == State.IN_FLIGHT) {
-                // Begun together with one that waits again: it waits behind it, as one that may
-                // stand, so its run finds it standing or refuses it for the owner account; a
-                // command done behind one not written would break the group's order.
-                final Entry waits = entry.to(State.QUEUED, Why.NONE).resumed(true);
-                next.add(waits);
-                settled.put(entry.id(), State.QUEUED);
-                continue;
-            }
-            if (heldBy != null && entry.group().equals(heldBy.group())) {
-                // One begun with the command that holds it may stand, and is never sent unseen.
-                next.add(
-                        entry.to(State.HELD, heldBy.why())
-                                .resumed(entry.resumed() || entry.state() == State.IN_FLIGHT));
-                settled.put(entry.id(), State.HELD);
-                continue;
-            }
-            heldBy = null;
-            if (entry.state() != State.IN_FLIGHT) {
-                next.add(entry);
-                continue;
-            }
-            if (board == null) {
-                // Read once, and only when a command was begun: a plain open reads nothing.
-                board = boards.get();
-            }
-            final Entry settledNow = settled(entry, board);
-            // A try begun before the stop ends here when the repair holds it.
-            final Entry after =
-                    settledNow.state() == State.HELD
-                            ? entry.ended(State.HELD, settledNow.why(), clock.instant())
-                            : settledNow;
-            next.add(after);
-            settled.put(entry.id(), after.state());
-            if (after.state() == State.HELD) {
-                heldBy = after;
-            } else if (after.state() == State.QUEUED) {
-                waitsBy = after;
-            }
-        }
-        return next;
-    }
-
-    /**
-     * A begun command: done when the board shows all it writes, waiting again when its target
-     * stands at the version judged and the board could show it, held otherwise.
-     */
-    private static Entry settled(final Entry entry, final Board board) {
-        final Command command = command(entry);
-        if (shows(command, board)) {
-            return entry.to(State.DONE, Why.NONE);
-        }
-        if (!showable(command)) {
-            return entry.to(State.HELD, new Why("PartlySaved", subject(entry.target()), ""));
-        }
-        final String judged = entry.judged().get(entry.target());
-        final Version now = Basis.of(board).of(entry.target());
-        if (judged != null && now != null && now.value().equals(judged)) {
-            return entry.to(State.QUEUED, Why.NONE).resumed(true);
-        }
-        return entry.to(State.HELD, new Why("Changed", subject(entry.target()), ""));
-    }
-
-    private static String subject(final String target) {
-        return new Why("Changed", target, "").sound() ? target : "";
-    }
-
-    /** Keeps a source's open groups aside, every command of them held, never run again. */
-    private static List<Earlier> keptAside(
-            final List<Earlier> kept, final Source old, final List<Entry> list, final Clock clock) {
-        final List<Entry> held = new ArrayList<>();
-        for (final Entry entry : list) {
-            final Why changed = new Why("Changed", subject(entry.target()), "");
-            held.add(
-                    entry.state() == State.IN_FLIGHT
-                            // A try begun on the other source ends here.
-                            ? entry.ended(State.HELD, changed, clock.instant())
-                            : entry.state() == State.QUEUED
-                                    ? entry.to(State.HELD, changed)
-                                    : entry);
-        }
-        final List<Earlier> next = new ArrayList<>();
-        boolean merged = false;
-        for (final Earlier each : kept) {
-            if (each.source().equals(old)) {
-                final List<Entry> both = new ArrayList<>(each.entries());
-                both.addAll(held);
-                next.add(new Earlier(old, both));
-                merged = true;
-            } else {
-                next.add(each);
-            }
-        }
-        if (!merged) {
-            next.add(new Earlier(old, held));
-        }
-        return next;
-    }
-
-    /** Drops every group written whole, so the file holds only what is not settled. */
-    private static List<Entry> pruned(final List<Entry> list) {
-        return pruned(list, List.of());
-    }
-
-    /**
-     * Drops every group written whole that has no record due, so the file holds only what is not
-     * settled and the commands whose record is still to be written.
-     */
-    private static List<Entry> pruned(final List<Entry> list, final List<RecordDue> due) {
-        final Set<String> marked = new HashSet<>();
-        due.forEach(mark -> marked.add(mark.id()));
-        final Set<String> open = new HashSet<>();
-        list.stream()
-                .filter(e -> e.state() != State.DONE || marked.contains(e.id()))
-                .forEach(e -> open.add(e.group()));
-        return list.stream().filter(e -> open.contains(e.group())).toList();
-    }
-
-    private static List<Earlier> prunedKept(final List<Earlier> kept) {
-        final List<Earlier> next = new ArrayList<>();
-        for (final Earlier each : kept) {
-            final List<Entry> left = pruned(each.entries());
-            if (!left.isEmpty()) {
-                next.add(new Earlier(each.source(), left));
-            }
-        }
-        return next;
-    }
-
-    /** The document as it would stand with every open command held for the longest reason. */
-    /**
-     * The bytes of the document as it would stand with every open command held for the longest
-     * reason and given one more try for it with the longest forge's answer, as ending, holding or
-     * the repair at open gives it.
-     */
-    static int worst(final Document document) {
-        final Why longest =
-                new Why("ItemsDirectoryRefused", "😀".repeat(MOST_SUBJECT), "x".repeat(64));
-        // A backslash takes two bytes in the file, the most any character of a cleaned text takes.
-        final Answer loudest =
-                new Answer(999, "\\".repeat(ForgeAnswer.MOST_BYTES), "a".repeat(128));
-        final List<Entry> held =
-                document.entries().stream()
-                        .map(
-                                e ->
-                                        e.state() == State.DONE
-                                                ? e
-                                                : e.ended(
-                                                        State.HELD, longest, Instant.MAX, loudest))
-                        .toList();
-        return bytes(
-                        new Document(
-                                document.format(),
-                                document.project(),
-                                document.source(),
-                                held,
-                                document.earlier(),
-                                document.recordsDue()))
-                .length;
-    }
-
-    // --- what the board shows
-
-    private static boolean showable(final Command command) {
-        return CommandShown.showable(command);
-    }
-
-    private static boolean shows(final Command command, final Board board) {
-        return CommandShown.shows(command, board);
-    }
-
-    // --- commands as data and back
-
-    /** The entry a queued command is kept as. */
-    private Entry entry(
-            final String group, final Command command, final String story, final String caller) {
-        return entry(group, command, source.repository(), story, caller);
-    }
-
-    private static Entry entry(
-            final String group,
-            final Command command,
-            final String repository,
-            final String story,
-            final String caller) {
-        final Map<String, String> judged = new LinkedHashMap<>();
-        command.basis().items().forEach((id, version) -> judged.put(id, version.value()));
-        final Changes none = Changes.NONE;
-        final String kind;
-        final String target;
-        Changes changes = none;
-        switch (command) {
-            case Command.Write write -> {
-                kind = "write";
-                target = write.target();
-                final Writes writes = write.writes();
-                final Map<String, String> workers = new LinkedHashMap<>();
-                writes.workers().forEach((id, worker) -> workers.put(id, worker.name()));
-                changes =
-                        new Changes(
-                                writes.issues(),
-                                writes.stories(),
-                                workers,
-                                writes.priorities(),
-                                writes.issueReasons(),
-                                writes.storyReasons(),
-                                Map.of(),
-                                Map.of(),
-                                List.of(),
-                                List.of(),
-                                false,
-                                List.of(),
-                                List.of(),
-                                "",
-                                List.of(),
-                                writes.landings());
-            }
-            case Command.SetFields set -> {
-                kind = "fields";
-                target = set.issue();
-                final Map<String, String> values = new LinkedHashMap<>();
-                final Fields fields = set.fields();
-                for (final Fields.Field field :
-                        EnumSet.copyOf(
-                                fields.named().isEmpty()
-                                        ? EnumSet.noneOf(Fields.Field.class)
-                                        : fields.named())) {
-                    final Object value =
-                            switch (field) {
-                                case SIZE -> fields.size();
-                                case ESTIMATE -> fields.estimateMinutes();
-                                case PRIORITY -> fields.priority();
-                                case RANK -> fields.rank();
-                            };
-                    values.put(field.name(), value == null ? "" : value.toString());
-                }
-                changes = values(values);
-            }
-            case Command.SetText set -> {
-                kind = "text";
-                target = set.item();
-                final TextEdit edit = set.edit();
-                final Map<String, String> values = new LinkedHashMap<>();
-                values.put("kind", edit.kind().name());
-                if (edit.title() != null) {
-                    values.put("title", edit.title());
-                }
-                final Map<String, String> parts = new LinkedHashMap<>();
-                edit.written().entrySet().stream()
-                        .sorted(Map.Entry.comparingByKey())
-                        .forEach(each -> parts.put(each.getKey().name(), each.getValue()));
-                final List<String> removed =
-                        edit.removed().stream().sorted().map(Enum::name).toList();
-                for (final TextEdit.Section section : edit.sections()) {
-                    final String text = section.text();
-                    parts.put(SECTION + section.heading(), text == null ? "" : text);
-                    final String as = section.as();
-                    if (as != null) {
-                        values.put(AS + section.heading(), as);
-                    }
-                }
-                int ordinal = 0;
-                for (final TextEdit.Paragraph paragraph : edit.paragraphs()) {
-                    final String now = paragraph.now();
-                    final String key = PARAGRAPH + ordinal++;
-                    values.put(key, paragraph.text());
-                    parts.put(key, now == null ? "" : now);
-                }
-                changes =
-                        new Changes(
-                                Map.of(),
-                                Map.of(),
-                                Map.of(),
-                                Map.of(),
-                                Map.of(),
-                                Map.of(),
-                                values,
-                                parts,
-                                removed,
-                                edit.labels() == null ? List.of() : edit.labels(),
-                                edit.labels() != null,
-                                List.of(),
-                                List.of(),
-                                "",
-                                List.of());
-            }
-            case Command.SetBlockers set -> {
-                kind = "blockers";
-                target = set.issue();
-                changes = ids(set.blockedBy());
-            }
-            case Command.SetStoryIssues set -> {
-                kind = "storyIssues";
-                target = set.story();
-                changes = ids(set.issues());
-            }
-            case Command.CorrectLabels labels -> {
-                kind = "labels";
-                target = labels.repository();
-                final List<CallData> calls = new ArrayList<>();
-                for (final RepositoryWarning.Call call : labels.calls()) {
-                    final Map<String, String> set = new LinkedHashMap<>();
-                    if (call.color() != null) {
-                        set.put("color", call.color());
-                    }
-                    if (call.description() != null) {
-                        set.put("description", call.description());
-                    }
-                    calls.add(new CallData(call.action().name(), call.label(), set));
-                }
-                changes =
-                        new Changes(
-                                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-                                Map.of(), Map.of(), List.of(), List.of(), false, List.of(), calls,
-                                "", List.of());
-            }
-            case Command.Comment comment -> {
-                kind = "comment";
-                target = comment.issue();
-                changes =
-                        new Changes(
-                                Map.of(),
-                                Map.of(),
-                                Map.of(),
-                                Map.of(),
-                                Map.of(),
-                                Map.of(),
-                                Map.of(),
-                                Map.of(),
-                                List.of(),
-                                List.of(),
-                                false,
-                                List.of(),
-                                List.of(),
-                                comment.text(),
-                                List.of());
-            }
-            case Command.CreateIssue create -> {
-                kind = "createIssue";
-                target = create.issue().repository();
-                changes = issues(Map.of(), List.of(), List.of(create.issue()));
-            }
-            case Command.CreateIdea create -> {
-                kind = "createIdea";
-                final NewIdea idea = create.idea();
-                target = repository;
-                changes =
-                        issues(
-                                story(idea.title(), idea.gain(), idea.test(), idea.priority()),
-                                List.of(),
-                                idea.issues());
-            }
-            case Command.CreateStory create -> {
-                kind = "createStory";
-                final StoryFromIssues made = create.story();
-                target = repository;
-                changes =
-                        issues(
-                                story(made.title(), made.gain(), made.test(), made.priority()),
-                                made.existing(),
-                                List.of());
-            }
-            case Command.AddUnlisted add -> {
-                kind = "addUnlisted";
-                target = add.issue();
-            }
-        }
-        return new Entry(
-                group,
-                command.id(),
-                kind,
-                target,
-                judged,
-                changes,
-                State.QUEUED,
-                Why.NONE,
-                false,
-                story,
-                caller,
-                List.of());
-    }
-
-    private static Map<String, String> story(
-            final String title, final String gain, final String test, final String priority) {
-        final Map<String, String> values = new LinkedHashMap<>();
-        values.put("title", title);
-        values.put("gain", gain);
-        values.put("test", test);
-        values.put("priority", priority);
-        return values;
-    }
-
-    private static Changes values(final Map<String, String> values) {
-        return new Changes(
-                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), values, Map.of(),
-                List.of(), List.of(), false, List.of(), List.of(), "", List.of());
-    }
-
-    private static Changes ids(final List<String> ids) {
-        return new Changes(
-                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-                List.of(), List.of(), false, ids, List.of(), "", List.of());
-    }
-
-    private static Changes issues(
-            final Map<String, String> values, final List<String> ids, final List<NewIssue> issues) {
-        final List<IssueData> data = new ArrayList<>();
-        for (final NewIssue issue : issues) {
-            final Map<String, String> set = new LinkedHashMap<>();
-            if (issue.size() != null) {
-                set.put("size", issue.size());
-            }
-            if (issue.estimateMinutes() != null) {
-                set.put("estimate", issue.estimateMinutes().toString());
-            }
-            if (issue.task() != null) {
-                set.put("task", issue.task());
-            }
-            if (issue.priority() != null) {
-                set.put("priority", issue.priority());
-            }
-            if (issue.story() != null) {
-                set.put("story", issue.story());
-            }
-            if (issue.state() != null) {
-                set.put("state", issue.state());
-            }
-            issue.parts().entrySet().stream()
-                    .sorted(java.util.Comparator.comparing(each -> each.getKey().name()))
-                    .forEach(each -> set.put(PART + each.getKey().name(), each.getValue()));
-            data.add(
-                    new IssueData(
-                            issue.repository(),
-                            issue.title(),
-                            issue.mustBeTrue(),
-                            issue.worker().name(),
-                            issue.labels(),
-                            set));
-        }
-        return new Changes(
-                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), values, Map.of(),
-                List.of(), List.of(), false, ids, List.of(), "", data);
-    }
-
-    /**
-     * The command an entry keeps, its rule only the versions it was judged on: every item of them
-     * is read again from the store and must stand at its version, not only the target.
-     */
-    static Command command(final Entry entry) {
-        final Map<String, Version> versions = new LinkedHashMap<>();
-        entry.judged().forEach((id, version) -> versions.put(id, new Version(version)));
-        final Basis basis = new Basis(versions);
-        final Recheck recheck = fresh(versions);
-        final Changes changes = entry.changes();
-        return switch (entry.kind()) {
-            case "write" -> {
-                final Map<String, Worker> workers = new LinkedHashMap<>();
-                changes.workers().forEach((id, worker) -> workers.put(id, Worker.valueOf(worker)));
-                yield new Command.Write(
-                        entry.id(),
-                        entry.target(),
-                        new Writes(
-                                changes.issueStates(),
-                                changes.storyStates(),
-                                workers,
-                                changes.priorities(),
-                                changes.issueReasons(),
-                                changes.storyReasons(),
-                                changes.landings()),
-                        basis,
-                        recheck);
-            }
-            case "fields" -> {
-                final Map<String, String> values = changes.values();
-                final Set<Fields.Field> named = EnumSet.noneOf(Fields.Field.class);
-                values.keySet().forEach(name -> named.add(Fields.Field.valueOf(name)));
-                yield new Command.SetFields(
-                        entry.id(),
-                        entry.target(),
-                        new Fields(
-                                named,
-                                values.get("SIZE"),
-                                number(values.get("ESTIMATE")),
-                                values.get("PRIORITY"),
-                                number(values.get("RANK"))),
-                        basis,
-                        recheck);
-            }
-            case "text" -> {
-                final Map<TextEdit.Part, String> written = new EnumMap<>(TextEdit.Part.class);
-                final List<TextEdit.Section> sections = new ArrayList<>();
-                final List<TextEdit.Paragraph> paragraphs = new ArrayList<>();
-                changes.parts()
-                        .forEach(
-                                (part, text) -> {
-                                    if (part.startsWith(SECTION)) {
-                                        sections.add(
-                                                new TextEdit.Section(
-                                                        part.substring(SECTION.length()),
-                                                        text.isEmpty() ? null : text,
-                                                        changes.values()
-                                                                .get(
-                                                                        AS
-                                                                                + part.substring(
-                                                                                        SECTION
-                                                                                                .length()))));
-                                    } else if (part.startsWith(PARAGRAPH)) {
-                                        paragraphs.add(
-                                                new TextEdit.Paragraph(
-                                                        need(changes.values(), part),
-                                                        text.isEmpty() ? null : text));
-                                    } else {
-                                        written.put(TextEdit.Part.valueOf(part), text);
-                                    }
-                                });
-                final Set<TextEdit.Part> removed = EnumSet.noneOf(TextEdit.Part.class);
-                changes.removed().forEach(part -> removed.add(TextEdit.Part.valueOf(part)));
-                yield new Command.SetText(
-                        entry.id(),
-                        entry.target(),
-                        new TextEdit(
-                                TextEdit.Kind.valueOf(need(changes.values(), "kind")),
-                                changes.values().get("title"),
-                                written,
-                                removed,
-                                changes.labelsSet() ? changes.labels() : null,
-                                sections,
-                                paragraphs),
-                        basis,
-                        recheck);
-            }
-            case "blockers" ->
-                    new Command.SetBlockers(
-                            entry.id(), entry.target(), changes.ids(), basis, recheck);
-            case "storyIssues" ->
-                    new Command.SetStoryIssues(
-                            entry.id(), entry.target(), changes.ids(), basis, recheck);
-            case "labels" -> {
-                final List<RepositoryWarning.Call> calls = new ArrayList<>();
-                for (final CallData call : changes.calls()) {
-                    calls.add(
-                            new RepositoryWarning.Call(
-                                    RepositoryWarning.Call.Action.valueOf(call.action()),
-                                    call.label(),
-                                    call.set().get("color"),
-                                    call.set().get("description")));
-                }
-                yield new Command.CorrectLabels(entry.id(), entry.target(), calls);
-            }
-            case "comment" -> new Command.Comment(entry.id(), entry.target(), changes.text());
-            case "createIssue" -> {
-                if (changes.issues().size() != 1) {
-                    throw new IllegalArgumentException("one issue");
-                }
-                yield new Command.CreateIssue(
-                        entry.id(), issue(changes.issues().getFirst()), basis, recheck);
-            }
-            case "createIdea" -> {
-                final Map<String, String> values = changes.values();
-                yield new Command.CreateIdea(
-                        entry.id(),
-                        new NewIdea(
-                                need(values, "title"),
-                                need(values, "gain"),
-                                need(values, "test"),
-                                need(values, "priority"),
-                                changes.issues().stream().map(CommandOutbox::issue).toList()),
-                        basis,
-                        recheck);
-            }
-            case "createStory" -> {
-                final Map<String, String> values = changes.values();
-                yield new Command.CreateStory(
-                        entry.id(),
-                        new StoryFromIssues(
-                                need(values, "title"),
-                                need(values, "gain"),
-                                need(values, "test"),
-                                need(values, "priority"),
-                                changes.ids()),
-                        basis,
-                        recheck);
-            }
-            case "addUnlisted" ->
-                    new Command.AddUnlisted(entry.id(), entry.target(), basis, recheck);
-            default -> throw new IllegalArgumentException("an unknown kind");
-        };
-    }
-
-    private static String need(final Map<String, String> values, final String name) {
-        final String value = values.get(name);
-        if (value == null) {
-            throw new IllegalArgumentException("a value missing");
-        }
-        return value;
-    }
-
-    private static @Nullable Integer number(final @Nullable String value) {
-        return value == null ? null : Integer.valueOf(value);
-    }
-
-    /** What the name of a new issue's other part starts with among its values. */
-    private static final String PART = "part ";
-
-    private static NewIssue issue(final IssueData data) {
-        final Map<String, String> set = data.set();
-        final Map<TextEdit.Part, String> parts = new java.util.EnumMap<>(TextEdit.Part.class);
-        set.forEach(
-                (name, value) -> {
-                    if (name.startsWith(PART)) {
-                        parts.put(TextEdit.Part.valueOf(name.substring(PART.length())), value);
-                    } else if (!Set.of("size", "estimate", "task", "priority", "story", "state")
-                            .contains(name)) {
-                        throw new IllegalArgumentException("an unknown value");
-                    }
-                });
-        return new NewIssue(
-                data.repository(),
-                data.title(),
-                data.mustBeTrue(),
-                set.get("size"),
-                Worker.valueOf(data.worker()),
-                set.get("task"),
-                set.get("priority"),
-                set.get("story"),
-                set.get("state"),
-                data.labels(),
-                number(set.get("estimate")),
-                parts);
-    }
-
-    /**
-     * The rule a command read from the file is checked by: every item it was judged on is read
-     * again from the store and must stand at the version judged; one moved refuses it as changed.
-     */
-    static Recheck fresh(final Map<String, Version> judged) {
-        if (judged.isEmpty()) {
-            return Recheck.none();
-        }
-        // A need makes the store read the items named afresh; the parent is the least it reads.
-        return new Recheck(
-                Set.of(Recheck.Need.PARENT),
-                judged.keySet(),
-                dependencies -> {
-                    final Basis now = Basis.of(dependencies.board());
-                    final List<String> moved =
-                            judged.entrySet().stream()
-                                    .filter(e -> !e.getValue().equals(now.of(e.getKey())))
-                                    .map(Map.Entry::getKey)
-                                    .sorted()
-                                    .toList();
-                    if (!moved.isEmpty()) {
-                        throw new StoreException.Changed(moved);
-                    }
-                });
     }
 
     // --- writing
@@ -2296,9 +1355,9 @@ final class CommandOutbox implements AutoCloseable {
             final Map<Integer, Entry> with, final boolean prune, final List<RecordDue> due) {
         final List<Entry> next = new ArrayList<>(entries);
         with.forEach(next::set);
-        final List<Entry> kept = prune ? pruned(next, due) : List.copyOf(next);
+        final List<Entry> kept = prune ? OutboxRecovery.pruned(next, due) : List.copyOf(next);
         final List<RecordDue> marks = List.copyOf(due);
-        write(
+        disk.write(
                 new Document(FORMAT, project, source, kept, earlier, marks),
                 MOST,
                 () -> {
@@ -2310,32 +1369,6 @@ final class CommandOutbox implements AutoCloseable {
                     entries = kept;
                     recordsDue = marks;
                 });
-    }
-
-    /**
-     * Writes the file, and changes memory as told once the new file is in place: a failure before
-     * the move leaves both as they were; a failure to sync after it leaves memory following the
-     * file, and the caller is told the change may stand.
-     */
-    private void write(final Document document, final int most, final Runnable moved) {
-        final byte[] bytes = bytes(document);
-        if (bytes.length > most) {
-            throw unavailable("The outbox has no room for this change.");
-        }
-        try {
-            durable.write(file, bytes, moved);
-        } catch (final DurableFile.NotSynced unsynced) {
-            throw unavailable(
-                    "The outbox was changed, but its directory could not be synced, so the change"
-                            + " may stand",
-                    unsynced);
-        } catch (final IOException failed) {
-            throw unavailable("The outbox cannot be written", failed);
-        }
-    }
-
-    private static byte[] bytes(final Document document) {
-        return WorkRecord.JSON.writeValueAsString(document).getBytes(StandardCharsets.UTF_8);
     }
 
     // --- helpers
@@ -2375,57 +1408,5 @@ final class CommandOutbox implements AutoCloseable {
             throw new IllegalStateException("The command " + id + " was not begun.");
         }
         return at;
-    }
-
-    private static List<Group> groups(
-            final Source source, final List<Entry> list, final boolean earlier) {
-        final Map<String, List<Told>> byGroup = new LinkedHashMap<>();
-        final Map<String, String> stories = new HashMap<>();
-        final Map<String, List<Try>> tries = new HashMap<>();
-        for (final Entry entry : list) {
-            stories.put(entry.group(), entry.story());
-            tries.computeIfAbsent(entry.group(), id -> new ArrayList<>()).addAll(entry.tries());
-            byGroup.computeIfAbsent(entry.group(), id -> new ArrayList<>())
-                    .add(
-                            new Told(
-                                    entry.id(),
-                                    entry.kind(),
-                                    entry.target(),
-                                    entry.state(),
-                                    entry.why().equals(Why.NONE) ? null : entry.why().failure(),
-                                    entry.why().places(),
-                                    entry.changes()));
-        }
-        final List<Group> groups = new ArrayList<>();
-        byGroup.forEach(
-                (id, told) ->
-                        groups.add(
-                                new Group(
-                                        source,
-                                        id,
-                                        told,
-                                        earlier,
-                                        stories.getOrDefault(id, ""),
-                                        oldestFirst(tries.getOrDefault(id, List.of())))));
-        return groups;
-    }
-
-    private WorkRefusal unavailable(final String why) {
-        final String reason = paths.relative(why);
-        LOG.warn(
-                "The outbox of project {} is unavailable: {}",
-                LogText.of(project),
-                LogText.of(reason));
-        return WorkRefusal.recordUnavailable(project, reason);
-    }
-
-    private WorkRefusal unavailable(final String step, final Exception failed) {
-        final String words = failed.getMessage();
-        return unavailable(
-                step
-                        + ": "
-                        + (words == null || words.isBlank()
-                                ? failed.getClass().getSimpleName()
-                                : words));
     }
 }

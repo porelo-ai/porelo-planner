@@ -181,7 +181,7 @@ class CallBudgetTest {
     /** Builds the services on a budget of the factors given, read on the test's clock. */
     private void serve(final LimitFactors factors) {
         final CallBudget budget = new CallBudget(factors, () -> nanos);
-        edits = new BoardService(projects, changes, CommandQueues.DIRECT, Problems.ITEMS, budget);
+        edits = BoardService.of(projects, changes, CommandQueues.DIRECT, Problems.ITEMS, budget);
         service = new BoardChangeService(projects, changes, edits, Problems.ITEMS, budget);
     }
 

@@ -1,0 +1,529 @@
+package org.fuin.porelo.planner.core;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.Ids;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Serializes the project's board writes with the runs' saves under the work record's lock, so that
+ * a write which touches no run, or must not stand beside one, never lands between a run's marks.
+ */
+public final class WorkRecordGate {
+
+    private final RunSaves run;
+    private final PlanningStore store;
+    private final WorkRun.Record record;
+
+    /**
+     * Supplies the run whose record is locked, the store and the record.
+     *
+     * @param run the run
+     * @param store the planning store
+     * @param record the durable work record
+     */
+    WorkRecordGate(final RunSaves run, final PlanningStore store, final WorkRun.Record record) {
+        this.run = run;
+        this.store = store;
+        this.record = record;
+    }
+
+    /**
+     * Serializes a store write that touches no run, such as a new issue, with the runs' saves.
+     *
+     * @param save the write
+     * @param <T> what the write answers
+     * @return what the write answered
+     */
+    public <T> T alone(final Supplier<T> save) {
+        return record.locked(session -> save.get());
+    }
+
+    /**
+     * Serializes a store write of the issues or stories named, such as a text edit, with the runs'
+     * saves, and refuses it while a save in flight writes one of them or owns one. A stage result
+     * is judged against the text it read and written outside the lock, so an edit between its mark
+     * and its write would stand under a result no longer judged against it. A started task with no
+     * save in flight does not refuse the write.
+     *
+     * @param issues the issues the write writes
+     * @param stories the stories the write writes
+     * @param save the write
+     * @param <T> what the write answers
+     * @return what the write answered
+     * @throws WorkRefusal {@code WorkRunning} while a save in flight writes or owns one of them
+     */
+    public <T> T aloneBeside(
+            final Set<String> issues, final Set<String> stories, final Supplier<T> save) {
+        return record.locked(
+                session -> {
+                    RunGuards.refuseInFlight(run.read(session), issues, stories, null);
+                    return save.get();
+                });
+    }
+
+    /**
+     * Serializes a store write as {@link #aloneBeside(Set, Set, Supplier)} does, with the items
+     * named from the board read under the lock, so a change of membership or parent that landed
+     * before the lock is seen.
+     *
+     * @param items the issues and stories the write writes, named from the board under the lock
+     * @param save the write
+     * @param <T> what the write answers
+     * @return what the write answered
+     * @throws WorkRefusal {@code WorkRunning} while a save in flight writes or owns one of them
+     */
+    public <T> T aloneBeside(final Function<Board, Items> items, final Supplier<T> save) {
+        return record.locked(
+                session -> {
+                    final Items named = items.apply(store.board());
+                    RunGuards.refuseInFlight(
+                            run.read(session), named.issues(), named.stories(), null);
+                    return save.get();
+                });
+    }
+
+    /**
+     * Serializes a store write of the items named, such as a resent held save, with the runs'
+     * saves, and runs it once no save in flight writes or owns one of them, a stage result's among
+     * them: while one does it waits for that save to end, at most the record's own bound.
+     *
+     * @param items the issues and stories the write writes
+     * @param save the write
+     * @param <T> what the write answers
+     * @return what the write answered
+     * @throws StoreException.Busy when a save of the items still flies after the wait
+     * @throws WorkRefusal {@code WorkRunning} for a save in flight that names no id to wait on
+     */
+    public <T> T aloneAfter(final Set<String> items, final Supplier<T> save) {
+        return afterFlight(items, session -> save.get());
+    }
+
+    /**
+     * Runs a write under the record's lock once no save in flight writes or owns one of the items,
+     * a stage result's among them; while one does it waits for that save to end, at most the
+     * record's own bound.
+     */
+    private <T> T afterFlight(final Set<String> items, final Function<WorkRun.Session, T> save) {
+        @Nullable String waited = null;
+        while (true) {
+            final List<T> done = new ArrayList<>(1);
+            final List<String> flying =
+                    record.locked(
+                            session -> {
+                                final Snapshot snapshot = run.read(session);
+                                final RunGuards.InFlight inFlight =
+                                        RunGuards.inFlight(snapshot, items, items);
+                                if (inFlight == null) {
+                                    done.add(save.apply(session));
+                                    return List.of();
+                                }
+                                if (inFlight.save().isEmpty()) {
+                                    RunGuards.refuseInFlight(snapshot, items, items, null);
+                                }
+                                return List.of(inFlight.save());
+                            });
+            if (flying.isEmpty()) {
+                return done.getFirst();
+            }
+            final String id = flying.getFirst();
+            if (id.equals(waited) || !record.awaitEnded(id)) {
+                throw new StoreException.Busy("");
+            }
+            waited = id;
+        }
+    }
+
+    /**
+     * Serializes a store write that touches no run but must not stand beside one, such as a new
+     * issue placed in a working state, with the runs' saves.
+     *
+     * @param save the write, given the runs the record holds under the lock
+     * @param <T> what the write answers
+     * @return what the write answered
+     */
+    public <T> T withRuns(final Function<Moves.Runs, T> save) {
+        return record.locked(session -> save.apply(RunGuards.held(run.read(session))));
+    }
+
+    /**
+     * Saves a new story under the record's lock: checks it against the board read under the lock
+     * first, then drops every run whose story is gone, so a story saved under a gone story's id
+     * never takes its run over and a refused story writes nothing.
+     *
+     * @param check checks the story against the board and answers what the save takes
+     * @param save the write, given the board and what the check answered
+     * @param <C> what the check answers
+     * @param <T> what the write answers
+     * @return what the write answered
+     * @throws WorkRefusal {@code WorkRunning} while a task of a gone story's run still works
+     */
+    public <C, T> T newStory(final Function<Board, C> check, final BiFunction<Board, C, T> save) {
+        return record.locked(
+                session -> {
+                    final Board board = store.board();
+                    final C checked = check.apply(board);
+                    final Snapshot snapshot = run.read(session);
+                    final Snapshot kept = RunSaves.withoutGoneRuns(snapshot, board);
+                    if (!kept.runs().equals(snapshot.runs())) {
+                        session.preflight(kept);
+                        session.write(kept);
+                    }
+                    return save.apply(board, checked);
+                });
+    }
+
+    /**
+     * Saves a new story over issues that stand on the board, as {@link #newStory(Function,
+     * BiFunction)} saves one, and refuses it while a started task works one of those issues or a
+     * sub-issue of one: the task's results would land in a story it was not started for. The runs
+     * of gone stories are dropped from the work record only once the store's save stands, still
+     * under the record's lock, so a call the store refuses leaves the record as it was; the record
+     * is checked writable before the save.
+     *
+     * @param issues the issues the new story takes
+     * @param check checks the story against the board and answers what the save takes
+     * @param save the write, given the board and what the check answered
+     * @param <C> what the check answers
+     * @param <T> what the write answers
+     * @return what the write answered
+     * @throws WorkRefusal {@code WorkRunning} while a started task works an issue taken, naming the
+     *     issue, or a task of a gone story's run still works
+     */
+    public <C, T> T newStory(
+            final List<String> issues,
+            final Function<Board, C> check,
+            final BiFunction<Board, C, T> save) {
+        issues.forEach(Ids::issue);
+        return record.locked(
+                session -> {
+                    final Board board = store.board();
+                    final C checked = check.apply(board);
+                    final Snapshot snapshot = run.read(session);
+                    for (final String issue : issues) {
+                        RunGuards.refuseOwned(
+                                snapshot, RunGuards.withSubIssues(board, issue), Set.of(), issue);
+                    }
+                    final Snapshot kept = RunSaves.withoutGoneRuns(snapshot, board);
+                    final boolean dropped = !kept.runs().equals(snapshot.runs());
+                    if (dropped) {
+                        session.preflight(kept);
+                    }
+                    final T saved = save.apply(board, checked);
+                    if (dropped) {
+                        session.write(kept);
+                    }
+                    return saved;
+                });
+    }
+
+    /**
+     * Saves a story's new issue list under the record's lock, refusing it while a started task
+     * works an issue it takes out or takes from another story, or one of its sub-issues: the task's
+     * results would no longer belong to the story it works for. The board is read, checked and
+     * compared with the list under the lock, so an issue hung in and started meanwhile is never
+     * taken out unseen, and a stale or wrong list is refused as such before any run is asked.
+     *
+     * @param story the story's id
+     * @param issues the story's new issue list
+     * @param check checks the list against the board read under the lock
+     * @param save the write, given that board
+     * @param <T> what the write answers
+     * @return what the write answered
+     * @throws WorkRefusal {@code WorkRunning} while a started task owns an issue taken out
+     */
+    public <T> T storyIssues(
+            final String story,
+            final List<String> issues,
+            final Consumer<Board> check,
+            final Function<Board, T> save) {
+        Ids.story(story);
+        issues.forEach(Ids::issue);
+        return record.locked(
+                session -> {
+                    final Board board = store.board();
+                    check.accept(board);
+                    final Set<String> owned = new HashSet<>();
+                    final List<String> before =
+                            board.story(story).map(Story::issues).orElse(List.of());
+                    before.stream()
+                            .filter(issue -> !issues.contains(issue))
+                            .forEach(issue -> owned.addAll(RunGuards.withSubIssues(board, issue)));
+                    // One hung in from another story leaves that story's run as one taken out.
+                    board.stories().stream()
+                            .filter(other -> !other.id().equals(story))
+                            .flatMap(other -> other.issues().stream())
+                            .filter(issue -> issues.contains(issue) && !before.contains(issue))
+                            .forEach(issue -> owned.addAll(RunGuards.withSubIssues(board, issue)));
+                    RunGuards.refuseOwned(run.read(session), owned, Set.of());
+                    return save.apply(board);
+                });
+    }
+
+    /**
+     * Serializes a batch of issue moves that no person confirms with the runs' saves, once no save
+     * in flight writes or owns one of the items named, a stage result's among them: while one does
+     * it waits for that save to end, at most the record's own bound, so a move through stages never
+     * has a run's save land between its stages. The save is given the running work and the runs the
+     * record holds under the lock, so a move over running work can be refused as the save judges
+     * it, and the attention of each issue moved is cleared as a hand move clears it.
+     *
+     * @param items the issues the moves name and the stories that hold them
+     * @param save the judging and the save, given the running work and the runs under the lock
+     * @param <T> what the save answers
+     * @return what the save answered
+     * @throws StoreException.Busy when a save of the items still flies after the wait
+     * @throws WorkRefusal {@code WorkRunning} for a save in flight that names no id to wait on
+     */
+    public <T> T movingIssues(
+            final Set<String> items, final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
+        return afterFlight(items, session -> run.moved(session, save));
+    }
+
+    /**
+     * Serializes a batch of issue writes as {@link #movingIssues(Set, BiFunction)} does, but
+     * refuses it at once while a save in flight writes or owns one of the issues or stories named,
+     * a stage result's among them, as {@link #aloneBeside} refuses a single write: a field edit is
+     * judged against the board it read, so one written beside a result's save would overwrite the
+     * result or be overwritten by it. A started task with no save in flight does not refuse it. The
+     * items are named from the board read under the lock, so a change of membership or parent that
+     * landed before the lock is seen.
+     *
+     * @param items the issues and stories the batch writes, named from the board under the lock
+     * @param save the judging and the save, given the running work and the runs under the lock
+     * @param <T> what the save answers
+     * @return what the save answered
+     * @throws WorkRefusal {@code WorkRunning} while a save in flight writes or owns one of them
+     */
+    public <T> T movingIssuesBeside(
+            final Function<Board, Items> items,
+            final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
+        return record.locked(
+                session -> {
+                    final Items named = items.apply(store.board());
+                    RunGuards.refuseInFlight(
+                            run.read(session), named.issues(), named.stories(), null);
+                    return run.moved(session, save);
+                });
+    }
+
+    /**
+     * Serializes a change of who works an issue with the runs' saves, refused as a move of the
+     * issue is while a run with a started task owns it.
+     *
+     * @param issue the issue's id
+     * @param save the save
+     * @param <T> what the save answers
+     * @return what the save answered
+     * @throws WorkRefusal {@code WorkRunning} while a running work owns the issue or one of its
+     *     sub-issues, which take its worker
+     */
+    public <T> T worker(final String issue, final Supplier<T> save) {
+        Ids.issue(issue);
+        return record.locked(
+                session -> {
+                    final Snapshot snapshot = run.read(session);
+                    RunGuards.refuseOwned(
+                            snapshot, RunGuards.withSubIssues(store.board(), issue), Set.of());
+                    return save.get();
+                });
+    }
+
+    /**
+     * Answers what the correction of one warning would write, read under the writer lock, writing
+     * nothing.
+     *
+     * @param asked the correction
+     * @return the preview, its targets with the versions the board holds
+     * @throws Moves.Refused when the correction is refused, as {@link Corrections} checks it
+     * @throws UnsupportedOperationException when the store offers no correction of the warning
+     */
+    public Corrections.Preview correctionPreview(final Corrections.Asked asked) {
+        return record.locked(session -> Corrections.check(store.board(), asked));
+    }
+
+    /**
+     * Saves a correction whose preview the person confirmed: checked again on the board as it
+     * stands, before anything is written, its digest must be the one sent, so a stale, changed or
+     * repeated confirm writes nothing. A correction never writes a state, so it neither waits on
+     * nor stops a run at work. It holds the record's lock while the store writes, unlike a run's
+     * save: its check that no save in flight holds a target stands only while no run save can mark
+     * one, and a mark of its own would be a new kind of entry in the record.
+     *
+     * @param asked the correction
+     * @param basis the versions the person saw, its preview's targets among them
+     * @param digest the preview's digest the window sends back
+     * @param repository the project's own repository, which the digest covers
+     * @param branch its branch, or null
+     * @return the board after the save
+     * @throws StoreException.BasisIncomplete for a target the basis names no version for
+     * @throws StoreException.Changed for a target changed since the person saw it
+     * @throws WorkRefusal {@code PreviewChanged} when the preview answers another digest now
+     * @throws Moves.Refused as {@link #correctionPreview} refuses it
+     * @throws UnsupportedOperationException when the store offers no correction of the warning
+     */
+    public Board correction(
+            final Corrections.Asked asked,
+            final Basis basis,
+            final String digest,
+            final String repository,
+            final @Nullable String branch) {
+        return correction(
+                asked,
+                basis,
+                digest,
+                repository,
+                branch,
+                (before, after) -> after == null ? store.board() : after);
+    }
+
+    /**
+     * Saves a confirmed correction and answers with the judged board and its nullable read-back. A
+     * missing read-back stays unknown so an answer never publishes the held board's older versions.
+     *
+     * @param asked the correction
+     * @param basis the versions seen
+     * @param digest the confirmed preview's digest
+     * @param repository the project's own repository
+     * @param branch its branch, or null
+     * @param answer maps the judged board and the saved board, null when read-back failed
+     * @param <T> the answer type
+     * @return the mapped answer after the correction stands
+     */
+    public <T> T correction(
+            final Corrections.Asked asked,
+            final Basis basis,
+            final String digest,
+            final String repository,
+            final @Nullable String branch,
+            final BiFunction<Board, @Nullable Board, T> answer) {
+        return record.locked(
+                session -> {
+                    final Board board = store.board();
+                    // The item corrected is the target, so one changed since it was seen is
+                    // refused as changed before its warning is judged on what it stands at now.
+                    Edits.unchanged(board, basis, Set.of(asked.id()));
+                    final Corrections.Preview preview = Corrections.check(board, asked);
+                    Edits.unchanged(board, basis, preview.targets().keySet());
+                    if (!MessageDigest.isEqual(
+                            preview.digest(repository, branch).getBytes(StandardCharsets.UTF_8),
+                            digest.getBytes(StandardCharsets.UTF_8))) {
+                        throw WorkRefusal.correctionChanged();
+                    }
+                    final Set<String> targets = preview.targets().keySet();
+                    RunGuards.refuseInFlight(run.read(session), targets, targets, null);
+                    return answer.apply(
+                            board,
+                            run.writtenBoard(
+                                    RunCommands.group(
+                                            UUID.randomUUID().toString(),
+                                            // A correction is the owner account's, no run's.
+                                            "",
+                                            preview.writes(),
+                                            basis,
+                                            Recheck.none(),
+                                            board)));
+                });
+    }
+
+    /**
+     * Answers the calls a repository's correction would make, read under the writer lock, writing
+     * nothing: the repository's labels are read anew from its forge first, so no call is shown for
+     * a label someone else deleted or created since they were last read.
+     *
+     * @param asked the correction
+     * @return the calls with the revision they were read at
+     * @throws Moves.Refused when the correction is refused, as {@link Corrections} checks it
+     * @throws UnsupportedOperationException when the store keeps no repository's labels or offers
+     *     no correction of the warning
+     */
+    public Corrections.Labels labelsPreview(final Corrections.Repository asked) {
+        if (!store.keepsRepositoryLabels()) {
+            throw new UnsupportedOperationException(PlanningStore.NOT_OFFERED);
+        }
+        return record.locked(
+                session ->
+                        Corrections.checkRepository(store.rereadLabels(asked.repository()), asked));
+    }
+
+    /**
+     * Makes the calls of a repository's correction whose preview the person confirmed: checked
+     * again under the writer lock on the repository's labels read anew from its forge, its digest
+     * must be the one sent, so a stale or repeated confirm, once the warning is gone or the labels
+     * changed since the preview, makes no call. It touches no item, so no run waits on it or is
+     * stopped. It holds the record's lock while the calls are made, unlike a run's save, so a
+     * second confirm reads the labels only after the first one's calls and is refused, not made
+     * twice.
+     *
+     * @param asked the correction
+     * @param digest the preview's digest the window sends back
+     * @param repository the project's own repository, which the digest covers
+     * @param branch its branch, or null
+     * @return the board after the calls
+     * @throws WorkRefusal {@code PreviewChanged} when the preview answers another digest now
+     * @throws Moves.Refused as {@link #labelsPreview} refuses it
+     * @throws UnsupportedOperationException when the store keeps no repository's labels or offers
+     *     no correction of the warning
+     */
+    public Board labels(
+            final Corrections.Repository asked,
+            final String digest,
+            final String repository,
+            final @Nullable String branch) {
+        if (!store.keepsRepositoryLabels()) {
+            throw new UnsupportedOperationException(PlanningStore.NOT_OFFERED);
+        }
+        return record.locked(
+                session -> {
+                    final Corrections.Labels preview =
+                            Corrections.checkRepository(
+                                    store.rereadLabels(asked.repository()), asked);
+                    if (!MessageDigest.isEqual(
+                            preview.digest(repository, branch).getBytes(StandardCharsets.UTF_8),
+                            digest.getBytes(StandardCharsets.UTF_8))) {
+                        throw WorkRefusal.correctionChanged();
+                    }
+                    // Labels are no item of a story, so no save in flight holds them.
+                    return run.written(
+                            new CommandGroup(
+                                    UUID.randomUUID().toString(),
+                                    List.of(
+                                            new Command.CorrectLabels(
+                                                    "labels",
+                                                    asked.repository(),
+                                                    preview.calls()))));
+                });
+    }
+
+    /**
+     * The items a write names, so that a save in flight of one of them refuses it.
+     *
+     * @param issues the issues the write writes, and the issues of the stories it writes
+     * @param stories the stories the write writes, and the stories that hold its issues
+     */
+    public record Items(Set<String> issues, Set<String> stories) {
+        /** Copies the sets. */
+        public Items {
+            issues = Set.copyOf(issues);
+            stories = Set.copyOf(stories);
+        }
+    }
+}

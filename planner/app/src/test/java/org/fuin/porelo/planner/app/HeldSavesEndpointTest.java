@@ -17,7 +17,7 @@ import java.util.Set;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.core.RefusedEventResave;
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -187,7 +187,7 @@ class HeldSavesEndpointTest {
             final int at,
             final String target,
             final CommandOutbox.State state,
-            final WorkRun.@Nullable SaveFailure why) {
+            final @Nullable SaveFailure why) {
         return new CommandOutbox.Told(group + "/" + at, "write", target, state, why, List.of());
     }
 
@@ -212,7 +212,7 @@ class HeldSavesEndpointTest {
                         1,
                         "porelo-store",
                         CommandOutbox.State.REFUSED,
-                        new WorkRun.SaveFailure("Changed", "porelo-store", List.of())));
+                        new SaveFailure("Changed", "porelo-store", List.of())));
     }
 
     private static final java.time.Instant READ = java.time.Instant.parse("2026-05-06T07:08:09Z");
@@ -586,7 +586,7 @@ class HeldSavesEndpointTest {
                                 "createIdea",
                                 "git@example.org:a/porelo-store.git",
                                 CommandOutbox.State.REFUSED,
-                                new WorkRun.SaveFailure("Changed", "porelo-store", List.of()),
+                                new SaveFailure("Changed", "porelo-store", List.of()),
                                 List.of())));
 
         final JsonNode shown = held(changes.subscribe("alpha").firstFrame());
@@ -1016,7 +1016,7 @@ class HeldSavesEndpointTest {
                                 0,
                                 "ST1",
                                 CommandOutbox.State.HELD,
-                                new WorkRun.SaveFailure("Changed", "ST1", List.of()))));
+                                new SaveFailure("Changed", "ST1", List.of()))));
         final JsonNode shown = held(changes.subscribe("alpha").firstFrame());
         assertThat(shown.path(0).path("earlier").asBoolean()).as("kept from elsewhere").isTrue();
         assertThat(shown.path(0).path("resendable").asBoolean()).as("not resendable").isFalse();
@@ -1059,7 +1059,7 @@ class HeldSavesEndpointTest {
                                 0,
                                 "ST1",
                                 CommandOutbox.State.REFUSED,
-                                new WorkRun.SaveFailure("Changed", "ST1", List.of())),
+                                new SaveFailure("Changed", "ST1", List.of())),
                         told(WINDOW, 1, "porelo-store", CommandOutbox.State.IN_FLIGHT, null)));
 
         assertThat(ids(held(changes.subscribe("alpha").firstFrame())))

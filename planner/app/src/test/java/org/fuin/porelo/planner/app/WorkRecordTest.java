@@ -32,6 +32,14 @@ import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.SaveFailure;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.WorkRule;
@@ -72,8 +80,8 @@ class WorkRecordTest {
                         new WorkRecord(environment, false, PrivateFiles.ofSystem(), paused);
                 var executor = Executors.newFixedThreadPool(2)) {
             final var record = records.open("project", "https://example.org/store.git", null);
-            final var before = new WorkRun.Snapshot(7, Map.of());
-            final var after = new WorkRun.Snapshot(8, Map.of());
+            final var before = new Snapshot(7, Map.of());
+            final var after = new Snapshot(8, Map.of());
             record.locked(
                     session -> {
                         session.write(before);
@@ -271,10 +279,10 @@ class WorkRecordTest {
     void aTasksMachineNameSurvivesRestartVerbatim() {
         // Prevents a restart from losing or normalizing the machine needed to open a task.
         final String machine = "WSL Ubuntu Äpfel";
-        final WorkRun.Run saved = writeTaskRecord(machine);
+        final Run saved = writeTaskRecord(machine);
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Run restored =
+            final Run restored =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(session -> session.read().runs().values().iterator().next());
             assertThat(restored)
@@ -302,11 +310,11 @@ class WorkRecordTest {
         writeTaskRecord(
                 "workstation",
                 "ENDED",
-                new WorkRun.Ended("2026-01-01T00:00:00Z", true, "", "Built", 0, List.of(landing)));
+                new Ended("2026-01-01T00:00:00Z", true, "", "Built", 0, List.of(landing)));
         final Path file = directory.resolve("porelo-planner/project/work.json");
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Run restored =
+            final Run restored =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(session -> session.read().runs().values().iterator().next());
             assertThat(restored.offers().getFirst().ended().landed())
@@ -323,7 +331,7 @@ class WorkRecordTest {
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Offer older =
+            final Offer older =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(
                                     session ->
@@ -347,7 +355,7 @@ class WorkRecordTest {
         writeTaskRecord(
                 "workstation",
                 "ENDED",
-                new WorkRun.Ended(
+                new Ended(
                         "2026-01-01T00:00:00Z",
                         true,
                         "A key is missing",
@@ -358,7 +366,7 @@ class WorkRecordTest {
         final Path file = directory.resolve("porelo-planner/project/work.json");
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Ended restored =
+            final Ended restored =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(
                                     session ->
@@ -384,7 +392,7 @@ class WorkRecordTest {
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Ended older =
+            final Ended older =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(
                                     session ->
@@ -422,7 +430,7 @@ class WorkRecordTest {
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Run restored =
+            final Run restored =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(session -> session.read().runs().values().iterator().next());
             assertThat(restored.offers()).as("the older record retains its bound task").hasSize(1);
@@ -471,7 +479,7 @@ class WorkRecordTest {
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Run restored =
+            final Run restored =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(session -> session.read().runs().values().iterator().next());
             assertThat(restored.offers()).as("the older record retains its bound task").hasSize(1);
@@ -512,7 +520,7 @@ class WorkRecordTest {
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.SaveFailure kept =
+            final SaveFailure kept =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(
                                     session ->
@@ -581,7 +589,7 @@ class WorkRecordTest {
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.SaveFailure kept =
+            final SaveFailure kept =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(
                                     session ->
@@ -615,15 +623,15 @@ class WorkRecordTest {
         // Harm: a planner restart forgets that Porelo refused a Start, so the issue silently leaves
         // Needs you; or a forged refusal, or one on a task that runs, is read back as the planner's
         // own and shown to the person.
-        final WorkRun.StartRefusal refusal =
-                new WorkRun.StartRefusal(
+        final StartRefusal refusal =
+                new StartRefusal(
                         "AdapterNotInstalled",
                         Map.of("adapter", "maven", "tool", "mvn"),
                         "Line\nTwo");
-        final WorkRun.Run saved = writeRefusedRecord("OFFERED", refusal);
+        final Run saved = writeRefusedRecord("OFFERED", refusal);
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Run restored =
+            final Run restored =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(session -> session.read().runs().values().iterator().next());
             assertThat(restored).as("the run with its refusal survives").isEqualTo(saved);
@@ -640,7 +648,7 @@ class WorkRecordTest {
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.StartRefusal older =
+            final StartRefusal older =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(
                                     session ->
@@ -687,10 +695,10 @@ class WorkRecordTest {
     void aRefusalThatSaysThePlaceChangedSurvivesRestartWithItsReason() throws Exception {
         // Harm: a planner restart forgets that a rework's Start was refused at its kept place, so
         // the issue leaves Needs you and the refusal is no longer shown.
-        final WorkRun.Run saved =
+        final Run saved =
                 writeRefusedRecord(
                         "OFFERED",
-                        new WorkRun.StartRefusal("NotTheTasksPush", Map.of(), "The push moved."),
+                        new StartRefusal("NotTheTasksPush", Map.of(), "The push moved."),
                         Map.of(
                                 "AA1",
                                 new NextStep.Progress(
@@ -702,7 +710,7 @@ class WorkRecordTest {
                                         "")));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Run restored =
+            final Run restored =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(session -> session.read().runs().values().iterator().next());
             assertThat(restored)
@@ -729,7 +737,7 @@ class WorkRecordTest {
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.SaveFailure kept =
+            final SaveFailure kept =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(
                                     session ->
@@ -770,7 +778,7 @@ class WorkRecordTest {
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Run restored =
+            final Run restored =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(session -> session.read().runs().values().iterator().next());
             assertThat(restored.offers().getFirst().arguments().result())
@@ -1042,7 +1050,7 @@ class WorkRecordTest {
         // Harm: an upgrade makes a running story's record unreadable because it was written
         // before places were kept; or a kept place comes back other than written, losing where
         // the issue's work waits or the times the people's waits are measured from.
-        final WorkRun.Run written = writePlaceRecord();
+        final Run written = writePlaceRecord();
         final Path file = directory.resolve("porelo-planner/project/work.json");
         final JsonMapper json = JsonMapper.builder().build();
         try (WorkRecord records =
@@ -1140,11 +1148,11 @@ class WorkRecordTest {
         Files.writeString(file, sound);
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Run read = run(records);
+            final Run read = run(records);
             assertThat(read.heldBack()).as("the held issue read back").containsExactly("AA2");
             assertThat(WorkRun.placeStarts(read))
                     .as("the freed offer read back as a start")
-                    .extracting(WorkRun.Offered::offer)
+                    .extracting(Offered::offer)
                     .containsExactly(freed);
 
             final var older = json.readTree(sound);
@@ -1251,11 +1259,11 @@ class WorkRecordTest {
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Run read = run(records);
+            final Run read = run(records);
             assertThat(read.placeOffers()).as("the rework read back").containsExactly(rework);
             assertThat(WorkRun.placeStarts(read))
                     .as("the window is given it again")
-                    .extracting(WorkRun.Offered::offer)
+                    .extracting(Offered::offer)
                     .containsExactly(rework);
             assertThat(read.offers().getLast().arguments().place())
                     .as("at the own pull request")
@@ -1299,7 +1307,7 @@ class WorkRecordTest {
         Files.writeString(file, sound);
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Run read = run(records);
+            final Run read = run(records);
             assertThat(read.placeOffers()).as("the reviewer read back").containsExactly(reviewer);
             assertThat(read.offers().getLast().binding().role())
                     .as("its rule's role read back by its name and parts")
@@ -1309,7 +1317,7 @@ class WorkRecordTest {
                     .isEqualTo(head);
             assertThat(WorkRun.placeStarts(read))
                     .as("the window is given it again")
-                    .extracting(WorkRun.Offered::offer)
+                    .extracting(Offered::offer)
                     .containsExactly(reviewer);
 
             final var older = json.readTree(sound);
@@ -1317,7 +1325,7 @@ class WorkRecordTest {
             ((ObjectNode) olderRun.get("places").get("AA1")).remove("reviewed");
             Files.writeString(file, json.writeValueAsString(older));
             records.forget("project");
-            final WorkRun.Run upgraded = run(records);
+            final Run upgraded = run(records);
             assertThat(upgraded.places().get("AA1").reviewed())
                     .as("an older place names no reviewed head")
                     .isNull();
@@ -1571,7 +1579,7 @@ class WorkRecordTest {
         // Harm: a run that replaced another carries that one's author run void with its end, and
         // the project's work record no longer opens after a restart; or an offer whose end
         // contradicts its status is trusted.
-        final WorkRun.Run written = writePlaceRecord("VOID");
+        final Run written = writePlaceRecord("VOID");
         final Path file = directory.resolve("porelo-planner/project/work.json");
         final JsonMapper json = JsonMapper.builder().build();
         final String sound = Files.readString(file);
@@ -1603,13 +1611,13 @@ class WorkRecordTest {
         return (ObjectNode) run.get("places").get("AA1");
     }
 
-    private static WorkRun.Run run(final WorkRecord records) {
+    private static Run run(final WorkRecord records) {
         return records.open("project", "https://example.org/store.git", null)
                 .locked(session -> session.read().runs().values().iterator().next());
     }
 
     /** A run whose builder of AA1 ended with its work waiting, kept with an answer read there. */
-    private WorkRun.Run writePlaceRecord() {
+    private Run writePlaceRecord() {
         return writePlaceRecord("ENDED");
     }
 
@@ -1617,7 +1625,7 @@ class WorkRecordTest {
      * A run whose builder of AA1, its offer in the status given, ended with its work waiting, kept
      * with an answer read there.
      */
-    private WorkRun.Run writePlaceRecord(final String status) {
+    private Run writePlaceRecord(final String status) {
         final String story = "ST1";
         final var rule =
                 new WorkRule(
@@ -1632,7 +1640,7 @@ class WorkRecordTest {
                         Roles.forRule(null, null));
         final String id = "00000000-0000-0000-0000-000000000002";
         final var offer =
-                new WorkRun.Offer(
+                new Offer(
                         id,
                         new WorkOrder.Task(
                                 "alpha",
@@ -1650,7 +1658,7 @@ class WorkRecordTest {
                         "box",
                         "workstation",
                         java.time.Instant.EPOCH.toString(),
-                        new WorkRun.Ended("2026-01-01T00:00:00Z", true, "", "Built", 0),
+                        new Ended("2026-01-01T00:00:00Z", true, "", "Built", 0),
                         "",
                         List.of(),
                         List.of(),
@@ -1678,7 +1686,7 @@ class WorkRecordTest {
                                         null,
                                         "v1"));
         final var run =
-                new WorkRun.Run(
+                new Run(
                         "00000000-0000-0000-0000-000000000001",
                         story,
                         "Building",
@@ -1700,7 +1708,7 @@ class WorkRecordTest {
             records.open("project", "https://example.org/store.git", null)
                     .locked(
                             session -> {
-                                session.write(new WorkRun.Snapshot(1, Map.of(story, run)));
+                                session.write(new Snapshot(1, Map.of(story, run)));
                                 return true;
                             });
         }
@@ -1777,7 +1785,7 @@ class WorkRecordTest {
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final WorkRun.Run restored =
+            final Run restored =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(session -> session.read().runs().values().iterator().next());
             final WorkProposal.Repository read = restored.repositories().getFirst();
@@ -1818,14 +1826,14 @@ class WorkRecordTest {
                         "",
                         2,
                         "");
-        final WorkRun.Run run = writeTaskRecord("workstation");
+        final Run run = writeTaskRecord("workstation");
         final var environment = Map.of("XDG_STATE_HOME", directory.toString());
         try (WorkRecord records = new WorkRecord(environment, false)) {
             records.open("project", "https://example.org/store.git", null)
                     .locked(
                             session -> {
                                 session.write(
-                                        new WorkRun.Snapshot(
+                                        new Snapshot(
                                                 2,
                                                 Map.of(run.story(), run),
                                                 Map.of(),
@@ -1857,14 +1865,13 @@ class WorkRecordTest {
                 .isNotNull();
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records = new WorkRecord(environment, false)) {
-            final WorkRun.Snapshot older =
+            final Snapshot older =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(session -> session.read());
             assertThat(older.results())
                     .as("a record written before stages handed in results holds none")
                     .isEmpty();
-            final WorkRun.Offer olderOffer =
-                    older.runs().values().iterator().next().offers().getFirst();
+            final Offer olderOffer = older.runs().values().iterator().next().offers().getFirst();
             assertThat(olderOffer.arguments().result())
                     .as("a task recorded before stages hands back no result")
                     .isNull();
@@ -1880,7 +1887,7 @@ class WorkRecordTest {
         // Harm: a record that a save left pending before saves were named refused as malformed,
         // so the owner account's runs are lost, or its marks kept pending for good.
         final String offer = "00000000-0000-0000-0000-000000000003";
-        final WorkRun.Run run = writeTaskRecord("workstation");
+        final Run run = writeTaskRecord("workstation");
         final Path file = directory.resolve("porelo-planner/project/work.json");
         final JsonMapper json = JsonMapper.builder().build();
         final ObjectNode document = (ObjectNode) json.readTree(Files.readString(file));
@@ -1897,17 +1904,17 @@ class WorkRecordTest {
         try (WorkRecord records = new WorkRecord(environment, false)) {
             final WorkRun.Record record =
                     records.open("project", "https://example.org/store.git", null);
-            final WorkRun.Snapshot older = record.locked(WorkRun.Session::read);
+            final Snapshot older = record.locked(WorkRun.Session::read);
             assertThat(older.runs().get(run.story()).pending())
                     .as("the bare mark, read as a mark naming no save")
-                    .isEqualTo(new WorkRun.PendingSave("", List.of()));
+                    .isEqualTo(new PendingSave("", List.of()));
             assertThat(older.results().get(offer).save())
                     .as("the pending result, naming no save")
                     .isEmpty();
 
             new WorkRun(new NoStore(), record, java.time.Clock.systemUTC()).repair();
 
-            final WorkRun.Snapshot repaired = record.latest();
+            final Snapshot repaired = record.latest();
             assertThat(repaired.runs().get(run.story()).halted()).as("the run halted").isTrue();
             assertThat(repaired.runs().get(run.story()).pending()).as("no mark left").isNull();
             assertThat(repaired.results().get(offer).status())
@@ -1920,7 +1927,7 @@ class WorkRecordTest {
     void aForgedMarkIsRefusedAtOpenAndAMarkTheRecordWritesOpens() throws Exception {
         // Harm: a work.json edited by hand or another program carrying a mark the planner never
         // writes, named in logs and answers as if it were a save of its own.
-        final WorkRun.Run run = writeTaskRecord("workstation");
+        final Run run = writeTaskRecord("workstation");
         final Path file = directory.resolve("porelo-planner/project/work.json");
         final JsonMapper json = JsonMapper.builder().build();
         final String written = Files.readString(file);
@@ -1967,9 +1974,9 @@ class WorkRecordTest {
     @Test
     void aReaderSeesEveryRunButOneWhoseSaveIsInFlight() throws Exception {
         // Harm: one save in flight freezing what readers see of every other story's run.
-        final WorkRun.Run run = writeTaskRecord("workstation");
-        final WorkRun.Run other =
-                new WorkRun.Run(
+        final Run run = writeTaskRecord("workstation");
+        final Run other =
+                new Run(
                         "00000000-0000-0000-0000-000000000009",
                         "ST9",
                         run.to(),
@@ -1985,8 +1992,8 @@ class WorkRecordTest {
                         false,
                         false,
                         null);
-        final WorkRun.Run marked =
-                new WorkRun.Run(
+        final Run marked =
+                new Run(
                         run.id(),
                         run.story(),
                         run.to(),
@@ -2001,8 +2008,7 @@ class WorkRecordTest {
                         run.issues(),
                         run.stopped(),
                         run.halted(),
-                        new WorkRun.PendingSave(
-                                "00000000-0000-0000-0000-00000000000a", List.of("AA1")));
+                        new PendingSave("00000000-0000-0000-0000-00000000000a", List.of("AA1")));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
             final WorkRun.Record record =
@@ -2010,12 +2016,11 @@ class WorkRecordTest {
             record.locked(
                     session -> {
                         session.read();
-                        session.write(
-                                new WorkRun.Snapshot(2, Map.of(run.story(), marked, "ST9", other)));
+                        session.write(new Snapshot(2, Map.of(run.story(), marked, "ST9", other)));
                         return true;
                     });
 
-            final WorkRun.Snapshot seen = record.latest();
+            final Snapshot seen = record.latest();
             assertThat(seen.runs().get("ST9"))
                     .as("the other story's run, as written")
                     .isEqualTo(other);
@@ -2056,7 +2061,7 @@ class WorkRecordTest {
                     .locked(
                             session -> {
                                 session.write(
-                                        new WorkRun.Snapshot(
+                                        new Snapshot(
                                                 1,
                                                 Map.of(),
                                                 Map.of(key, done),
@@ -2068,7 +2073,7 @@ class WorkRecordTest {
         }
         final Path file = directory.resolve("porelo-planner/project/work.json");
         try (WorkRecord records = new WorkRecord(environment, false)) {
-            final WorkRun.Snapshot restored =
+            final Snapshot restored =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(session -> session.read());
             assertThat(restored.ideas())
@@ -2106,7 +2111,7 @@ class WorkRecordTest {
                 .putArray("pushed");
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records = new WorkRecord(environment, false)) {
-            final WorkRun.Snapshot read =
+            final Snapshot read =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(session -> session.read());
             assertThat(read.ideas())
@@ -2186,14 +2191,13 @@ class WorkRecordTest {
         }
     }
 
-    private WorkRun.Run writeRefusedRecord(
-            final String status, final WorkRun.StartRefusal refusal) {
+    private Run writeRefusedRecord(final String status, final StartRefusal refusal) {
         return writeRefusedRecord(status, refusal, Map.of());
     }
 
-    private WorkRun.Run writeRefusedRecord(
+    private Run writeRefusedRecord(
             final String status,
-            final WorkRun.StartRefusal refusal,
+            final StartRefusal refusal,
             final Map<String, NextStep.Progress> issues) {
         final String story = "ST1";
         final var rule =
@@ -2220,7 +2224,7 @@ class WorkRecordTest {
                         "AGENT",
                         "Build");
         final var offer =
-                new WorkRun.Offer(
+                new Offer(
                         "00000000-0000-0000-0000-000000000002",
                         task,
                         new NextStep.Binding(
@@ -2240,7 +2244,7 @@ class WorkRecordTest {
                         new NextStep.Settings("AGENT", "codex", "careful"),
                         refusal);
         final var run =
-                new WorkRun.Run(
+                new Run(
                         "00000000-0000-0000-0000-000000000001",
                         story,
                         "Building",
@@ -2261,31 +2265,31 @@ class WorkRecordTest {
             records.open("project", "https://example.org/store.git", null)
                     .locked(
                             session -> {
-                                session.write(new WorkRun.Snapshot(1, Map.of(story, run)));
+                                session.write(new Snapshot(1, Map.of(story, run)));
                                 return true;
                             });
         }
         return run;
     }
 
-    private WorkRun.Run writeTaskRecord(final String machine) {
+    private Run writeTaskRecord(final String machine) {
         return writeTaskRecord(machine, "STARTED", null, List.of());
     }
 
-    private WorkRun.Run writeTaskRecord(
-            final String machine, final String status, final WorkRun.@Nullable Ended ended) {
+    private Run writeTaskRecord(
+            final String machine, final String status, final @Nullable Ended ended) {
         return writeTaskRecord(machine, status, ended, List.of());
     }
 
-    private WorkRun.Run writeTaskRecord(
+    private Run writeTaskRecord(
             final String machine, final List<WorkProposal.Repository> repositories) {
         return writeTaskRecord(machine, "STARTED", null, repositories);
     }
 
-    private WorkRun.Run writeTaskRecord(
+    private Run writeTaskRecord(
             final String machine,
             final String status,
-            final WorkRun.@Nullable Ended ended,
+            final @Nullable Ended ended,
             final List<WorkProposal.Repository> repositories) {
         final String story = String.format("ST%d", 1);
         final var rule =
@@ -2313,7 +2317,7 @@ class WorkRecordTest {
                         "Build");
         final String since = java.time.Instant.EPOCH.toString();
         final var offer =
-                new WorkRun.Offer(
+                new Offer(
                         "00000000-0000-0000-0000-000000000002",
                         task,
                         new NextStep.Binding(
@@ -2329,7 +2333,7 @@ class WorkRecordTest {
                         List.of(),
                         null);
         final var run =
-                new WorkRun.Run(
+                new Run(
                         "00000000-0000-0000-0000-000000000001",
                         story,
                         "Building",
@@ -2350,7 +2354,7 @@ class WorkRecordTest {
             records.open("project", "https://example.org/store.git", null)
                     .locked(
                             session -> {
-                                session.write(new WorkRun.Snapshot(1, Map.of(story, run)));
+                                session.write(new Snapshot(1, Map.of(story, run)));
                                 return true;
                             });
         }
@@ -2365,14 +2369,14 @@ class WorkRecordTest {
             records.open("project", "https://example.org/store.git", "main")
                     .locked(
                             session -> {
-                                session.write(new WorkRun.Snapshot(9, Map.of()));
+                                session.write(new Snapshot(9, Map.of()));
                                 return null;
                             });
         }
         final Path file = directory.resolve("porelo-planner/project/work.json");
         final byte[] before = Files.readAllBytes(file);
         try (WorkRecord records = new WorkRecord(environment, false)) {
-            final WorkRun.Snapshot read =
+            final Snapshot read =
                     records.open("project", "https://example.org/other.git", "main").latest();
             assertThat(read.generation()).as("another source's record read").isZero();
         }
@@ -2389,7 +2393,7 @@ class WorkRecordTest {
             records.open("project", "https://example.org/store.git", "main")
                     .locked(
                             session -> {
-                                session.write(new WorkRun.Snapshot(9, Map.of()));
+                                session.write(new Snapshot(9, Map.of()));
                                 return null;
                             });
         }
@@ -2424,7 +2428,7 @@ class WorkRecordTest {
                         "ROUND_LIMIT",
                         "Findings:\n1. blocking | src/A.java | 7 | Preserve data");
         final var run =
-                new WorkRun.Run(
+                new Run(
                         "00000000-0000-0000-0000-000000000001",
                         "ST1",
                         "Building",
@@ -2444,12 +2448,12 @@ class WorkRecordTest {
             records.open("project", "https://example.org/store.git", null)
                     .locked(
                             session -> {
-                                session.write(new WorkRun.Snapshot(2, Map.of("ST1", run)));
+                                session.write(new Snapshot(2, Map.of("ST1", run)));
                                 return null;
                             });
         }
         try (WorkRecord records = new WorkRecord(environment, false)) {
-            final WorkRun.Run restored =
+            final Run restored =
                     records.open("project", "https://example.org/store.git", null)
                             .locked(s -> s.read().runs().get("ST1"));
             assertThat(restored).as("the complete reading state is durable").isEqualTo(run);
@@ -2519,7 +2523,7 @@ class WorkRecordTest {
                             () ->
                                     record.locked(
                                             session -> {
-                                                session.write(new WorkRun.Snapshot(1, Map.of()));
+                                                session.write(new Snapshot(1, Map.of()));
                                                 held.complete(true);
                                                 release.join();
                                                 return session.read().generation();
@@ -2573,7 +2577,7 @@ class WorkRecordTest {
             records.open("project", "https://example.org/store.git", null)
                     .locked(
                             s -> {
-                                s.write(new WorkRun.Snapshot(1, Map.of()));
+                                s.write(new Snapshot(1, Map.of()));
                                 return null;
                             });
         }
@@ -2659,11 +2663,11 @@ class WorkRecordTest {
         final var environment = Map.of("XDG_STATE_HOME", directory.toString());
         try (WorkRecord records = new WorkRecord(environment, false)) {
             final var record = records.open("project", "https://example.org/store.git", null);
-            final Map<String, WorkRun.Run> runs = record.locked(s -> s.read().runs());
+            final Map<String, Run> runs = record.locked(s -> s.read().runs());
             assertThat(runs).as("a missing record means unknown work").isEmpty();
             record.locked(
                     s -> {
-                        s.write(new WorkRun.Snapshot(1, Map.of()));
+                        s.write(new Snapshot(1, Map.of()));
                         return null;
                     });
             Files.writeString(
@@ -2680,7 +2684,7 @@ class WorkRecordTest {
                     .isNotNull();
             assertThat(reason(refused))
                     .as("the reason says the record is not valid JSON, quoting none of it")
-                    .contains("JSON")
+                    .contains("The work record is not valid JSON.")
                     .doesNotContain("version");
             assertThat(
                             catchThrowableOfType(
@@ -2741,7 +2745,7 @@ class WorkRecordTest {
                     .as("the refused record wrote nothing")
                     .doesNotExist();
             first.forget("project");
-            final Map<String, WorkRun.Run> runs =
+            final Map<String, Run> runs =
                     second.open("project", "https://example.org/store.git", null)
                             .locked(s -> s.read().runs());
             assertThat(runs).as("the guard is let go when the first record closes").isEmpty();
@@ -2812,8 +2816,7 @@ class WorkRecordTest {
                                                             null);
                                             opened.locked(
                                                     session -> {
-                                                        session.write(
-                                                                new WorkRun.Snapshot(3, Map.of()));
+                                                        session.write(new Snapshot(3, Map.of()));
                                                         return null;
                                                     });
                                             return heldGeneration(opened);
@@ -2971,7 +2974,7 @@ class WorkRecordTest {
                     } catch (final InterruptedException interrupted) {
                         Thread.currentThread().interrupt();
                     }
-                    session.write(new WorkRun.Snapshot(generation, Map.of()));
+                    session.write(new Snapshot(generation, Map.of()));
                     return true;
                 });
     }
@@ -2990,7 +2993,7 @@ class WorkRecordTest {
                             () ->
                                     record.locked(
                                             session -> {
-                                                session.write(new WorkRun.Snapshot(1, Map.of()));
+                                                session.write(new Snapshot(1, Map.of()));
                                                 entered.countDown();
                                                 await(release);
                                                 return true;
@@ -3031,11 +3034,11 @@ class WorkRecordTest {
             final WorkRecord.Entry record = entry(records);
             final WorkRecord.Mark first = record.mark("save-1", with(run("ST1", true)));
             final WorkRecord.Mark second = record.mark("save-2", with(run("ST2", true)));
-            final WorkRun.Snapshot after =
+            final Snapshot after =
                     record.outcome(
                             first,
                             snapshot ->
-                                    new WorkRun.Snapshot(
+                                    new Snapshot(
                                             0,
                                             withRun(snapshot, run("ST1", false)).runs(),
                                             snapshot.ideas(),
@@ -3067,9 +3070,9 @@ class WorkRecordTest {
             final WorkRecord.Entry record = entry(records);
             record.locked(
                     session -> {
-                        session.write(new WorkRun.Snapshot(5, Map.of()));
-                        session.write(new WorkRun.Snapshot(5, Map.of()));
-                        session.write(new WorkRun.Snapshot(4, Map.of()));
+                        session.write(new Snapshot(5, Map.of()));
+                        session.write(new Snapshot(5, Map.of()));
+                        session.write(new Snapshot(4, Map.of()));
                         return null;
                     });
             assertThat(record.latest().generation())
@@ -3080,7 +3083,7 @@ class WorkRecordTest {
                             () ->
                                     record.locked(
                                             session -> {
-                                                final WorkRun.Snapshot read = session.read();
+                                                final Snapshot read = session.read();
                                                 entered.countDown();
                                                 await(release);
                                                 session.write(withRun(read, run("ST1", false)));
@@ -3117,7 +3120,7 @@ class WorkRecordTest {
                             () ->
                                     record.locked(
                                             session -> {
-                                                final WorkRun.Snapshot read = session.read();
+                                                final Snapshot read = session.read();
                                                 entered.countDown();
                                                 await(release);
                                                 session.write(withRun(read, run("ST9", false)));
@@ -3313,17 +3316,16 @@ class WorkRecordTest {
 
     private static final String OFFER = "4f2c1d7e-8a3b-4c5d-9e6f-0a1b2c3d4e5f";
 
-    private static WorkRun.Snapshot withReading(final WorkRun.Snapshot snapshot) {
+    private static Snapshot withReading(final Snapshot snapshot) {
         return snapshot.withReading(
                 snapshot.generation() + 1,
                 Map.of(OFFER, new ReportTaking.Followed("2026-11-25T08:00:00Z", 1, false)),
                 Map.of("porelo-project_talk", new ReportTaking.Mark(3, 1)));
     }
 
-    private static java.util.function.UnaryOperator<WorkRun.Snapshot> runOnly(
-            final WorkRun.Run run) {
+    private static java.util.function.UnaryOperator<Snapshot> runOnly(final Run run) {
         return snapshot -> {
-            final Map<String, WorkRun.Run> runs = new java.util.HashMap<>(snapshot.runs());
+            final Map<String, Run> runs = new java.util.HashMap<>(snapshot.runs());
             runs.put(run.story(), run);
             return snapshot.withRuns(snapshot.generation(), runs);
         };
@@ -3364,7 +3366,7 @@ class WorkRecordTest {
                             () ->
                                     record.locked(
                                             session -> {
-                                                final WorkRun.Snapshot read = session.read();
+                                                final Snapshot read = session.read();
                                                 entered.countDown();
                                                 await(release);
                                                 session.write(withReading(read));
@@ -3409,7 +3411,7 @@ class WorkRecordTest {
             forgetting.get(5, TimeUnit.SECONDS);
         }
         try (WorkRecord again = new WorkRecord(environment, false)) {
-            final Map<String, WorkRun.Run> runs =
+            final Map<String, Run> runs =
                     again.open("project", "https://example.org/store.git", null)
                             .locked(session -> session.read().runs());
             assertThat(runs.get("ST1").pending())
@@ -3558,7 +3560,7 @@ class WorkRecordTest {
         try (WorkRecord records = new WorkRecord(after, false)) {
             final WorkRun.Record record =
                     records.open("project", "https://example.org/store.git", null);
-            final WorkRun.PendingSave pending =
+            final PendingSave pending =
                     record.locked(session -> session.read().runs().get("ST1").pending());
             assertThat(pending).as("the pending run is in the record whole").isNotNull();
             new WorkRun(
@@ -3577,7 +3579,7 @@ class WorkRecordTest {
                             java.time.Clock.systemUTC(),
                             why -> {})
                     .repair();
-            final WorkRun.Run repaired = record.locked(session -> session.read().runs().get("ST1"));
+            final Run repaired = record.locked(session -> session.read().runs().get("ST1"));
             assertThat(repaired.pending()).isNull();
             assertThat(repaired.halted()).as("the open halts the save cut off").isTrue();
         }
@@ -3588,8 +3590,8 @@ class WorkRecordTest {
     }
 
     /** A run of the story, pending under a save's mark when asked. */
-    private static WorkRun.Run run(final String story, final boolean pending) {
-        return new WorkRun.Run(
+    private static Run run(final String story, final boolean pending) {
+        return new Run(
                 "00000000-0000-0000-0000-000000000001",
                 story,
                 "Building",
@@ -3605,20 +3607,17 @@ class WorkRecordTest {
                 false,
                 false,
                 pending
-                        ? new WorkRun.PendingSave(
-                                "00000000-0000-0000-0000-00000000000a", List.of("AA1"))
+                        ? new PendingSave("00000000-0000-0000-0000-00000000000a", List.of("AA1"))
                         : null);
     }
 
-    private static WorkRun.Snapshot withRun(
-            final WorkRun.Snapshot snapshot, final WorkRun.Run run) {
-        final Map<String, WorkRun.Run> runs = new java.util.HashMap<>(snapshot.runs());
+    private static Snapshot withRun(final Snapshot snapshot, final Run run) {
+        final Map<String, Run> runs = new java.util.HashMap<>(snapshot.runs());
         runs.put(run.story(), run);
-        return new WorkRun.Snapshot(
-                snapshot.generation(), runs, snapshot.ideas(), snapshot.results());
+        return new Snapshot(snapshot.generation(), runs, snapshot.ideas(), snapshot.results());
     }
 
-    private static java.util.function.UnaryOperator<WorkRun.Snapshot> with(final WorkRun.Run run) {
+    private static java.util.function.UnaryOperator<Snapshot> with(final Run run) {
         return snapshot -> withRun(snapshot, run);
     }
 
@@ -3647,7 +3646,7 @@ class WorkRecordTest {
             earlier.open("project", "https://example.org/store.git", null)
                     .locked(
                             session -> {
-                                session.write(new WorkRun.Snapshot(3, Map.of()));
+                                session.write(new Snapshot(3, Map.of()));
                                 return null;
                             });
         }
@@ -3670,9 +3669,7 @@ class WorkRecordTest {
                 final long next = generation;
                 record.locked(
                         session -> {
-                            session.write(
-                                    new WorkRun.Snapshot(
-                                            session.read().generation() + 1, Map.of()));
+                            session.write(new Snapshot(session.read().generation() + 1, Map.of()));
                             return null;
                         });
                 assertThat(record.latest().generation()).isEqualTo(next);
@@ -3706,7 +3703,7 @@ class WorkRecordTest {
                     records.open("project", "https://example.org/store.git", null);
             record.locked(
                     session -> {
-                        session.write(new WorkRun.Snapshot(5, Map.of()));
+                        session.write(new Snapshot(5, Map.of()));
                         return null;
                     });
             final WorkRefusal refused =
@@ -3715,7 +3712,7 @@ class WorkRecordTest {
                             () ->
                                     record.locked(
                                             session -> {
-                                                session.write(new WorkRun.Snapshot(6, Map.of()));
+                                                session.write(new Snapshot(6, Map.of()));
                                                 return null;
                                             }));
             assertThat(refused).as("the failed write is refused").isNotNull();
@@ -3810,9 +3807,9 @@ class WorkRecordTest {
     @Test
     void aSecondWriteInOneLockedActionKeepsAMarkLaidInByAnotherSave() throws Exception {
         // A mark laid in while the writer holds the lock stays, however often the writer writes.
-        final WorkRun.Run base = writeTaskRecord("workstation");
-        final WorkRun.Run mine = probeRun(base, "00000000-0000-0000-0000-000000000008", "ST8");
-        final WorkRun.Run theirs = probeRun(base, "00000000-0000-0000-0000-000000000009", "ST9");
+        final Run base = writeTaskRecord("workstation");
+        final Run mine = probeRun(base, "00000000-0000-0000-0000-000000000008", "ST8");
+        final Run theirs = probeRun(base, "00000000-0000-0000-0000-000000000009", "ST9");
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
             final WorkRun.Record record =
@@ -3833,11 +3830,11 @@ class WorkRecordTest {
                                         record.mark(
                                                 "save-9",
                                                 now -> {
-                                                    final Map<String, WorkRun.Run> runs =
+                                                    final Map<String, Run> runs =
                                                             new java.util.LinkedHashMap<>(
                                                                     now.runs());
                                                     runs.put("ST9", theirs);
-                                                    return new WorkRun.Snapshot(
+                                                    return new Snapshot(
                                                             now.generation() + 1,
                                                             runs,
                                                             now.ideas(),
@@ -3847,39 +3844,36 @@ class WorkRecordTest {
                             });
             record.locked(
                     session -> {
-                        final WorkRun.Snapshot first = session.read();
+                        final Snapshot first = session.read();
                         read.countDown();
                         try {
                             marked.await();
                         } catch (final InterruptedException e) {
                             throw new IllegalStateException(e);
                         }
-                        final Map<String, WorkRun.Run> runs =
-                                new java.util.LinkedHashMap<>(first.runs());
+                        final Map<String, Run> runs = new java.util.LinkedHashMap<>(first.runs());
                         runs.put("ST8", mine);
-                        final WorkRun.Snapshot x =
-                                new WorkRun.Snapshot(
+                        final Snapshot x =
+                                new Snapshot(
                                         first.generation() + 1,
                                         runs,
                                         first.ideas(),
                                         first.results());
                         session.write(x);
                         session.write(
-                                new WorkRun.Snapshot(
-                                        x.generation() + 1, x.runs(), x.ideas(), x.results()));
+                                new Snapshot(x.generation() + 1, x.runs(), x.ideas(), x.results()));
                         return true;
                     });
             other.get(10, TimeUnit.SECONDS);
-            final WorkRun.Snapshot stored = record.locked(WorkRun.Session::read);
+            final Snapshot stored = record.locked(WorkRun.Session::read);
             // The other save ends, so closing does not wait for it.
             record.abandon(theirMark.get());
             assertThat(stored.runs()).as("the runs as stored").containsKeys("ST8", "ST9");
         }
     }
 
-    private static WorkRun.Run probeRun(
-            final WorkRun.Run run, final String id, final String story) {
-        return new WorkRun.Run(
+    private static Run probeRun(final Run run, final String id, final String story) {
+        return new Run(
                 id,
                 story,
                 run.to(),

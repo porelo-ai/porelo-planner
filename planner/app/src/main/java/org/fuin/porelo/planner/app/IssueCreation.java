@@ -1,0 +1,389 @@
+package org.fuin.porelo.planner.app;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.planner.app.BoardService.AddedIssue;
+import org.fuin.porelo.planner.core.Edits;
+import org.fuin.porelo.planner.core.Moves;
+import org.fuin.porelo.planner.core.NewIssues;
+import org.fuin.porelo.planner.core.Operation;
+import org.fuin.porelo.planner.core.Rules;
+import org.fuin.porelo.planner.core.Targets;
+import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WrittenVersions;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.NewIssue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.TextEdit;
+import org.fuin.porelo.planner.store.Writes;
+import org.fuin.porelo.planner.store.git.LogText;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/**
+ * The creation of an issue with its requested placement: its checks, its save and the move into the
+ * state asked, under the project's lock.
+ */
+@Service
+public class IssueCreation {
+
+    private static final Logger LOG = LoggerFactory.getLogger(IssueCreation.class);
+
+    private final Projects projects;
+
+    private final ChangesRegistry changes;
+
+    private final CommandQueues queues;
+
+    /**
+     * Makes the service.
+     *
+     * @param projects the projects the window has given
+     * @param changes tells a followed project's windows of a save
+     * @param queues gives each project's edits the queue that writes their commands
+     */
+    public IssueCreation(
+            final Projects projects, final ChangesRegistry changes, final CommandQueues queues) {
+        this.projects = projects;
+        this.changes = changes;
+        this.queues = queues;
+    }
+
+    /**
+     * Adds an issue with its requested placement, as {@link #addIssue(String,
+     * WorkRequests.IssueRequest)} does, and tells the project's windows of it. A task's new issue
+     * in a closed state is refused as PersonOnly before anything else is judged.
+     *
+     * @param name the project's checked name
+     * @param body the new issue
+     * @param caller who asks: a task, or the window
+     * @return the new issue's id and the board after the save
+     */
+    public AddedIssue createIssue(
+            final String name, final WorkRequests.IssueRequest body, final Caller caller) {
+        try {
+            if (caller.principal() != null) {
+                final Refusal refused =
+                        PersonOnly.of(
+                                caller,
+                                projects.given(name).store().board().workflow(),
+                                "",
+                                body.state(),
+                                List.of());
+                if (refused != null) {
+                    throw refused;
+                }
+            }
+            return addIssue(name, body);
+        } finally {
+            changes.saved(name);
+        }
+    }
+
+    /**
+     * Adds an issue as {@code createIssue} does, without announcing the save, for a caller that
+     * adds several in one call.
+     *
+     * @param name the project's checked name
+     * @param body the new issue
+     * @return the new issue's id and the board after the save
+     */
+    AddedIssue addIssue(final String name, final WorkRequests.IssueRequest body) {
+        if (body.seen() == null) {
+            // The body is judged before the project is looked up, as ever.
+            throw NewIssues.refused("seen", "The body names no versions seen.");
+        }
+        return addIssue(name, projects.given(name), body, body.confirm(), Map.of(), made -> {});
+    }
+
+    /**
+     * Adds an issue on the entry of the project the caller took once.
+     *
+     * @param name the project's checked name
+     * @param given the project's entry
+     * @param body the new issue
+     * @param textConfirmed whether the caller confirmed the lines of its text that name who asked
+     *     for them
+     * @param parts its parts beside What must be true, made with it
+     * @param told takes the new issue's id as soon as it stands, also when a raise of its story
+     *     fails then
+     * @return the new issue's id and the board after the save
+     */
+    AddedIssue addIssue(
+            final String name,
+            final Projects.Given given,
+            final WorkRequests.IssueRequest body,
+            final boolean textConfirmed,
+            final Map<TextEdit.Part, String> parts,
+            final java.util.function.Consumer<String> told) {
+        final Basis seen = body.seen();
+        if (seen == null) {
+            throw NewIssues.refused("seen", "The body names no versions seen.");
+        }
+        try {
+            return given.work()
+                    .gate()
+                    .withRuns(
+                            runs ->
+                                    createIssue(
+                                            name,
+                                            given.store(),
+                                            seen,
+                                            body,
+                                            runs,
+                                            textConfirmed,
+                                            parts,
+                                            told));
+        } catch (final StoreException.NotSavable e) {
+            if (e.getCause() instanceof TextEdit.Refused part) {
+                throw Edits.refused(part, "");
+            }
+            throw NewIssues.refused(e.field(), String.valueOf(e.getMessage()));
+        } catch (final UnsupportedOperationException e) {
+            throw WorkRefusal.notOffered(name, "This planner does not add issues.");
+        }
+    }
+
+    private AddedIssue createIssue(
+            final String name,
+            final PlanningStore store,
+            final Basis seen,
+            final WorkRequests.IssueRequest body,
+            final Moves.Runs runs,
+            final boolean textConfirmed,
+            final Map<TextEdit.Part, String> parts,
+            final java.util.function.Consumer<String> told) {
+        final Board board = store.board();
+        final NewIssue issue =
+                NewIssues.check(
+                        board,
+                        body.repository(),
+                        body.title(),
+                        body.mustBeTrue(),
+                        body.size(),
+                        body.worker(),
+                        body.task());
+        // The title and What must be true are judged as they are made, before anything is written.
+        BoardTextChecks.judge(BoardTextChecks.newIssue(issue), textConfirmed);
+        if (!parts.isEmpty()) {
+            Edits.text("", new TextEdit(TextEdit.Kind.ISSUE, null, parts, Set.of()));
+        }
+        final String priority = body.priority();
+        if (priority != null && !Story.PRIORITIES.contains(priority)) {
+            throw NewIssues.refused("priority", "The priority must be Highest to Lowest.");
+        }
+        if (!body.labels().isEmpty() && !store.setsLabels()) {
+            // Refused before anything is made, so no issue stands without the labels asked.
+            throw WorkRefusal.notOffered(name, "This planner does not set labels.");
+        }
+        final String story = body.story();
+        Edits.unchanged(board, seen, Targets.of(board, new Operation.CreateIssue(story)));
+        if (story != null && board.holdsWork(story).isPresent()) {
+            // Its words name both stories for an id named twice, else the warnings holding it.
+            throw NewIssues.refused("story", board.holdsWork(story).get());
+        }
+        if (story != null && board.story(story).isEmpty()) {
+            throw NewIssues.refused("story", "The story is no story of the project.");
+        }
+        final String state = body.state();
+        // Refused on every store before anything is made, so no answer ever repeats it.
+        if (state != null && !board.workflow().states().contains(state)) {
+            throw NewIssues.notAnInitialState(board);
+        }
+        final boolean createsInState = store.createsInState();
+        if (createsInState) {
+            checkInitialState(board, issue, story, state, body.confirm(), store, runs);
+        }
+        final NewIssue asked =
+                new NewIssue(
+                        issue.repository(),
+                        issue.title(),
+                        issue.mustBeTrue(),
+                        issue.size(),
+                        issue.worker(),
+                        issue.task(),
+                        priority,
+                        story,
+                        createsInState ? state : null,
+                        body.labels(),
+                        body.estimateMinutes(),
+                        parts);
+        // An open issue made above its story's priority raises the story in the same save.
+        final Map<String, String> raised =
+                Edits.raisedByNewIssue(board, story, priority, createsInState ? state : null);
+        final CommandGroups.Written written =
+                CommandGroups.one(
+                        queues.queue(name, store),
+                        store,
+                        id -> new Command.CreateIssue(id, asked, seen, Recheck.none()),
+                        raised,
+                        Basis.of(board),
+                        made -> told.accept(made.item()));
+        final Board created = written.afterCreate();
+        final Set<String> targets =
+                new java.util.LinkedHashSet<>(Targets.of(board, new Operation.CreateIssue(story)));
+        targets.add(written.made().item());
+        final AddedIssue added =
+                new AddedIssue(
+                        written.made().item(),
+                        created,
+                        WrittenVersions.of(board, created, targets, seen),
+                        List.copyOf(raised.keySet()));
+        LOG.info(
+                "Added issue {} to project {} as revision {}",
+                LogText.of(added.id()),
+                LogText.of(name),
+                LogText.of(added.board().revision().value()));
+        final Board made = added.board();
+        if (createsInState
+                || state == null
+                || made.issue(added.id()).map(Issue::state).filter(state::equals).isPresent()) {
+            return added;
+        }
+        // A new issue has no task at work, so its move is saved as the window's move without
+        // a preview.
+        final BoardService.Saved moved;
+        try {
+            final List<Moves.Move> move = List.of(new Moves.Move(false, added.id(), state));
+            final Moves.Planned planned = Moves.check(made, move, runs);
+            // Judged on the new issue's version on the board its create answered, as a window's
+            // move is judged on the versions it saw, never on the board's revision.
+            final Basis judged =
+                    new Basis(Map.of(added.id(), made.issue(added.id()).orElseThrow().version()));
+            judged.unchanged(store.board(), Set.of(added.id()));
+            final Set<String> from = new java.util.TreeSet<>(Moves.touched(made, move));
+            from.addAll(Moves.stories(made, move));
+            moved =
+                    BoardSaves.submitted(
+                            queues,
+                            name,
+                            store,
+                            new Writes(planned.issues(), planned.stories()).landed(made),
+                            judged,
+                            new Recheck(
+                                    Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
+                                    from,
+                                    dependencies -> Rules.moves(dependencies, move, runs)),
+                            made,
+                            targets,
+                            seen);
+        } catch (final RuntimeException e) {
+            final String stands = made.issue(added.id()).map(Issue::state).orElse("");
+            throw new StoreException.PartlySaved(
+                    issue.repository(),
+                    List.of(issue.repository()),
+                    List.of(stands.isEmpty() ? added.id() : added.id() + "=" + stands),
+                    added.id()
+                            + " was added in state "
+                            + made.issue(added.id()).map(Issue::state).orElse("")
+                            + "; its move to "
+                            + state
+                            + " was not saved: "
+                            + e.getMessage());
+        }
+        LOG.info(
+                "Moved new issue {} of project {} to {} as revision {}",
+                LogText.of(added.id()),
+                LogText.of(name),
+                LogText.of(state),
+                LogText.of(moved.revision()));
+        return new AddedIssue(added.id(), moved.board(), moved.versions(), added.raised());
+    }
+
+    private static void checkInitialState(
+            final Board board,
+            final NewIssue issue,
+            final @Nullable String storyId,
+            final @Nullable String state,
+            final boolean confirm,
+            final PlanningStore store,
+            final Moves.Runs runs) {
+        final String first = board.workflow().states().get(0);
+        if (state == null) {
+            return;
+        }
+        if (board.workflow().closed().contains(state)) {
+            throw NewIssues.notAnInitialState(board);
+        }
+        if (first.equals(state)) {
+            return;
+        }
+        // A valid id absent from all board items lets the move rules judge an issue not saved yet.
+        final java.util.Set<String> taken = new java.util.HashSet<>();
+        board.issues().forEach(i -> taken.add(i.id()));
+        board.stories().forEach(s -> taken.add(s.id()));
+        board.unlisted().forEach(i -> taken.add(i.id()));
+        int number = 1;
+        while (taken.contains(issue.repository() + "#" + number)) {
+            number++;
+        }
+        final String placeholder = issue.repository() + "#" + number;
+        final List<Issue> issues = new ArrayList<>(board.issues());
+        issues.add(
+                new Issue(
+                        placeholder,
+                        issue.repository(),
+                        issue.title(),
+                        first,
+                        issue.size(),
+                        List.of(),
+                        null,
+                        null,
+                        "",
+                        issue.worker(),
+                        Risk.ORDINARY));
+        final List<Story> stories =
+                board.stories().stream()
+                        .map(
+                                story -> {
+                                    if (!story.id().equals(storyId)) {
+                                        return story;
+                                    }
+                                    final List<String> under = new ArrayList<>(story.issues());
+                                    under.add(placeholder);
+                                    return new Story(
+                                            story.id(),
+                                            story.title(),
+                                            story.state(),
+                                            story.priority(),
+                                            story.size(),
+                                            under,
+                                            story.description(),
+                                            story.link(),
+                                            story.issuesWhole(),
+                                            story.warnings());
+                                })
+                        .toList();
+        final Board withNew =
+                new Board(
+                        board.revision(),
+                        board.workflow(),
+                        stories,
+                        issues,
+                        board.work(),
+                        board.repositories(),
+                        board.faults(),
+                        board.owner(),
+                        board.unlisted());
+        try {
+            Moves.check(withNew, List.of(new Moves.Move(false, placeholder, state)), runs);
+        } catch (final Moves.Refused refused) {
+            final Map<String, String> parameters = new LinkedHashMap<>(refused.parameters());
+            parameters.put("item", "");
+            throw new Moves.Refused(
+                    refused.name(), String.valueOf(refused.getMessage()), parameters);
+        }
+    }
+}

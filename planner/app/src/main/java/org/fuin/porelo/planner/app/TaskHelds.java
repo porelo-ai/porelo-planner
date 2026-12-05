@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.planner.core.TaskRecord;
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Started;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -59,9 +59,7 @@ final class TaskHelds {
      * @return whether a task's count changed
      */
     synchronized boolean read(
-            final String project,
-            final List<TaskRecord> records,
-            final List<WorkRun.Started> asked) {
+            final String project, final List<TaskRecord> records, final List<Started> asked) {
         final Map<String, @Nullable Integer> newest = new HashMap<>();
         for (final TaskRecord record : records) {
             newest.put(record.task(), record.held());
@@ -78,7 +76,7 @@ final class TaskHelds {
                                     }
                                 });
         boolean changed = false;
-        for (final WorkRun.Started task : asked) {
+        for (final Started task : asked) {
             final Read before = tasks.remove(task.task());
             final Integer held =
                     newest.containsKey(task.task())
@@ -98,7 +96,7 @@ final class TaskHelds {
      * @param task the task
      * @return true when it is to be read
      */
-    synchronized boolean due(final String project, final WorkRun.Started task) {
+    synchronized boolean due(final String project, final Started task) {
         if (task.atWork()) {
             return true;
         }

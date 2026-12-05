@@ -1,8 +1,8 @@
 package org.fuin.porelo.planner.core.views;
 
 import java.util.List;
-import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.query.Catalog;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 
 /** The views of the planner's model, all built from one board and the running work read with it. */
@@ -24,7 +24,7 @@ public final class ModelViews {
      */
     public static Catalog of(
             final Board board,
-            final WorkRun.Snapshot snapshot,
+            final Snapshot snapshot,
             final Caller caller,
             final Owners owners,
             final Held held,

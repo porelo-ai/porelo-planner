@@ -8,7 +8,9 @@ import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReviewOpen;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.WorkOrder;
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.ProjectRepository;
@@ -183,7 +185,7 @@ final class Fakes {
                 null);
     }
 
-    static WorkRun.Run run(final String id, final String comment, final String since) {
+    static Run run(final String id, final String comment, final String since) {
         final WorkOrder.Task task =
                 new WorkOrder.Task(
                         "own",
@@ -203,8 +205,8 @@ final class Fakes {
                         true,
                         false,
                         null);
-        final WorkRun.Offer offer =
-                new WorkRun.Offer(
+        final Offer offer =
+                new Offer(
                         id.substring(0, 8),
                         task,
                         new NextStep.Binding(
@@ -225,7 +227,7 @@ final class Fakes {
                         List.of(),
                         List.of(),
                         null);
-        return new WorkRun.Run(
+        return new Run(
                 id,
                 "own#100",
                 "Review",
@@ -263,8 +265,8 @@ final class Fakes {
                 List.of("own#1"));
     }
 
-    static WorkRun.Snapshot snapshot() {
-        return new WorkRun.Snapshot(
+    static Snapshot snapshot() {
+        return new Snapshot(
                 7,
                 Map.of(
                         "own#100",

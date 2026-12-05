@@ -25,6 +25,11 @@ import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Answer;
+import org.fuin.porelo.planner.core.work.Order;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Role;
@@ -139,7 +144,7 @@ public class WorkService {
                         parsed.issueReadingRounds(),
                         parsed.issues());
         try {
-            final WorkRun.Order order =
+            final Order order =
                     given.work().order(story, request.to(), decision, WorkRequests.start(request));
             LOG.info(
                     "Offered {} tasks for story {} of project {} toward {}",
@@ -331,10 +336,9 @@ public class WorkService {
     }
 
     /** Records a task event and announces its board and report. */
-    public TaskEventReply taskEvent(
-            final String project, final String task, final WorkRun.Report report) {
+    public TaskEventReply taskEvent(final String project, final String task, final Report report) {
         try {
-            final WorkRun.Answer answer = projects.work(project).report(task, report);
+            final Answer answer = projects.work(project).report(task, report);
             LOG.info(
                     "Task {} of project {} reported {}{}",
                     LogText.of(task),
@@ -380,7 +384,7 @@ public class WorkService {
                     LogText.of(task),
                     LogText.of(project),
                     answer.outcome());
-            final WorkRun.Snapshot snapshot = work.snapshot();
+            final Snapshot snapshot = work.snapshot();
             final List<org.fuin.porelo.planner.app.answers.Issue> issues = new ArrayList<>();
             for (final String id : answer.issues()) {
                 answer.board()
@@ -420,7 +424,7 @@ public class WorkService {
             final String project, final String checked, final @Nullable String run) {
         final Projects.Given given = projects.given(project);
         try {
-            final WorkRun.Run stopped = given.work().stop(checked, run);
+            final Run stopped = given.work().stop(checked, run);
             LOG.info(
                     "Stopped the work on story {} of project {}",
                     LogText.of(checked),
@@ -437,7 +441,7 @@ public class WorkService {
             final String project, final String checked, final WorkRequests.ReadingRequest body) {
         final String story = body.story();
         try {
-            final WorkRun.Answer answer =
+            final Answer answer =
                     projects.work(project)
                             .choose(
                                     story,
@@ -447,7 +451,7 @@ public class WorkService {
                                     body.comment(),
                                     body.seen(),
                                     body.settings());
-            final WorkRun.Snapshot snapshot = new WorkRun.Snapshot(0, Map.of(story, answer.work()));
+            final Snapshot snapshot = new Snapshot(0, Map.of(story, answer.work()));
             return new ReadingReply(
                     WorkViews.issue(
                             answer.board(), answer.board().issue(checked).orElseThrow(), snapshot),

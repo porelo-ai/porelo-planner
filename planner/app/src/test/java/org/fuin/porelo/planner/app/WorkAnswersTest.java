@@ -8,6 +8,13 @@ import java.util.Set;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.StartRefusal;
+import org.fuin.porelo.planner.core.work.Started;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
@@ -40,9 +47,7 @@ class WorkAnswersTest {
                                         "Example-Org/alpha#2", "build"));
         final List<org.fuin.porelo.planner.app.answers.PlanningStartTask> starts =
                 WorkAnswers.starts(
-                        List.of(
-                                new WorkRun.Offered("o-1", task),
-                                new WorkRun.Offered("o-2", task.working(null))));
+                        List.of(new Offered("o-1", task), new Offered("o-2", task.working(null))));
         assertThat(starts)
                 .as("the tracker's work, or none")
                 .extracting(org.fuin.porelo.planner.app.answers.PlanningStartTask::work)
@@ -69,13 +74,13 @@ class WorkAnswersTest {
         final List<org.fuin.porelo.planner.app.answers.PlanningStartTask> starts =
                 WorkAnswers.starts(
                         List.of(
-                                new WorkRun.Offered("o-1", task),
-                                new WorkRun.Offered(
+                                new Offered("o-1", task),
+                                new Offered(
                                         "o-2",
                                         task.again(
                                                 org.fuin.porelo.planner.core.RunPlace.gate(
                                                         "docs", "cart"))),
-                                new WorkRun.Offered(
+                                new Offered(
                                         "o-3",
                                         Roles.as(
                                                 task,
@@ -132,8 +137,8 @@ class WorkAnswersTest {
                                 "AGENT",
                                 "Build.")
                         .again(null);
-        final WorkRun.Offer freed =
-                new WorkRun.Offer(
+        final Offer freed =
+                new Offer(
                         "00000000-0000-0000-0000-000000000003",
                         task,
                         new NextStep.Binding(
@@ -148,8 +153,8 @@ class WorkAnswersTest {
                         List.of(),
                         List.of(),
                         null);
-        final WorkRun.Run run =
-                new WorkRun.Run(
+        final Run run =
+                new Run(
                         "00000000-0000-0000-0000-000000000001",
                         "ST1",
                         "Building",
@@ -189,7 +194,7 @@ class WorkAnswersTest {
         assertThat(WorkAnswers.issue(board, MANUAL, NO_RUN, Map.of()).stateSince()).isNull();
     }
 
-    private static WorkRun.Offer started(
+    private static Offer started(
             final String id,
             final String task,
             final org.fuin.porelo.planner.core.WorkOrder.Task arguments) {
@@ -204,7 +209,7 @@ class WorkAnswersTest {
                         "Build",
                         Map.of("codex", "model"),
                         java.util.Objects.requireNonNull(arguments.role()));
-        return new WorkRun.Offer(
+        return new Offer(
                 id,
                 arguments,
                 new NextStep.Binding(
@@ -221,8 +226,8 @@ class WorkAnswersTest {
                 null);
     }
 
-    private static WorkRun.Run runOf(final WorkRun.Offer... offers) {
-        return new WorkRun.Run(
+    private static Run runOf(final Offer... offers) {
+        return new Run(
                 "00000000-0000-0000-0000-000000000001",
                 "ST1",
                 "Building",
@@ -241,8 +246,7 @@ class WorkAnswersTest {
     }
 
     /** The issue AA1 with the progress given, its offer still offered under the refusal given. */
-    private static WorkRun.Run refusedOn(
-            final NextStep.Progress progress, final WorkRun.StartRefusal refusal) {
+    private static Run refusedOn(final NextStep.Progress progress, final StartRefusal refusal) {
         final org.fuin.porelo.planner.core.WorkOrder.Task task =
                 new org.fuin.porelo.planner.core.WorkOrder.Task(
                         "alpha",
@@ -253,9 +257,9 @@ class WorkAnswersTest {
                         null,
                         "AGENT",
                         "Build.");
-        final WorkRun.Offer offered = started("a", "task", task);
-        final WorkRun.Offer refused =
-                new WorkRun.Offer(
+        final Offer offered = started("a", "task", task);
+        final Offer refused =
+                new Offer(
                         offered.id(),
                         task,
                         new NextStep.Binding(
@@ -280,7 +284,7 @@ class WorkAnswersTest {
                         "",
                         null,
                         refusal);
-        return new WorkRun.Run(
+        return new Run(
                 "00000000-0000-0000-0000-000000000001",
                 "ST1",
                 "Building",
@@ -302,8 +306,7 @@ class WorkAnswersTest {
     // names a cause that is not why the issue asks, or asks nothing any more.
     @Test
     void aStartRefusalIsServedOnlyWhileTheIssueAsksBecauseOfIt() {
-        final WorkRun.StartRefusal refusal =
-                new WorkRun.StartRefusal("UnknownForge", Map.of(), "Porelo's words.");
+        final StartRefusal refusal = new StartRefusal("UnknownForge", Map.of(), "Porelo's words.");
         final java.util.function.Function<NextStep.Progress, Object> served =
                 progress ->
                         String.valueOf(
@@ -345,8 +348,8 @@ class WorkAnswersTest {
                         null,
                         "AGENT",
                         "Build.");
-        final WorkRun.Offer author = started("a", "task-author", base);
-        final WorkRun.Offer reviewer =
+        final Offer author = started("a", "task-author", base);
+        final Offer reviewer =
                 started(
                         "b",
                         "task-reviewer",
@@ -355,7 +358,7 @@ class WorkAnswersTest {
                                 Roles.REVIEWER,
                                 new org.fuin.porelo.planner.core.RunPlace(
                                         null, "https://github.com/owner/shop/pull/7", null)));
-        final WorkRun.Offer resumed =
+        final Offer resumed =
                 started(
                         "c",
                         "task-resumed",
@@ -369,13 +372,13 @@ class WorkAnswersTest {
                         record("task-other", 9),
                         record("task-reviewer", 4)),
                 List.of(
-                        new WorkRun.Started("task-reviewer", null, true),
-                        new WorkRun.Started("task-author", null, true),
-                        new WorkRun.Started("task-other", null, true)));
+                        new Started("task-reviewer", null, true),
+                        new Started("task-author", null, true),
+                        new Started("task-other", null, true)));
         helds.read(
                 "other",
                 List.of(record("task-resumed", 7)),
-                List.of(new WorkRun.Started("task-resumed", null, true)));
+                List.of(new Started("task-resumed", null, true)));
 
         final List<org.fuin.porelo.planner.app.answers.PlanWorkTask> tasks =
                 WorkAnswers.knownWork(
@@ -524,7 +527,7 @@ class WorkAnswersTest {
                     Worker.MANUAL,
                     Risk.ORDINARY);
 
-    private static final WorkRun.Snapshot NO_RUN = new WorkRun.Snapshot(0, Map.of());
+    private static final Snapshot NO_RUN = new Snapshot(0, Map.of());
 
     @Test
     void anAgentsIssueInAWorkingStateWithNoRunHereIsShownAndNotRaised() {
@@ -608,9 +611,9 @@ class WorkAnswersTest {
     // place the issue waits at, reads as nobody at work.
     @Test
     void aRunStartedByHandAtTheKeptPlaceOfItsTaskIsAtWork() {
-        final WorkRun.Offer ended = offer("ENDED");
-        final WorkRun.Offer author =
-                new WorkRun.Offer(
+        final Offer ended = offer("ENDED");
+        final Offer author =
+                new Offer(
                         ended.id(),
                         ended.arguments(),
                         new NextStep.Binding(
@@ -626,7 +629,7 @@ class WorkAnswersTest {
                         "box",
                         "workstation",
                         null,
-                        new WorkRun.Ended("2026-01-01T00:00:00Z", true, "", "Built", 0, List.of()),
+                        new Ended("2026-01-01T00:00:00Z", true, "", "Built", 0, List.of()),
                         "",
                         List.of(),
                         List.of(),
@@ -637,7 +640,7 @@ class WorkAnswersTest {
         assertThat(WorkAnswers.issue(inReview(), REVIEWED, kept(author, place)).atWork())
                 .as("nobody works while the place only waits")
                 .isFalse();
-        final WorkRun.Snapshot again = kept(author, place.runAgain("2026-01-01T01:00:00Z"));
+        final Snapshot again = kept(author, place.runAgain("2026-01-01T01:00:00Z"));
         assertThat(WorkAnswers.issue(inReview(), REVIEWED, again).atWork())
                 .as("the issue is at work")
                 .isTrue();
@@ -653,9 +656,9 @@ class WorkAnswersTest {
     void onlyTheIssueWhosePlaceARunStartedByHandWorksAtIsAtWork() {
         // Harm: an offer of two issues serves both as at work while the person's own run works at
         // the place of only one of them.
-        final WorkRun.Offer ended = offer("ENDED");
-        final WorkRun.Offer author =
-                new WorkRun.Offer(
+        final Offer ended = offer("ENDED");
+        final Offer author =
+                new Offer(
                         ended.id(),
                         ended.arguments(),
                         new NextStep.Binding(
@@ -671,14 +674,14 @@ class WorkAnswersTest {
                         "box",
                         "workstation",
                         null,
-                        new WorkRun.Ended("2026-01-01T00:00:00Z", true, "", "Built", 0, List.of()),
+                        new Ended("2026-01-01T00:00:00Z", true, "", "Built", 0, List.of()),
                         "",
                         List.of(),
                         List.of(),
                         null);
         final org.fuin.porelo.planner.core.IssuePlace place =
                 org.fuin.porelo.planner.core.IssuePlace.atGate("task", author.id());
-        final WorkRun.Snapshot again =
+        final Snapshot again =
                 kept(author, Map.of("AA1", place.runAgain("2026-01-01T01:00:00Z"), "AA2", place));
         final Board board = inReview();
         assertThat(
@@ -716,15 +719,14 @@ class WorkAnswersTest {
     }
 
     /** A running run whose ended author's offer given left AA1 at the place given. */
-    private static WorkRun.Snapshot kept(
-            final WorkRun.Offer author, final org.fuin.porelo.planner.core.IssuePlace place) {
+    private static Snapshot kept(
+            final Offer author, final org.fuin.porelo.planner.core.IssuePlace place) {
         return kept(author, Map.of("AA1", place));
     }
 
     /** A running run whose ended author's offer given left its issues at the places given. */
-    private static WorkRun.Snapshot kept(
-            final WorkRun.Offer author,
-            final Map<String, org.fuin.porelo.planner.core.IssuePlace> places) {
+    private static Snapshot kept(
+            final Offer author, final Map<String, org.fuin.porelo.planner.core.IssuePlace> places) {
         final Map<String, NextStep.Progress> issues = new java.util.TreeMap<>();
         places.keySet()
                 .forEach(
@@ -733,11 +735,11 @@ class WorkAnswersTest {
                                         id,
                                         new NextStep.Progress(
                                                 rounds(), List.of(), false, "NONE", "")));
-        return new WorkRun.Snapshot(
+        return new Snapshot(
                 1,
                 Map.of(
                         "ST1",
-                        new WorkRun.Run(
+                        new Run(
                                 "run",
                                 "ST1",
                                 "Building",
@@ -756,9 +758,9 @@ class WorkAnswersTest {
                                 places)));
     }
 
-    private static WorkRun.Offer offer(final String status) {
+    private static Offer offer(final String status) {
         final WorkRule rule = board().work().rules().get("Building");
-        return new WorkRun.Offer(
+        return new Offer(
                 "00000000-0000-0000-0000-000000000002",
                 new org.fuin.porelo.planner.core.WorkOrder.Task(
                         "alpha",
@@ -786,17 +788,16 @@ class WorkAnswersTest {
         return new ReadingCycle.Rounds(0, 2, false);
     }
 
-    private static WorkRun.Snapshot run(final NextStep.Progress progress) {
+    private static Snapshot run(final NextStep.Progress progress) {
         return run(progress, List.of());
     }
 
-    private static WorkRun.Snapshot run(
-            final NextStep.Progress progress, final List<WorkRun.Offer> offers) {
-        return new WorkRun.Snapshot(
+    private static Snapshot run(final NextStep.Progress progress, final List<Offer> offers) {
+        return new Snapshot(
                 1,
                 Map.of(
                         "ST1",
-                        new WorkRun.Run(
+                        new Run(
                                 "run",
                                 "ST1",
                                 "Building",
@@ -848,11 +849,11 @@ class WorkAnswersTest {
     void theWorkAnswersAReadsReworkInStartsAndNoOrdersOwnOffer() {
         // Harm: a window starts nothing for a rework offered on a poll, or starts an order's own
         // offer beside the form that starts it.
-        final org.fuin.porelo.planner.core.WorkRun.Run sample =
+        final org.fuin.porelo.planner.core.work.Run sample =
                 SerializationCheck.workRecord().runs().get("ST1");
-        final org.fuin.porelo.planner.core.WorkRun.Offer rework = sample.offers().getFirst();
-        final org.fuin.porelo.planner.core.WorkRun.Offer author =
-                new org.fuin.porelo.planner.core.WorkRun.Offer(
+        final org.fuin.porelo.planner.core.work.Offer rework = sample.offers().getFirst();
+        final org.fuin.porelo.planner.core.work.Offer author =
+                new org.fuin.porelo.planner.core.work.Offer(
                         "00000000-0000-0000-0000-000000000002",
                         rework.arguments().standing(false, false, null),
                         rework.binding(),
@@ -866,8 +867,8 @@ class WorkAnswersTest {
                         List.of(),
                         List.of(),
                         null);
-        final org.fuin.porelo.planner.core.WorkRun.Offer order =
-                new org.fuin.porelo.planner.core.WorkRun.Offer(
+        final org.fuin.porelo.planner.core.work.Offer order =
+                new org.fuin.porelo.planner.core.work.Offer(
                         "00000000-0000-0000-0000-000000000006",
                         rework.arguments(),
                         rework.binding(),
@@ -881,8 +882,8 @@ class WorkAnswersTest {
                         List.of(),
                         List.of(),
                         null);
-        final org.fuin.porelo.planner.core.WorkRun.Run run =
-                new org.fuin.porelo.planner.core.WorkRun.Run(
+        final org.fuin.porelo.planner.core.work.Run run =
+                new org.fuin.porelo.planner.core.work.Run(
                         sample.id(),
                         sample.story(),
                         sample.to(),
@@ -919,9 +920,9 @@ class WorkAnswersTest {
             final Map<String, org.fuin.porelo.planner.core.IssuePlace> places,
             final org.fuin.porelo.planner.core.WorkOrder.Task... tasks)
             throws Exception {
-        final List<WorkRun.Offered> offers = new java.util.ArrayList<>();
+        final List<Offered> offers = new java.util.ArrayList<>();
         for (final org.fuin.porelo.planner.core.WorkOrder.Task task : tasks) {
-            offers.add(new WorkRun.Offered("o-" + offers.size(), task));
+            offers.add(new Offered("o-" + offers.size(), task));
         }
         final com.fasterxml.jackson.databind.ObjectMapper json =
                 new com.fasterxml.jackson.databind.ObjectMapper();
@@ -978,7 +979,7 @@ class WorkAnswersTest {
                                         .role()))
                 .as("the offer's role by its name and parts")
                 .isEqualTo(tester);
-        final WorkRun.Offer started =
+        final Offer started =
                 started(
                         "a",
                         "task-tester",

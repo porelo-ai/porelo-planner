@@ -12,6 +12,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -195,7 +199,7 @@ public final class ReportTaking {
         if (!HandedIdeas.offerKey(offer)) {
             throw new IllegalArgumentException("An offer is a canonical lowercase UUID");
         }
-        final WorkRun.Snapshot snapshot = session.read();
+        final Snapshot snapshot = session.read();
         final long next = snapshot.generation() + 1;
         final Map<String, Followed> followed = new LinkedHashMap<>(snapshot.followed());
         followed.put(offer, new Followed(now.toString(), next, false));
@@ -203,7 +207,7 @@ public final class ReportTaking {
         while (followed.values().stream().filter(f -> !f.closed()).count() > MOST_FOLLOWED) {
             oldest(followed).ifPresent(followed::remove);
         }
-        final WorkRun.Snapshot written = snapshot.withReading(next, followed, snapshot.reports());
+        final Snapshot written = snapshot.withReading(next, followed, snapshot.reports());
         session.preflight(written);
         session.write(written);
     }
@@ -223,10 +227,10 @@ public final class ReportTaking {
             final TaskRecords records,
             final TaskReports reports,
             final IdeaText ideas) {
-        final WorkRun.Snapshot now = record.latest();
+        final Snapshot now = record.latest();
         final Map<String, Instant> open = open(now);
         final Set<String> runOffers = runOffers(now);
-        final Map<String, WorkRun.Offer> ended = endedOffers(now);
+        final Map<String, Offer> ended = endedOffers(now);
         final Map<String, Followed> changed = new LinkedHashMap<>(now.followed());
         // A closed run's offer is dropped once no run holds it.
         changed.entrySet().removeIf(e -> e.getValue().closed() && !runOffers.contains(e.getKey()));
@@ -305,7 +309,7 @@ public final class ReportTaking {
         if (!changed.equals(now.followed())) {
             record.locked(
                     session -> {
-                        final WorkRun.Snapshot read = session.read();
+                        final Snapshot read = session.read();
                         final long next = read.generation() + 1;
                         final Map<String, Followed> written = new LinkedHashMap<>(read.followed());
                         // Only what this read changed: an offer followed meanwhile stays.
@@ -326,8 +330,7 @@ public final class ReportTaking {
                                                         followed.names()));
                                     }
                                 });
-                        final WorkRun.Snapshot written1 =
-                                read.withReading(next, written, read.reports());
+                        final Snapshot written1 = read.withReading(next, written, read.reports());
                         session.preflight(written1);
                         session.write(written1);
                         return Boolean.TRUE;
@@ -337,7 +340,7 @@ public final class ReportTaking {
     }
 
     /** The offers whose reports are read, each with the earliest time its task can have ended. */
-    private static Map<String, Instant> open(final WorkRun.Snapshot snapshot) {
+    private static Map<String, Instant> open(final Snapshot snapshot) {
         final Map<String, Instant> open = new LinkedHashMap<>();
         snapshot.followed()
                 .forEach(
@@ -346,8 +349,8 @@ public final class ReportTaking {
                                 open.put(offer, instant(followed.since()));
                             }
                         });
-        for (final WorkRun.Run run : snapshot.runs().values()) {
-            for (final WorkRun.Offer offer : run.offers()) {
+        for (final Run run : snapshot.runs().values()) {
+            for (final Offer offer : run.offers()) {
                 final String since = offer.since();
                 if (offer.task() != null
                         && since != null
@@ -364,8 +367,8 @@ public final class ReportTaking {
     }
 
     /** The run offers that ended, by offer. */
-    private static Map<String, WorkRun.Offer> endedOffers(final WorkRun.Snapshot snapshot) {
-        final Map<String, WorkRun.Offer> ended = new LinkedHashMap<>();
+    private static Map<String, Offer> endedOffers(final Snapshot snapshot) {
+        final Map<String, Offer> ended = new LinkedHashMap<>();
         snapshot.runs()
                 .values()
                 .forEach(
@@ -381,8 +384,8 @@ public final class ReportTaking {
     }
 
     /** Whether an offer ended before a limit; one whose end cannot be read has not. */
-    private static boolean endedBefore(final WorkRun.@Nullable Offer offer, final Instant limit) {
-        final WorkRun.Ended end = offer == null ? null : offer.ended();
+    private static boolean endedBefore(final @Nullable Offer offer, final Instant limit) {
+        final Ended end = offer == null ? null : offer.ended();
         if (end == null) {
             return false;
         }
@@ -393,7 +396,7 @@ public final class ReportTaking {
         }
     }
 
-    private static Set<String> runOffers(final WorkRun.Snapshot snapshot) {
+    private static Set<String> runOffers(final Snapshot snapshot) {
         final Set<String> offers = new LinkedHashSet<>();
         snapshot.runs().values().forEach(run -> run.offers().forEach(o -> offers.add(o.id())));
         return offers;
@@ -460,7 +463,7 @@ public final class ReportTaking {
             final String name,
             final TaskReports.Page page,
             final IdeaText ideas) {
-        WorkRun.Snapshot snapshot = session.read();
+        Snapshot snapshot = session.read();
         final long start = mark(snapshot, name);
         long mark = start;
         for (final TaskReport report : page.reports()) {
@@ -543,7 +546,7 @@ public final class ReportTaking {
         return faults instanceof List<?> list ? String.valueOf(list) : "[]";
     }
 
-    private static long mark(final WorkRun.Snapshot snapshot, final String name) {
+    private static long mark(final Snapshot snapshot, final String name) {
         final Mark mark = snapshot.reports().get(name);
         return mark == null ? 0 : mark.seq();
     }
@@ -552,8 +555,7 @@ public final class ReportTaking {
      * The record with a name's mark moved on; past the bound the oldest other mark goes, never one
      * of a run offer still read.
      */
-    static WorkRun.Snapshot marked(
-            final WorkRun.Snapshot snapshot, final String name, final long seq) {
+    static Snapshot marked(final Snapshot snapshot, final String name, final long seq) {
         final long next = snapshot.generation() + 1;
         final Map<String, Mark> marks = new LinkedHashMap<>(snapshot.reports());
         marks.put(name, new Mark(seq, next));
@@ -573,13 +575,13 @@ public final class ReportTaking {
     }
 
     /** The task names of offers still read, whose marks are never dropped. */
-    private static Set<String> heldNames(final WorkRun.Snapshot snapshot) {
+    private static Set<String> heldNames(final Snapshot snapshot) {
         final Set<String> held = new LinkedHashSet<>();
         snapshot.followed().values().stream()
                 .filter(followed -> !followed.closed())
                 .forEach(followed -> held.addAll(followed.names()));
-        for (final WorkRun.Run run : snapshot.runs().values()) {
-            for (final WorkRun.Offer offer : run.offers()) {
+        for (final Run run : snapshot.runs().values()) {
+            for (final Offer offer : run.offers()) {
                 final Followed followed = snapshot.followed().get(offer.id());
                 if (offer.containerId() != null && (followed == null || !followed.closed())) {
                     held.add(offer.containerId());

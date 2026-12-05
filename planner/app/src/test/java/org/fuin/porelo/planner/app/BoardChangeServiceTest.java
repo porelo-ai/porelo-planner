@@ -140,7 +140,7 @@ class BoardChangeServiceTest {
                 new BoardChangeService(
                         projects,
                         changes,
-                        new BoardService(
+                        BoardService.of(
                                 projects,
                                 changes,
                                 CommandQueues.DIRECT,

@@ -353,7 +353,7 @@ class QueryEndpointTest {
         assertThat(
                         work.plant(
                                 "alpha",
-                                new org.fuin.porelo.planner.core.WorkRun.Snapshot(
+                                new org.fuin.porelo.planner.core.work.Snapshot(
                                         1, Map.of(), Map.of(), Map.of())))
                 .as("the record of the project is replaced by one of the next generation")
                 .isTrue();

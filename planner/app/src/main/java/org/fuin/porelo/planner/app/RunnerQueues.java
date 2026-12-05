@@ -134,12 +134,13 @@ final class RunnerQueues implements ProjectQueues {
                                             runner.resume(
                                                     atOpen,
                                                     (items, write) ->
-                                                            work.aloneAfter(
-                                                                    items,
-                                                                    () -> {
-                                                                        write.run();
-                                                                        return true;
-                                                                    }));
+                                                            work.gate()
+                                                                    .aloneAfter(
+                                                                            items,
+                                                                            () -> {
+                                                                                write.run();
+                                                                                return true;
+                                                                            }));
                                 } catch (final RuntimeException closed) {
                                     // Drained before it began, or the outbox closed: the next
                                     // open runs what waits.

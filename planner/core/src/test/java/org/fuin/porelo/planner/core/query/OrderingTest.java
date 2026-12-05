@@ -6,9 +6,9 @@ import static org.fuin.porelo.planner.core.query.Fixtures.first;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.views.Caller;
 import org.fuin.porelo.planner.core.views.ModelViews;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.ProjectRepository;
@@ -313,7 +313,7 @@ class OrderingTest {
                         null);
         return ModelViews.of(
                 board,
-                new WorkRun.Snapshot(1, Map.of()),
+                new Snapshot(1, Map.of()),
                 new Caller("me", true),
                 run -> "me",
                 task -> null,

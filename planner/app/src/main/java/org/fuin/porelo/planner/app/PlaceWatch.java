@@ -25,6 +25,8 @@ import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Started;
+import org.fuin.porelo.planner.core.work.Waits;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.fuin.porelo.planner.store.git.PoreloProgram;
 import org.jspecify.annotations.Nullable;
@@ -67,14 +69,14 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
          *
          * @return each with its place
          */
-        List<WorkRun.Waits> waiting();
+        List<Waits> waiting();
 
         /**
          * The tasks started for the project's runs.
          *
          * @return each task
          */
-        List<WorkRun.Started> started();
+        List<Started> started();
 
         /**
          * Takes what was read of an issue's kept place.
@@ -110,12 +112,12 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
         static Places of(final WorkRun work) {
             return new Places() {
                 @Override
-                public List<WorkRun.Waits> waiting() {
+                public List<Waits> waiting() {
                     return work.waiting();
                 }
 
                 @Override
-                public List<WorkRun.Started> started() {
+                public List<Started> started() {
                     return work.started();
                 }
 
@@ -346,8 +348,8 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
                     LogText.of(project),
                     logged(e));
         }
-        final List<WorkRun.Waits> waiting = work.waiting();
-        final List<WorkRun.Started> counted =
+        final List<Waits> waiting = work.waiting();
+        final List<Started> counted =
                 work.started().stream().filter(t -> helds.due(project, t)).toList();
         final long waitingNanos = System.nanoTime() - began;
         final Map<String, WorkRun.PlaceOutcome> outcomes = new LinkedHashMap<>();
@@ -396,7 +398,7 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
             measured(project, 0, waitingNanos, began);
             return outcomes;
         }
-        for (final WorkRun.Waits waits : waiting) {
+        for (final Waits waits : waiting) {
             final String key = waits.story() + "/" + waits.issue();
             try {
                 final WorkRun.PlaceOutcome outcome =
@@ -469,7 +471,7 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
     private static WorkRun.PlaceOutcome read(
             final String project,
             final Places work,
-            final WorkRun.Waits waits,
+            final Waits waits,
             final List<TaskRecord> found,
             final @Nullable String unread,
             final @Nullable PlaceReviews reviews) {

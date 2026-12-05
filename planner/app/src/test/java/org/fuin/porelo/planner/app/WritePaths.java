@@ -70,7 +70,7 @@ final class WritePaths {
                 path(
                         "saveMoves",
                         "saveMoves",
-                        "WorkRun.moves",
+                        "RunSaves.moves",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             frees(n).forEach(
@@ -89,7 +89,7 @@ final class WritePaths {
                 path(
                         "saveMoves, as many closed beside them",
                         "saveMoves",
-                        "WorkRun.moves",
+                        "RunSaves.moves",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             for (int at = 0; at < n; at++) {
@@ -112,7 +112,7 @@ final class WritePaths {
                 path(
                         "moveIssues",
                         "moveIssues",
-                        "WorkRun.afterFlight",
+                        "WorkRecordGate.afterFlight",
                         (rig, n) -> {
                             final String body = moves(frees(n));
                             return () -> rig.call("POST", "/states", List.of(), body);
@@ -121,7 +121,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, creates",
                         "applyBoardChange",
-                        "WorkRun.withRuns",
+                        "WorkRecordGate.withRuns",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             for (int at = 0; at < n; at++) {
@@ -136,7 +136,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, creates of every part in a story, each blocked by the first",
                         "applyBoardChange",
-                        "WorkRun.alone WorkRun.withRuns",
+                        "WorkRecordGate.alone WorkRecordGate.withRuns",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             for (int at = 0; at < n; at++) {
@@ -160,7 +160,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, sizes",
                         "applyBoardChange",
-                        "WorkRun.aloneBeside",
+                        "WorkRecordGate.aloneBeside",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             frees(n).forEach(
@@ -175,7 +175,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, sizes of issues that join a story",
                         "applyBoardChange",
-                        "WorkRun.alone WorkRun.aloneBeside WorkRun.storyIssues",
+                        "WorkRecordGate.alone WorkRecordGate.aloneBeside WorkRecordGate.storyIssues",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             frees(n).forEach(
@@ -191,7 +191,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, size and state",
                         "applyBoardChange",
-                        "WorkRun.alone WorkRun.aloneBeside",
+                        "WorkRecordGate.alone WorkRecordGate.aloneBeside",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             frees(n).forEach(
@@ -207,7 +207,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, at its target",
                         "applyBoardChange",
-                        "WorkRun.alone WorkRun.worker WorkRun.storyIssues",
+                        "WorkRecordGate.alone WorkRecordGate.worker WorkRecordGate.storyIssues",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             for (int at = 0; at < n; at++) {
@@ -226,7 +226,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, title, worker, blockers, story and state",
                         "applyBoardChange",
-                        "WorkRun.worker WorkRun.alone WorkRun.storyIssues",
+                        "WorkRecordGate.worker WorkRecordGate.alone WorkRecordGate.storyIssues",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             for (final String id : frees(n)) {
@@ -244,7 +244,7 @@ final class WritePaths {
                 path(
                         "setFieldsOfMany",
                         "setFieldsOfMany",
-                        "WorkRun.movingIssuesBeside",
+                        "WorkRecordGate.movingIssuesBeside",
                         (rig, n) -> {
                             final String body = sizes(frees(n));
                             return () -> rig.call("PUT", "/fields", List.of(), body);
@@ -253,7 +253,7 @@ final class WritePaths {
                 each(
                         "createIssue",
                         "createIssue",
-                        "WorkRun.withRuns",
+                        "WorkRecordGate.withRuns",
                         (rig, n) ->
                                 () -> {
                                     for (int at = 0; at < n; at++) {
@@ -269,7 +269,7 @@ final class WritePaths {
                 path(
                         "createStory, with new issues",
                         "createStory",
-                        "WorkRun.newStory",
+                        "WorkRecordGate.newStory",
                         (rig, n) -> {
                             final ObjectNode idea = WritePathRig.JSON.createObjectNode();
                             story(idea.putObject("story"));
@@ -288,7 +288,7 @@ final class WritePaths {
                 path(
                         "createStory, from issues",
                         "createStory",
-                        "WorkRun.newStory",
+                        "WorkRecordGate.newStory",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             story(body.putObject("story"));
@@ -300,7 +300,7 @@ final class WritePaths {
                 path(
                         "setStoryIssues",
                         "setStoryIssues",
-                        "WorkRun.storyIssues",
+                        "WorkRecordGate.storyIssues",
                         (rig, n) -> {
                             final String story = WritePathRig.story(9);
                             final List<String> issues = new ArrayList<>(rig.issuesOf(9));
@@ -320,35 +320,35 @@ final class WritePaths {
         all.add(
                 item(
                         "setStoryText",
-                        "WorkRun.aloneBeside",
+                        "WorkRecordGate.aloneBeside",
                         "/stories/{id}/text",
                         true,
                         "\"title\":\"Another\""));
         all.add(
                 item(
                         "setIssueText",
-                        "WorkRun.aloneBeside",
+                        "WorkRecordGate.aloneBeside",
                         "/issues/{id}/text",
                         false,
                         "\"title\":\"Another\""));
         all.add(
                 item(
                         "setIssueFields",
-                        "WorkRun.aloneBeside",
+                        "WorkRecordGate.aloneBeside",
                         "/issues/{id}/fields",
                         false,
                         "\"size\":\"L\""));
         all.add(
                 item(
                         "setPriority",
-                        "WorkRun.aloneBeside",
+                        "WorkRecordGate.aloneBeside",
                         "/stories/{id}/priority",
                         true,
                         "\"priority\":\"High\""));
         all.add(
                 item(
                         "setWorker",
-                        "WorkRun.worker",
+                        "WorkRecordGate.worker",
                         "/issues/{id}/worker",
                         false,
                         "\"worker\":\"MANUAL\""));
@@ -356,7 +356,7 @@ final class WritePaths {
                 path(
                         "setBlockedBy",
                         "setBlockedBy",
-                        "WorkRun.alone",
+                        "WorkRecordGate.alone",
                         (rig, n) -> {
                             final String id = WritePathRig.free(20);
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
@@ -373,7 +373,7 @@ final class WritePaths {
                 each(
                         "comment",
                         "comment",
-                        "WorkRun.alone",
+                        "WorkRecordGate.alone",
                         (rig, n) ->
                                 () -> {
                                     for (final String id : frees(n)) {
@@ -388,7 +388,7 @@ final class WritePaths {
                 each(
                         "addUnlistedIssue",
                         "addUnlistedIssue",
-                        "WorkRun.alone",
+                        "WorkRecordGate.alone",
                         (rig, n) -> {
                             final List<String> ids = new ArrayList<>();
                             final List<String> bodies = new ArrayList<>();
@@ -412,7 +412,7 @@ final class WritePaths {
                 each(
                         "saveCorrection, a priority",
                         "saveCorrection",
-                        "WorkRun.correction",
+                        "WorkRecordGate.correction",
                         (rig, n) -> {
                             final List<String> bodies = new ArrayList<>();
                             for (int at = 0; at < n; at++) {
@@ -428,7 +428,7 @@ final class WritePaths {
                 each(
                         "saveCorrection, labels",
                         "saveCorrection",
-                        "WorkRun.labels",
+                        "WorkRecordGate.labels",
                         (rig, n) -> {
                             final List<String> bodies = new ArrayList<>();
                             for (int at = 0; at < n; at++) {
@@ -444,7 +444,7 @@ final class WritePaths {
                 path(
                         "resendSave, of a call",
                         "resendSave",
-                        "WorkRun.afterFlight",
+                        "WorkRecordGate.afterFlight",
                         (rig, n) -> {
                             final String save = heldSave(rig, n);
                             return () -> rig.call("POST", "/saves/{id}/resend", List.of(save), "");
@@ -453,7 +453,7 @@ final class WritePaths {
                 path(
                         "resendSave, of a run",
                         "resendSave",
-                        "WorkRun.resave WorkRun.keptUnder",
+                        "ReportIntake.resave ReportIntake.keptUnder",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
                             rig.github.gate(WritePaths::busy);
@@ -471,7 +471,7 @@ final class WritePaths {
                 path(
                         "taskEvent STARTED",
                         "taskEvent",
-                        "WorkRun.report",
+                        "ReportIntake.report",
                         (rig, n) -> {
                             final String offer = ordered(rig, "Building", n);
                             return () -> report(rig, "build", event(offer, "STARTED", ""));
@@ -480,7 +480,7 @@ final class WritePaths {
                 path(
                         "taskEvent ENDED",
                         "taskEvent",
-                        "WorkRun.report",
+                        "ReportIntake.report",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
                             return () -> report(rig, "build", event(offer, "ENDED", "Built"));
@@ -489,7 +489,7 @@ final class WritePaths {
                 path(
                         "taskEvent STOPPED",
                         "taskEvent",
-                        "WorkRun.report",
+                        "ReportIntake.report",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
                             return () -> report(rig, "build", event(offer, "STOPPED", ""));
@@ -498,7 +498,7 @@ final class WritePaths {
                 path(
                         "taskEvent LANDED",
                         "taskEvent",
-                        "WorkRun.landed",
+                        "RunSaves.landed",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
                             report(rig, "build", unlanded(offer));
@@ -508,7 +508,7 @@ final class WritePaths {
                 each(
                         "chooseReading",
                         "chooseReading",
-                        "WorkRun.choose",
+                        "RunSaves.choose",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
                             final JsonNode readers =
@@ -546,7 +546,7 @@ final class WritePaths {
                 path(
                         "handStageResult",
                         "handStageResult",
-                        "WorkRun.result",
+                        "RunSaves.result",
                         (rig, n) -> {
                             final String offer = started(rig, "In analysis", n);
                             final ObjectNode body =
@@ -571,7 +571,7 @@ final class WritePaths {
                 path(
                         "orderStoryWork",
                         "orderStoryWork",
-                        "WorkRun.order",
+                        "StartOrders.order",
                         (rig, n) -> {
                             final String body = order(rig, "Building", n);
                             return () ->
@@ -585,7 +585,7 @@ final class WritePaths {
                 path(
                         "stopStoryWork",
                         "stopStoryWork",
-                        "WorkRun.stop",
+                        "RunSaves.stop",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
                             return () ->
@@ -599,7 +599,7 @@ final class WritePaths {
                 path(
                         "proposeStoryWork",
                         "proposeStoryWork",
-                        "WorkRun.propose",
+                        "StartOrders.propose",
                         (rig, n) ->
                                 () ->
                                         rig.call(
@@ -611,7 +611,7 @@ final class WritePaths {
                 each(
                         "discussIdea",
                         "discussIdea",
-                        "WorkRun.discussed",
+                        "RunSaves.discussed",
                         (rig, n) ->
                                 () -> {
                                     for (int at = 0; at < n; at++) {
@@ -626,7 +626,7 @@ final class WritePaths {
                 each(
                         "previewCorrection, a priority",
                         "previewCorrection",
-                        "WorkRun.correctionPreview",
+                        "WorkRecordGate.correctionPreview",
                         (rig, n) ->
                                 () -> {
                                     for (int at = 0; at < n; at++) {
@@ -641,7 +641,7 @@ final class WritePaths {
                 each(
                         "previewCorrection, labels",
                         "previewCorrection",
-                        "WorkRun.labelsPreview",
+                        "WorkRecordGate.labelsPreview",
                         (rig, n) ->
                                 () -> {
                                     for (int at = 0; at < n; at++) {
@@ -714,13 +714,13 @@ final class WritePaths {
                 path(
                         "opening, nothing waits, and the first read",
                         "putProject",
-                        "Projects.replace WorkRun.repair",
+                        "Projects.replace RunSaves.repair",
                         (rig, n) -> rig::giveAnew));
         all.add(
                 path(
                         "opening, a group waits",
                         "",
-                        "WorkRun.afterFlight",
+                        "WorkRecordGate.afterFlight",
                         (rig, n) -> {
                             stopped(rig, n, StandInGitHub.Request::write, null);
                             return rig::reopen;
@@ -742,7 +742,7 @@ final class WritePaths {
                 path(
                         "the place watch, a place read",
                         "",
-                        "WorkRun.placeRead",
+                        "ReadingPlaces.placeRead",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
                             report(rig, "build", unlanded(offer));
@@ -752,7 +752,7 @@ final class WritePaths {
                 path(
                         "the place watch, a place left",
                         "",
-                        "WorkRun.placesLeft",
+                        "ReadingPlaces.placesLeft",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
                             report(rig, "build", unlanded(offer));
@@ -763,7 +763,7 @@ final class WritePaths {
                 path(
                         "the place watch, an issue freed",
                         "",
-                        "WorkRun.freed",
+                        "ReadingPlaces.freed",
                         (rig, n) -> {
                             final List<String> held = rig.issuesOf(9).subList(0, n);
                             for (final String id : held) {
@@ -809,7 +809,7 @@ final class WritePaths {
                 path(
                         "setIssueFields, its look runs inside the save",
                         "setIssueFields",
-                        "WorkRun.aloneBeside",
+                        "WorkRecordGate.aloneBeside",
                         (rig, n) -> {
                             rig.lookInside();
                             final List<String> bodies = new ArrayList<>();

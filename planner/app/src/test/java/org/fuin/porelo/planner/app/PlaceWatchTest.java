@@ -24,6 +24,8 @@ import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Started;
+import org.fuin.porelo.planner.core.work.Waits;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -223,8 +225,8 @@ class PlaceWatchTest {
         // Harm: the card shows no held items though Porelo counted some, those of another task or
         // another project's task of the same name, or 0 where Porelo gave no count.
         final Fake work = new Fake(WorkRun.PlaceOutcome.UNCHANGED);
-        work.started.add(new WorkRun.Started("box-held", WHEN.toString(), true));
-        work.started.add(new WorkRun.Started("box", WHEN.toString(), true));
+        work.started.add(new Started("box-held", WHEN.toString(), true));
+        work.started.add(new Started("box", WHEN.toString(), true));
         new PlaceWatch(
                         p -> work,
                         (project, from) ->
@@ -279,7 +281,7 @@ class PlaceWatchTest {
         // restart shows none until a place is read; or a changed count reaches no window.
         final Fake work = new Fake(WorkRun.PlaceOutcome.UNCHANGED);
         work.waits.clear();
-        work.started.add(new WorkRun.Started("box-held", WHEN.toString(), true));
+        work.started.add(new Started("box-held", WHEN.toString(), true));
         final List<Instant> since = new ArrayList<>();
         final List<Integer> count = new ArrayList<>(List.of(2));
         final PlaceWatch watch =
@@ -318,8 +320,8 @@ class PlaceWatchTest {
         // can no longer change, is asked of Porelo every minute.
         final Fake work = new Fake(WorkRun.PlaceOutcome.UNCHANGED);
         work.waits.clear();
-        work.started.add(new WorkRun.Started("box-ended", WHEN.toString(), false));
-        work.started.add(new WorkRun.Started("box-gone", WHEN.toString(), false));
+        work.started.add(new Started("box-ended", WHEN.toString(), false));
+        work.started.add(new Started("box-gone", WHEN.toString(), false));
         final List<Instant> since = new ArrayList<>();
         final PlaceWatch watch =
                 new PlaceWatch(
@@ -343,7 +345,7 @@ class PlaceWatchTest {
                 .as("an ended task read once, and one Porelo has no record of, are not read again")
                 .hasSize(1);
 
-        work.started.add(new WorkRun.Started("box-new", WHEN.minusSeconds(60).toString(), true));
+        work.started.add(new Started("box-new", WHEN.minusSeconds(60).toString(), true));
         work.waits.add(waits("AA1"));
         watch.readAll("project");
         assertThat(since)
@@ -359,7 +361,7 @@ class PlaceWatchTest {
         // Porelo counted anew; or the ended task is asked of Porelo every minute.
         final Fake work = new Fake(WorkRun.PlaceOutcome.UNCHANGED);
         work.waits.clear();
-        work.started.add(new WorkRun.Started("box-held", WHEN.toString(), true));
+        work.started.add(new Started("box-held", WHEN.toString(), true));
         final List<Integer> count = new ArrayList<>(List.of(1));
         final List<Instant> since = new ArrayList<>();
         final PlaceWatch watch =
@@ -376,7 +378,7 @@ class PlaceWatchTest {
                         Duration.ofMinutes(1));
         watch.readAll("project");
 
-        work.started.set(0, new WorkRun.Started("box-held", WHEN.toString(), false));
+        work.started.set(0, new Started("box-held", WHEN.toString(), false));
         count.set(0, 3);
         watch.readAll("project");
         assertThat(helds.of("project", "box-held")).as("its count at its end").isEqualTo(3);
@@ -391,7 +393,7 @@ class PlaceWatchTest {
         // ever kept.
         final Fake work = new Fake(WorkRun.PlaceOutcome.UNCHANGED);
         work.waits.clear();
-        work.started.add(new WorkRun.Started("box-held", null, true));
+        work.started.add(new Started("box-held", null, true));
         final List<Instant> since = new ArrayList<>();
         new PlaceWatch(
                         p -> work,
@@ -425,11 +427,11 @@ class PlaceWatchTest {
         // windows of a change that did not happen.
         final Fake work = new Fake(WorkRun.PlaceOutcome.UNCHANGED);
         work.waits.clear();
-        work.started.add(new WorkRun.Started("box-held", WHEN.toString(), true));
+        work.started.add(new Started("box-held", WHEN.toString(), true));
         helds.read(
                 "project",
                 List.of(heldRecord("box-held", 2)),
-                List.of(new WorkRun.Started("box-held", WHEN.toString(), true)));
+                List.of(new Started("box-held", WHEN.toString(), true)));
         new PlaceWatch(
                         p -> work,
                         (project, from) -> {
@@ -813,8 +815,8 @@ class PlaceWatchTest {
 
     /** A project's work answering every read with one outcome, one issue waiting at the gate. */
     private static final class Fake implements PlaceWatch.Places {
-        final List<WorkRun.Waits> waits = new ArrayList<>(List.of(waits("AA1")));
-        final List<WorkRun.Started> started = new ArrayList<>();
+        final List<Waits> waits = new ArrayList<>(List.of(waits("AA1")));
+        final List<Started> started = new ArrayList<>();
         final List<PlaceRead> reads = new CopyOnWriteArrayList<>();
         final WorkRun.PlaceOutcome outcome;
         @Nullable String failFor;
@@ -854,7 +856,7 @@ class PlaceWatchTest {
         }
 
         @Override
-        public List<WorkRun.Waits> waiting() {
+        public List<Waits> waiting() {
             listed.countDown();
             final Error thrown = error;
             if (thrown != null) {
@@ -865,7 +867,7 @@ class PlaceWatchTest {
         }
 
         @Override
-        public List<WorkRun.Started> started() {
+        public List<Started> started() {
             return started;
         }
 
@@ -881,9 +883,8 @@ class PlaceWatchTest {
         }
     }
 
-    private static WorkRun.Waits waits(final String issue) {
-        return new WorkRun.Waits(
-                "ST1", issue, IssuePlace.atGate("task", OFFER), "box", WHEN.toString());
+    private static Waits waits(final String issue) {
+        return new Waits("ST1", issue, IssuePlace.atGate("task", OFFER), "box", WHEN.toString());
     }
 
     private static TaskRecord heldRecord(final String container, final int held) {

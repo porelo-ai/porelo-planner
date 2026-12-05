@@ -13,6 +13,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
@@ -95,7 +96,7 @@ class ProjectsTest {
                                                 Thread.currentThread().interrupt();
                                             }
                                             projects.store("alpha");
-                                            session.write(new WorkRun.Snapshot(1, Map.of()));
+                                            session.write(new Snapshot(1, Map.of()));
                                             events.add("saved alpha");
                                             return null;
                                         }));

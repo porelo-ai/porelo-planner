@@ -10,6 +10,10 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Dependencies;
@@ -257,7 +261,7 @@ class HandedIdeasTest {
                     "porelo-proj_old#" + (index + 1),
                     new HandedIdeas.Handed(HandedIdeas.DONE, "ST" + (index + 1), List.of(), index));
         }
-        record.value = new WorkRun.Snapshot(5000, Map.of(), done);
+        record.value = new Snapshot(5000, Map.of(), done);
         reported();
 
         take();
@@ -330,18 +334,11 @@ class HandedIdeasTest {
         // A new story taking over an old ended run shows its tasks and refuses its start.
         final WorkRunTest.Fixture f = new WorkRunTest.Fixture();
         final var offer = f.order().tasks().getFirst();
+        f.run.report("task", new Report(offer.offer(), Event.STARTED, "box", "box", null));
         f.run.report(
                 "task",
-                new WorkRun.Report(offer.offer(), WorkRun.Event.STARTED, "box", "box", null));
-        f.run.report(
-                "task",
-                new WorkRun.Report(
-                        offer.offer(),
-                        WorkRun.Event.ENDED,
-                        "box",
-                        "box",
-                        WorkRunTest.ended("Built")));
-        record.value = new WorkRun.Snapshot(7, f.record.value.runs(), Map.of());
+                new Report(offer.offer(), Event.ENDED, "box", "box", WorkRunTest.ended("Built")));
+        record.value = new Snapshot(7, f.record.value.runs(), Map.of());
         assertThat(record.value.runs()).as("the old run of ST1").containsKey("ST1");
         reported();
 
@@ -358,7 +355,7 @@ class HandedIdeasTest {
         // A run kept past a save that did not end would be taken over by the story saved next.
         final WorkRunTest.Fixture f = new WorkRunTest.Fixture();
         f.order();
-        record.value = new WorkRun.Snapshot(7, f.record.value.runs(), Map.of());
+        record.value = new Snapshot(7, f.record.value.runs(), Map.of());
         store.failures.add(new StoreException.NotSavable("", "no prefix"));
         reported();
 
@@ -373,12 +370,10 @@ class HandedIdeasTest {
         // story; taking the report would lose its idea.
         final WorkRunTest.Fixture f = new WorkRunTest.Fixture();
         final var offer = f.order().tasks().getFirst();
-        f.run.report(
-                "task",
-                new WorkRun.Report(offer.offer(), WorkRun.Event.STARTED, "box", "box", null));
-        record.value = new WorkRun.Snapshot(7, f.record.value.runs(), Map.of());
+        f.run.report("task", new Report(offer.offer(), Event.STARTED, "box", "box", null));
+        record.value = new Snapshot(7, f.record.value.runs(), Map.of());
         reported();
-        final Map<String, WorkRun.Run> runs = record.value.runs();
+        final Map<String, Run> runs = record.value.runs();
 
         final ReportTaking.Outcome outcome = take();
 
@@ -397,7 +392,7 @@ class HandedIdeasTest {
         // An idea saved that dropped the runs of stories still shown would lose their work.
         final WorkRunTest.Fixture f = new WorkRunTest.Fixture();
         f.order();
-        record.value = new WorkRun.Snapshot(7, f.record.value.runs(), Map.of());
+        record.value = new Snapshot(7, f.record.value.runs(), Map.of());
         final Board bare = NewIdeasTest.BOARD;
         store.shown =
                 new Board(

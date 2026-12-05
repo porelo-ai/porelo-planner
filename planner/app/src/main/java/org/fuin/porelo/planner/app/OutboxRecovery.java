@@ -1,0 +1,183 @@
+package org.fuin.porelo.planner.app;
+
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
+import org.fuin.porelo.planner.app.CommandOutbox.Earlier;
+import org.fuin.porelo.planner.app.CommandOutbox.Entry;
+import org.fuin.porelo.planner.app.CommandOutbox.RecordDue;
+import org.fuin.porelo.planner.app.CommandOutbox.Source;
+import org.fuin.porelo.planner.app.CommandOutbox.State;
+import org.fuin.porelo.planner.app.CommandOutbox.Why;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandShown;
+import org.fuin.porelo.planner.store.Version;
+
+/**
+ * What the outbox does with the commands a stop left: each one begun is settled against the board,
+ * the commands of another source are kept aside, and the groups written whole are dropped. It holds
+ * no file and no queue.
+ */
+final class OutboxRecovery {
+
+    private OutboxRecovery() {}
+
+    /**
+     * Settles each begun command against the board, holds the rest of a held one's group, and keeps
+     * one begun behind a command that waits again waiting behind it, as one that may stand.
+     */
+    static List<Entry> settledAtOpen(
+            final List<Entry> list,
+            final Supplier<Board> boards,
+            final Map<String, State> settled,
+            final Clock clock) {
+        final List<Entry> next = new ArrayList<>();
+        Entry heldBy = null;
+        Entry waitsBy = null;
+        Board board = null;
+        for (final Entry entry : list) {
+            if (waitsBy != null
+                    && entry.group().equals(waitsBy.group())
+                    && entry.state() == State.IN_FLIGHT) {
+                // Begun together with one that waits again: it waits behind it, as one that may
+                // stand, so its run finds it standing or refuses it for the owner account; a
+                // command done behind one not written would break the group's order.
+                final Entry waits = entry.to(State.QUEUED, Why.NONE).resumed(true);
+                next.add(waits);
+                settled.put(entry.id(), State.QUEUED);
+                continue;
+            }
+            if (heldBy != null && entry.group().equals(heldBy.group())) {
+                // One begun with the command that holds it may stand, and is never sent unseen.
+                next.add(
+                        entry.to(State.HELD, heldBy.why())
+                                .resumed(entry.resumed() || entry.state() == State.IN_FLIGHT));
+                settled.put(entry.id(), State.HELD);
+                continue;
+            }
+            heldBy = null;
+            if (entry.state() != State.IN_FLIGHT) {
+                next.add(entry);
+                continue;
+            }
+            if (board == null) {
+                // Read once, and only when a command was begun: a plain open reads nothing.
+                board = boards.get();
+            }
+            final Entry settledNow = settled(entry, board);
+            // A try begun before the stop ends here when the repair holds it.
+            final Entry after =
+                    settledNow.state() == State.HELD
+                            ? entry.ended(State.HELD, settledNow.why(), clock.instant())
+                            : settledNow;
+            next.add(after);
+            settled.put(entry.id(), after.state());
+            if (after.state() == State.HELD) {
+                heldBy = after;
+            } else if (after.state() == State.QUEUED) {
+                waitsBy = after;
+            }
+        }
+        return next;
+    }
+
+    /**
+     * A begun command: done when the board shows all it writes, waiting again when its target
+     * stands at the version judged and the board could show it, held otherwise.
+     */
+    static Entry settled(final Entry entry, final Board board) {
+        final Command command = OutboxStates.command(entry);
+        if (shows(command, board)) {
+            return entry.to(State.DONE, Why.NONE);
+        }
+        if (!showable(command)) {
+            return entry.to(State.HELD, new Why("PartlySaved", subject(entry.target()), ""));
+        }
+        final String judged = entry.judged().get(entry.target());
+        final Version now = Basis.of(board).of(entry.target());
+        if (judged != null && now != null && now.value().equals(judged)) {
+            return entry.to(State.QUEUED, Why.NONE).resumed(true);
+        }
+        return entry.to(State.HELD, new Why("Changed", subject(entry.target()), ""));
+    }
+
+    static String subject(final String target) {
+        return new Why("Changed", target, "").sound() ? target : "";
+    }
+
+    /** Keeps a source's open groups aside, every command of them held, never run again. */
+    static List<Earlier> keptAside(
+            final List<Earlier> kept, final Source old, final List<Entry> list, final Clock clock) {
+        final List<Entry> held = new ArrayList<>();
+        for (final Entry entry : list) {
+            final Why changed = new Why("Changed", subject(entry.target()), "");
+            held.add(
+                    entry.state() == State.IN_FLIGHT
+                            // A try begun on the other source ends here.
+                            ? entry.ended(State.HELD, changed, clock.instant())
+                            : entry.state() == State.QUEUED
+                                    ? entry.to(State.HELD, changed)
+                                    : entry);
+        }
+        final List<Earlier> next = new ArrayList<>();
+        boolean merged = false;
+        for (final Earlier each : kept) {
+            if (each.source().equals(old)) {
+                final List<Entry> both = new ArrayList<>(each.entries());
+                both.addAll(held);
+                next.add(new Earlier(old, both));
+                merged = true;
+            } else {
+                next.add(each);
+            }
+        }
+        if (!merged) {
+            next.add(new Earlier(old, held));
+        }
+        return next;
+    }
+
+    /** Drops every group written whole, so the file holds only what is not settled. */
+    static List<Entry> pruned(final List<Entry> list) {
+        return pruned(list, List.of());
+    }
+
+    /**
+     * Drops every group written whole that has no record due, so the file holds only what is not
+     * settled and the commands whose record is still to be written.
+     */
+    static List<Entry> pruned(final List<Entry> list, final List<RecordDue> due) {
+        final Set<String> marked = new HashSet<>();
+        due.forEach(mark -> marked.add(mark.id()));
+        final Set<String> open = new HashSet<>();
+        list.stream()
+                .filter(e -> e.state() != State.DONE || marked.contains(e.id()))
+                .forEach(e -> open.add(e.group()));
+        return list.stream().filter(e -> open.contains(e.group())).toList();
+    }
+
+    static List<Earlier> prunedKept(final List<Earlier> kept) {
+        final List<Earlier> next = new ArrayList<>();
+        for (final Earlier each : kept) {
+            final List<Entry> left = pruned(each.entries());
+            if (!left.isEmpty()) {
+                next.add(new Earlier(each.source(), left));
+            }
+        }
+        return next;
+    }
+
+    private static boolean showable(final Command command) {
+        return CommandShown.showable(command);
+    }
+
+    static boolean shows(final Command command, final Board board) {
+        return CommandShown.shows(command, board);
+    }
+}

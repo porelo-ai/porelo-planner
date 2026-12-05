@@ -113,7 +113,7 @@ final class BoardChangeCreates {
 
     private Sent sent(final List<Blocked> trying, final Basis seen) {
         try {
-            return given.work().alone(() -> blockedOnce(trying, seen));
+            return given.work().gate().alone(() -> blockedOnce(trying, seen));
         } catch (final RuntimeException failure) {
             trying.forEach(
                     each -> {

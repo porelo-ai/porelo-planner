@@ -11,7 +11,9 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReadingCycle;
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -187,8 +189,7 @@ class WorkRunHttpTest {
         assertThat(startedStatus(offer)).as("the start's save is held").isNotEqualTo(200);
 
         assertThat(store.saves).as("nothing was written").isEqualTo(1);
-        final WorkRun.Run run =
-                java.util.Objects.requireNonNull(projects.work("project").work("ST1"));
+        final Run run = java.util.Objects.requireNonNull(projects.work("project").work("ST1"));
         assertThat(run.halted()).as("the run is not halted").isFalse();
         assertThat(run.pending()).as("no save of it stays marked").isNull();
     }
@@ -408,7 +409,7 @@ class WorkRunHttpTest {
                         List.of(manual, agents),
                         store.board().work(),
                         org.fuin.porelo.planner.store.ProjectRepository.named(List.of("alpha")));
-        final WorkRun.Snapshot none = new WorkRun.Snapshot(0, Map.of());
+        final Snapshot none = new Snapshot(0, Map.of());
 
         assertThat(WorkAnswers.issue(board, agents, none).noRunHere())
                 .as("an agent's issue in a working state without a run is worked elsewhere")
@@ -417,14 +418,13 @@ class WorkRunHttpTest {
                 .as("a person's issue there is their own work")
                 .isFalse();
         offerWork("ST1");
-        final WorkRun.Run run =
-                java.util.Objects.requireNonNull(projects.work("project").work("ST1"));
-        final WorkRun.Snapshot stopped =
-                new WorkRun.Snapshot(
+        final Run run = java.util.Objects.requireNonNull(projects.work("project").work("ST1"));
+        final Snapshot stopped =
+                new Snapshot(
                         1,
                         Map.of(
                                 "ST1",
-                                new WorkRun.Run(
+                                new Run(
                                         run.id(),
                                         run.story(),
                                         run.to(),
@@ -535,9 +535,8 @@ class WorkRunHttpTest {
                 "/tasks/build/events",
                 event(order.at("/tasks/0/offer").asString(), "STARTED", ""),
                 200);
-        final WorkRun.Run template =
-                java.util.Objects.requireNonNull(projects.work("project").work("ST1"));
-        for (final List<WorkRun.Run> runs :
+        final Run template = java.util.Objects.requireNonNull(projects.work("project").work("ST1"));
+        for (final List<Run> runs :
                 List.of(
                         List.of(
                                 progressRun(template, "ST1", 1, true),
@@ -560,11 +559,10 @@ class WorkRunHttpTest {
                         List.of(
                                 progressRun(template, "ST1", 2, true),
                                 progressRun(template, "ST2", 2, true)))) {
-            final WorkRun.Run preferred = runs.getFirst();
-            final WorkRun.Run other = runs.getLast();
+            final Run preferred = runs.getFirst();
+            final Run other = runs.getLast();
             final var snapshot =
-                    new WorkRun.Snapshot(
-                            1, Map.of(preferred.story(), preferred, other.story(), other));
+                    new Snapshot(1, Map.of(preferred.story(), preferred, other.story(), other));
             assertThat(WorkAnswers.progress(snapshot, "AA1"))
                     .as("shared progress belongs to the preferred run %s", preferred.story())
                     .isSameAs(preferred.issues().get("AA1"));
@@ -1299,11 +1297,8 @@ class WorkRunHttpTest {
         }
     }
 
-    private static WorkRun.Run progressRun(
-            final WorkRun.Run template,
-            final String story,
-            final int rounds,
-            final boolean active) {
+    private static Run progressRun(
+            final Run template, final String story, final int rounds, final boolean active) {
         final var progress =
                 new NextStep.Progress(
                         new ReadingCycle.Rounds(rounds, 2, false), List.of(), false, "NONE", story);
@@ -1312,7 +1307,7 @@ class WorkRunHttpTest {
                         ? template.offers().stream()
                                 .map(
                                         offer ->
-                                                new WorkRun.Offer(
+                                                new Offer(
                                                         offer.id(),
                                                         offer.arguments(),
                                                         new NextStep.Binding(
@@ -1334,8 +1329,8 @@ class WorkRunHttpTest {
                                                         offer.deferred(),
                                                         offer.refusal()))
                                 .toList()
-                        : List.<WorkRun.Offer>of();
-        return new WorkRun.Run(
+                        : List.<Offer>of();
+        return new Run(
                 template.id(),
                 story,
                 template.to(),

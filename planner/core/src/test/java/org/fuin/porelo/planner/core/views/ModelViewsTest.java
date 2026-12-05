@@ -16,13 +16,14 @@ import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkProposal;
-import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.query.Answer;
 import org.fuin.porelo.planner.core.query.Catalog;
 import org.fuin.porelo.planner.core.query.Column;
 import org.fuin.porelo.planner.core.query.Query;
 import org.fuin.porelo.planner.core.query.QueryRefusal;
 import org.fuin.porelo.planner.core.query.View;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Risk;
@@ -187,12 +188,12 @@ class ModelViewsTest {
         assertThat(refusal.parameters()).containsEntry("view", "durations");
     }
 
-    private static Catalog catalogOf(final Board board, final WorkRun.Snapshot snapshot) {
+    private static Catalog catalogOf(final Board board, final Snapshot snapshot) {
         return ModelViews.of(board, snapshot, ME, run -> "me", task -> null, List::of);
     }
 
-    private static WorkRun.Snapshot noRuns() {
-        return new WorkRun.Snapshot(1, Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+    private static Snapshot noRuns() {
+        return new Snapshot(1, Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
     }
 
     // A sub-issue named directly by a later story is that story's, not its ancestor's story's.
@@ -317,7 +318,7 @@ class ModelViewsTest {
     @Test
     void runIssuesShowEachKindOfKeptPlaceAndWhatTheLastReadingSaid() {
         final String id = Fakes.RUN_ME;
-        final WorkRun.Run base = Fakes.run(id, "mine", "2026-11-01T10:00:00Z");
+        final Run base = Fakes.run(id, "mine", "2026-11-01T10:00:00Z");
         final var review =
                 new IssuePlace.Review(
                         "a".repeat(40),
@@ -353,8 +354,8 @@ class ModelViewsTest {
                         "own#1", NextStep.Progress.start(3),
                         "own#2", NextStep.Progress.start(3),
                         "own#3", NextStep.Progress.start(3));
-        final WorkRun.Run run =
-                new WorkRun.Run(
+        final Run run =
+                new Run(
                         id,
                         base.story(),
                         base.to(),
@@ -373,9 +374,8 @@ class ModelViewsTest {
                         places,
                         List.of(),
                         List.of());
-        final WorkRun.Snapshot snapshot =
-                new WorkRun.Snapshot(
-                        1, Map.of("own#100", run), Map.of(), Map.of(), Map.of(), Map.of());
+        final Snapshot snapshot =
+                new Snapshot(1, Map.of("own#100", run), Map.of(), Map.of(), Map.of(), Map.of());
 
         final var rows =
                 Query.answer(
@@ -424,8 +424,8 @@ class ModelViewsTest {
     // A run is listed by when it started, not by how its time was written.
     @Test
     void runsAreListedByTheInstantTheyStartedAtWhateverOffsetWroteIt() {
-        final WorkRun.Snapshot snapshot =
-                new WorkRun.Snapshot(
+        final Snapshot snapshot =
+                new Snapshot(
                         1,
                         Map.of(
                                 "own#100",

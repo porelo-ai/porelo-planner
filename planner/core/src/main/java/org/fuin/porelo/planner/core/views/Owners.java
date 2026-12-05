@@ -1,6 +1,6 @@
 package org.fuin.porelo.planner.core.views;
 
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Run;
 
 /** Says which person owns a run. */
 @FunctionalInterface
@@ -12,5 +12,5 @@ public interface Owners {
      * @param run the run
      * @return the person
      */
-    String of(WorkRun.Run run);
+    String of(Run run);
 }

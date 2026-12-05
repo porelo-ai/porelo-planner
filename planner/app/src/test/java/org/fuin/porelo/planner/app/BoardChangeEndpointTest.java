@@ -352,7 +352,7 @@ class BoardChangeEndpointTest {
                                 new BoardChangeController(
                                         projects,
                                         changes,
-                                        new BoardService(
+                                        BoardService.of(
                                                 projects,
                                                 changes,
                                                 CommandQueues.DIRECT,

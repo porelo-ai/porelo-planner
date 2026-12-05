@@ -23,7 +23,9 @@ import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReviewOpen;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.WorkOrder;
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.WorkRule;
 import org.jspecify.annotations.Nullable;
@@ -248,10 +250,10 @@ final class SerializationCheck {
                         .reviewing("0123456789abcdef0123456789abcdef01234567")
                         // A run the person started by hand works at the forwarded place.
                         .runAgain(WHEN.toString());
-        final Map<String, WorkRun.Run> runs = new LinkedHashMap<>(filled.runs());
+        final Map<String, Run> runs = new LinkedHashMap<>(filled.runs());
         runs.put(
                 "ST1",
-                new WorkRun.Run(
+                new Run(
                         "00000000-0000-0000-0000-000000000001",
                         "ST1",
                         "Building",
@@ -313,7 +315,7 @@ final class SerializationCheck {
                     List.of(Role.Right.REPLY, Role.Right.OPEN_THREADS));
 
     /** An author's rework offered at its kept push, as a read of that place offers it. */
-    private static WorkRun.Offer rework() {
+    private static Offer rework() {
         final WorkOrder.Task task =
                 new WorkOrder.Task(
                                 "sample",
@@ -348,12 +350,12 @@ final class SerializationCheck {
                         BUILDING),
                 "Reworking",
                 new NextStep.Settings("AGENT", "agent", "model"),
-                new WorkRun.StartRefusal(
+                new StartRefusal(
                         "AdapterNotInstalled", Map.of("adapter", "maven"), "Not installed."));
     }
 
     /** A reading of the author's work at its gate push, which it reads through that place. */
-    private static WorkRun.Offer review() {
+    private static Offer review() {
         final WorkOrder.Task task =
                 new WorkOrder.Task(
                                 "sample",
@@ -390,9 +392,9 @@ final class SerializationCheck {
     }
 
     /** An offer no person chose settings for and Porelo refused no start of. */
-    private static WorkRun.Offer offer(
+    private static Offer offer(
             final String id, final WorkOrder.Task task, final WorkRule rule, final String state) {
-        return new WorkRun.Offer(
+        return new Offer(
                 id,
                 task,
                 new NextStep.Binding("ST1", "sample", List.of("AA1"), false, state, "AGENT", rule),
@@ -408,14 +410,14 @@ final class SerializationCheck {
                 null);
     }
 
-    private static WorkRun.Offer offer(
+    private static Offer offer(
             final String id,
             final WorkOrder.Task task,
             final WorkRule rule,
             final String state,
             final NextStep.Settings rework,
-            final WorkRun.StartRefusal refusal) {
-        return new WorkRun.Offer(
+            final StartRefusal refusal) {
+        return new Offer(
                 id,
                 task,
                 new NextStep.Binding("ST1", "sample", List.of("AA1"), false, state, "AGENT", rule),

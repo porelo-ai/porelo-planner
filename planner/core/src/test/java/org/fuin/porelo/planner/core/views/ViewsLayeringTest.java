@@ -44,7 +44,7 @@ class ViewsLayeringTest {
                 .should()
                 .onlyDependOnClassesThat(
                         DescribedPredicate.describe(
-                                "are java, jspecify, the store, the core model, the views or the"
+                                "are java, jspecify, the store, the core model and its work records, the views or the"
                                         + " language's public types",
                                 (JavaClass target) ->
                                         target.getPackageName().startsWith("java")
@@ -54,6 +54,8 @@ class ViewsLayeringTest {
                                                         .startsWith("org.fuin.porelo.planner.store")
                                                 || target.getPackageName()
                                                         .equals("org.fuin.porelo.planner.core")
+                                                || target.getPackageName()
+                                                        .equals("org.fuin.porelo.planner.core.work")
                                                 || target.getPackageName()
                                                         .startsWith(
                                                                 "org.fuin.porelo.planner.core.views")

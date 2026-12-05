@@ -227,7 +227,7 @@ class WindowEditsTest {
                                     ? chosen.apply(group)
                                     : new DirectQueue(given).submit(group);
                         };
-        edits = new BoardService(projects, changes, queues, Problems.ITEMS, CallBudget.DEFAULT);
+        edits = BoardService.of(projects, changes, queues, Problems.ITEMS, CallBudget.DEFAULT);
         mvc =
                 MockMvcBuilders.standaloneSetup(new EditsController(edits))
                         .setControllerAdvice(new Problems(projects))

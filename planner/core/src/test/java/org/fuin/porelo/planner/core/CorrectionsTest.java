@@ -122,7 +122,7 @@ class CorrectionsTest {
 
     private static Corrections.Preview preview(
             final CountingStore store, final Corrections.Asked asked) {
-        return run(store).correctionPreview(asked);
+        return run(store).gate().correctionPreview(asked);
     }
 
     @Test
@@ -231,18 +231,19 @@ class CorrectionsTest {
                                 new org.fuin.porelo.planner.store.CommandOutcome.Done(
                                         null, Map.of()));
         final boolean missing =
-                run.correction(
-                        asked,
-                        preview.basis(),
-                        preview.digest("https://example.org/own.git", null),
-                        "https://example.org/own.git",
-                        null,
-                        (before, after) -> {
-                            assertThat(before)
-                                    .as("the board the correction was judged on")
-                                    .isSameAs(store.board);
-                            return after == null;
-                        });
+                run.gate()
+                        .correction(
+                                asked,
+                                preview.basis(),
+                                preview.digest("https://example.org/own.git", null),
+                                "https://example.org/own.git",
+                                null,
+                                (before, after) -> {
+                                    assertThat(before)
+                                            .as("the board the correction was judged on")
+                                            .isSameAs(store.board);
+                                    return after == null;
+                                });
         assertThat(missing)
                 .as("no read-back is reported as unknown, never as the held board")
                 .isTrue();
@@ -267,6 +268,7 @@ class CorrectionsTest {
                     .containsOnlyKeys("ST1");
 
             run(store)
+                    .gate()
                     .correction(
                             asked,
                             preview.basis(),

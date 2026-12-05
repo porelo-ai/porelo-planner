@@ -1,0 +1,674 @@
+package org.fuin.porelo.planner.core;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.fuin.porelo.planner.core.WorkRun.Record;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Order;
+import org.fuin.porelo.planner.core.work.PassOver;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.Start;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Ids;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.WorkRule;
+import org.fuin.porelo.planner.store.Worker;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Offers a story's tasks to the window: the work proposal and the start orders, each saved as the
+ * run it opens.
+ */
+final class StartOrders {
+
+    private final PlanningStore store;
+    private final Record record;
+    private final Clock clock;
+    private final java.util.function.Consumer<String> told;
+    private final RunParts parts;
+
+    StartOrders(
+            final RunParts parts,
+            final PlanningStore store,
+            final Record record,
+            final Clock clock,
+            final java.util.function.Consumer<String> told) {
+        this.parts = parts;
+        this.store = store;
+        this.record = record;
+        this.clock = clock;
+        this.told = told;
+    }
+
+    /** Returns a proposal using recorded activity and refusing lost runs. */
+    WorkProposal propose(final String story, final String to) {
+        return propose(story, to, null);
+    }
+
+    /**
+     * Returns a proposal for the story's issues {@code issues}, or its own when null, using
+     * recorded activity and refusing lost runs; a halted run is proposed for, since only its own
+     * pass-over may start it again, which the order checks.
+     */
+    WorkProposal propose(final String story, final String to, final @Nullable List<String> issues) {
+        Ids.story(story);
+        // Under the lock though it writes nothing: the last settled generation hides a run whose
+        // save is in flight, and a proposal judged on such a run must be refused, not offered.
+        return record.locked(
+                session -> {
+                    final Snapshot snapshot = parts.saves.read(session);
+                    // A proposal judged on a run whose save is in flight would be tentative.
+                    RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(story), null);
+                    final Board board = store.board();
+                    allowed(board, snapshot, story, to, true);
+                    return WorkProposal.propose(
+                            board,
+                            story,
+                            to,
+                            RunSaves.running(snapshot, RunSaves.raised(snapshot, story, null)),
+                            issues);
+                });
+    }
+
+    /** Orders work naming no run, retaining completed readings and their allowances. */
+    Order order(final String storyId, final String to, final WorkOrder.Decision decision) {
+        return order(storyId, to, decision, Start.NONE);
+    }
+
+    /**
+     * Replaces the story's run with a new one, retaining completed readings and their allowances.
+     *
+     * @param storyId the story
+     * @param to the working state
+     * @param decision the person's choices
+     * @param start the run it replaces and the reason it passes over, as the person saw them
+     * @return the offers the window starts
+     * @throws WorkRefusal {@code RunChanged} when the run or reason named is not the one standing,
+     *     or when unstarted offers stand and the Start does not name their run
+     */
+    Order order(
+            final String storyId,
+            final String to,
+            final WorkOrder.Decision decision,
+            final Start start) {
+        Ids.story(storyId);
+        final PassOver passOver = start.passOver();
+        if (passOver != null) {
+            Ids.issue(passOver.issue());
+            if (!WorkRun.PASSABLE.contains(passOver.reason())) {
+                throw WorkRefusal.invalidSettings("A Start passes over no such reason.");
+            }
+        }
+        // Under the lock because it replaces the run and writes its offers; a save in flight and
+        // the
+        // person's versions are judged anew here, on the record as it stands.
+        return record.locked(
+                session -> {
+                    final Snapshot snapshot = parts.saves.read(session);
+                    RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId), null);
+                    final Board board = store.board();
+                    Edits.unchanged(
+                            board,
+                            decision.seen(),
+                            passOver == null ? Set.of(storyId) : Set.of(storyId, passOver.issue()));
+                    final Run earlier = snapshot.runs().get(storyId);
+                    RunSaves.standing(storyId, earlier, start);
+                    passedOver(storyId, earlier, passOver);
+                    unpushedLeft(board, storyId, to, earlier, passOver);
+                    final WorkProposal.RunningWork again =
+                            RunSaves.running(
+                                    snapshot,
+                                    passOver == null
+                                            ? Set.of()
+                                            : RunSaves.raised(snapshot, storyId, passOver));
+                    allowed(
+                            board,
+                            snapshot,
+                            storyId,
+                            to,
+                            passOver != null && passOver.reason().equals("SAVE_REFUSED"));
+                    if (earlier != null
+                            && !earlier.stopped()
+                            && !earlier.halted()
+                            && followUpWaits(earlier)) {
+                        throw WorkRefusal.notAllowed(
+                                WorkProposal.story(board, storyId).state(),
+                                to,
+                                "Work an earlier end offered waits to start.");
+                    }
+                    replaced(storyId, earlier, start.replaces());
+                    final RunSaves.Accepted accepted =
+                            parts.saves.accepted(board, storyId, to, decision, again);
+                    final WorkOrder order = accepted.order();
+                    final WorkProposal proposal = accepted.proposal();
+                    final WorkRule rule =
+                            WorkProposal.rule(
+                                    board,
+                                    WorkProposal.story(board, storyId),
+                                    to,
+                                    decision.issues());
+                    final Run old = snapshot.runs().get(storyId);
+                    final int rounds =
+                            decision.readingRounds() == null
+                                    ? 2
+                                    : decision.readingRounds().intValue();
+                    // The person's limits, those of the issues held back by a wait among them.
+                    final List<WorkOrder.Limit> limits = decision.issueReadingRounds();
+                    final List<WorkProposal.IssueRounds> overrides =
+                            limits == null
+                                    ? List.of()
+                                    : limits.stream()
+                                            .map(
+                                                    l ->
+                                                            new WorkProposal.IssueRounds(
+                                                                    l.issue(),
+                                                                    l.rounds().intValue()))
+                                            .toList();
+                    final Map<String, NextStep.Progress> progress =
+                            new LinkedHashMap<>(old == null ? Map.of() : old.issues());
+                    final List<Offer> offers = new ArrayList<>();
+                    if (rule.blocked() != null) {
+                        for (final WorkOrder.Task task : order.tasks()) {
+                            for (final String id : task.issues()) {
+                                final int allowance =
+                                        overrides.stream()
+                                                .filter(l -> l.issue().equals(id))
+                                                .mapToInt(WorkProposal.IssueRounds::rounds)
+                                                .findFirst()
+                                                .orElse(rounds);
+                                final NextStep.Progress previous = progress.get(id);
+                                progress.put(
+                                        id,
+                                        previous == null
+                                                ? NextStep.Progress.start(allowance)
+                                                : new NextStep.Progress(
+                                                        new ReadingCycle.Rounds(
+                                                                previous.rounds().rounds(),
+                                                                previous.rounds().roundsMost(),
+                                                                false),
+                                                        previous.findings(),
+                                                        false,
+                                                        "NONE",
+                                                        previous.answer()));
+                                carriedBuild(old, id)
+                                        .filter(carried -> !offers.contains(carried))
+                                        .ifPresent(offers::add);
+                                offers.add(
+                                        RunSaves.offer(
+                                                handReader(
+                                                        board,
+                                                        storyId,
+                                                        to,
+                                                        rule,
+                                                        old,
+                                                        id,
+                                                        new NextStep.Settings(
+                                                                task.mode(),
+                                                                task.agent(),
+                                                                task.model()),
+                                                        task.effort(),
+                                                        decision.comment() == null
+                                                                ? ""
+                                                                : decision.comment()),
+                                                storyId));
+                            }
+                        }
+                    }
+                    for (final WorkOrder.Task task :
+                            rule.blocked() == null ? order.tasks() : List.<WorkOrder.Task>of()) {
+                        final List<String> owned =
+                                task.issues().stream()
+                                        .filter(
+                                                id ->
+                                                        task.repository()
+                                                                .equals(
+                                                                        board.issue(id)
+                                                                                .orElseThrow()
+                                                                                .repository()))
+                                        .filter(
+                                                id ->
+                                                        !task.lead()
+                                                                || order.tasks().stream()
+                                                                        .noneMatch(
+                                                                                other ->
+                                                                                        !other
+                                                                                                        .lead()
+                                                                                                && other.issues()
+                                                                                                        .contains(
+                                                                                                                id)))
+                                        .toList();
+                        if (owned.isEmpty() && !task.issues().isEmpty()) {
+                            continue;
+                        }
+                        for (final String id : owned) {
+                            final int allowance =
+                                    overrides.stream()
+                                            .filter(l -> l.issue().equals(id))
+                                            .mapToInt(WorkProposal.IssueRounds::rounds)
+                                            .findFirst()
+                                            .orElse(rounds);
+                            final NextStep.Progress previous = progress.get(id);
+                            progress.put(
+                                    id,
+                                    previous == null
+                                            ? NextStep.Progress.start(allowance)
+                                            : new NextStep.Progress(
+                                                    new ReadingCycle.Rounds(
+                                                            previous.rounds().rounds(),
+                                                            previous.rounds().roundsMost(),
+                                                            false),
+                                                    previous.findings(),
+                                                    false,
+                                                    "NONE",
+                                                    previous.answer()));
+                        }
+                        final String helpers =
+                                String.join(
+                                        "\n",
+                                        order.tasks().stream()
+                                                .filter(
+                                                        t ->
+                                                                !t.lead()
+                                                                        && t.repository()
+                                                                                .equals(
+                                                                                        task
+                                                                                                .repository()))
+                                                .flatMap(
+                                                        t ->
+                                                                t.issues().stream()
+                                                                        .map(
+                                                                                id ->
+                                                                                        t
+                                                                                                        .repository()
+                                                                                                + "/"
+                                                                                                + id
+                                                                                                + "/helper"))
+                                                .toList());
+                        final String prompt =
+                                WorkOrder.prompt(
+                                        rule,
+                                        board.story(storyId).orElseThrow(),
+                                        WorkOrder.issueText(
+                                                board,
+                                                board.story(storyId).orElseThrow(),
+                                                to,
+                                                owned),
+                                        task.lead() ? helpers : "",
+                                        NextStep.fence(
+                                                decision.comment() == null
+                                                        ? ""
+                                                        : decision.comment()));
+                        if (prompt.getBytes(StandardCharsets.UTF_8).length > WorkEnds.MOST_ANSWER) {
+                            throw WorkRefusal.notAllowed(
+                                    board.story(storyId).orElseThrow().state(),
+                                    to,
+                                    "A task prompt exceeds 65536 UTF-8 bytes.");
+                        }
+                        final WorkOrder.Task scoped =
+                                StageOrder.staged(
+                                        board,
+                                        rule,
+                                        to,
+                                        new WorkOrder.Task(
+                                                        task.repository(),
+                                                        owned,
+                                                        task.role(),
+                                                        task.agent(),
+                                                        task.model(),
+                                                        task.effort(),
+                                                        task.mode(),
+                                                        prompt,
+                                                        task.readLanded(),
+                                                        task.basis(),
+                                                        task.used())
+                                                .standing(task.lead(), task.again(), task.place()));
+                        offers.add(
+                                RunSaves.offer(
+                                        new NextStep.Planned(scoped, to, rule, task.basis()),
+                                        storyId));
+                    }
+                    final List<String> covered =
+                            offers.stream().flatMap(o -> o.binding().issues().stream()).toList();
+                    if (order.tasks().stream()
+                            .flatMap(t -> t.issues().stream())
+                            .anyMatch(id -> !covered.contains(id))) {
+                        throw WorkRefusal.notAllowed(
+                                board.story(storyId).orElseThrow().state(),
+                                to,
+                                "Every issue needs a participant in its own repository.");
+                    }
+                    // An issue its author builds afresh, at no place, as from Backlog after a hand
+                    // move, keeps no place of the old run; a stop that place made cannot stand,
+                    // since a Start is refused while one does and none can be passed over.
+                    final Set<String> fresh = new HashSet<>();
+                    // A build carried void from the old run for its readers is no new build.
+                    final Set<String> earlierOffers = new HashSet<>();
+                    if (old != null) {
+                        old.offers().forEach(o -> earlierOffers.add(o.id()));
+                    }
+                    offers.stream()
+                            .filter(
+                                    o ->
+                                            ReportIntake.author(o)
+                                                    && o.arguments().place() == null
+                                                    && !earlierOffers.contains(o.id()))
+                            .forEach(o -> fresh.addAll(o.binding().issues()));
+                    final Map<String, IssuePlace> places = carriedPlaces(old, offers, fresh);
+                    final List<String> heldBack =
+                            decision.issues() == null
+                                    ? accepted.heldBack()
+                                    : stillHeld(earlier, to, decision.issues());
+                    final Run run =
+                            new Run(
+                                    UUID.randomUUID().toString(),
+                                    storyId,
+                                    to,
+                                    decision.mode(),
+                                    decision.comment() == null ? "" : decision.comment(),
+                                    proposal.coordinator(),
+                                    rounds,
+                                    overrides,
+                                    // As accepted: the person's choices, the rule's reasons.
+                                    order.repositories(),
+                                    clock.instant().toString(),
+                                    offers,
+                                    progress,
+                                    false,
+                                    false,
+                                    null,
+                                    places,
+                                    List.of(),
+                                    heldBack);
+                    final Snapshot next = RunSaves.replace(snapshot, run);
+                    session.preflight(next);
+                    session.write(next);
+                    if (accepted.waiting() != null) {
+                        told.accept(
+                                "Story "
+                                        + storyId
+                                        + " started without the issues that wait: "
+                                        + accepted.waiting());
+                    }
+                    return new Order(
+                            board.revision().value(),
+                            RunSaves.offered(
+                                    run,
+                                    offers.stream()
+                                            .filter(o -> o.status().equals("OFFERED"))
+                                            .map(Offer::id)
+                                            .toList()));
+                });
+    }
+
+    /**
+     * Whether an offer an end or a person's choice made, a reader or a rework, still waits for the
+     * window to start: one offered beside work that already ran, or one an end lists. An order no
+     * task of which ran yet, beside a build it carries for its readers, may still be replaced.
+     */
+    private static boolean followUpWaits(final Run run) {
+        final Set<String> following =
+                run.offers().stream()
+                        .flatMap(o -> o.following().stream())
+                        .collect(java.util.stream.Collectors.toSet());
+        final boolean ran =
+                run.offers().stream()
+                        .anyMatch(o -> !o.status().equals("OFFERED") && !o.status().equals("VOID"));
+        return run.offers().stream()
+                .anyMatch(
+                        o ->
+                                o.status().equals("OFFERED")
+                                        && (ran
+                                                || following.contains(o.id())
+                                                || run.placeOffers().contains(o.id())));
+    }
+
+    /**
+     * The places the old run kept, carried into the run that replaces it with the author runs they
+     * name, put void before the new run's offers in their old order where it does not hold them
+     * yet, so the issue's work is still found where it waits, the new run's own builds stay the
+     * last ones found, and no report can bind to those runs again. An issue its author builds
+     * afresh keeps no place, since its work no longer waits there.
+     */
+    private static Map<String, IssuePlace> carriedPlaces(
+            final @Nullable Run old, final List<Offer> offers, final Set<String> fresh) {
+        if (old == null) {
+            return Map.of();
+        }
+        final Map<String, IssuePlace> kept = new LinkedHashMap<>(old.places());
+        kept.keySet().removeAll(fresh);
+        final Set<String> named = new HashSet<>();
+        kept.values().forEach(place -> named.addAll(place.authorRuns()));
+        final List<Offer> carried = new ArrayList<>();
+        for (final Offer run : old.offers()) {
+            if (named.remove(run.id()) && offers.stream().noneMatch(o -> o.id().equals(run.id()))) {
+                carried.add(run.status().equals("VOID") ? run : RunSaves.withStatus(run, "VOID"));
+            }
+        }
+        // The record's check holds every author run a place names to an offer of its run.
+        if (!named.isEmpty()) {
+            throw new IllegalStateException("A kept place names an author run its run lacks.");
+        }
+        offers.addAll(0, carried);
+        return kept;
+    }
+
+    /**
+     * The build a hand reading reads, kept void in the run that replaces the old one, so a later
+     * round or rework of that reading still finds it and no report can bind to it again.
+     */
+    private static java.util.Optional<Offer> carriedBuild(
+            final @Nullable Run run, final String issueId) {
+        return run == null
+                ? java.util.Optional.empty()
+                : run.offers().stream()
+                        .filter(
+                                o ->
+                                        !o.binding().reading()
+                                                && o.binding().issues().contains(issueId)
+                                                && o.task() != null)
+                        .reduce((left, right) -> right)
+                        .map(o -> o.status().equals("VOID") ? o : RunSaves.withStatus(o, "VOID"));
+    }
+
+    /**
+     * A reader a person starts for an issue standing where the reading rule takes from, reading the
+     * issue's last build in the story's run where it landed; refused when none is known, since a
+     * reader of nothing passes whatever stands.
+     */
+    private static NextStep.Planned handReader(
+            final Board board,
+            final String storyId,
+            final String to,
+            final WorkRule rule,
+            final @Nullable Run run,
+            final String issueId,
+            final NextStep.Settings settings,
+            final @Nullable String effort,
+            final String comment) {
+        final NextStep.Build built =
+                run == null ? new NextStep.Build("", List.of()) : RunSaves.lastBuild(run, issueId);
+        final Issue issue = board.issue(issueId).orElseThrow();
+        if (rule.role().readsAnothersWork()) {
+            // A reviewer runs only where the work waits, offered by the read of that place.
+            throw WorkRefusal.notAllowed(
+                    issue.state(), to, "The rule " + to + " reviews where the work waits.");
+        }
+        if (built.task().isEmpty() || built.landed().isEmpty()) {
+            throw WorkRefusal.notAllowed(
+                    issue.state(), to, "No landed build of " + issueId + " is known to read.");
+        }
+        return NextStep.task(
+                board,
+                storyId,
+                issue,
+                to,
+                rule,
+                settings,
+                comment,
+                "",
+                built,
+                new NextStep.Chosen(effort));
+    }
+
+    private static void allowed(
+            final Board board,
+            final Snapshot snapshot,
+            final String id,
+            final String to,
+            final boolean passHalted) {
+        final Story story = WorkProposal.story(board, id);
+        final Run run = snapshot.runs().get(id);
+        if (run != null
+                && !run.stopped()
+                && (run.halted() && !passHalted
+                        || run.issues().entrySet().stream()
+                                .anyMatch(
+                                        p ->
+                                                p.getValue().rounds().stopped()
+                                                        && !RunGuards.manual(board, p.getKey())))) {
+            throw WorkRefusal.notAllowed(
+                    story.state(), to, "The run needs attention before more work.");
+        }
+        if (run == null
+                && (board.work().rules().containsKey(story.state()) && !heldByManual(board, story)
+                        || board.issues().stream()
+                                .anyMatch(
+                                        i ->
+                                                i.worker() != Worker.MANUAL
+                                                        && (story.issues().contains(i.id())
+                                                                || i.parent() != null
+                                                                        && story.issues()
+                                                                                .contains(
+                                                                                        i.parent()))
+                                                        && board.work()
+                                                                .rules()
+                                                                .containsKey(i.state())))) {
+            throw WorkRefusal.notAllowed(
+                    story.state(),
+                    to,
+                    "An issue in a working state is worked outside this planner.");
+        }
+    }
+
+    /**
+     * Whether the story stands in its state because an issue a person works stands there; a state a
+     * person set on the story stands over its issues, so nothing holds it.
+     */
+    private static boolean heldByManual(final Board board, final Story story) {
+        return board.issues().stream()
+                .anyMatch(
+                        i ->
+                                i.worker() == Worker.MANUAL
+                                        && i.state().equals(story.state())
+                                        && (story.issues().contains(i.id())
+                                                || i.parent() != null
+                                                        && story.issues().contains(i.parent())));
+    }
+
+    /** Refuses a Start replacing the run's unstarted offers without naming that run. */
+    private static void replaced(
+            final String story, final @Nullable Run run, final @Nullable String replaces) {
+        if (replaces == null
+                && run != null
+                && !run.stopped()
+                && !run.halted()
+                && run.offers().stream().anyMatch(o -> o.status().equals("OFFERED"))) {
+            throw WorkRefusal.runChanged(
+                    story, "The run holds offers not started yet, which a Start must name.");
+        }
+    }
+
+    /**
+     * Refuses a Start that does not pass over the reason the run raised, or a pass-over that does
+     * not name that issue's reason or would pass over another reason of the run.
+     */
+    private static void passedOver(
+            final String story, final @Nullable Run run, final @Nullable PassOver passOver) {
+        if (run == null) {
+            return;
+        }
+        if (passOver == null) {
+            // A stopped run's STOPPED reasons count: only a pass-over answers them.
+            if (run.issues().values().stream().anyMatch(NextStep.Progress::needsYou)) {
+                throw WorkRefusal.runChanged(story, "The run needs attention a Start must name.");
+            }
+            return;
+        }
+        final NextStep.Progress progress = run.issues().get(passOver.issue());
+        if (progress == null
+                || !progress.needsYou()
+                || !progress.reason().equals(passOver.reason())) {
+            throw WorkRefusal.runChanged(story, "The reason passed over changed.");
+        }
+        // A stop or a refused save raises every issue of the run with the same reason at once.
+        if (run.issues().entrySet().stream()
+                .anyMatch(
+                        e ->
+                                !e.getKey().equals(passOver.issue())
+                                        && e.getValue().needsYou()
+                                        && !e.getValue().reason().equals(passOver.reason()))) {
+            throw WorkRefusal.runChanged(story, "Another issue of the run needs attention.");
+        }
+    }
+
+    /**
+     * Refuses a Start passing over any reason while an ended task of the run reports commits
+     * unpushed for an issue the run raised, which only that task can push, so no new builder starts
+     * beside work that would be lost; a stop that renamed a failure does not hide them.
+     */
+    private static void unpushedLeft(
+            final Board board,
+            final String story,
+            final String to,
+            final @Nullable Run run,
+            final @Nullable PassOver passOver) {
+        if (run == null || passOver == null) {
+            return;
+        }
+        for (final Map.Entry<String, NextStep.Progress> raised : run.issues().entrySet()) {
+            if (!raised.getValue().needsYou()) {
+                continue;
+            }
+            Offer last = null;
+            for (final Offer offer : run.offers()) {
+                if (offer.ended() != null && offer.binding().issues().contains(raised.getKey())) {
+                    last = offer;
+                }
+            }
+            final Ended ended = last == null ? null : last.ended();
+            // A reader delivers only its answer; what it checked out to read is no work to lose.
+            if (last != null
+                    && ended != null
+                    && ended.unpushed() > 0
+                    && !last.binding().reading()) {
+                throw WorkRefusal.notAllowed(
+                        WorkProposal.story(board, story).state(),
+                        to,
+                        "An ended task left commits unpushed, which only it can push.");
+            }
+        }
+    }
+
+    /**
+     * What a Start naming issues keeps held back of the run it replaces: into the same working
+     * state, the issues it held back that the Start does not name; it holds back nothing new.
+     */
+    private static List<String> stillHeld(
+            final @Nullable Run earlier, final String to, final List<String> named) {
+        if (earlier == null || !earlier.to().equals(to)) {
+            return List.of();
+        }
+        return earlier.heldBack().stream().filter(id -> !named.contains(id)).toList();
+    }
+}

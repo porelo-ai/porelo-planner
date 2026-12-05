@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.jspecify.annotations.Nullable;
@@ -77,7 +78,7 @@ public final class Changes {
      * @param reasons whether the board's store keeps a move's reason
      * @param held the saves the project keeps for the person, as the board carries them
      */
-    public record Frame(Board board, WorkRun.Snapshot work, boolean reasons, List<?> held) {
+    public record Frame(Board board, Snapshot work, boolean reasons, List<?> held) {
 
         /** Copies the held saves. */
         public Frame {
@@ -88,12 +89,12 @@ public final class Changes {
     private Frame frame() {
         final WorkRun run = work;
         return run == null
-                ? frame(store.board(), new WorkRun.Snapshot(0, java.util.Map.of()))
+                ? frame(store.board(), new Snapshot(0, java.util.Map.of()))
                 : run.view(this::frame);
     }
 
     /** The frame of a board, its held saves told against that same board. */
-    private Frame frame(final Board board, final WorkRun.Snapshot snapshot) {
+    private Frame frame(final Board board, final Snapshot snapshot) {
         return new Frame(board, snapshot, store.keepsReasons(), held.apply(board));
     }
 

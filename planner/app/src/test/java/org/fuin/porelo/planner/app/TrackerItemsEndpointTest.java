@@ -143,7 +143,7 @@ class TrackerItemsEndpointTest {
                         new EventsController(changes, Duration.ofSeconds(15), new TaskHelds()),
                         new TrackerController(projects, directories),
                         new EditsController(
-                                new BoardService(
+                                BoardService.of(
                                         projects,
                                         changes,
                                         CommandQueues.DIRECT,

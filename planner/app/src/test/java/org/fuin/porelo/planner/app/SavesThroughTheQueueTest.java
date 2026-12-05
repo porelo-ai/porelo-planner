@@ -79,7 +79,7 @@ class SavesThroughTheQueueTest {
         // no other save beside it, until it runs as a command too.
         assertThat(past)
                 .as("the saves that reach a store past the project's queue")
-                .containsExactly("WorkRun.land -> saveResult");
+                .containsExactly("RunSaves.land -> saveResult");
     }
 
     /** Whether a class, or one it is nested in, is a store or a queue. */

@@ -36,6 +36,11 @@ import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.Order;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Role;
@@ -187,7 +192,7 @@ public final class WorkAnswers {
     }
 
     /** Answers a person's order; its tasks are new, so none runs a kept task again. */
-    static StoryWorkOrder order(final WorkRun.Order order) {
+    static StoryWorkOrder order(final Order order) {
         return new StoryWorkOrder(order.revision(), starts(order.tasks(), Map.of()));
     }
 
@@ -198,7 +203,7 @@ public final class WorkAnswers {
      * @param tasks the offers
      * @return their start orders
      */
-    static List<PlanningStartTask> starts(final List<WorkRun.Offered> tasks) {
+    static List<PlanningStartTask> starts(final List<Offered> tasks) {
         return starts(tasks, Map.of());
     }
 
@@ -213,11 +218,11 @@ public final class WorkAnswers {
      *     work without a place, a rework whose kept place is not known, or one without a role
      */
     static List<PlanningStartTask> starts(
-            final List<WorkRun.Offered> tasks, final Map<String, IssuePlace> places) {
+            final List<Offered> tasks, final Map<String, IssuePlace> places) {
         final @Nullable String terminal =
                 tasks.stream()
                         .filter(offer -> opensTerminal(offer.task()))
-                        .map(WorkRun.Offered::offer)
+                        .map(Offered::offer)
                         .findFirst()
                         .orElse(null);
         return tasks.stream()
@@ -235,9 +240,7 @@ public final class WorkAnswers {
     }
 
     private static PlanningStartTask start(
-            final WorkRun.Offered offer,
-            final Map<String, IssuePlace> places,
-            final boolean terminal) {
+            final Offered offer, final Map<String, IssuePlace> places, final boolean terminal) {
         final WorkOrder.Task task = offer.task();
         final Role role = task.role();
         if (role == null) {
@@ -300,7 +303,7 @@ public final class WorkAnswers {
      * task and for one at another task's work.
      */
     private static @Nullable String rerun(
-            final WorkRun.Offered offer, final Map<String, IssuePlace> places) {
+            final Offered offer, final Map<String, IssuePlace> places) {
         final WorkOrder.Task task = offer.task();
         final RunPlace place = task.place();
         if (!task.again() || place == null || task.atAnothersWork()) {
@@ -334,7 +337,7 @@ public final class WorkAnswers {
     }
 
     static @Nullable PlanWork work(
-            final Board board, final WorkRun.@Nullable Run run, final TaskHelds.Counts held) {
+            final Board board, final @Nullable Run run, final TaskHelds.Counts held) {
         return run == null ? null : knownWork(board, run, held);
     }
 
@@ -342,14 +345,13 @@ public final class WorkAnswers {
      * Answers the run as the board stands: a freed issue's building work is among its starts only
      * while that issue is still free to be built.
      */
-    static PlanWork knownWork(
-            final Board board, final WorkRun.Run run, final TaskHelds.Counts held) {
+    static PlanWork knownWork(final Board board, final Run run, final TaskHelds.Counts held) {
         return knownWork(
                 board, run, issue -> manual(board, issue), held, WorkRun.placeStarts(run, board));
     }
 
     /** The run's work for a caller that knows no held items. */
-    static PlanWork knownWork(final WorkRun.Run run, final Predicate<String> manual) {
+    static PlanWork knownWork(final Run run, final Predicate<String> manual) {
         return knownWork(run, manual, TaskHelds.Counts.NONE);
     }
 
@@ -358,7 +360,7 @@ public final class WorkAnswers {
      * size.
      */
     static PlanWork knownWork(
-            final WorkRun.Run run, final Predicate<String> manual, final TaskHelds.Counts held) {
+            final Run run, final Predicate<String> manual, final TaskHelds.Counts held) {
         return knownWork(null, run, manual, held, WorkRun.placeStarts(run));
     }
 
@@ -368,10 +370,10 @@ public final class WorkAnswers {
      */
     private static PlanWork knownWork(
             final @Nullable Board board,
-            final WorkRun.Run run,
+            final Run run,
             final Predicate<String> manual,
             final TaskHelds.Counts held,
-            final List<WorkRun.Offered> starts) {
+            final List<Offered> starts) {
         final List<PlanWorkTask> tasks =
                 run.offers().stream()
                         .filter(o -> o.task() != null)
@@ -455,7 +457,7 @@ public final class WorkAnswers {
      * person because of it; under any other reason, or once nothing is asked, none.
      */
     private static org.fuin.porelo.planner.app.answers.@Nullable TaskRefusal startRefusal(
-            final WorkRun.Run run, final String issue, final NextStep.Progress progress) {
+            final Run run, final String issue, final NextStep.Progress progress) {
         if (!progress.needsYou()
                 || !(progress.reason().equals(WorkRun.START_REFUSED)
                         || progress.reason().equals(WorkRun.PLACE_CHANGED))) {
@@ -484,7 +486,7 @@ public final class WorkAnswers {
      * a run the person started by hand there, judged on the board given or, without one, unchecked
      * against it.
      */
-    static boolean atWork(final @Nullable Board board, final WorkRun.Run run, final String issue) {
+    static boolean atWork(final @Nullable Board board, final Run run, final String issue) {
         return run.offers().stream()
                         .anyMatch(
                                 o ->
@@ -506,31 +508,30 @@ public final class WorkAnswers {
                 .toList();
     }
 
-    static NextStep.@Nullable Progress progress(
-            final WorkRun.Snapshot snapshot, final String issue) {
+    static NextStep.@Nullable Progress progress(final Snapshot snapshot, final String issue) {
         return snapshot.runs().values().stream()
                 .filter(r -> r.issues().containsKey(issue))
                 .min(
-                        Comparator.comparing((WorkRun.Run r) -> !atWork(null, r, issue))
+                        Comparator.comparing((Run r) -> !atWork(null, r, issue))
                                 .thenComparing(
                                         Comparator.comparingInt(
-                                                        (WorkRun.Run r) ->
+                                                        (Run r) ->
                                                                 Objects.requireNonNull(
                                                                                 r.issues()
                                                                                         .get(issue))
                                                                         .rounds()
                                                                         .rounds())
                                                 .reversed())
-                                .thenComparing(WorkRun.Run::story))
+                                .thenComparing(Run::story))
                 .map(r -> Objects.requireNonNull(r.issues().get(issue)))
                 .orElse(null);
     }
 
-    static boolean atWork(final Board board, final WorkRun.Snapshot snapshot, final String issue) {
+    static boolean atWork(final Board board, final Snapshot snapshot, final String issue) {
         return snapshot.runs().values().stream().anyMatch(run -> atWork(board, run, issue));
     }
 
-    static boolean lost(final Board board, final WorkRun.Snapshot snapshot, final Issue issue) {
+    static boolean lost(final Board board, final Snapshot snapshot, final Issue issue) {
         if (issue.worker() == org.fuin.porelo.planner.store.Worker.MANUAL
                 || !board.work().rules().containsKey(issue.state())) {
             return false;
@@ -554,7 +555,7 @@ public final class WorkAnswers {
     }
 
     static org.fuin.porelo.planner.app.answers.Issue issue(
-            final Board board, final Issue issue, final WorkRun.Snapshot snapshot) {
+            final Board board, final Issue issue, final Snapshot snapshot) {
         return issue(board, issue, snapshot, OpenWork.minutesLeft(board));
     }
 
@@ -570,7 +571,7 @@ public final class WorkAnswers {
     static org.fuin.porelo.planner.app.answers.Issue issue(
             final Board board,
             final Issue issue,
-            final WorkRun.Snapshot snapshot,
+            final Snapshot snapshot,
             final Map<String, Double> minutes) {
         // A person's issue needs no agent's choice, whatever a run recorded before the switch.
         final boolean manual = issue.worker() == org.fuin.porelo.planner.store.Worker.MANUAL;
@@ -633,7 +634,7 @@ public final class WorkAnswers {
                 : BigDecimal.valueOf(minutes).setScale(1, RoundingMode.HALF_UP);
     }
 
-    private static @Nullable TaskEnded ended(final WorkRun.@Nullable Ended ended) {
+    private static @Nullable TaskEnded ended(final @Nullable Ended ended) {
         if (ended == null) {
             return null;
         }

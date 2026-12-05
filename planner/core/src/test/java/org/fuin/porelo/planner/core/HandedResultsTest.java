@@ -13,6 +13,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.Order;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -94,7 +102,7 @@ class HandedResultsTest {
     void aDoneEndOfAnAnalysisWithoutAResultLeavesTheIssueInItsWorkingState() {
         // Prevents an issue counted analyzed whose store holds no plan.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
 
         f.end(offer);
 
@@ -115,7 +123,7 @@ class HandedResultsTest {
     void aValidHandInSavesOnceAndTheIssueStandsInItsDoneState() {
         // Prevents an issue counted analyzed whose store holds no plan, and one moved twice.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
 
         final HandedResults.Answer answer = f.handIn(offer, valid());
 
@@ -153,7 +161,7 @@ class HandedResultsTest {
     void aPlansFirstAndSecondLevelHeadingsOutsideCodeBlocksAreSavedAsThirdLevelOnes() {
         // Prevents a whole analysis lost because its plan opens with a heading of its own.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         final String plan =
                 String.join(
                         "\n",
@@ -195,7 +203,7 @@ class HandedResultsTest {
     void anItemOverItsBoundIsSplitAtSentenceEndsAndALineBreakBecomesASpace() {
         // Prevents a whole stage's result lost for one long finding or a wrapped line.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         final String first = "a".repeat(298) + ".";
         final String second = "b".repeat(199) + "!";
         final String third = "c".repeat(22) + "?";
@@ -230,9 +238,9 @@ class HandedResultsTest {
     void aReplayOfASavedHandInWritesNothingAndAnswersTheSame() {
         // Prevents a result saved twice when the window hands it in again.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         f.handIn(offer, valid());
-        final WorkRun.Snapshot record = f.record.value;
+        final Snapshot record = f.record.value;
 
         final HandedResults.Answer again =
                 f.handIn(offer, hand(file(entry("AA1", null, "XL", "Other.", null))));
@@ -247,12 +255,11 @@ class HandedResultsTest {
     void aSavedOutcomeAnswersAReplayAfterItsRunIsGone() {
         // Prevents a second save once a new order replaced the run that held the offer.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         f.handIn(offer, valid());
-        final WorkRun.Snapshot record = f.record.value;
+        final Snapshot record = f.record.value;
         f.record.value =
-                new WorkRun.Snapshot(
-                        record.generation(), Map.of(), record.ideas(), record.results());
+                new Snapshot(record.generation(), Map.of(), record.ideas(), record.results());
 
         final HandedResults.Answer again = f.handIn(offer, valid());
 
@@ -363,7 +370,7 @@ class HandedResultsTest {
         // Prevents an issue counted analyzed on a result the store cannot hold or the order
         // did not ask for.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
 
         final WorkRefusal refused =
                 catchThrowableOfType(WorkRefusal.class, () -> f.handIn(offer, handIn));
@@ -404,7 +411,7 @@ class HandedResultsTest {
     void aMissingResultThenTheEndLeavesTheIssueInItsWorkingStateWithTheReason() {
         // Prevents an issue counted analyzed whose task left no result.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
 
         final HandedResults.Answer answer =
                 f.handIn(
@@ -427,7 +434,7 @@ class HandedResultsTest {
     void anIssueNoLongerInItsWorkingStateIsNotSavedAndAsksThePerson() {
         // Prevents a result saved over an issue a person took over or moved meanwhile.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         f.store.change("AA1", issue -> withWorker(issue, Worker.MANUAL));
 
         final WorkRefusal refused =
@@ -452,7 +459,7 @@ class HandedResultsTest {
         // A result saved over an issue whose parent a hand edit took out of the project would
         // build on what the planner cannot see.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         f.store.change(
                 "AA1",
                 issue ->
@@ -476,7 +483,7 @@ class HandedResultsTest {
         // Harm: a finished stage's result dropped because a merge or a person closed its issue on
         // the tracker meanwhile, though only its work is held and the save leaves it closed.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         f.store.change(
                 "AA1",
                 issue ->
@@ -520,7 +527,7 @@ class HandedResultsTest {
         // Harm: a result left pending with its mark open until a restart, refusing every hand-in
         // of the offer, because the store broke with an Error rather than an exception.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         final Error broken = new Error("The store broke");
         f.store.during =
                 () -> {
@@ -540,7 +547,7 @@ class HandedResultsTest {
     void aFailedSaveIsRecordedAsARefusalThatAReplayAnswersWithoutTheStore() {
         // Prevents a result saved twice after a save whose outcome was not seen.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         f.store.failure = new StoreException.Unreadable("alpha", "the push was not answered");
 
         final WorkRefusal refused =
@@ -568,7 +575,7 @@ class HandedResultsTest {
                         new StoreException.StaleRevision("r2"),
                         new StoreException.NoForgeAccess("https://github.com", "Projects"))) {
             final Stage f = new Stage();
-            final WorkRun.Offered offer = f.started();
+            final Offered offer = f.started();
             f.store.failure = passing;
 
             assertThat(catchThrowableOfType(StoreException.class, () -> f.handIn(offer, valid())))
@@ -587,7 +594,7 @@ class HandedResultsTest {
         // Harm: a finished analysis lost as missing because its task ended before the person
         // handed a token on, though the store wrote nothing and the result could still be saved.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         final StoreException refused = new StoreException.NoForgeAccess("https://github.com", null);
         f.store.failure = refused;
         assertThat(catchThrowableOfType(StoreException.class, () -> f.handIn(offer, valid())))
@@ -611,7 +618,7 @@ class HandedResultsTest {
         // Harm: a result told lost, and recorded refused for good, while its own save is still
         // at the store.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         f.record.value =
                 HandedResults.pending(
                         f.record.value,
@@ -619,7 +626,7 @@ class HandedResultsTest {
                         "task",
                         List.of("AA1"),
                         java.util.UUID.randomUUID().toString());
-        final WorkRun.Snapshot before = f.record.value;
+        final Snapshot before = f.record.value;
 
         final WorkRefusal refused =
                 catchThrowableOfType(WorkRefusal.class, () -> f.handIn(offer, valid()));
@@ -635,7 +642,7 @@ class HandedResultsTest {
         // Harm: a stage's end, arriving while its result's save is at the store, stamps its
         // issues under Needs you as if no result came, though the save moves them.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         f.record.value =
                 HandedResults.pending(
                         f.record.value,
@@ -658,7 +665,7 @@ class HandedResultsTest {
         // result kept pending for good.
         for (final String save : List.of(java.util.UUID.randomUUID().toString(), "")) {
             final Stage f = new Stage();
-            final WorkRun.Offered offer = f.started();
+            final Offered offer = f.started();
             f.record.value =
                     HandedResults.pending(
                             f.record.value, offer.offer(), "task", List.of("AA1"), save);
@@ -684,7 +691,7 @@ class HandedResultsTest {
         // Harm: a stage result's save holding up every writer of the project while GitHub
         // answers it.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         final List<Object> meanwhile = new ArrayList<>();
         f.store.during =
                 () ->
@@ -695,9 +702,10 @@ class HandedResultsTest {
                                                         java.util.concurrent.CompletableFuture
                                                                 .supplyAsync(
                                                                         () ->
-                                                                                f.run.alone(
-                                                                                        () ->
-                                                                                                "answered"))
+                                                                                f.run.gate()
+                                                                                        .alone(
+                                                                                                () ->
+                                                                                                        "answered"))
                                                                 .get(
                                                                         2,
                                                                         java.util.concurrent
@@ -716,7 +724,7 @@ class HandedResultsTest {
     void aResultHandedInWhileItsRunsSaveIsInFlightIsRefused() {
         // Harm: a result judged on a run its own save still holds tentative, and saved beside it.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         f.record.value =
                 WorkRunTest.withRun(
                         f.record.value,
@@ -733,7 +741,7 @@ class HandedResultsTest {
         // Harm: a result's save, settling its outcome, writes back the record it read before the
         // store answered, so an entry written meanwhile is lost.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         final String other = java.util.UUID.randomUUID().toString();
         f.store.during =
                 () ->
@@ -762,8 +770,8 @@ class HandedResultsTest {
     void aHandInForAnUnknownForeignUnstartedOrVoidedOfferIsRefusedAndWritesNothing() {
         // Prevents a result saved for work this task was never given.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.order().tasks().getFirst();
-        final WorkRun.Snapshot record = f.record.value;
+        final Offered offer = f.order().tasks().getFirst();
+        final Snapshot record = f.record.value;
 
         final WorkRefusal unstarted =
                 catchThrowableOfType(WorkRefusal.class, () -> f.handIn(offer, valid()));
@@ -788,7 +796,7 @@ class HandedResultsTest {
         assertThat(foreign.name()).as("its refusal").isEqualTo("TaskNotAnswered");
 
         final Stage v = new Stage();
-        final WorkRun.Offered voided = v.order().tasks().getFirst();
+        final Offered voided = v.order().tasks().getFirst();
         v.run.stop("ST1");
         final WorkRefusal stopped =
                 catchThrowableOfType(WorkRefusal.class, () -> v.handIn(voided, valid()));
@@ -803,7 +811,7 @@ class HandedResultsTest {
         // Harm: a text written between a read before the lock and the result's save makes a line
         // the result adds count as unchanged, so a dated line or one naming who asked slips in.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
+        final Offered offer = f.started();
         final String earlier = f.store.board().issue("AA1").orElseThrow().text();
         final String written = "**What must be true.** It works.\n\n## Plan\n\nWritten meanwhile.";
         f.record.onLock = () -> f.store.change("AA1", i -> withText(i, written));
@@ -835,8 +843,8 @@ class HandedResultsTest {
         // Harm: a result refused for its texts cannot be sent again repaired, or an unknown offer
         // answers a text refusal instead of saying it is unknown.
         final Stage f = new Stage();
-        final WorkRun.Offered offer = f.started();
-        final WorkRun.Snapshot record = f.record.value;
+        final Offered offer = f.started();
+        final Snapshot record = f.record.value;
         final List<String> judged = new ArrayList<>();
         final java.util.function.Consumer<Board> refusing =
                 board -> {
@@ -888,8 +896,8 @@ class HandedResultsTest {
         // Prevents a reading or a build moving its issue by a result it was never asked for.
         final WorkRunTest.Fixture f = new WorkRunTest.Fixture();
         f.store.current = NextStepTest.board("Backlog", "Backlog");
-        final WorkRun.Offered reader = f.readers().getFirst();
-        final WorkRun.Snapshot record = f.record.value;
+        final Offered reader = f.readers().getFirst();
+        final Snapshot record = f.record.value;
 
         final WorkRefusal refused =
                 catchThrowableOfType(
@@ -959,23 +967,21 @@ class HandedResultsTest {
                         Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC),
                         told::add);
 
-        WorkRun.Order order() {
+        Order order() {
             return run.order(
                     "ST1",
                     WORKING,
                     new WorkOrder.Decision("AGENT", Basis.of(store.board()), null, "", 1, null),
-                    WorkRun.Start.NONE);
+                    Start.NONE);
         }
 
-        void start(final WorkRun.Offered offer) {
+        void start(final Offered offer) {
             run.report(
-                    "task",
-                    new WorkRun.Report(
-                            offer.offer(), WorkRun.Event.STARTED, "box", "workstation", null));
+                    "task", new Report(offer.offer(), Event.STARTED, "box", "workstation", null));
         }
 
-        WorkRun.Offered started() {
-            final WorkRun.Offered offer = order().tasks().getFirst();
+        Offered started() {
+            final Offered offer = order().tasks().getFirst();
             assertThat(offer.task().result())
                     .as("the stage asks for its result")
                     .isEqualTo("analysis.json");
@@ -984,24 +990,23 @@ class HandedResultsTest {
             return offer;
         }
 
-        HandedResults.Answer handIn(
-                final WorkRun.Offered offer, final HandedResults.HandIn handIn) {
+        HandedResults.Answer handIn(final Offered offer, final HandedResults.HandIn handIn) {
             return run.result("task", offer.offer(), handIn);
         }
 
-        void end(final WorkRun.Offered offer) {
+        void end(final Offered offer) {
             run.report(
                     "task",
-                    new WorkRun.Report(
+                    new Report(
                             offer.offer(),
-                            WorkRun.Event.ENDED,
+                            Event.ENDED,
                             "box",
                             "workstation",
-                            new WorkRun.Ended("2026-01-01T00:00:00Z", true, "", "Done", 0)));
+                            new Ended("2026-01-01T00:00:00Z", true, "", "Done", 0)));
         }
 
         String reason(final String issue) {
-            final WorkRun.Run work = java.util.Objects.requireNonNull(run.work("ST1"));
+            final Run work = java.util.Objects.requireNonNull(run.work("ST1"));
             return java.util.Objects.requireNonNull(work.issues().get(issue)).reason();
         }
     }

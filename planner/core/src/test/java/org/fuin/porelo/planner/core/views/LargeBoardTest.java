@@ -3,10 +3,10 @@ package org.fuin.porelo.planner.core.views;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.query.Answer;
 import org.fuin.porelo.planner.core.query.Catalog;
 import org.fuin.porelo.planner.core.query.Query;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.junit.jupiter.api.Test;
 
 /** The typical questions over a board of 2,000 issues and 330 stories stay far from slow. */
@@ -31,7 +31,7 @@ class LargeBoardTest {
         final Catalog catalog =
                 ModelViews.of(
                         Fakes.large(2000, 330),
-                        new WorkRun.Snapshot(
+                        new Snapshot(
                                 1,
                                 java.util.Map.of(),
                                 java.util.Map.of(),
@@ -62,7 +62,7 @@ class LargeBoardTest {
         final Catalog catalog =
                 ModelViews.of(
                         Fakes.large(20000, 3300),
-                        new WorkRun.Snapshot(
+                        new Snapshot(
                                 1,
                                 java.util.Map.of(),
                                 java.util.Map.of(),
@@ -88,7 +88,7 @@ class LargeBoardTest {
         final Catalog catalog =
                 ModelViews.of(
                         Fakes.manyRepositories(20000, 2000),
-                        new WorkRun.Snapshot(
+                        new Snapshot(
                                 1,
                                 java.util.Map.of(),
                                 java.util.Map.of(),

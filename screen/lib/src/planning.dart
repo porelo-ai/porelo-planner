@@ -29,7 +29,7 @@ export 'ui/planning_open_work.dart';
 export 'ui/planning_issue_view.dart';
 export 'ui/planning_story_view.dart';
 export 'ui/planning_text.dart';
-export 'ui/planning_view.dart';
+export 'ui/planning_screen.dart';
 export 'ui/story_work_attention.dart';
 export 'ui/story_work_wizard.dart' show PlanningModelField, StoryWorkWizard;
 export 'ui/style.dart';

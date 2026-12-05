@@ -600,7 +600,7 @@ public class BoardChangeService {
                         WrittenVersions.of(before, after, targets, Basis.of(before)),
                         targets);
                 for (final String step : outcome.stands) {
-                    BoardService.saved(
+                    BoardSaves.logged(
                             "the " + step + " of issue", issue, name, after.revision().value());
                 }
             }

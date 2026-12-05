@@ -91,6 +91,7 @@ public class HeldSavesService {
             } else {
                 final BoardService.Saved saved =
                         given.work()
+                                .gate()
                                 .aloneAfter(
                                         group.commands().stream()
                                                 .map(CommandOutbox.Told::target)

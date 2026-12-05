@@ -20,6 +20,10 @@ import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.core.RefusedEventResave;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.SaveFailure;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -93,8 +97,7 @@ class HeldSavesServiceTest {
                                 state,
                                 state == CommandOutbox.State.QUEUED
                                         ? null
-                                        : new WorkRun.SaveFailure(
-                                                "Changed", "porelo-store", List.of()),
+                                        : new SaveFailure("Changed", "porelo-store", List.of()),
                                 List.of())),
                 earlier,
                 story);
@@ -176,14 +179,13 @@ class HeldSavesServiceTest {
     }
 
     /** A run of ST1 whose save in flight writes ST1, or none when the mark is null. */
-    private static WorkRun.Snapshot runWith(
-            final WorkRun.Snapshot record, final WorkRun.@Nullable PendingSave mark) {
-        final Map<String, WorkRun.Run> runs =
+    private static Snapshot runWith(final Snapshot record, final @Nullable PendingSave mark) {
+        final Map<String, Run> runs =
                 mark == null
                         ? Map.of()
                         : Map.of(
                                 "ST1",
-                                new WorkRun.Run(
+                                new Run(
                                         "55555555-5555-4555-8555-555555555555",
                                         "ST1",
                                         "Finished",
@@ -199,7 +201,7 @@ class HeldSavesServiceTest {
                                         false,
                                         false,
                                         mark));
-        return new WorkRun.Snapshot(
+        return new Snapshot(
                 record.generation() + 1,
                 runs,
                 record.ideas(),
@@ -240,7 +242,7 @@ class HeldSavesServiceTest {
         kept.add(group(WINDOW, CommandOutbox.State.REFUSED, false, ""));
         final WorkRun.Record record =
                 records.open("alpha", "git@example.org:a/porelo-store.git", null);
-        final WorkRun.PendingSave pending = new WorkRun.PendingSave(RUN, List.of("ST1"));
+        final PendingSave pending = new PendingSave(RUN, List.of("ST1"));
         final WorkRun.Mark mark = record.mark(RUN, s -> runWith(s, pending));
 
         final CompletableFuture<EditSaved> resending =
@@ -263,7 +265,7 @@ class HeldSavesServiceTest {
         kept.add(group(WINDOW, CommandOutbox.State.REFUSED, false, ""));
         final WorkRun.Record record =
                 records.open("alpha", "git@example.org:a/porelo-store.git", null);
-        record.mark(RUN, s -> runWith(s, new WorkRun.PendingSave(RUN, List.of("ST1"))));
+        record.mark(RUN, s -> runWith(s, new PendingSave(RUN, List.of("ST1"))));
 
         assertThat(catchThrowable(() -> service.resend("alpha", WINDOW)))
                 .as("the resend after the wait")

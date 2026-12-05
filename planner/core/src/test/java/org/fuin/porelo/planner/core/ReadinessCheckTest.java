@@ -10,6 +10,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.Order;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -43,7 +48,7 @@ class ReadinessCheckTest {
     void aDropStartsOneTaskPerRepositoryOverTheEstimatedIssuesAlone() {
         final Check f = new Check();
 
-        final List<WorkRun.Offered> tasks = f.order().tasks();
+        final List<Offered> tasks = f.order().tasks();
 
         assertThat(tasks)
                 .as("one task per repository, each with its estimated issues")
@@ -66,7 +71,7 @@ class ReadinessCheckTest {
 
         final WorkOrder.Task beta =
                 f.order().tasks().stream()
-                        .map(WorkRun.Offered::task)
+                        .map(Offered::task)
                         .filter(task -> task.repository().equals("beta"))
                         .findFirst()
                         .orElseThrow();
@@ -93,8 +98,8 @@ class ReadinessCheckTest {
     @Test
     void theReadyIssuesMoveToTheBacklogAndOneWithoutAPlanGoesBackWithItsReason() {
         final Check f = new Check();
-        final WorkRun.Offered alpha = f.started("alpha");
-        final WorkRun.Offered beta = f.started("beta");
+        final Offered alpha = f.started("alpha");
+        final Offered beta = f.started("beta");
 
         f.handIn(alpha, hand(ready("AA1"), notReady("AA2", List.of("PLAN"), "No plan section.")));
         f.handIn(beta, hand(ready("BB1")));
@@ -120,7 +125,7 @@ class ReadinessCheckTest {
     @Test
     void aResultMissingAnIssueMovesNothing() {
         final Check f = new Check();
-        final WorkRun.Offered alpha = f.started("alpha");
+        final Offered alpha = f.started("alpha");
 
         final WorkRefusal refused =
                 catchThrowableOfType(WorkRefusal.class, () -> f.handIn(alpha, hand(ready("AA1"))));
@@ -156,7 +161,7 @@ class ReadinessCheckTest {
                 .as("the check names the issue at fault")
                 .contains(fault);
         final Check f = new Check();
-        final WorkRun.Offered alpha = f.started("alpha");
+        final Offered alpha = f.started("alpha");
         final List<String> before =
                 Stream.of("AA1", "AA2", "BB1")
                         .map(id -> id + " " + f.stage.store.state(id))
@@ -377,35 +382,33 @@ class ReadinessCheckTest {
                     issue.risk());
         }
 
-        WorkRun.Order order() {
+        Order order() {
             return run.order(
                     "ST1",
                     WORKING,
                     new WorkOrder.Decision(
                             "AGENT", Basis.of(stage.store.board()), null, "", 1, null),
-                    WorkRun.Start.NONE);
+                    Start.NONE);
         }
 
-        private WorkRun.@Nullable Order ordered;
+        private @Nullable Order ordered;
 
-        WorkRun.Offered started(final String repository) {
+        Offered started(final String repository) {
             if (ordered == null) {
                 ordered = order();
             }
-            final WorkRun.Offered offer =
+            final Offered offer =
                     ordered.tasks().stream()
                             .filter(o -> o.task().repository().equals(repository))
                             .findFirst()
                             .orElseThrow();
             run.report(
                     "task-" + repository,
-                    new WorkRun.Report(
-                            offer.offer(), WorkRun.Event.STARTED, "box", "workstation", null));
+                    new Report(offer.offer(), Event.STARTED, "box", "workstation", null));
             return offer;
         }
 
-        HandedResults.Answer handIn(
-                final WorkRun.Offered offer, final HandedResults.HandIn handIn) {
+        HandedResults.Answer handIn(final Offered offer, final HandedResults.HandIn handIn) {
             return run.result("task-" + offer.task().repository(), offer.offer(), handIn);
         }
     }
