@@ -30,6 +30,7 @@ import org.jspecify.annotations.Nullable;
 public final class WorkRecordGate {
 
     private final RunSaves run;
+    private final MoveSaves moves;
     private final PlanningStore store;
     private final WorkRun.Record record;
 
@@ -37,11 +38,17 @@ public final class WorkRecordGate {
      * Supplies the run whose record is locked, the store and the record.
      *
      * @param run the run
+     * @param moves the run's saves of moved issues
      * @param store the planning store
      * @param record the durable work record
      */
-    WorkRecordGate(final RunSaves run, final PlanningStore store, final WorkRun.Record record) {
+    WorkRecordGate(
+            final RunSaves run,
+            final MoveSaves moves,
+            final PlanningStore store,
+            final WorkRun.Record record) {
         this.run = run;
+        this.moves = moves;
         this.store = store;
         this.record = record;
     }
@@ -295,7 +302,7 @@ public final class WorkRecordGate {
      */
     public <T> T movingIssues(
             final Set<String> items, final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
-        return afterFlight(items, session -> run.moved(session, save));
+        return afterFlight(items, session -> moves.moved(session, save));
     }
 
     /**
@@ -321,7 +328,7 @@ public final class WorkRecordGate {
                     final Items named = items.apply(store.board());
                     RunGuards.refuseInFlight(
                             run.read(session), named.issues(), named.stories(), null);
-                    return run.moved(session, save);
+                    return moves.moved(session, save);
                 });
     }
 

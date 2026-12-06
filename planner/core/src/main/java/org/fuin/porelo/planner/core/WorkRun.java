@@ -31,6 +31,10 @@ public final class WorkRun implements RefusedEventResave {
 
     private final RunParts parts;
     private final WorkRecordGate gate;
+    private final IdeaReports ideas;
+    private final MoveSaves moveSaves;
+    private final StageResults results;
+    private final ReadingChoices choices;
 
     /** Supplies the store, durable record and time source without depending on Spring. */
     public WorkRun(final PlanningStore store, final Record record, final Clock clock) {
@@ -77,8 +81,12 @@ public final class WorkRun implements RefusedEventResave {
                         p -> new StartOrders(p, store, record, clock, told),
                         p -> new ReportIntake(p, store, record, clock, waiting),
                         p -> new ReadingPlaces(p, store, record, told),
-                        p -> new RunSaves(p, store, record, clock, told, queue));
-        this.gate = new WorkRecordGate(parts.saves, store, record);
+                        p -> new RunSaves(p, store, record, told, queue));
+        this.moveSaves = new MoveSaves(store, record, parts.saves);
+        this.results = new StageResults(store, record, told, parts.saves);
+        this.choices = new ReadingChoices(store, record, parts.saves);
+        this.gate = new WorkRecordGate(parts.saves, moveSaves, store, record);
+        this.ideas = new IdeaReports(store, record, clock, queue);
     }
 
     /**
@@ -561,7 +569,7 @@ public final class WorkRun implements RefusedEventResave {
             final String comment,
             final Basis seen,
             final NextStep.@Nullable Settings rework) {
-        return parts.saves.choose(story, issueId, round, choice, comment, seen, rework);
+        return choices.choose(story, issueId, round, choice, comment, seen, rework);
     }
 
     /**
@@ -572,7 +580,7 @@ public final class WorkRun implements RefusedEventResave {
      * @throws WorkRefusal {@code WorkRecordUnavailable} when the record cannot be written
      */
     public void discussed(final String offer) {
-        parts.saves.discussed(offer);
+        ideas.discussed(offer);
     }
 
     /**
@@ -592,7 +600,7 @@ public final class WorkRun implements RefusedEventResave {
             final TaskRecords records,
             final TaskReports reports,
             final ReportTaking.IdeaText ideas) {
-        return parts.saves.takeReports(project, records, reports, ideas);
+        return this.ideas.takeReports(project, records, reports, ideas);
     }
 
     /**
@@ -611,7 +619,7 @@ public final class WorkRun implements RefusedEventResave {
      */
     public HandedResults.Answer result(
             final String task, final String offer, final HandedResults.HandIn handIn) {
-        return parts.saves.result(task, offer, handIn);
+        return results.result(task, offer, handIn);
     }
 
     /**
@@ -636,7 +644,7 @@ public final class WorkRun implements RefusedEventResave {
             final String offer,
             final HandedResults.HandIn handIn,
             final Consumer<Board> judge) {
-        return parts.saves.result(task, offer, handIn, judge);
+        return results.result(task, offer, handIn, judge);
     }
 
     /**
@@ -648,7 +656,7 @@ public final class WorkRun implements RefusedEventResave {
      * @throws Moves.Refused when the save would refuse the batch itself
      */
     public MovePreview preview(final List<Moves.Move> moves) {
-        return parts.saves.preview(moves);
+        return moveSaves.preview(moves);
     }
 
     /**
@@ -685,8 +693,7 @@ public final class WorkRun implements RefusedEventResave {
             final @Nullable String branch,
             final BiFunction<Board, Moves.Runs, T> unchanged,
             final Function<Moves.Runs, T> save) {
-        return parts.saves.moves(
-                moves, basis, digest, confirm, repository, branch, unchanged, save);
+        return moveSaves.moves(moves, basis, digest, confirm, repository, branch, unchanged, save);
     }
 
     /**

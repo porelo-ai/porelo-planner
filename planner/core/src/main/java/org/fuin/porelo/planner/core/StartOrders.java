@@ -36,6 +36,8 @@ final class StartOrders {
     private final Record record;
     private final Clock clock;
     private final java.util.function.Consumer<String> told;
+
+    private final StartAcceptance acceptance;
     private final RunParts parts;
 
     StartOrders(
@@ -49,6 +51,7 @@ final class StartOrders {
         this.record = record;
         this.clock = clock;
         this.told = told;
+        this.acceptance = new StartAcceptance(store);
     }
 
     /** Returns a proposal using recorded activity and refusing lost runs. */
@@ -76,7 +79,8 @@ final class StartOrders {
                             board,
                             story,
                             to,
-                            RunSaves.running(snapshot, RunSaves.raised(snapshot, story, null)),
+                            StartAcceptance.running(
+                                    snapshot, StartAcceptance.raised(snapshot, story, null)),
                             issues);
                 });
     }
@@ -123,15 +127,15 @@ final class StartOrders {
                             decision.seen(),
                             passOver == null ? Set.of(storyId) : Set.of(storyId, passOver.issue()));
                     final Run earlier = snapshot.runs().get(storyId);
-                    RunSaves.standing(storyId, earlier, start);
+                    StartAcceptance.standing(storyId, earlier, start);
                     passedOver(storyId, earlier, passOver);
                     unpushedLeft(board, storyId, to, earlier, passOver);
                     final WorkProposal.RunningWork again =
-                            RunSaves.running(
+                            StartAcceptance.running(
                                     snapshot,
                                     passOver == null
                                             ? Set.of()
-                                            : RunSaves.raised(snapshot, storyId, passOver));
+                                            : StartAcceptance.raised(snapshot, storyId, passOver));
                     allowed(
                             board,
                             snapshot,
@@ -148,8 +152,8 @@ final class StartOrders {
                                 "Work an earlier end offered waits to start.");
                     }
                     replaced(storyId, earlier, start.replaces());
-                    final RunSaves.Accepted accepted =
-                            parts.saves.accepted(board, storyId, to, decision, again);
+                    final StartAcceptance.Accepted accepted =
+                            acceptance.accepted(board, storyId, to, decision, again);
                     final WorkOrder order = accepted.order();
                     final WorkProposal proposal = accepted.proposal();
                     final WorkRule rule =

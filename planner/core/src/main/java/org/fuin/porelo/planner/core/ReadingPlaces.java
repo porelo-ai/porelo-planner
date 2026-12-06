@@ -431,7 +431,7 @@ final class ReadingPlaces {
 
     /** The issues a run holds back that are free to be offered on the board, none offered yet. */
     private static List<String> free(final Snapshot snapshot, final Board board, final Run run) {
-        final WorkRule rule = RunSaves.building(board, run.to());
+        final WorkRule rule = StartAcceptance.building(board, run.to());
         return run.heldBack().stream()
                 .filter(
                         id ->
@@ -470,12 +470,13 @@ final class ReadingPlaces {
                 changed = true;
             }
         }
-        final WorkRule rule = RunSaves.building(board, run.to());
+        final WorkRule rule = StartAcceptance.building(board, run.to());
         final List<String> free =
                 free(snapshot, board, run).stream().filter(asked.issues()::contains).toList();
         // A wait the board holds as done may have opened again; only the tracker tells.
         final Set<String> waiting = new HashSet<>();
-        RunSaves.judged(board, free, asked.waits()).forEach(issue -> waiting.add(issue.id()));
+        StartAcceptance.judged(board, free, asked.waits())
+                .forEach(issue -> waiting.add(issue.id()));
         for (final String id : free) {
             if (rule == null || waiting.contains(id)) {
                 continue;
@@ -562,7 +563,7 @@ final class ReadingPlaces {
      * no warning on it or its story and no blocker or wait not done.
      */
     private static boolean freeable(final Board board, final Run run, final String id) {
-        final WorkRule rule = RunSaves.building(board, run.to());
+        final WorkRule rule = StartAcceptance.building(board, run.to());
         final Story story = board.story(run.story()).orElse(null);
         final Issue issue = board.issue(id).orElse(null);
         if (rule == null

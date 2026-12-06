@@ -70,7 +70,7 @@ final class WritePaths {
                 path(
                         "saveMoves",
                         "saveMoves",
-                        "RunSaves.moves",
+                        "MoveSaves.moves",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             frees(n).forEach(
@@ -89,7 +89,7 @@ final class WritePaths {
                 path(
                         "saveMoves, as many closed beside them",
                         "saveMoves",
-                        "RunSaves.moves",
+                        "MoveSaves.moves",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             for (int at = 0; at < n; at++) {
@@ -508,7 +508,7 @@ final class WritePaths {
                 each(
                         "chooseReading",
                         "chooseReading",
-                        "RunSaves.choose",
+                        "ReadingChoices.choose",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
                             final JsonNode readers =
@@ -546,7 +546,7 @@ final class WritePaths {
                 path(
                         "handStageResult",
                         "handStageResult",
-                        "RunSaves.result",
+                        "StageResults.result",
                         (rig, n) -> {
                             final String offer = started(rig, "In analysis", n);
                             final ObjectNode body =
@@ -611,7 +611,7 @@ final class WritePaths {
                 each(
                         "discussIdea",
                         "discussIdea",
-                        "RunSaves.discussed",
+                        "IdeaReports.discussed",
                         (rig, n) ->
                                 () -> {
                                     for (int at = 0; at < n; at++) {
