@@ -510,14 +510,17 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     }
   }
 
-  /// The planner's address file as it reads now, or null where there is none to read.
+  /// The planner's address file as it reads now, or null where there is none to read: read only after its owner,
+  /// mode and place are checked as [PlannerAddress.read] checks them, so a file another account could have placed is
+  /// refused, never read, trusted or taken away.
   Future<String?> _addressNow() async {
     final runtime = runtimeDirectory;
     if (runtime == null) return null;
     try {
-      return await File('$runtime/porelo-planner/planner.json').readAsString();
-    } on FileSystemException {
-      return null;
+      return await PlannerAddress.readText(runtimeDirectory: runtime);
+    } on PlanningRefusal catch (refusal) {
+      if (refusal.name == 'NoAddress') return null;
+      rethrow;
     }
   }
 
@@ -528,6 +531,17 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     if (!await _gone(address)) return false;
     final runtime = runtimeDirectory;
     if (runtime == null) return false;
+    // Checked again just before it is moved: only a file that passes the checks, and still reads as [address], is
+    // ever renamed or deleted.
+    final String? checked;
+    try {
+      checked = await _addressNow();
+    } on PlanningRefusal catch (refusal) {
+      _write(BlockLogLevel.warn, 'The window left the planner\'s address file in place: $refusal');
+      return false;
+    }
+    if (checked == null) return _tookAway();
+    if (checked != address) return false;
     final file = File('$runtime/porelo-planner/planner.json');
     // Taken aside by one rename before it is read, so a new planner's file written between a read and a delete is
     // never the one deleted: a file taken aside that is not the gone planner's goes back where no newer one stands
@@ -629,13 +643,29 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     return answer.future;
   }
 
+  /// The refusal of the address file last said in the window's log, so a follow says it once.
+  String? _refusedSaid;
+
   /// Reads the address file of the planner found again: a new address is opened in place of the old one, and a file
   /// gone at two reads in a row means that planner is gone, so the planner is looked for as at first.
   Future<void> _follow() async {
     if (_disposed || _checking) return;
     _checking = true;
     try {
-      final address = await _addressNow();
+      final String? address;
+      try {
+        address = await _addressNow();
+      } on PlanningRefusal catch (refusal) {
+        // A file another account could have placed is neither trusted nor taken away: the planner held stays, and
+        // the refusal is said once until the file reads otherwise.
+        final words = '$refusal';
+        if (words != _refusedSaid) {
+          _refusedSaid = words;
+          _write(BlockLogLevel.warn, 'The window does not trust the planner\'s address file: $words');
+        }
+        return;
+      }
+      _refusedSaid = null;
       if (_disposed) return;
       // With no planner held, as after a gone one's file was taken away, a planner that
       // writes its address afterwards is found by the next follow.

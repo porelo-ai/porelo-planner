@@ -1,0 +1,2 @@
+title: The planning block reads, renames or deletes the planner's address file only after its owner, mode and place are checked, and says once in its log when it does not trust the file.
+type: security

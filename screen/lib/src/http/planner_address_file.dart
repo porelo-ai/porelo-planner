@@ -42,6 +42,16 @@ class PlannerAddress {
     String runUser = '/run/user',
     Future<int?> Function() uid = _ownUid,
     Future<List<({int owner, int mode})>?> Function(List<String> paths) stat = _stat,
+  }) async =>
+      PlannerAddress.parse(await readText(runtimeDirectory: runtimeDirectory, runUser: runUser, uid: uid, stat: stat));
+
+  /// The text of the address file as [read] finds it, after the same checks of its owner, mode and place and with
+  /// the same bound, before anything of it is parsed or trusted: for a caller that compares or removes the file.
+  static Future<String> readText({
+    String? runtimeDirectory,
+    String runUser = '/run/user',
+    Future<int?> Function() uid = _ownUid,
+    Future<List<({int owner, int mode})>?> Function(List<String> paths) stat = _stat,
   }) async {
     var runtime = runtimeDirectory ?? Platform.environment['XDG_RUNTIME_DIR'] ?? '';
     if (runtime.trim().isEmpty) {
@@ -81,7 +91,7 @@ class PlannerAddress {
   }
 
   /// Reads [path], refusing more than the planner ever writes.
-  static Future<PlannerAddress> _readBounded(String path) async {
+  static Future<String> _readBounded(String path) async {
     RandomAccessFile? opened;
     try {
       opened = await File(path).open();
@@ -89,7 +99,7 @@ class PlannerAddress {
       if (bytes.length > _addressBytes) {
         throw PlanningRefusal('BadAddress', const {}, '$path is too large');
       }
-      return PlannerAddress.parse(utf8.decode(bytes, allowMalformed: true));
+      return utf8.decode(bytes, allowMalformed: true);
     } on FileSystemException {
       // Gone or swapped while it was read, as when the planner stops.
       throw PlanningRefusal('NoAddress', const {}, 'no planner runs: $path cannot be read');

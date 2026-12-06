@@ -431,6 +431,37 @@ void main() {
     expect(File('${runtime.path}/porelo-planner/planner.json').existsSync(), isTrue);
   });
 
+  // Harm: an address file another account could have written or read, here one open to others, is trusted, or taken
+  // away as a gone planner's, before its owner and mode are checked.
+  test('an address file open to others is neither read nor taken away, though it names a gone planner', () async {
+    final gone = await planner();
+    await gone.announce(runtime.path, mode: 420, pid: 999999999);
+    await gone.server.close(force: true);
+    final local = client();
+
+    await local.reach();
+
+    expect(File('${runtime.path}/porelo-planner/planner.json').existsSync(), isTrue, reason: 'not taken away');
+    expect(local.providers, isEmpty, reason: 'not trusted');
+  });
+
+  // Harm: an address file that turns untrustworthy while a planner is held breaks every follow with an error nobody
+  // catches, or floods the log, or is taken away.
+  test('an address file that opens to others under a held planner is said once and kept', () async {
+    final running = await planner();
+    await running.announce(runtime.path);
+    final local = client(follow: const Duration(milliseconds: 20));
+    await local.reach();
+    final file = File('${runtime.path}/porelo-planner/planner.json');
+
+    await Process.run('chmod', ['644', file.path]);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+
+    expect(logged.where((words) => words.contains('does not trust')), hasLength(1));
+    expect(file.existsSync(), isTrue);
+    expect(local.providers, isNotEmpty, reason: 'the planner held stays');
+  });
+
   // Harm: a planner that dies while the window runs leaves its file, and the board stays dead behind it; or the window
   // starts one of its own in its place.
   test('a planner found that dies while the window runs has its file taken away at the next follow, and none is '

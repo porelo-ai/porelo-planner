@@ -32,10 +32,15 @@ void main() {
     await runtime.delete(recursive: true);
   });
 
-  /// Writes the address file as the planner does, naming [pid] as its process.
+  /// Writes the address file as the planner does, naming [pid] as its process: owner-only, in an owner-only
+  /// directory, renamed into place once its mode is set.
   Future<void> announce({required int pid}) async {
-    final directory = await Directory('${runtime.path}/porelo-planner').create(recursive: true);
-    File('${directory.path}/planner.json').writeAsStringSync(jsonEncode({'port': 9, 'token': 't', 'pid': pid}));
+    final directory = Directory('${runtime.path}/porelo-planner')..createSync(recursive: true);
+    Process.runSync('chmod', ['700', directory.path]);
+    final written = File('${directory.path}/planner.json.new')
+      ..writeAsStringSync(jsonEncode({'port': 9, 'token': 't', 'pid': pid}));
+    Process.runSync('chmod', ['600', written.path]);
+    written.renameSync('${directory.path}/planner.json');
   }
 
   LocalPlanner planner(
