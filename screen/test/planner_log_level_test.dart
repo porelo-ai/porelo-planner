@@ -175,17 +175,130 @@ void main() {
       await until(() => logged.any((words) => words.contains('newer planner')));
     });
 
+    // Harm: two levels sent at once reach the planner in either order, and it keeps the earlier one.
+    test('a level chosen while another is on its way is sent after that one is answered', () async {
+      final sent = <BlockLogLevel>[];
+      final answers = <Completer<BlockLogLevel>>[];
+      final planning = local(
+        tell: (wanted, {runtimeDirectory}) {
+          sent.add(wanted);
+          if (wanted == BlockLogLevel.warn) return Future.value(wanted);
+          return (answers..add(Completer<BlockLogLevel>())).last.future;
+        },
+      );
+      await planning.reach();
+      await until(() => sent.isNotEmpty);
+      sent.clear();
+
+      final first = planning.level(BlockLogLevel.info);
+      final second = planning.level(BlockLogLevel.debug);
+      await pumpEventQueue();
+      expect(sent, [BlockLogLevel.info], reason: 'the second level waits for the first to be answered');
+
+      answers.first.complete(BlockLogLevel.info);
+      await until(() => sent.length == 2);
+      expect(sent.last, BlockLogLevel.debug);
+      answers.last.complete(BlockLogLevel.debug);
+
+      expect((await second).taken, BlockLogLevel.debug);
+      expect((await first).taken, isNull);
+    });
+
+    // Harm: a level call that fails leaves the chain closed, and no level chosen after it ever reaches the planner.
+    test('a level call that throws does not hold back the level chosen after it', () async {
+      final sent = <BlockLogLevel>[];
+      final planning = local(
+        tell: (wanted, {runtimeDirectory}) {
+          sent.add(wanted);
+          if (wanted == BlockLogLevel.info) throw StateError('the call broke');
+          return Future.value(wanted);
+        },
+      );
+      await planning.reach();
+      await until(() => sent.isNotEmpty);
+      sent.clear();
+
+      final first = planning.level(BlockLogLevel.info);
+      final second = planning.level(BlockLogLevel.debug);
+      await expectLater(first, throwsStateError);
+
+      expect((await second).taken, BlockLogLevel.debug);
+      expect(sent, [BlockLogLevel.info, BlockLogLevel.debug]);
+    });
+
+    // Harm: a level that waited while the planner was lost is answered as overtaken, with no reason, and the person is
+    // never told the planner is not reached.
+    test('a level that waits while the planner is lost says the planner is not reached', () async {
+      final answers = <Completer<BlockLogLevel>>[];
+      final planning = local(
+        tell: (wanted, {runtimeDirectory}) {
+          if (wanted == BlockLogLevel.warn) return Future.value(wanted);
+          return (answers..add(Completer<BlockLogLevel>())).last.future;
+        },
+      );
+      await planning.reach();
+      await pumpEventQueue();
+
+      final first = planning.level(BlockLogLevel.info);
+      final second = planning.level(BlockLogLevel.debug);
+      await pumpEventQueue();
+      planning.dispose();
+      answers.first.complete(BlockLogLevel.info);
+
+      await first;
+      final lost = await second;
+      expect(lost.taken, isNull);
+      expect(lost.whyNot, isNotNull, reason: 'the person is told why no level was taken');
+    });
+
+    // Harm: three levels chosen at once send each one in turn, and the planner ends at the middle one.
+    test('of levels chosen while one is on its way, only the newest is sent after it', () async {
+      final sent = <BlockLogLevel>[];
+      final answers = <Completer<BlockLogLevel>>[];
+      final planning = local(
+        tell: (wanted, {runtimeDirectory}) {
+          sent.add(wanted);
+          if (wanted == BlockLogLevel.warn) return Future.value(wanted);
+          return (answers..add(Completer<BlockLogLevel>())).last.future;
+        },
+      );
+      await planning.reach();
+      await until(() => sent.isNotEmpty);
+      sent.clear();
+
+      final first = planning.level(BlockLogLevel.info);
+      final second = planning.level(BlockLogLevel.error);
+      final third = planning.level(BlockLogLevel.debug);
+      await until(() => answers.isNotEmpty);
+      answers.first.complete(BlockLogLevel.info);
+      await until(() => sent.length == 2);
+      answers.last.complete(BlockLogLevel.debug);
+
+      expect(sent, [BlockLogLevel.info, BlockLogLevel.debug]);
+      expect((await third).taken, BlockLogLevel.debug);
+      expect((await first).taken, isNull);
+      expect((await second).taken, isNull);
+    });
+
     // Harm: a slow answer to an earlier level arrives last, and the planner is said to be at a level no longer chosen.
     test('an answer overtaken by a later level says no level', () async {
       final answers = <BlockLogLevel, Completer<BlockLogLevel>>{};
+      var found = false;
       final planning = local(
-        tell: (wanted, {runtimeDirectory}) => (answers[wanted] = Completer<BlockLogLevel>()).future,
+        tell: (wanted, {runtimeDirectory}) {
+          if (wanted != BlockLogLevel.warn) return (answers[wanted] = Completer<BlockLogLevel>()).future;
+          found = true;
+          return Future.value(wanted);
+        },
       );
       await planning.reach();
+      await until(() => found);
       final first = planning.level(BlockLogLevel.info);
       final second = planning.level(BlockLogLevel.debug);
-      answers[BlockLogLevel.debug]!.complete(BlockLogLevel.debug);
+      await until(() => answers.containsKey(BlockLogLevel.info));
       answers[BlockLogLevel.info]!.complete(BlockLogLevel.info);
+      await until(() => answers.containsKey(BlockLogLevel.debug));
+      answers[BlockLogLevel.debug]!.complete(BlockLogLevel.debug);
 
       expect((await second).taken, BlockLogLevel.debug);
       final overtaken = await first;

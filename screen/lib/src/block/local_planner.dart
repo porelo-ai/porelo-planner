@@ -266,6 +266,12 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   final AskPlannerBuild? _ask;
   int _levelsTold = 0;
 
+  /// Done when the level call last made is answered, so the next is sent after it.
+  Future<void> _levelOnItsWay = Future<void>.value();
+
+  /// How many level calls are on their way or waiting for one.
+  int _levelsOpen = 0;
+
   Future<void>? _reaching;
   HttpPlanningSource? _source;
 
@@ -738,6 +744,23 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
       return BlockLevelAnswer(null, whyNot: _notReached ?? 'porelo-planner is not reached.');
     }
     final told = ++_levelsTold;
+    final before = _levelOnItsWay;
+    final waits = _levelsOpen > 0;
+    _levelsOpen++;
+    final answeredAt = Completer<void>();
+    _levelOnItsWay = answeredAt.future;
+    // Two levels sent at once may reach the planner in either order, so one goes after the other is answered, and a
+    // level that waited and was passed by a newer choice is not sent at all.
+    await before;
+    final passed = waits && told != _levelsTold;
+    final lost = _source == null || _disposed;
+    if (passed || lost) {
+      _levelsOpen--;
+      answeredAt.complete();
+      // A passed level says nothing: the newer choice says it. A planner lost while it waited is said as at the top.
+      if (passed) return const BlockLevelAnswer(null);
+      return BlockLevelAnswer(null, whyNot: _notReached ?? 'porelo-planner is not reached.');
+    }
     BlockLogLevel? answered;
     String? problem;
     try {
@@ -756,9 +779,12 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
       problem = refusal.toString();
     } on Exception catch (error) {
       problem = '$error';
+    } finally {
+      _levelsOpen--;
+      answeredAt.complete();
     }
-    // Two levels on their way may reach the planner in either order, so an overtaken answer says nothing that holds, and
-    // no reason: the later one says it.
+    // A level chosen while this one was on its way is sent after it, so this answer says nothing that holds, and no
+    // reason: the later one says it.
     if (told != _levelsTold) return const BlockLevelAnswer(null);
     if (problem != null) return BlockLevelAnswer(null, whyNot: problem);
     return BlockLevelAnswer(
