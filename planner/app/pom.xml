@@ -30,6 +30,9 @@
         <porelo.release.plugin.version>0.5.3-SNAPSHOT</porelo.release.plugin.version>
         <!-- HotSpot's C2, not the Graal JIT: under Graal one TLS handshake in a few thousand derives a wrong key. -->
         <argLine>-Xmx1g -XX:-UseJVMCICompiler</argLine>
+        <!-- The Build runs the app's JVM tests in a job of their own and sets this in the job that builds the
+             executable; surefire's skip, not skipTests, so the native start test and the package checks still run. -->
+        <planner.app.tests.skip>false</planner.app.tests.skip>
     </properties>
 
     <dependencies>
@@ -139,6 +142,13 @@
             </resource>
         </resources>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <skip>${planner.app.tests.skip}</skip>
+                </configuration>
+            </plugin>
             <!-- The package version in every build, so the executable, the packages and /health name one value. -->
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
