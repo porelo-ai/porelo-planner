@@ -58,7 +58,7 @@ class PlannerServicePage extends StatelessWidget {
       null => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (service.restartOffered case final offered?) _restartOffer(offered),
+          if (service.restartOffered case final offered?) _restartOffer(context, offered),
           Expanded(child: screen()),
         ],
       ),
@@ -69,7 +69,7 @@ class PlannerServicePage extends StatelessWidget {
   /// installed, as after an upgrade.
   /// Where a restart from the window left the same build answering, the banner says so in place of offering the same
   /// restart again.
-  Widget _restartOffer(({String running, String installed}) offered) => MaterialBanner(
+  Widget _restartOffer(BuildContext context, ({String running, String installed}) offered) => MaterialBanner(
     key: const Key('planning-restart-offer'),
     content: Text(
       service.restartUnchanged
@@ -85,13 +85,48 @@ class PlannerServicePage extends StatelessWidget {
       else
         FilledButton(
           key: const Key('planning-restart-service'),
-          onPressed: service.serviceBusy ? null : () => unawaited(_restart()),
+          onPressed: service.serviceBusy ? null : () => unawaited(_restart(context)),
           child: const Text('Restart the planner'),
         ),
     ],
   );
 
-  Future<void> _restart() async {
+  /// Asks the person before the planner's service is restarted, which cuts off the board for a moment and fails a save
+  /// under way, shown as not moved with the planner unreachable as its reason, while the board read again says what
+  /// was kept; restarts it on their yes; a refusal is said in the window's status line.
+  Future<void> _restart(BuildContext context) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('planning-restart-confirm'),
+        title: const Text('Restart the planner?'),
+        content: const SizedBox(
+          width: PlanningStyle.dialog,
+          child: SingleChildScrollView(
+            child: Text(
+              'The planner service stops and starts again, so the installed build runs. The board is unavailable for '
+              'a moment. A change being saved at that moment is shown as not moved, with the planner unreachable as '
+              'the reason; once the planner answers again, the board shows what was kept.',
+              key: Key('planning-restart-words'),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('planning-restart-no'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            key: const Key('planning-restart-yes'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Restart it'),
+          ),
+        ],
+      ),
+    );
+    // A restart under way, or an offer that went away meanwhile, is not asked of the service once more.
+    if (yes != true || !context.mounted || service.serviceBusy || service.restartOffered == null) return;
     final refused = await service.restartService();
     if (refused != null) host.say(refused);
   }
@@ -141,6 +176,9 @@ class PlannerServicePage extends StatelessWidget {
       );
     } on BlockRefusal catch (refused) {
       host.say(refused.words);
+      return;
+    } on Object catch (error) {
+      host.say('The window could not open a terminal: $error');
       return;
     }
     if (context.mounted) await service.reach();

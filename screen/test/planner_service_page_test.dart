@@ -167,6 +167,20 @@ void main() {
     expect(service.reaches, 0);
   });
 
+  // Harm: a terminal that fails for another reason than a refusal leaves a button that does nothing and no word why.
+  testWidgets('a terminal that fails for another reason is said with its reason', (tester) async {
+    host.terminalRefused = StateError('no display');
+    final service = await opened(
+      tester,
+      _Service(const PlannerServiceMissing(), plannerNotInstalled, installLine: 'sudo apt install porelo-planner'),
+    );
+    await tap(tester, 'planning-install-planner');
+
+    expect(host.said.single.$1, allOf(contains('terminal'), contains('no display')));
+    expect(service.reaches, 0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a missing service on a distribution the package is not built for offers no terminal', (tester) async {
     await opened(tester, _Service(const PlannerServiceMissing(), plannerNotInstalled));
 
@@ -203,9 +217,27 @@ void main() {
     expect(find.textContaining(older.running), findsOneWidget);
     expect(find.textContaining(older.installed), findsOneWidget);
     await tap(tester, 'planning-restart-service');
+    await tap(tester, 'planning-restart-yes');
     expect(service.restarts, 1);
     expect(host.said.single.$1, 'Access denied');
     expect(find.byType(PlanningScreen), findsOneWidget);
+  });
+
+  // Harm: a restart that cuts off the board and a save under way, asked by one stray tap.
+  testWidgets('a restart is asked first and made only on a yes', (tester) async {
+    final service = await opened(tester, _Service(const PlannerServiceRunning(mainPid: 7), null, restart: older));
+
+    await tap(tester, 'planning-restart-service');
+    expect(find.byKey(const Key('planning-restart-confirm')), findsOneWidget);
+    expect(service.restarts, 0, reason: 'nothing is restarted before the answer');
+
+    await tap(tester, 'planning-restart-no');
+    expect(find.byKey(const Key('planning-restart-confirm')), findsNothing);
+    expect(service.restarts, 0, reason: 'no answer restarts nothing');
+
+    await tap(tester, 'planning-restart-service');
+    await tap(tester, 'planning-restart-yes');
+    expect(service.restarts, 1);
   });
 
   // Harm: a restart that did not bring the installed build is offered again and again, each one in vain.
