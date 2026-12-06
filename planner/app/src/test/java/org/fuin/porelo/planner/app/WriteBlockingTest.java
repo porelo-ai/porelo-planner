@@ -317,6 +317,7 @@ class WriteBlockingTest {
                         "/stories",
                         "/stories/{story}",
                         "/stories/{story}/issues",
+                        "/work",
                         "/stories/{story}/work",
                         "/issues/{issue}",
                         "/issues?story=none",

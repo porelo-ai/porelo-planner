@@ -129,6 +129,10 @@ What it answers:
 - **`GET /health` names the planner the window talks to**: its status, the package version (`x.y.z` or
   `x.y.z~snapshot.<run>`, as the packages carry it) and the commit it was built from, `null` for a build without a
   checkout, so a planner left running from an older install is seen at once.
+- **`GET /projects/{project}/work` reads a project's running work in one answer**: each run with a task at work or
+  an issue asking the person, with its tasks, every open item asking the person with the board's reason, and the keys
+  the runs still want by purpose. A task that ended stays named while such an item names its issue; a task no run of
+  this planner started is never named. It answers from the planner's own record and starts no read of a store.
 
 ## The mock mode
 

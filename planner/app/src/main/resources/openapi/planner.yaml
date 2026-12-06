@@ -952,6 +952,42 @@ paths:
         '504':
           $ref: '#/components/responses/Unreachable'
 
+  /projects/{project}/work:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      operationId: getProjectWork
+      x-mcp: true
+      summary: Read the running work of the project
+      description: >-
+        Answers every run of the project that has a task at work or an issue asking the person, with its tasks, in
+        one answer: a task is named by the key its offer was started by, with its story, issues, role, state, since
+        when, the time its end was reported, where it works and its open threads. A task that ended stays named for as
+        long as an item of `needsYou` names an issue it worked; a task no run of this planner started is never
+        named. `needsYou` holds each open item that asks the person, with the reason the board gives the issue, and
+        `keys` the certified keys the runs still want, by purpose: one for each task offered and not started yet, each
+        started task lowering the number and each rework raising it. Two reads with no change between them are equal.
+        While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
+        the read's progress and a Retry-After header: ask again after those seconds.
+      tags: [work]
+      responses:
+        '200':
+          description: The project's running work.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectWorkReply'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NoSuchProject'
+        '503':
+          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+        '504':
+          $ref: '#/components/responses/Unreachable'
+
   /projects/{project}/stories/{story}/work:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -7084,6 +7120,121 @@ components:
           oneOf:
             - $ref: '#/components/schemas/PlanWork'
             - type: 'null'
+    ProjectWorkReply:
+      type: object
+      required: [runs, needsYou, keys]
+      properties:
+        runs:
+          type: array
+          description: Each run with a task at work or an issue asking the person, by story.
+          items:
+            $ref: '#/components/schemas/ProjectWorkRun'
+        needsYou:
+          type: array
+          description: Each open item that asks the person, by story and issue.
+          items:
+            $ref: '#/components/schemas/ProjectWorkNeed'
+        keys:
+          type: array
+          description: >-
+            The certified keys the runs still want, one entry for each purpose, the number 0 where none is wanted.
+          items:
+            $ref: '#/components/schemas/ProjectWorkKey'
+    ProjectWorkRun:
+      type: object
+      required: [story, since, tasks]
+      properties:
+        story:
+          $ref: '#/components/schemas/StoryId'
+        plan:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: The plan the run follows; absent where no plan runs, as it is for every run now.
+        since:
+          type: string
+          description: When the run started.
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectWorkTask'
+    ProjectWorkTask:
+      type: object
+      required: [key, task, issues, role, state, since, atWork]
+      properties:
+        key:
+          type: string
+          description: The key the task's offer was started by, which Porelo records as the caller's key.
+        task:
+          $ref: '#/components/schemas/TaskLabel'
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/IssueId'
+        role:
+          type: string
+          description: The name of the role the task was started with.
+        state:
+          type: string
+          description: The working state the task works its issues in.
+        since:
+          type: string
+          description: When the task started.
+        atWork:
+          type: boolean
+          description: False for a task that ended and is named because an item of `needsYou` names one of its issues.
+        lastReport:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: >-
+            When the task's end was reported. Absent while it works, since the record keeps no time for a report
+            before the end.
+        place:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: Where the task works, as PlanWorkTask gives it; absent for a new task's own gate push.
+          allOf:
+            - $ref: '#/components/schemas/RunPlace'
+        threads:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: >-
+            How many undecided held items Porelo's newest record of the task gives, as PlanWorkTask's `held` does;
+            absent when it is unknown, never 0.
+    ProjectWorkNeed:
+      type: object
+      required: [issue, story, reason, since]
+      properties:
+        issue:
+          $ref: '#/components/schemas/IssueId'
+        story:
+          $ref: '#/components/schemas/StoryId'
+        reason:
+          type: string
+          enum: [BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, PLACE_CLOSED, MERGED_OTHER_HEAD]
+          description: The reason the board gives the issue, the values of an issue's `attention`.
+        since:
+          type: string
+          description: When the last task that worked the issue ended, else when its run started.
+    ProjectWorkKey:
+      type: object
+      required: [purpose, wanted]
+      properties:
+        purpose:
+          type: string
+          enum: [BUILDING, READING, REWORK]
+          description: >-
+            What the key is for: the building of a group not started yet, the reading of work, or an author sent
+            back to rework it.
+        wanted:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: How many tasks of this purpose are offered and not started yet.
+        until:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: Until when the key is wanted; absent, since the planner keeps no time limit for an offer.
     StageResultRequest:
       description: >-
         A stage task's offer and either the result file it wrote, handed on unchanged, or one line why it left none;

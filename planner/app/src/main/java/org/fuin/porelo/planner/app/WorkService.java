@@ -8,6 +8,7 @@ import org.fuin.porelo.planner.app.answers.IssueList;
 import org.fuin.porelo.planner.app.answers.IssueReply;
 import org.fuin.porelo.planner.app.answers.ItemRefreshed;
 import org.fuin.porelo.planner.app.answers.PlanningStartTask;
+import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
 import org.fuin.porelo.planner.app.answers.StageResultReply;
 import org.fuin.porelo.planner.app.answers.StoryReply;
@@ -417,6 +418,12 @@ public class WorkService {
                                             snapshot.runs().get(found.id()),
                                             helds.in(project)));
                         });
+    }
+
+    /** Reads every run of the project that is at work or asks the person, with the keys wanted. */
+    public ProjectWorkReply getProjectWork(final String project) {
+        return projects.work(project)
+                .view((board, snapshot) -> ProjectWorks.of(board, snapshot, helds.in(project)));
     }
 
     /** Stops follow-ups against the named run. */

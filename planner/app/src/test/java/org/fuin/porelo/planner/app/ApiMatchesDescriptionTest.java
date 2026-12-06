@@ -172,6 +172,21 @@ class ApiMatchesDescriptionTest {
                             org.fuin.porelo.planner.app.answers.TaskEventReply.class),
                     Map.entry(
                             "ReadingReply", org.fuin.porelo.planner.app.answers.ReadingReply.class),
+                    Map.entry(
+                            "ProjectWorkReply",
+                            org.fuin.porelo.planner.app.answers.ProjectWorkReply.class),
+                    Map.entry(
+                            "ProjectWorkRun",
+                            org.fuin.porelo.planner.app.answers.ProjectWorkRun.class),
+                    Map.entry(
+                            "ProjectWorkTask",
+                            org.fuin.porelo.planner.app.answers.ProjectWorkTask.class),
+                    Map.entry(
+                            "ProjectWorkNeed",
+                            org.fuin.porelo.planner.app.answers.ProjectWorkNeed.class),
+                    Map.entry(
+                            "ProjectWorkKey",
+                            org.fuin.porelo.planner.app.answers.ProjectWorkKey.class),
                     Map.entry("PlanWork", org.fuin.porelo.planner.app.answers.PlanWork.class),
                     Map.entry(
                             "PlanWorkTask", org.fuin.porelo.planner.app.answers.PlanWorkTask.class),

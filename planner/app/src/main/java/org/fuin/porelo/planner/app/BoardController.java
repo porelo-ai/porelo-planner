@@ -18,6 +18,7 @@ import org.fuin.porelo.planner.app.answers.ItemRefreshed;
 import org.fuin.porelo.planner.app.answers.Moved;
 import org.fuin.porelo.planner.app.answers.PlanningStartTask;
 import org.fuin.porelo.planner.app.answers.PrioritySaved;
+import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
 import org.fuin.porelo.planner.app.answers.StageResultReply;
 import org.fuin.porelo.planner.app.answers.StoryList;
@@ -873,6 +874,12 @@ public class BoardController {
         final String name = name(project);
         final WorkRequests.ResultHandIn handIn = WorkRequests.stageResult(request);
         return work.handStageResult(name, task, handIn);
+    }
+
+    /** Reads every run of the project at work or asking the person, in one answer. */
+    @GetMapping("/projects/{project}/work")
+    public ProjectWorkReply getProjectWork(@PathVariable("project") final String project) {
+        return work.getProjectWork(name(project));
     }
 
     /** Reads the current run, preserving null when no local record exists. */
