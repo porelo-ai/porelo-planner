@@ -288,11 +288,15 @@ class FieldsBoardWriterEditsTest {
                                                     FieldNames.PRIORITY,
                                                     item.fields().get(FieldNames.PRIORITY)))
                                     : List.of(),
-                            0),
+                            0,
+                            List.of(),
+                            null,
+                            "NONE"),
                     item.itemId(),
                     values,
                     new GitHubGraphQl.PageInfo(false, null),
-                    0);
+                    0,
+                    false);
         }
 
         private static IssueRefs refs(final List<String> nodes) {

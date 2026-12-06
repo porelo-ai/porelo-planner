@@ -153,11 +153,15 @@ class UnlistedAddTest {
                                                                                 value.singleSelectOption()
                                                                                         .name()))
                                                         .toList(),
-                                                0),
+                                                0,
+                                                List.of(),
+                                                null,
+                                                "NONE"),
                                         itemId,
                                         List.of(),
                                         LAST,
-                                        0));
+                                        0,
+                                        false));
             }
             return new GitHubGraphQl.IssueBoard(on, new GraphQlCost(1, 4999, Instant.EPOCH));
         }

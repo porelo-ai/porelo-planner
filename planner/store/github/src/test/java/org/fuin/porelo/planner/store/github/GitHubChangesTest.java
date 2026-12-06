@@ -131,7 +131,8 @@ class GitHubChangesTest {
                                                                     List.of(),
                                                                     new GitHubGraphQl.PageInfo(
                                                                             false, null),
-                                                                    0));
+                                                                    0,
+                                                                    false));
                                         }
                                         return new GitHubGraphQl.IssueBoard(
                                                 on, new GraphQlCost(1, 4999, Instant.EPOCH));
@@ -160,7 +161,10 @@ class GitHubChangesTest {
                 null,
                 null,
                 List.of(new GitHubGraphQl.IssueFieldOption("Priority", "Medium")),
-                0);
+                0,
+                List.of(),
+                null,
+                "NONE");
     }
 
     /** An item as the copy holds it: open, in status Idea, with no links. */
@@ -597,7 +601,10 @@ class GitHubChangesTest {
                                 null,
                                 null,
                                 open.fieldOptions(),
-                                0),
+                                0,
+                                List.of(),
+                                null,
+                                "NONE"),
                         List.of(
                                 new GitHubGraphQl.ItemValue(
                                         STATUS, "opt-idea", "Idea", null, null, null)),
@@ -669,7 +676,10 @@ class GitHubChangesTest {
                                 null,
                                 null,
                                 open.fieldOptions(),
-                                0),
+                                0,
+                                List.of(),
+                                null,
+                                "NONE"),
                         List.of(
                                 new GitHubGraphQl.ItemValue(
                                         STATUS, "opt-idea", "Idea", null, null, null)),
@@ -740,7 +750,10 @@ class GitHubChangesTest {
                                 null,
                                 null,
                                 open.fieldOptions(),
-                                0),
+                                0,
+                                List.of(),
+                                null,
+                                "NONE"),
                         List.of(
                                 new GitHubGraphQl.ItemValue(
                                         STATUS, "opt-idea", "Idea", null, null, null)),
@@ -807,7 +820,10 @@ class GitHubChangesTest {
                         null,
                         null,
                         open.fieldOptions(),
-                        0),
+                        0,
+                        List.of(),
+                        null,
+                        "NONE"),
                 List.of(new GitHubGraphQl.ItemValue(STATUS, "opt-idea", "Idea", null, null, null)),
                 none,
                 0);

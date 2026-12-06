@@ -81,14 +81,18 @@ class ItemVersionsTest {
                         null,
                         null,
                         List.of(),
-                        labels);
+                        labels,
+                        List.of(),
+                        null,
+                        "NONE");
         return LiveVersions.of(
                 new GitHubGraphQl.IssueOnBoard(
                         issue,
                         "PVTI_1",
                         List.of(),
                         new GitHubGraphQl.PageInfo(moreValues, moreValues ? "next" : null),
-                        values),
+                        values,
+                        false),
                 Map.of(),
                 HELD);
     }
@@ -140,7 +144,10 @@ class ItemVersionsTest {
                         null,
                         null,
                         List.of(new GitHubGraphQl.IssueFieldOption(FieldNames.PRIORITY, "High")),
-                        0);
+                        0,
+                        List.of(),
+                        null,
+                        "NONE");
         final ItemView held =
                 new ItemView(
                         "PVTI_1",
@@ -168,7 +175,8 @@ class ItemVersionsTest {
                                 "PVTI_1",
                                 List.of(),
                                 new GitHubGraphQl.PageInfo(false, null),
-                                0),
+                                0,
+                                false),
                         Map.of(),
                         held);
 

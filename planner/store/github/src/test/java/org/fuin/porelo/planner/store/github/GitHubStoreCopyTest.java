@@ -155,7 +155,8 @@ class GitHubStoreCopyTest {
                                     item.id(),
                                     item.values(),
                                     new GitHubGraphQl.PageInfo(false, null),
-                                    item.valueCount())),
+                                    item.valueCount(),
+                                    false)),
                     COST);
         }
 
@@ -185,7 +186,10 @@ class GitHubStoreCopyTest {
                             IssueMapping.STORY_TYPE,
                             null,
                             List.of(new GitHubGraphQl.IssueFieldOption("Priority", "Medium")),
-                            0),
+                            0,
+                            List.of(),
+                            null,
+                            "NONE"),
                     List.of(
                             new GitHubGraphQl.ItemValue(
                                     "F_status", "O_idea", "Idea", null, null, null)),

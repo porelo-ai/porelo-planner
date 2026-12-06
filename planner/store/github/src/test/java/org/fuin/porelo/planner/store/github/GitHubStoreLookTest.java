@@ -251,7 +251,12 @@ class GitHubStoreLookTest {
                 final GitHubGraphQl.ProjectItem item = item(held);
                 on.add(
                         new GitHubGraphQl.IssueOnBoard(
-                                item.issue(), item.id(), item.values(), NONE, item.valueCount()));
+                                item.issue(),
+                                item.id(),
+                                item.values(),
+                                NONE,
+                                item.valueCount(),
+                                false));
             }
             return new GitHubGraphQl.IssueBoard(on, COST);
         }
@@ -349,7 +354,10 @@ class GitHubStoreLookTest {
                             held.story ? IssueMapping.STORY_TYPE : null,
                             null,
                             List.of(new GitHubGraphQl.IssueFieldOption("Priority", "Medium")),
-                            0),
+                            0,
+                            List.of(),
+                            null,
+                            "NONE"),
                     values,
                     NONE,
                     0);

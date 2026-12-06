@@ -236,7 +236,8 @@ class GitHubStoreHeldTest {
                                         item.id(),
                                         item.values(),
                                         NONE,
-                                        item.valueCount()));
+                                        item.valueCount(),
+                                        false));
             }
             return new GitHubGraphQl.IssueBoard(on, COST);
         }
@@ -306,7 +307,10 @@ class GitHubStoreHeldTest {
                             type,
                             null,
                             List.of(new GitHubGraphQl.IssueFieldOption("Priority", "Medium")),
-                            0),
+                            0,
+                            List.of(),
+                            null,
+                            "NONE"),
                     List.of(
                             new GitHubGraphQl.ItemValue(
                                     "F_status", "O_idea", "Idea", null, null, null)),

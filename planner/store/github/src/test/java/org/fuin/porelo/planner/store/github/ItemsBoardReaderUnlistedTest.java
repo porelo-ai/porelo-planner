@@ -115,7 +115,8 @@ class ItemsBoardReaderUnlistedTest {
                                                                 item.id(),
                                                                 item.values(),
                                                                 LAST,
-                                                                0))
+                                                                0,
+                                                                false))
                                         .orElse(null));
                     }
                     return new IssueBoardAnswer(on).board();
@@ -186,7 +187,10 @@ class ItemsBoardReaderUnlistedTest {
                         type,
                         null,
                         List.of(new GitHubGraphQl.IssueFieldOption("Priority", "Medium")),
-                        0),
+                        0,
+                        List.of(),
+                        null,
+                        "NONE"),
                 List.of(
                         new GitHubGraphQl.ItemValue(
                                 "F_" + FieldNames.STATUS, "O_Idea", "Idea", null, null, null),

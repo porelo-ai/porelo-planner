@@ -184,7 +184,8 @@ class ItemsBoardReaderTest {
                                             on ? "PVTI_lib_3" : null,
                                             List.of(),
                                             new GitHubGraphQl.PageInfo(false, null),
-                                            0));
+                                            0,
+                                            false));
                         }
                         return new IssueBoard(issues, COST);
                     });
@@ -410,7 +411,10 @@ class ItemsBoardReaderTest {
                 type,
                 null,
                 List.of(new GitHubGraphQl.IssueFieldOption(FieldNames.PRIORITY, "Medium")),
-                0);
+                0,
+                List.of(),
+                null,
+                "NONE");
     }
 
     private static BoardIssue withPriority(final BoardIssue issue, final @Nullable String option) {
@@ -434,7 +438,10 @@ class ItemsBoardReaderTest {
                 option == null
                         ? List.of()
                         : List.of(new GitHubGraphQl.IssueFieldOption("Priority", option)),
-                0);
+                0,
+                List.of(),
+                null,
+                "NONE");
     }
 
     @Test
@@ -681,7 +688,12 @@ class ItemsBoardReaderTest {
 
     private static IssueOnBoard onBoard(final ProjectItem item) {
         return new IssueOnBoard(
-                item.issue(), item.id(), item.values(), item.valuesPage(), item.valueCount());
+                item.issue(),
+                item.id(),
+                item.values(),
+                item.valuesPage(),
+                item.valueCount(),
+                false);
     }
 
     private static ProjectItem partialValues(final ProjectItem item) {
@@ -713,7 +725,10 @@ class ItemsBoardReaderTest {
                         issue.issueType(),
                         null,
                         issue.fieldOptions(),
-                        0),
+                        0,
+                        List.of(),
+                        null,
+                        "NONE"),
                 item.values(),
                 item.valuesPage(),
                 0);
@@ -993,7 +1008,8 @@ class ItemsBoardReaderTest {
         for (final @Nullable IssueOnBoard gone :
                 Arrays.asList(
                         null,
-                        new IssueOnBoard(whole.issue(), null, whole.values(), info(null), 0))) {
+                        new IssueOnBoard(
+                                whole.issue(), null, whole.values(), info(null), 0, false))) {
             final GitHub github =
                     new GitHub()
                             .fieldsPage(FIELDS, null)
@@ -1341,7 +1357,10 @@ class ItemsBoardReaderTest {
                                 null,
                                 null,
                                 was.fieldOptions(),
-                                0),
+                                0,
+                                List.of(),
+                                null,
+                                "NONE"),
                         open.values(),
                         open.valuesPage(),
                         0);
@@ -1846,7 +1865,10 @@ class ItemsBoardReaderTest {
                 issue.issueType(),
                 null,
                 issue.fieldOptions(),
-                0);
+                0,
+                List.of(),
+                null,
+                "NONE");
     }
 
     @Test
@@ -2120,7 +2142,10 @@ class ItemsBoardReaderTest {
                         issue.issueType(),
                         issue.closedAt(),
                         issue.fieldOptions(),
-                        labelCount),
+                        labelCount,
+                        List.of(),
+                        null,
+                        "NONE"),
                 item.values(),
                 item.valuesPage(),
                 valueCount);
@@ -3063,7 +3088,10 @@ class ItemsBoardReaderTest {
                         null,
                         null,
                         issue.fieldOptions(),
-                        0),
+                        0,
+                        List.of(),
+                        null,
+                        "NONE"),
                 plain.values(),
                 plain.valuesPage(),
                 0);
@@ -3090,11 +3118,15 @@ class ItemsBoardReaderTest {
                         null,
                         null,
                         List.of(new GitHubGraphQl.IssueFieldOption("Priority", "Medium")),
-                        0),
+                        0,
+                        List.of(),
+                        null,
+                        "NONE"),
                 null,
                 List.of(),
                 new GitHubGraphQl.PageInfo(false, null),
-                0);
+                0,
+                false);
     }
 
     private static final IssueRef FAR = new IssueRef("I_far_7", 70L, 7, "other-org/elsewhere");

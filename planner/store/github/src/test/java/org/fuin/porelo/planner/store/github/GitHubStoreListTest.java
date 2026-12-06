@@ -120,11 +120,16 @@ class GitHubStoreListTest {
             if (item != null) {
                 on.add(
                         new GitHubGraphQl.IssueOnBoard(
-                                item.issue(), item.id(), item.values(), LAST, 0));
+                                item.issue(), item.id(), item.values(), LAST, 0, false));
             } else if (MADE.equals(id) && !gone) {
                 on.add(
                         new GitHubGraphQl.IssueOnBoard(
-                                issue(LIB, 6, "Made by hand", null), null, List.of(), LAST, 0));
+                                issue(LIB, 6, "Made by hand", null),
+                                null,
+                                List.of(),
+                                LAST,
+                                0,
+                                false));
             } else {
                 on.add(null);
             }
@@ -225,7 +230,10 @@ class GitHubStoreListTest {
                 type,
                 null,
                 List.of(new GitHubGraphQl.IssueFieldOption("Priority", "Medium")),
-                0);
+                0,
+                List.of(),
+                null,
+                "NONE");
     }
 
     private static GitHubGraphQl.ProjectItem item(

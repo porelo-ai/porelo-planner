@@ -336,11 +336,15 @@ class FieldsBoardWriterTest {
                                                 FieldNames.PRIORITY,
                                                 item.fields().get(FieldNames.PRIORITY)))
                                 : List.of(),
-                        0),
+                        0,
+                        List.of(),
+                        null,
+                        "NONE"),
                 item.itemId(),
                 values,
                 new GitHubGraphQl.PageInfo(false, null),
-                0);
+                0,
+                false);
     }
 
     /** GitHub's side of a write: what it holds, what it answers, and every call made. */
@@ -951,11 +955,15 @@ class FieldsBoardWriterTest {
                             was.issueType(),
                             was.closedAt(),
                             was.fieldOptions(),
-                            was.labelCount()),
+                            was.labelCount(),
+                            List.of(),
+                            null,
+                            "NONE"),
                     on.itemId(),
                     on.values(),
                     on.valuesPage(),
-                    on.valueCount());
+                    on.valueCount(),
+                    false);
         }
 
         @Override
@@ -2044,7 +2052,7 @@ class FieldsBoardWriterTest {
                             null));
         }
         return new GitHubGraphQl.IssueOnBoard(
-                on.issue(), on.itemId(), values, on.valuesPage(), on.valueCount());
+                on.issue(), on.itemId(), values, on.valuesPage(), on.valueCount(), false);
     }
 
     private static List<List<String>> itemsSent(final GitHub github) {
@@ -2225,7 +2233,8 @@ class FieldsBoardWriterTest {
                                                 null,
                                                 List.of(),
                                                 new PageInfo(false, null),
-                                                0));
+                                                0,
+                                                false));
                         throw GitHubExceptions.refused(502, "bad gateway");
                     });
         }
@@ -4830,7 +4839,8 @@ class FieldsBoardWriterTest {
                 read.itemId(),
                 read.values(),
                 new GitHubGraphQl.PageInfo(false, null),
-                0);
+                0,
+                false);
     }
 
     private static BoardIssue issueWith(
@@ -4858,7 +4868,10 @@ class FieldsBoardWriterTest {
                 issue.issueType(),
                 null,
                 issue.fieldOptions(),
-                0);
+                0,
+                List.of(),
+                null,
+                "NONE");
     }
 
     private static IssueRefs refs(final boolean more, final String... ids) {
@@ -5055,7 +5068,8 @@ class FieldsBoardWriterTest {
                         "PVTI_again",
                         read.values(),
                         new GitHubGraphQl.PageInfo(false, null),
-                        0),
+                        0,
+                        false),
                 "item a person removed and added again");
     }
 

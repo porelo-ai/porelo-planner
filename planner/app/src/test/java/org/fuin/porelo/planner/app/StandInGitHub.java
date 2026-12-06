@@ -512,7 +512,10 @@ final class StandInGitHub {
                         : List.of(
                                 new GitHubGraphQl.IssueFieldOption(
                                         FieldNames.PRIORITY, held.priority)),
-                held.labels.size());
+                held.labels.size(),
+                List.of(),
+                null,
+                "NONE");
     }
 
     private List<Held> items() {
@@ -553,7 +556,8 @@ final class StandInGitHub {
                                     held.item,
                                     values(held),
                                     LAST,
-                                    held.values.size() + 1));
+                                    held.values.size() + 1,
+                                    false));
         }
         return new GitHubGraphQl.IssueBoard(answered, COST);
     }

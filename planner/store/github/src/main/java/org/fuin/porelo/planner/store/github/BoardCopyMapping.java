@@ -225,7 +225,10 @@ final class BoardCopyMapping {
                                         new GitHubGraphQl.IssueFieldOption(
                                                 chosen.field(), chosen.option()))
                         .toList(),
-                issue.labelCount());
+                issue.labelCount(),
+                List.of(),
+                null,
+                "NONE");
     }
 
     private static TrackedItem.Links links(final GitHubGraphQl.IssueRefs refs) {

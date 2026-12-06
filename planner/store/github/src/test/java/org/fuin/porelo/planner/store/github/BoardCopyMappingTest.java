@@ -39,7 +39,10 @@ class BoardCopyMappingTest {
                                 null,
                                 null,
                                 List.of(),
-                                150),
+                                150,
+                                List.of(),
+                                null,
+                                "NONE"),
                         List.of(),
                         new GitHubGraphQl.PageInfo(true, "next"),
                         30);

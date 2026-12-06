@@ -205,7 +205,7 @@ class GitHubStoreWriterFailureTest {
                 final GitHubGraphQl.ProjectItem item = item(id, option);
                 on.add(
                         new GitHubGraphQl.IssueOnBoard(
-                                item.issue(), item.id(), item.values(), NONE, 0));
+                                item.issue(), item.id(), item.values(), NONE, 0, false));
             }
             return new GitHubGraphQl.IssueBoard(on, COST);
         }
@@ -281,7 +281,10 @@ class GitHubStoreWriterFailureTest {
                             null,
                             null,
                             List.of(new GitHubGraphQl.IssueFieldOption("Priority", "Medium")),
-                            0),
+                            0,
+                            List.of(),
+                            null,
+                            "NONE"),
                     List.of(
                             new GitHubGraphQl.ItemValue(
                                     "F_status", option, state, null, null, null)),
