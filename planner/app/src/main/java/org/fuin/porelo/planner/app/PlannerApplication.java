@@ -111,7 +111,8 @@ public class PlannerApplication {
             return OptionalInt.of(REFUSED_LINE);
         }
         if (WorkCommands.named(rest)) {
-            return OptionalInt.of(WorkCommands.run(launch.rest(), out, err));
+            return OptionalInt.of(
+                    WorkCommands.run(launch.rest(), out, err, launch.limits(), System.getenv()));
         }
         if (rest.length == 1 && rest[0].equals(SerializationCheck.NAME)) {
             return OptionalInt.of(SerializationCheck.run(out, err));

@@ -2,7 +2,10 @@ package org.fuin.porelo.planner.app;
 
 import java.io.PrintStream;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.ToIntFunction;
+import org.fuin.porelo.wire.LimitFactors;
 
 /**
  * The executable's work tools: the release notes, and the names of removed commands, which exit
@@ -34,16 +37,24 @@ final class WorkCommands {
     }
 
     /**
-     * Runs a work tool.
+     * Runs a work tool against the real stores: the release notes read in a cache folder of their
+     * own, never a serving planner's clones, under the factors of the limits line.
      *
      * @param args the command line after the limits line, its first argument one of the work
      *     commands' names
      * @param out where an answer goes
      * @param err where each fault and every failure goes
+     * @param limits the factors of the limits line, which the reads' waits and tries follow
+     * @param environment the process's environment, which holds the Git login and the cache home
      * @return the exit code: 0 or {@value #UNANSWERED}
      */
-    static int run(final List<String> args, final PrintStream out, final PrintStream err) {
-        return run(args, out, err, null);
+    static int run(
+            final List<String> args,
+            final PrintStream out,
+            final PrintStream err,
+            final LimitFactors limits,
+            final Map<String, String> environment) {
+        return run(args, err, rest -> ReleaseNotes.runReal(rest, out, err, environment, limits));
     }
 
     /**
@@ -52,21 +63,24 @@ final class WorkCommands {
      * @param args the command line after the limits line
      * @param out where an answer goes
      * @param err where each fault and every failure goes
-     * @param opener opens a project's store, or null for the real Git opening
+     * @param opener opens a project's store
      * @return the exit code
      */
     static int run(
             final List<String> args,
             final PrintStream out,
             final PrintStream err,
-            final Projects.@org.jspecify.annotations.Nullable Opener opener) {
+            final Projects.Opener opener) {
+        return run(args, err, rest -> ReleaseNotes.run(rest, out, err, opener));
+    }
+
+    private static int run(
+            final List<String> args,
+            final PrintStream err,
+            final ToIntFunction<List<String>> releaseNotes) {
         try {
             if (args.getFirst().equals("release-notes")) {
-                return ReleaseNotes.run(
-                        args.subList(1, args.size()),
-                        out,
-                        err,
-                        opener != null ? opener : ReleaseNotes.opener(System.getenv()));
+                return releaseNotes.applyAsInt(args.subList(1, args.size()));
             }
             err.println("unknown command: " + args.getFirst());
             return UNANSWERED;

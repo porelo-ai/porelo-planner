@@ -10,6 +10,7 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.git.CloneUrl;
 import org.fuin.porelo.planner.store.git.GitFailure;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -40,13 +41,15 @@ final class ReleaseNotes {
      * @param out where the Markdown goes
      * @param err where the reason of a failure goes
      * @param environment the process's environment
+     * @param limits the factors the reads' waits and tries and Porelo's login follow
      * @return the exit code
      */
     static int runReal(
             final List<String> rest,
             final PrintStream out,
             final PrintStream err,
-            final Map<String, String> environment) {
+            final Map<String, String> environment,
+            final LimitFactors limits) {
         final java.nio.file.Path cache;
         try {
             cache = ownCache(environment);
@@ -58,7 +61,7 @@ final class ReleaseNotes {
         final Thread cleanup = new Thread(() -> remove(cache, err));
         Runtime.getRuntime().addShutdownHook(cleanup);
         try {
-            return run(rest, out, err, opener(withCache(environment, cache)));
+            return run(rest, out, err, opener(withCache(environment, cache), limits));
         } finally {
             remove(cache, err);
             try {
@@ -199,7 +202,8 @@ final class ReleaseNotes {
     }
 
     /** The real opener: the planner's own Git opening, with the environment's login. */
-    static Projects.Opener opener(final Map<String, String> environment) {
+    static Projects.Opener opener(
+            final Map<String, String> environment, final LimitFactors limits) {
         // A present GH_TOKEN, even an empty one, is the only login: Porelo is never asked instead.
         final boolean chosen = environment.containsKey(TOKEN);
         return (project, repository, branch) -> {
@@ -207,8 +211,10 @@ final class ReleaseNotes {
             try {
                 projects =
                         chosen
-                                ? StoreConfiguration.gitProjectsWithToken(environment, TOKEN)
-                                : StoreConfiguration.gitProjects(environment);
+                                ? StoreConfiguration.gitProjectsWithToken(
+                                        environment, TOKEN, limits)
+                                : StoreConfiguration.gitProjects(
+                                        environment, StoreConfiguration.READ_SILENCE, limits);
             } catch (final IllegalArgumentException refused) {
                 // The message names the variable, never its value.
                 throw new GitFailure(GitFailure.Kind.FAILED, String.valueOf(refused.getMessage()));

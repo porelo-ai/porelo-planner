@@ -60,6 +60,9 @@ public class StoreConfiguration {
     private static final org.slf4j.Logger LOG =
             org.slf4j.LoggerFactory.getLogger(StoreConfiguration.class);
 
+    /** How long GitHub may leave a tracked project's read without an answer, by default. */
+    static final Duration READ_SILENCE = Duration.ofSeconds(60);
+
     /**
      * Answers a refused item of a batch as the call alone would answer it, for the board's service.
      *
@@ -175,13 +178,14 @@ public class StoreConfiguration {
     }
 
     /**
-     * Opens projects with a given environment, as the planner does with its own.
+     * Opens projects with a given environment, as the planner does with its own, at the default
+     * factors: for tests, since every command and the server pass the factors they were given.
      *
      * @param environment the environment, which holds the person's Git login
      * @return the opener
      */
     static GitProjects gitProjects(final Map<String, String> environment) {
-        return gitProjects(environment, Duration.ofSeconds(60), LimitFactors.DEFAULT);
+        return gitProjects(environment, READ_SILENCE, LimitFactors.DEFAULT);
     }
 
     /**
@@ -208,16 +212,19 @@ public class StoreConfiguration {
      *
      * @param environment the environment, which holds the variable
      * @param variable the variable's name
+     * @param limits the factors every limit follows
      * @return the opener
      */
     static GitProjects gitProjectsWithToken(
-            final Map<String, String> environment, final String variable) {
+            final Map<String, String> environment,
+            final String variable,
+            final LimitFactors limits) {
         return gitProjects(
                 environment,
-                Duration.ofSeconds(60),
-                LimitFactors.DEFAULT,
+                READ_SILENCE,
+                limits,
                 variable,
-                commandTokens(environment, LimitFactors.DEFAULT, variable));
+                commandTokens(environment, limits, variable));
     }
 
     /** The tokens of a planner without the bean's hold, under the interval's default. */

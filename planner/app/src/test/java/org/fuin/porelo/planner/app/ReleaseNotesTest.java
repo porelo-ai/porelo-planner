@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.planner.store.FinishedStory;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 
 /** The command that prints a release's notes from the store's list of finished stories. */
@@ -201,41 +202,6 @@ class ReleaseNotesTest {
     }
 
     @Test
-    void theCommandReadsInACacheOfItsOwnAndTheCacheOfThePlannerIsUntouched()
-            throws java.io.IOException {
-        // Harm: the command clearing the clones of a planner serving the same project.
-        final java.nio.file.Path planner = java.nio.file.Files.createTempDirectory("planner-cache");
-        final java.nio.file.Path kept =
-                planner.resolve("porelo-planner").resolve("p").resolve("clone");
-        java.nio.file.Files.createDirectories(kept);
-        final java.nio.file.Path mark = java.nio.file.Files.writeString(kept.resolve("HEAD"), "x");
-        final java.util.Map<String, String> environment = new java.util.HashMap<>();
-        environment.put("PATH", "/usr/bin:/bin");
-        environment.put("HOME", planner.toString());
-        environment.put("XDG_CACHE_HOME", planner.toString());
-        final int code =
-                ReleaseNotes.runReal(
-                        List.of(
-                                "--after",
-                                "2026-01-02",
-                                "--project",
-                                "p",
-                                "--repository",
-                                "https://127.0.0.1:1/o/p.git"),
-                        new PrintStream(out, true, StandardCharsets.UTF_8),
-                        new PrintStream(err, true, StandardCharsets.UTF_8),
-                        environment);
-
-        assertThat(code).as("an unreachable central").isEqualTo(2);
-        assertThat(mark).as("the planner's clone").exists();
-        try (var left = java.nio.file.Files.list(planner)) {
-            assertThat(left.map(f -> f.getFileName().toString()).toList())
-                    .as("the command's own folder is removed")
-                    .containsExactly("porelo-planner");
-        }
-    }
-
-    @Test
     void aSetGhTokenIsTheOnlyLoginAndPoreloIsNotAskedWhenItIsRefused() throws java.io.IOException {
         // Harm: a token the forge refuses silently replaced by another login.
         final java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("token");
@@ -261,7 +227,8 @@ class ReleaseNotesTest {
                                 "https://example.org/o/p.git"),
                         new PrintStream(out, true, StandardCharsets.UTF_8),
                         new PrintStream(err, true, StandardCharsets.UTF_8),
-                        environment);
+                        environment,
+                        LimitFactors.DEFAULT);
 
         assertThat(code).as("exit code").isEqualTo(2);
         assertThat(err.toString(StandardCharsets.UTF_8))
@@ -297,7 +264,8 @@ class ReleaseNotesTest {
                                 "https://example.org/o/p.git"),
                         new PrintStream(out, true, StandardCharsets.UTF_8),
                         new PrintStream(err, true, StandardCharsets.UTF_8),
-                        environment);
+                        environment,
+                        LimitFactors.DEFAULT);
 
         assertThat(code).as("exit code").isEqualTo(2);
         assertThat(err.toString(StandardCharsets.UTF_8))

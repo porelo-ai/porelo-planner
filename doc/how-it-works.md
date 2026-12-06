@@ -43,7 +43,8 @@ reads no planner configuration; it answers and exits.
 `release-notes --after <yyyy-mm-dd> --project <name> --repository <clone-url> [--branch <branch>]` prints, as
 Markdown, one line per story closed as completed after that UTC day, oldest first: its title, then its id as a link when
 the store knows one. It reads the project the way the server does, in a cache folder of its own that it removes after,
-so a running planner's clones stay as they are. When `GH_TOKEN` is set, it is the only login used, for `github.com`
+so a running planner's clones stay as they are. A `--limits` line before it sets the factors of its waits and tries and
+of the login Porelo lends, as it does the server's. When `GH_TOKEN` is set, it is the only login used, for `github.com`
 alone; otherwise the login Porelo lends through `PORELO_EXECUTABLE` is used. It exits 2 with the reason on stderr when a
 store keeps no close times, the login is refused or an option is missing or given twice.
 

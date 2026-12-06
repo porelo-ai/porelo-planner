@@ -1,0 +1,2 @@
+title: The release notes read in a cache folder of their own, leaving a running planner's clones in place, and follow a limits line given before them.
+type: fixed
