@@ -294,7 +294,7 @@ void main() {
       expect(find.byKey(const Key('planning-start-service')), findsOneWidget);
       expect(find.byType(PlanningScreen), findsNothing);
       expect(block.entries(null).value.map((entry) => entry.count), everyElement(isNull));
-      expect(block.badges.value, isEmpty);
+      expect(block.entries(null).value.singleWhere((entry) => entry.id == 'planning').countWords, isNull);
       expect(service.changes, isEmpty, reason: 'nothing is started by itself');
       expect(block.about.value, ['planner: not reached']);
       expect(block.logFiles, isEmpty);

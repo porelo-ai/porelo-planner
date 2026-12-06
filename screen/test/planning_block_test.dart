@@ -112,6 +112,20 @@ class _HeldSource extends FakePlanningSource {
   }
 }
 
+/// A provider whose save of a move is refused, which leaves the move pending on the board.
+class _RefusingSource extends FakePlanningSource {
+  _RefusingSource(super.board);
+
+  @override
+  Future<PlanningMoveResult> saveMoves(
+    String project,
+    List<PlanningMove> moves,
+    Map<String, String> seen, {
+    required String digest,
+    bool confirm = false,
+  }) async => throw mockRefusal('TimedOut');
+}
+
 /// A board that says what is open, with as many stories waiting for review as [review].
 Map<String, dynamic> _figures({required int review, required int left}) => {
   'revision': 'r1',
@@ -211,7 +225,8 @@ void main() {
     final unknown = _block(host, silent);
     addTearDown(unknown.dispose);
     expect(unknown.entries(null).value.singleWhere((entry) => entry.id == 'openWork').count, isNull);
-    expect(unknown.badges.value, isEmpty);
+    expect(unknown.entries(null).value.singleWhere((entry) => entry.id == 'planning').count, isNull);
+    expect(unknown.entries(null).value.singleWhere((entry) => entry.id == 'planning').countWords, isNull);
 
     final answering = FakePlanningSource(_figures(review: 2, left: 3));
     final block = _block(host, FakePlanningClient([provider('local', answering)]));
@@ -219,8 +234,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(block.entries(null).value.singleWhere((entry) => entry.id == 'openWork').count, 3);
-    final badge = block.badges.value.single;
-    expect((badge.count, planningPlaceOf(badge.place.place).filter), (2, PlanningFilter.review));
+    final row = block.entries(null).value.singleWhere((entry) => entry.id == 'planning');
+    expect((row.count, row.countWords), (2, '2 stories wait for your review'));
+    expect(planningPlaceOf(row.place).filter, PlanningFilter.review);
+    final board = block.entries(null).value.singleWhere((entry) => entry.id == 'board');
+    expect(planningPlaceOf(board.place).filter, isNull, reason: 'the Board row opens the plain board');
     expect(block.entries('a machine').value, isEmpty);
   });
 
@@ -232,10 +250,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     int? count() => block.entries(null).value.singleWhere((entry) => entry.id == 'openWork').count;
-    expect((count(), block.badges.value.length), (3, 1));
+    BlockEntry planning() => block.entries(null).value.singleWhere((entry) => entry.id == 'planning');
+    expect((count(), planning().count), (3, 2));
 
     client.gone('gone');
-    expect((count(), block.badges.value.length), (null, 0));
+    expect((count(), planning().count, planning().countWords), (null, null, null));
+    expect(planningPlaceOf(planning().place).filter, isNull);
   });
 
   // Harm: a place of another version breaks the start of the window.
@@ -317,7 +337,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(block.boards.selected!.project, 'first');
 
-    host.go(block.badges.value.single.place);
+    host.go(BlockPlace(place: block.entries(null).value.singleWhere((entry) => entry.id == 'planning').place));
     await tester.pump(const Duration(seconds: 1));
     expect(block.boards.selected!.project, 'second');
 
@@ -327,6 +347,28 @@ void main() {
     host.go(BlockPlace(place: planningPlaceWritten(const PlanningPlace(project: 'first'))));
     await tester.pump(const Duration(seconds: 1));
     expect(block.boards.selected!.project, 'first');
+  });
+
+  // Harm: the Planning row opens the reviews of a project other than the one shown while that one has some too.
+  testWidgets('the Planning row opens the reviews of the shown project first, and follows the shown one', (
+    tester,
+  ) async {
+    final client = FakePlanningClient([
+      provider('one', FakePlanningSource(_figures(review: 1, left: 1), label: 'one'), project: 'first'),
+      provider('two', FakePlanningSource(_figures(review: 1, left: 1), label: 'two'), project: 'second'),
+    ]);
+    final block = _block(host, client);
+    addTearDown(block.dispose);
+    await tester.pumpWidget(_Window(block, host));
+    await tester.pump(const Duration(seconds: 1));
+    PlanningPlace row() =>
+        planningPlaceOf(block.entries(null).value.singleWhere((entry) => entry.id == 'planning').place);
+    expect(block.boards.selected!.project, 'first');
+    expect((row().project, row().filter), ('first', PlanningFilter.review));
+
+    block.boards.select('second');
+    await tester.pump(const Duration(seconds: 1));
+    expect((row().project, row().filter), ('second', PlanningFilter.review));
   });
 
   // Harm: a shortcut or the finder runs a move on another provider's board than the one it was chosen for.
@@ -608,5 +650,58 @@ void main() {
     await moving;
     await tester.pump();
     expect(block.asksToLeave, isFalse);
+  });
+
+  // Harm: one story's count reads as a plural, or a count shows where nothing waits.
+  testWidgets('the Planning row says one story waits in the singular and nothing where none waits', (tester) async {
+    final block = _block(
+      host,
+      FakePlanningClient([provider('local', FakePlanningSource(_figures(review: 1, left: 1)))]),
+    );
+    addTearDown(block.dispose);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final row = block.entries(null).value.singleWhere((entry) => entry.id == 'planning');
+    expect((row.count, row.countWords), (1, '1 story waits for your review'));
+
+    final none = _block(
+      host,
+      FakePlanningClient([provider('local', FakePlanningSource(_figures(review: 0, left: 1)))]),
+    );
+    addTearDown(none.dispose);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final plain = none.entries(null).value.singleWhere((entry) => entry.id == 'planning');
+    expect((plain.count, plain.countWords), (null, null));
+    expect(planningPlaceOf(plain.place).filter, isNull);
+  });
+
+  // Harm: the window's closing is asked as a move to another page.
+  testWidgets('closing the window is passed on as quitting, and leaving to another page is not', (tester) async {
+    final block = _block(host, FakePlanningClient([provider('local', _RefusingSource(smallBoard()))]));
+    addTearDown(block.dispose);
+    await tester.pumpWidget(_Window(block, host));
+    await tester.pump(const Duration(seconds: 1));
+    final context = tester.element(find.byType(Scaffold));
+    await block.boards.selected!.move('S1', 'Finished');
+    await tester.pump();
+    expect(block.asksToLeave, isTrue);
+
+    final closing = block.mayLeave(context, closing: true);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Close anyway?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('planning-stay')));
+    await tester.pump(const Duration(seconds: 1));
+    expect(await closing, isFalse);
+
+    final leaving = block.mayLeave(context);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Leave anyway?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('planning-stay')));
+    await tester.pump(const Duration(seconds: 1));
+    expect(await leaving, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    block.dispose();
+    await tester.pump(const Duration(minutes: 5));
   });
 }

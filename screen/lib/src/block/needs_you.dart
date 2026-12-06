@@ -30,6 +30,7 @@ sealed class NeedsYouPanel implements BlockPanel {
   final DateTime since;
 
   /// The project whose planning says it.
+  @override
   String get project;
 
   /// What of the row is drawn: two of one are the same row, unchanged.

@@ -27,7 +27,7 @@ import 'planner_service_page.dart';
 import 'task_starts.dart';
 
 /// The planning screen as one building block of the window: its pages, its entry at the rail's top with its counts,
-/// the count of reviews beside Needs you, its place and its commands. It asks the window through [BlockHost] alone.
+/// the count of reviews on its own row, its place and its commands. It asks the window through [BlockHost] alone.
 class PlanningBlock implements Block {
   /// Draws the boards of [client] and asks [host]; [planner] is the provider's name of this computer's planner, the
   /// only one the window unlocks a vault or hands a token on for. Without a [client] the block reaches this account's
@@ -129,7 +129,6 @@ class PlanningBlock implements Block {
 
   final _entries = ValueNotifier<List<BlockEntry>>(const []);
   final _none = ValueNotifier<List<BlockEntry>>(const []);
-  final _badges = ValueNotifier<List<BlockBadge>>(const []);
   final _about = ValueNotifier<List<String>>(const []);
   final _tasks = ValueNotifier<int>(0);
   bool _disposed = false;
@@ -145,9 +144,6 @@ class PlanningBlock implements Block {
 
   @override
   ValueListenable<List<BlockEntry>> entries(String? machine) => machine == null ? _entries : _none;
-
-  @override
-  ValueListenable<List<BlockBadge>> get badges => _badges;
 
   void _tasksChanged() => _tasks.value++;
 
@@ -165,12 +161,24 @@ class PlanningBlock implements Block {
       _selectedAt = at;
       if (project != null && place.story == null && boards.selected?.project != project) boards.select(project);
     }
+    // Nothing waiting shows no count, as no planner reached does.
+    final waiting = _reached ? boards.review.value : null;
+    final review = waiting != null && waiting > 0 ? waiting : null;
     final entries = [
       BlockEntry(
         id: 'planning',
-        // A text of its own: of two rows with one place the window leaves the second out.
-        place: '${planningPlaceWritten(const PlanningPlace())}?view=board',
+        // While stories wait for review the row opens them; else a text of its own, since of two rows with one place
+        // the window leaves the second out.
+        place: review != null
+            ? planningPlaceWritten(_reviewPlace())
+            : '${planningPlaceWritten(const PlanningPlace())}?view=board',
         label: name,
+        count: review,
+        countWords: switch (review) {
+          null => null,
+          1 => '1 story waits for your review',
+          _ => '$review stories wait for your review',
+        },
         icon: Icons.view_kanban_outlined,
         startsOpen: true,
       ),
@@ -198,28 +206,18 @@ class PlanningBlock implements Block {
     ];
     // The boards notify on every step of a read; the window draws its rail anew only where a row changed.
     if (!listEquals(_entries.value.map(_row).toList(), entries.map(_row).toList())) _entries.value = entries;
-    final review = _reached ? boards.review.value : null;
-    final badges = [
-      if (review != null)
-        BlockBadge(
-          count: review,
-          words: review == 1 ? '1 story waits for your review' : '$review stories wait for your review',
-          place: BlockPlace(place: planningPlaceWritten(_reviewPlace())),
-        ),
-    ];
-    if (!listEquals(_badges.value.map(_mark).toList(), badges.map(_mark).toList())) _badges.value = badges;
   }
 
-  static Object _row(BlockEntry entry) => (entry.id, entry.parent, entry.place, entry.label, entry.count);
-
-  static Object _mark(BlockBadge badge) => (badge.count, badge.words, badge.place);
+  static Object _row(BlockEntry entry) =>
+      (entry.id, entry.parent, entry.place, entry.label, entry.count, entry.countWords);
 
   /// The board filtered to the stories waiting for review: on the project shown when it has some, else on the first
   /// project that has some, since the count covers every project and a board shows one.
   PlanningPlace _reviewPlace() {
-    // Only a live board is one the count was taken from; a stale one may still say reviews that are gone.
+    // Only a board the count was taken from, live or reopening after a save; a stale one may still say reviews that
+    // are gone.
     bool reviewing(PlanningBoard board) {
-      if (!board.live || board.unsupported) return false;
+      if (!(board.live || board.reopening) || board.unsupported) return false;
       final waiting = planningStoryReviewState(board.snapshot);
       return waiting != null && board.stories.any((story) => story.state == waiting);
     }
@@ -408,8 +406,8 @@ class PlanningBlock implements Block {
   };
 
   @override
-  Future<bool> mayLeave(BuildContext context) async =>
-      !boards.hasPendingMoves || await confirmPlanningLeave(context, boards.pendingBoards);
+  Future<bool> mayLeave(BuildContext context, {bool closing = false}) async =>
+      !boards.hasPendingMoves || await confirmPlanningLeave(context, boards.pendingBoards, quitting: closing);
 
   @override
   bool get asksToLeave => boards.hasPendingMoves;
@@ -451,7 +449,7 @@ class PlanningBlock implements Block {
       planner.reports = null;
       if (_own) planner.dispose();
     }
-    for (final each in [_entries, _none, _badges, _about, _tasks]) {
+    for (final each in [_entries, _none, _about, _tasks]) {
       each.dispose();
     }
   }

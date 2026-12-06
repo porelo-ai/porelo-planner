@@ -1,0 +1,2 @@
+title: Closing the window while a move is still being saved asks whether to close anyway, not whether to leave.
+type: changed
