@@ -27,15 +27,15 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.github.FieldsBoardWriter;
-import org.fuin.porelo.planner.store.github.ForgeAccessRefusals;
-import org.fuin.porelo.planner.store.github.GitHubStore;
-import org.fuin.porelo.planner.store.github.ProjectConfig;
-import org.fuin.porelo.planner.store.github.ProjectRef;
-import org.fuin.porelo.planner.store.github.ProjectWrites;
-import org.fuin.porelo.planner.store.github.Snapshot;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.tracker.FieldsBoardWriter;
+import org.fuin.porelo.planner.store.tracker.ForgeAccessRefusals;
+import org.fuin.porelo.planner.store.tracker.ProjectConfig;
+import org.fuin.porelo.planner.store.tracker.ProjectRef;
+import org.fuin.porelo.planner.store.tracker.ProjectWrites;
+import org.fuin.porelo.planner.store.tracker.Snapshot;
+import org.fuin.porelo.planner.store.tracker.TrackerStore;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -309,11 +309,11 @@ class GitHubAddsHttpTest {
     @BeforeEach
     void serve() throws Exception {
         final ProjectConfig config = config();
-        final GitHubStore store =
-                new GitHubStore(
+        final TrackerStore store =
+                new TrackerStore(
                         config,
                         () -> config,
-                        GitHubStore.Parts.reading(
+                        TrackerStore.Parts.reading(
                                         read -> {
                                             reads++;
                                             return new Snapshot(

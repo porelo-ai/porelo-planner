@@ -27,8 +27,12 @@ public final class PlannerFile {
      *     the person's computer
      * @param owner the owner the tracker's project belongs to; empty for a local tracker
      * @param project the tracker's project within the owner; empty for a local tracker
+     * @param adapter the adapter whose issues service serves the board, as Porelo names its
+     *     adapters; empty unless the kind is {@code adapter}
+     * @param board the board's https address, the scope the adapter's issues service reads; empty
+     *     unless the kind is {@code adapter}
      */
-    public record Tracker(String kind, String owner, String project) {
+    public record Tracker(String kind, String owner, String project, String adapter, String board) {
 
         /** The kind of a tracker that is a directory on the person's computer. */
         public static final String LOCAL = "local";
@@ -36,13 +40,30 @@ public final class PlannerFile {
         /** The kind of a tracker that is a project on GitHub. */
         public static final String GITHUB = "github";
 
+        /** The kind of a tracker an adapter's issues service serves. */
+        public static final String ADAPTER = "adapter";
+
         private static final java.util.regex.Pattern KIND =
                 java.util.regex.Pattern.compile("[a-z][a-z0-9-]{0,19}");
         private static final java.util.regex.Pattern REFERENCE =
                 java.util.regex.Pattern.compile(
                         "([A-Za-z0-9][A-Za-z0-9-]{0,38})/([1-9][0-9]{0,8})");
 
-        /** Checks the kind and the project's form. */
+        /** The longest board address, the bound of a scope in the issues service. */
+        private static final int MOST_BOARD = 256;
+
+        /**
+         * A tracker of GitHub's own transport or a local one, which names no adapter or board.
+         *
+         * @param kind the tracker's kind
+         * @param owner the owner; empty for a local tracker
+         * @param project the project within the owner; empty for a local tracker
+         */
+        public Tracker(final String kind, final String owner, final String project) {
+            this(kind, owner, project, "", "");
+        }
+
+        /** Checks the kind, the project's form, and the adapter and board of an adapter tracker. */
         public Tracker {
             known(kind);
             if (LOCAL.equals(kind)) {
@@ -54,6 +75,35 @@ public final class PlannerFile {
                 throw new IllegalArgumentException(
                         FILE + " tracker: project must be <owner>/<number>, the number from 1");
             }
+            if (ADAPTER.equals(kind)) {
+                if (!KIND.matcher(adapter).matches()) {
+                    throw new IllegalArgumentException(
+                            FILE + " tracker: adapter must be a lower-case name");
+                }
+                if (!httpsAddress(board)) {
+                    throw new IllegalArgumentException(
+                            FILE + " tracker: board must be an https address");
+                }
+            } else if (!adapter.isEmpty() || !board.isEmpty()) {
+                throw new IllegalArgumentException(
+                        FILE + " tracker: only an adapter tracker names an adapter and a board");
+            }
+        }
+
+        private static boolean httpsAddress(final String text) {
+            if (text.isEmpty() || text.length() > MOST_BOARD) {
+                return false;
+            }
+            try {
+                final java.net.URI address = new java.net.URI(text);
+                return "https".equals(address.getScheme())
+                        && address.getHost() != null
+                        && address.getRawUserInfo() == null
+                        && address.getRawQuery() == null
+                        && address.getRawFragment() == null;
+            } catch (final java.net.URISyntaxException e) {
+                return false;
+            }
         }
 
         /**
@@ -62,20 +112,20 @@ public final class PlannerFile {
          *
          * @param kind the kind the file names
          * @throws IllegalArgumentException when the kind is no lower-case name or none of {@code
-         *     github} and {@code local}
+         *     github}, {@code adapter} and {@code local}
          */
         static void known(final String kind) {
             if (!KIND.matcher(kind).matches()) {
                 throw new IllegalArgumentException(
                         FILE + " tracker: kind must be a lower-case name");
             }
-            if (!GITHUB.equals(kind) && !LOCAL.equals(kind)) {
+            if (!GITHUB.equals(kind) && !ADAPTER.equals(kind) && !LOCAL.equals(kind)) {
                 // The kind is a short lower-case name here, so it is shown as it stands.
                 throw new IllegalArgumentException(
                         FILE
                                 + " tracker: unknown kind '"
                                 + kind
-                                + "'; the trackers are github and local");
+                                + "'; the trackers are github, adapter and local");
             }
         }
     }
@@ -121,6 +171,27 @@ public final class PlannerFile {
             // The kind is judged before the shape, so a kind with no store says so whatever else
             // the mapping holds.
             Tracker.known(tracker.path("kind").asText());
+        }
+        if (tracker.isObject() && Tracker.ADAPTER.equals(tracker.path("kind").asText())) {
+            if (tracker.size() != 4
+                    || !tracker.has("adapter")
+                    || !tracker.has("project")
+                    || !tracker.has("board")) {
+                throw new IllegalArgumentException(
+                        where + ": an adapter tracker names kind, adapter, project and board");
+            }
+            final String reference = Project.string(tracker, "project", where);
+            final int slash = reference.indexOf('/');
+            if (slash < 0) {
+                throw new IllegalArgumentException(where + ": project must be <owner>/<number>");
+            }
+            return Optional.of(
+                    new Tracker(
+                            Tracker.ADAPTER,
+                            reference.substring(0, slash),
+                            reference.substring(slash + 1),
+                            Project.string(tracker, "adapter", where),
+                            Project.string(tracker, "board", where)));
         }
         if (!tracker.isObject()
                 || tracker.size() != 2

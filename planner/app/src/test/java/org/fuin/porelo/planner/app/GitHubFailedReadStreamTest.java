@@ -21,11 +21,11 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.github.BoardReader;
-import org.fuin.porelo.planner.store.github.GitHubStore;
-import org.fuin.porelo.planner.store.github.ProjectConfig;
-import org.fuin.porelo.planner.store.github.ProjectRef;
-import org.fuin.porelo.planner.store.github.Snapshot;
+import org.fuin.porelo.planner.store.tracker.BoardReader;
+import org.fuin.porelo.planner.store.tracker.ProjectConfig;
+import org.fuin.porelo.planner.store.tracker.ProjectRef;
+import org.fuin.porelo.planner.store.tracker.Snapshot;
+import org.fuin.porelo.planner.store.tracker.TrackerStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -87,11 +87,11 @@ class GitHubFailedReadStreamTest {
     void aWholeReadThatFailsAfterTheFirstBoardIsToldAsFailedAndTheStreamStays() throws Exception {
         // Harm: a read that fails in the background ends without a word, so the window's bar
         // and its held Reload stay until the person restarts it.
-        final GitHubStore store =
-                new GitHubStore(
+        final TrackerStore store =
+                new TrackerStore(
                         CONFIG,
                         () -> CONFIG,
-                        GitHubStore.Parts.reading(
+                        TrackerStore.Parts.reading(
                                 new BoardReader() {
                                     @Override
                                     public Snapshot read(final ProjectConfig config) {

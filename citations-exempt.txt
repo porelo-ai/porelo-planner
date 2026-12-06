@@ -62,7 +62,7 @@ screen/test/served/mock/stories.json
 screen/test/served/mock/workflow.json
 # The story tests: each plays one story, whose number it carries, on a fixture whose made-up issues and stories
 # need ids of that shape.
-planner/store/github/src/test/java/org/fuin/porelo/planner/store/github/IssueMappingTest.java
+planner/store/tracker/src/test/java/org/fuin/porelo/planner/store/tracker/IssueMappingTest.java
 planner/app/src/test/java/org/fuin/porelo/planner/app/TrackerIdsHttpTest.java
 planner/store/api/src/test/java/org/fuin/porelo/planner/store/TrackedItemsTest.java
 planner/app/src/test/java/org/fuin/porelo/planner/app/CommandGroupsTest.java

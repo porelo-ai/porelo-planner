@@ -170,7 +170,7 @@ public final class GitProjects {
         }
         throw new StoreException.Unreadable(
                 ProjectFile.checkedName(own),
-                "planner.yml must name a tracker; available trackers are github and local"
+                "planner.yml must name a tracker; available trackers are github, adapter and local"
                         + " (tracker: {kind: local} for a local directory)");
     }
 

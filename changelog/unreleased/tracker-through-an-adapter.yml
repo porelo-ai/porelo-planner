@@ -1,0 +1,2 @@
+title: A project's planner.yml may name an adapter tracker, whose board the planner reads and writes through that installed adapter's issues service instead of GitHub's own API.
+type: added

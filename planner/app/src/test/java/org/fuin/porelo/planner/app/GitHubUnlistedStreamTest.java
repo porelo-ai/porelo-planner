@@ -16,12 +16,12 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.UnlistedIssue;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.github.ChangeProbe;
-import org.fuin.porelo.planner.store.github.GitHubStore;
-import org.fuin.porelo.planner.store.github.Pace;
-import org.fuin.porelo.planner.store.github.ProjectConfig;
-import org.fuin.porelo.planner.store.github.ProjectRef;
-import org.fuin.porelo.planner.store.github.Snapshot;
+import org.fuin.porelo.planner.store.tracker.ChangeProbe;
+import org.fuin.porelo.planner.store.tracker.Pace;
+import org.fuin.porelo.planner.store.tracker.ProjectConfig;
+import org.fuin.porelo.planner.store.tracker.ProjectRef;
+import org.fuin.porelo.planner.store.tracker.Snapshot;
+import org.fuin.porelo.planner.store.tracker.TrackerStore;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -79,11 +79,11 @@ class GitHubUnlistedStreamTest {
     void aBoardServedWithTheRateLimitsWordsKeepsTheIssuesOutsideTheProject() throws Exception {
         // Harm: while GitHub's rate limit is low, the board the window is sent loses every issue
         // made by hand on the tracker, so they vanish from the screen until the limit recovers.
-        final GitHubStore store =
-                new GitHubStore(
+        final TrackerStore store =
+                new TrackerStore(
                         CONFIG,
                         () -> CONFIG,
-                        GitHubStore.Parts.reading(
+                        TrackerStore.Parts.reading(
                                         config ->
                                                 new Snapshot(
                                                         new Board(

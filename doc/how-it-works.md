@@ -25,9 +25,12 @@ at the commit it reads `project.yml` at, and never from Porelo's `project.yml`; 
 refuses it once it no longer reads it:
 
 - **`planner.yml`**, beside `project.yml`, names the tracker that keeps the stories and issues under its one key
-  `tracker`: `{kind: github, project: <owner>/<number>}` for a GitHub project, or `{kind: local}` for a directory on
-  the person's computer. A project without the file, with an empty file or one of comments alone, or without the
-  key is refused, saying that `planner.yml` must name a tracker, `github` or `local`.
+  `tracker`: `{kind: github, project: <owner>/<number>}` for a GitHub project read over GitHub's own API,
+  `{kind: adapter, adapter: <name>, project: <owner>/<number>, board: <https address>}` for a board an installed
+  adapter's issues service serves (the adapter found as Porelo finds it, `adapters/<name>/adapter`, the person's
+  token for the instance lent to each call), or `{kind: local}` for a directory on the person's computer. A project
+  without the file, with an empty file or one of comments alone, or without the key is refused, saying that
+  `planner.yml` must name a tracker, `github`, `adapter` or `local`.
 
 A `planner.yml` with a key it does not know or a setting of the wrong shape refuses the project, naming the key.
 

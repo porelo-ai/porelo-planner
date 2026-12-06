@@ -17,6 +17,10 @@ import java.util.List;
  * @param work the project's work rules
  * @param filesCommit the own repository's commit the files were read from
  * @param storyStates derives a story's state from its issues' under the workflow
+ * @param adapter the adapter whose issues service serves the board, as {@code planner.yml} names
+ *     it; empty unless the kind is {@code adapter}
+ * @param board the board's https address the adapter reads, as {@code planner.yml} names it; empty
+ *     unless the kind is {@code adapter}
  */
 public record TrackedProject(
         @org.jspecify.annotations.Nullable URI forge,
@@ -27,7 +31,46 @@ public record TrackedProject(
         Workflow workflow,
         Work work,
         String filesCommit,
-        StoryStates storyStates) {
+        StoryStates storyStates,
+        String adapter,
+        String board) {
+
+    /**
+     * A project of a tracker that names no adapter: GitHub's own transport or a local directory.
+     *
+     * @param forge the forge's origin, or null for a local tracker
+     * @param owner the owner
+     * @param kind the tracker's kind
+     * @param project the tracker's project
+     * @param repositories the project's repositories
+     * @param workflow the project's workflow
+     * @param work the project's work rules
+     * @param filesCommit the commit the files were read from
+     * @param storyStates derives a story's state from its issues'
+     */
+    public TrackedProject(
+            final @org.jspecify.annotations.Nullable URI forge,
+            final String owner,
+            final String kind,
+            final String project,
+            final List<ProjectRepository> repositories,
+            final Workflow workflow,
+            final Work work,
+            final String filesCommit,
+            final StoryStates storyStates) {
+        this(
+                forge,
+                owner,
+                kind,
+                project,
+                repositories,
+                workflow,
+                work,
+                filesCommit,
+                storyStates,
+                "",
+                "");
+    }
 
     /** Derives a story's state from its issues' states, as the project's workflow says. */
     @FunctionalInterface

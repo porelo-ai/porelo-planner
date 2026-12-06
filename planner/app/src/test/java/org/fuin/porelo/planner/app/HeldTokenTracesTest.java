@@ -27,12 +27,12 @@ import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
-import org.fuin.porelo.planner.store.github.BoardWriter;
-import org.fuin.porelo.planner.store.github.ForgeAccessRefusals;
-import org.fuin.porelo.planner.store.github.GitHubStore;
-import org.fuin.porelo.planner.store.github.ProjectConfig;
-import org.fuin.porelo.planner.store.github.ProjectRef;
-import org.fuin.porelo.planner.store.github.Snapshot;
+import org.fuin.porelo.planner.store.tracker.BoardWriter;
+import org.fuin.porelo.planner.store.tracker.ForgeAccessRefusals;
+import org.fuin.porelo.planner.store.tracker.ProjectConfig;
+import org.fuin.porelo.planner.store.tracker.ProjectRef;
+import org.fuin.porelo.planner.store.tracker.Snapshot;
+import org.fuin.porelo.planner.store.tracker.TrackerStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
@@ -72,11 +72,11 @@ class HeldTokenTracesTest {
         // Harm: the person's token in the log, the window's answer or the outbox on disk.
         final List<String> carried = new ArrayList<>();
         final TokenHold tokens = new TokenHold(origin -> TOKEN, Duration.ofSeconds(30));
-        final GitHubStore store =
-                new GitHubStore(
+        final TrackerStore store =
+                new TrackerStore(
                         CONFIG,
                         () -> CONFIG,
-                        GitHubStore.Parts.reading(config -> snapshot(), states -> null)
+                        TrackerStore.Parts.reading(config -> snapshot(), states -> null)
                                 .refusals(new ForgeAccessRefusals(GITHUB))
                                 .writer(
                                         new BoardWriter() {

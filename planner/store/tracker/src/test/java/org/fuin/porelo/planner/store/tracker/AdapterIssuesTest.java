@@ -1,0 +1,83 @@
+package org.fuin.porelo.planner.store.tracker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.build.api.ForgeAccess;
+import org.junit.jupiter.api.Test;
+
+class AdapterIssuesTest {
+
+    private static final ForgeAccess ACCESS = new ForgeAccess("https://github.com", "invented");
+
+    // Harm: a project's store that is being retired waits without end behind another project's
+    // slow question to the same adapter, so the planner never lets go of it.
+    @Test
+    void aCallerWaitingForItsTurnCanBeInterrupted() throws Exception {
+        final CountDownLatch starting = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicInteger starts = new AtomicInteger();
+        final AdapterIssues issues =
+                new AdapterIssues(
+                        () -> {
+                            starts.incrementAndGet();
+                            starting.countDown();
+                            try {
+                                release.await(10, TimeUnit.SECONDS);
+                            } catch (final InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                            }
+                            throw new IllegalStateException("no adapter in this test");
+                        });
+        final Thread first = new Thread(() -> ask(issues, new AtomicReference<>()));
+        first.start();
+        assertThat(starting.await(10, TimeUnit.SECONDS)).isTrue();
+
+        final AtomicReference<RuntimeException> waited = new AtomicReference<>();
+        final Thread second = new Thread(() -> ask(issues, waited));
+        second.start();
+        // The second caller waits for the first's turn; it is interrupted while it waits.
+        while (second.getState() != Thread.State.WAITING
+                && second.getState() != Thread.State.BLOCKED) {
+            Thread.onSpinWait();
+        }
+        second.interrupt();
+        second.join(10_000);
+
+        assertThat(second.isAlive()).as("the waiting caller let go").isFalse();
+        assertThat(waited.get()).isInstanceOf(CancellationException.class);
+        assertThat(starts.get()).as("only the first caller started the adapter").isEqualTo(1);
+        release.countDown();
+        first.join(10_000);
+    }
+
+    // Harm: an adapter that failed to start is never tried again, so the project stays unreadable
+    // until the planner restarts.
+    @Test
+    void anAdapterThatFailedToStartIsStartedAgainAtTheNextQuestion() {
+        final AtomicInteger starts = new AtomicInteger();
+        final AdapterIssues issues =
+                new AdapterIssues(
+                        () -> {
+                            starts.incrementAndGet();
+                            throw new IllegalStateException("no adapter in this test");
+                        });
+        ask(issues, new AtomicReference<>());
+        ask(issues, new AtomicReference<>());
+        assertThat(starts.get()).isEqualTo(2);
+        issues.close();
+    }
+
+    private static void ask(
+            final AdapterIssues issues, final AtomicReference<RuntimeException> failed) {
+        try {
+            issues.issue(ACCESS, "owner/repo#1");
+        } catch (final RuntimeException failure) {
+            failed.set(failure);
+        }
+    }
+}

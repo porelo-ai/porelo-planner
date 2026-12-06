@@ -11,9 +11,9 @@ import java.util.Map;
 import java.util.concurrent.Executor;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedStores;
-import org.fuin.porelo.planner.store.github.GitHubStore;
-import org.fuin.porelo.planner.store.github.GitHubStoreOpener;
-import org.fuin.porelo.planner.store.github.StoreTime;
+import org.fuin.porelo.planner.store.tracker.GitHubStoreOpener;
+import org.fuin.porelo.planner.store.tracker.StoreTime;
+import org.fuin.porelo.planner.store.tracker.TrackerStore;
 import org.fuin.porelo.wire.LimitFactors;
 import org.slf4j.LoggerFactory;
 
@@ -56,7 +56,7 @@ final class MeasureNewTree implements MeasureTree {
                         StoreTime.SYSTEM.lanes());
         return StoreConfiguration.github(
                 WritePathRig.forgeOf(github),
-                StoreConfiguration.tokenHold(tokens, GitHubStore.HOLD_BOUND, System::nanoTime),
+                StoreConfiguration.tokenHold(tokens, TrackerStore.HOLD_BOUND, System::nanoTime),
                 beside,
                 time,
                 Duration.ofMinutes(1),

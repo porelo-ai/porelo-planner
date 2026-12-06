@@ -1,0 +1,506 @@
+package org.fuin.porelo.planner.store.tracker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.groups.Tuple.tuple;
+
+import java.net.URI;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import org.fuin.porelo.build.api.BoardField;
+import org.fuin.porelo.build.api.BoardSide;
+import org.fuin.porelo.build.api.ForgeAccess;
+import org.fuin.porelo.build.api.ForgeIssuesRefused;
+import org.fuin.porelo.build.api.IssuePage;
+import org.fuin.porelo.build.api.IssuesReader;
+import org.fuin.porelo.build.api.TrackerIssue;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.UnlistedIssue;
+import org.fuin.porelo.planner.store.Work;
+import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.ItemView;
+import org.fuin.porelo.planner.store.issues.StoryStates;
+import org.fuin.porelo.planner.store.issues.Waited;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+class IssuesBoardReaderTest {
+
+    private static final String TOKEN = "issues_reader_test_token_0123456789";
+
+    private static final String OWNER = "example-org";
+
+    private static final String FORGE = "https://github.com";
+
+    private static final String BOARD = FORGE + "/orgs/" + OWNER + "/projects/7";
+
+    private static final String PROJECT = FORGE + "/" + OWNER + "/example-project";
+
+    private static final String LIB = FORGE + "/" + OWNER + "/example-lib";
+
+    private static final String OTHER = FORGE + "/" + OWNER + "/other";
+
+    private static final String STORY = PROJECT + "#1";
+
+    private static final String ISSUE = LIB + "#3";
+
+    private static final Workflow WORKFLOW =
+            new Workflow(
+                    List.of("Idea", "Backlog", "Finished", "Rejected"),
+                    List.of(
+                            new Workflow.Phase(
+                                    "All", List.of("Idea", "Backlog", "Finished", "Rejected"))),
+                    List.of("Finished", "Rejected"));
+
+    private static final ProjectConfig CONFIG =
+            new ProjectConfig(
+                    URI.create(FORGE),
+                    new ProjectRef(OWNER, 7),
+                    "c0ffee0",
+                    WORKFLOW,
+                    new Work(Map.of(), List.of()),
+                    org.fuin.porelo.planner.store.ProjectRepository.named(
+                            List.of("example-project", "example-lib")),
+                    Map.of(),
+                    Map.of());
+
+    private static final StoryStates FIRST_OPEN = states -> states.isEmpty() ? null : states.get(0);
+
+    private final FakeIssues fake = new FakeIssues();
+
+    /** The board with every field the store uses, of its kind, Status without the options given. */
+    private FakeIssues.BoardBuilder board(final String... lacking) {
+        final List<String> status = new java.util.ArrayList<>(WORKFLOW.states());
+        status.removeAll(List.of(lacking));
+        final FakeIssues.BoardBuilder board =
+                fake.board(BOARD)
+                        .field(
+                                FieldNames.STATUS,
+                                BoardField.Kind.SELECT,
+                                status.toArray(String[]::new))
+                        .field(FieldNames.RISK, BoardField.Kind.SELECT, "harm", "ordinary", "small")
+                        .field(FieldNames.WORKER, BoardField.Kind.SELECT, "Agent", "Manual");
+        for (final String number :
+                List.of(
+                        FieldNames.RANK,
+                        FieldNames.ESTIMATE,
+                        FieldNames.MINUTES,
+                        FieldNames.VM_MINUTES,
+                        FieldNames.TOKENS,
+                        FieldNames.STAGES)) {
+            board.field(number, BoardField.Kind.NUMBER);
+        }
+        return board;
+    }
+
+    private FakeIssues.BoardBuilder fullBoard() {
+        return board().field(
+                        FieldNames.SIZE,
+                        BoardField.Kind.SELECT,
+                        IssueMapping.SIZES.toArray(String[]::new));
+    }
+
+    private void story(final FakeIssues.BoardBuilder board) {
+        board.issue(STORY)
+                .type(IssueMapping.STORY_TYPE)
+                .field(FieldNames.STATUS, "Backlog")
+                .field(FieldNames.SIZE, "M");
+    }
+
+    @Test
+    void aBoardOfOneStoryAndOneIssueIsReadIntoTheSnapshotTheStoreExpects() {
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        board.issue(ISSUE)
+                .field(FieldNames.STATUS, "Backlog")
+                .field(FieldNames.SIZE, "S")
+                .field(FieldNames.WORKER, "Agent")
+                .field(FieldNames.ESTIMATE, "30")
+                .parent(STORY);
+        final Instant statusSet =
+                Instant.parse(
+                        Objects.requireNonNull(fake.current(ISSUE).fieldsSet().get("Status")));
+
+        final Snapshot read = reader().read(CONFIG);
+
+        assertThat(read.board().faults()).as("a board with every field has no fault").isEmpty();
+        assertThat(read.board().stories())
+                .as("the story of the own repository, with its issue")
+                .extracting(Story::id, Story::state, Story::size, Story::issues)
+                .containsExactly(
+                        tuple("example-project#1", "Backlog", "M", List.of("example-lib#3")));
+        assertThat(read.board().issues())
+                .as("the issue, with its fields and the time its status was set")
+                .extracting(
+                        Issue::id,
+                        Issue::state,
+                        Issue::size,
+                        Issue::estimate,
+                        Issue::link,
+                        Issue::stateSince)
+                .containsExactly(
+                        tuple(
+                                "example-lib#3",
+                                "Backlog",
+                                "S",
+                                30.0,
+                                URI.create(FORGE + "/" + OWNER + "/example-lib/issues/3"),
+                                statusSet));
+        assertThat(read.raw().keySet())
+                .as("each item is held by its reference, which a write names")
+                .containsExactly(STORY, ISSUE);
+        assertThat(read.items().get("example-lib#3"))
+                .as("the item the store writes the issue through")
+                .extracting(ItemView::itemId, ItemView::issueId, ItemView::repository)
+                .containsExactly(ISSUE, ISSUE, "example-lib");
+    }
+
+    @Test
+    void aClosedStoryTakesTheClosedStateItsReasonNamesAsGitHubsDoes() {
+        final FakeIssues.BoardBuilder board = fullBoard();
+        board.issue(PROJECT + "#4").type(IssueMapping.STORY_TYPE).state("completed");
+        board.issue(PROJECT + "#5").type(IssueMapping.STORY_TYPE).state("not planned");
+        board.issue(PROJECT + "#6").type(IssueMapping.STORY_TYPE);
+        final Instant closed =
+                Instant.parse(Objects.requireNonNull(fake.current(PROJECT + "#4").closed()));
+
+        final Snapshot read = reader().read(CONFIG);
+
+        assertThat(read.items().values())
+                .as("open, and the reason a closed one was closed for, as GitHub's reader maps it")
+                .extracting(ItemView::number, ItemView::open, ItemView::stateReason)
+                .containsExactlyInAnyOrder(
+                        tuple(4, false, "completed"),
+                        tuple(5, false, "not_planned"),
+                        tuple(6, true, null));
+        assertThat(read.board().stories())
+                .as("a completed story is finished on the day it closed, one not planned rejected")
+                .extracting(Story::id, Story::state, Story::closedAt)
+                .contains(
+                        tuple("example-project#4", "Finished", closed),
+                        tuple("example-project#5", "Rejected", null));
+    }
+
+    @Test
+    void anIssueInAStateThePlannerDoesNotKnowIsLeftOutWithAFault() {
+        fullBoard().issue(LIB + "#4").state("in review");
+
+        final Snapshot read = reader().read(CONFIG);
+
+        assertThat(read.board().issues()).as("no state is guessed for it").isEmpty();
+        assertThat(read.board().faults())
+                .as("the board says why it is missing")
+                .anyMatch(fault -> fault.contains("example-org/example-lib#4"));
+    }
+
+    @Test
+    void aBoardThatLacksAFieldOrAnOptionNamesItAsGitHubsReaderDoes() {
+        board("Rejected");
+
+        final Snapshot read = reader().read(CONFIG);
+
+        assertThat(read.fieldFaults())
+                .as("the words GitHub's reader gives a missing field and a missing option")
+                .contains(
+                        "The project has no field Size",
+                        "The project's field Status has no option Rejected");
+        assertThat(read.board().faults())
+                .as("the board shows them")
+                .contains("The project has no field Size");
+    }
+
+    @Test
+    void aProbeOfAnUnchangedBoardAsksWithTheTokenAndReadsNoPageOfIt() {
+        // Harm: every poll reads the whole board, spending the person's rate limit.
+        story(fullBoard());
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        final int before = fake.calls();
+
+        final boolean unchanged = reader.probe().unchanged(held);
+
+        assertThat(unchanged).as("nothing changed").isTrue();
+        assertThat(fake.log().subList(before, fake.calls()))
+                .as("the board's first page asked with its token, and each repository's list")
+                .extracting(FakeIssues.Call::fn, FakeIssues.Call::target)
+                .containsExactly(
+                        tuple(FakeIssues.Fn.BOARD, BOARD),
+                        tuple(FakeIssues.Fn.BOARD, PROJECT),
+                        tuple(FakeIssues.Fn.BOARD, LIB));
+    }
+
+    @Test
+    void aProbeThatSeesTheBoardChangedKeepsItsFirstPageForTheReadThatFollows() {
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        board.issue(STORY).title("A new title");
+
+        assertThat(reader.probe().unchanged(held)).as("the board changed").isFalse();
+        final int before = fake.calls();
+        final Snapshot read = reader.read(CONFIG);
+
+        assertThat(fake.log().subList(before, fake.calls()))
+                .as("the read takes the board's page the probe got, asking only the lists")
+                .extracting(FakeIssues.Call::target)
+                .containsExactly(PROJECT, LIB);
+        assertThat(read.board().stories())
+                .as("the change is read")
+                .extracting(Story::title)
+                .containsExactly("A new title");
+    }
+
+    @Test
+    void aProbeSeesAnIssueOpenedOffTheBoardWhichTheBoardsTokenDoesNotCover() {
+        story(fullBoard());
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        final String token = fake.changesOf(BOARD);
+        fake.repositoryIssue(LIB + "#9").title("Outside");
+        assertThat(fake.changesOf(BOARD)).as("the board's token did not move").isEqualTo(token);
+
+        assertThat(reader.probe().unchanged(held))
+                .as("a new issue off the board is a change the store reads")
+                .isFalse();
+    }
+
+    @Test
+    void aFetchAfterAWriteReadsAgainWhenTheBoardsTokenDidNotMove() {
+        // Harm: the board shows the state from before a save until the next whole read.
+        final FakeIssues.IssueBuilder other = fake.repositoryIssue(OTHER + "#5");
+        fullBoard().issue(ISSUE).field(FieldNames.STATUS, "Backlog").blockedBy(OTHER + "#5");
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        final String token = fake.changesOf(BOARD);
+        other.state("completed");
+        assertThat(fake.changesOf(BOARD)).as("the board's token did not move").isEqualTo(token);
+
+        final Snapshot after =
+                reader.apply(held, reader.fetch(CONFIG, held, touched(ISSUE), Map.of()));
+
+        assertThat(after.waits())
+                .as("what the save touched is read again")
+                .containsExactly(Map.entry(OTHER + "#5", new Waited(OWNER + "/other", 5, true)));
+    }
+
+    @Test
+    void aBoardWithoutAFieldPriorityOffersThePrioritiesTheOrganizationsFieldHolds() {
+        story(fullBoard());
+
+        final Snapshot read = reader().read(CONFIG);
+
+        assertThat(read.config().priorities())
+                .as("the issue field Priority is the organization's, not the board's")
+                .containsExactly("Highest", "High", "Medium", "Low");
+    }
+
+    @Test
+    void aBoardFieldPriorityOffersTheOptionsItHolds() {
+        story(fullBoard().field(FieldNames.PRIORITY, BoardField.Kind.SELECT, "Urgent", "High"));
+
+        final Snapshot read = reader().read(CONFIG);
+
+        assertThat(read.config().priorities())
+                .as("Urgent is the planner's Highest")
+                .containsExactly("Highest", "High");
+    }
+
+    @Test
+    void aFetchOfAChangedBoardReadsItWhole() {
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        board.issue(STORY).title("A new title");
+
+        final Reread delta = reader.fetch(CONFIG, held, touched(STORY), Map.of());
+
+        final Snapshot after = reader.apply(held, delta);
+        assertThat(after.board().stories())
+                .as("the change is read")
+                .extracting(Story::title)
+                .containsExactly("A new title");
+        assertThat(after.board().revision())
+                .as("a change gives another revision")
+                .isNotEqualTo(held.board().revision());
+    }
+
+    @Test
+    void theOpenIssuesOffTheBoardAreReadPerRepositoryWithTheirAuthors() {
+        story(fullBoard());
+        fake.repositoryIssue(LIB + "#9")
+                .title("Outside")
+                .author("octo-cat", TrackerIssue.Standing.MEMBER);
+
+        final Snapshot read = reader().read(CONFIG);
+
+        assertThat(fake.log())
+                .as("each of the project's repositories is asked for the issues off the board")
+                .extracting(FakeIssues.Call::target)
+                .contains(PROJECT, LIB);
+        assertThat(read.board().unlisted())
+                .as("the issue off the board, named by its reference in its repository")
+                .extracting(
+                        UnlistedIssue::id,
+                        UnlistedIssue::title,
+                        UnlistedIssue::author,
+                        UnlistedIssue::authorAssociation)
+                .containsExactly(tuple("example-lib#9", "Outside", "octo-cat", "MEMBER"));
+    }
+
+    @Test
+    void aRepositoryListTheTrackerRefusesKeepsTheListLastReadWithAFault() {
+        story(fullBoard());
+        fake.repositoryIssue(PROJECT + "#9").title("Outside");
+        final IssuesBoardReader reader = reader();
+        reader.read(CONFIG);
+        fake.failNext(
+                FakeIssues.Fn.BOARD,
+                new ForgeIssuesRefused(ForgeIssuesRefused.Reason.NO_SUCH_SCOPE));
+
+        final Snapshot read = reader.read(CONFIG);
+
+        assertThat(read.board().unlisted())
+                .as("the list last read is kept")
+                .extracting(UnlistedIssue::id)
+                .containsExactly("example-project#9");
+        assertThat(read.board().faults())
+                .as("the board says the list was refused")
+                .anyMatch(fault -> fault.contains("example-project"));
+    }
+
+    @Test
+    void aBlockerOffTheBoardIsReadForItsStateAndOneUnreadableHoldsItsIssueBack() {
+        fake.repositoryIssue(OTHER + "#5").state("completed");
+        fake.repositoryIssue(OTHER + "#8");
+        fullBoard()
+                .issue(ISSUE)
+                .field(FieldNames.STATUS, "Backlog")
+                .blockedBy(OTHER + "#8", OTHER + "#5");
+        // The first issue read, the blocker #8, is one the tracker does not show.
+        fake.failNext(
+                FakeIssues.Fn.ISSUE,
+                new ForgeIssuesRefused(ForgeIssuesRefused.Reason.NO_SUCH_ISSUE));
+
+        final Snapshot read = reader().read(CONFIG);
+
+        assertThat(read.waits())
+                .as("the blocker off the board, with its state")
+                .containsExactly(Map.entry(OTHER + "#5", new Waited(OWNER + "/other", 5, true)));
+        assertThat(read.items().get("example-lib#3").unseenBlockers())
+                .as("a blocker the tracker would not show is counted, so it holds the issue")
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aWaitThatClosedIsReadAgainWithoutTheBoard() {
+        final FakeIssues.IssueBuilder other = fake.repositoryIssue(OTHER + "#5");
+        fullBoard().issue(ISSUE).field(FieldNames.STATUS, "Backlog").blockedBy(OTHER + "#5");
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        assertThat(reader.fetchWaits(CONFIG, held)).as("no wait changed").isNull();
+        other.state("completed");
+        final int before = fake.calls();
+
+        final Reread delta = reader.fetchWaits(CONFIG, held);
+
+        assertThat(fake.log().subList(before, fake.calls()))
+                .as("only the wait is read")
+                .extracting(FakeIssues.Call::fn, FakeIssues.Call::target)
+                .containsExactly(tuple(FakeIssues.Fn.ISSUE, OTHER + "#5"));
+        assertThat(delta).as("the wait changed").isNotNull();
+        assertThat(reader.apply(held, Objects.requireNonNull(delta)).waits())
+                .as("the wait is done")
+                .containsExactly(Map.entry(OTHER + "#5", new Waited(OWNER + "/other", 5, true)));
+    }
+
+    @Test
+    void anArchivedItemIsHeldButNotOnTheBoard() {
+        fullBoard().issue(LIB + "#4").archived(true);
+
+        final Snapshot read = reader().read(CONFIG);
+
+        assertThat(read.raw().get(LIB + "#4").archived()).as("the item is held archived").isTrue();
+        assertThat(read.board().issues()).as("an archived item is not on the board").isEmpty();
+    }
+
+    @Test
+    void aRefusalOfTheTrackerLeavesAsTheServicesOwnForTheStoreToAnswer() {
+        story(fullBoard());
+        fake.failNext(FakeIssues.Fn.BOARD, ForgeIssuesRefused.rateLimited(30));
+
+        assertThatThrownBy(() -> reader().read(CONFIG))
+                .as("the rate limit with the wait the tracker named")
+                .isInstanceOfSatisfying(
+                        ForgeIssuesRefused.class,
+                        refused -> {
+                            assertThat(refused.reason())
+                                    .as("its reason")
+                                    .isEqualTo(ForgeIssuesRefused.Reason.RATE_LIMITED);
+                            assertThat(refused.retryAfterSeconds()).as("its wait").isEqualTo(30);
+                        });
+
+        fake.failNext(
+                FakeIssues.Fn.BOARD,
+                new ForgeIssuesRefused(ForgeIssuesRefused.Reason.CREDENTIAL_REFUSED));
+        assertThatThrownBy(() -> reader().read(CONFIG))
+                .as("a refused token")
+                .isInstanceOfSatisfying(
+                        ForgeIssuesRefused.class,
+                        refused ->
+                                assertThat(refused.reason())
+                                        .as("its reason")
+                                        .isEqualTo(ForgeIssuesRefused.Reason.CREDENTIAL_REFUSED));
+    }
+
+    @Test
+    void aBoardWhoseCursorComesBackIsRefusedRatherThanReadWithoutEnd() {
+        story(fullBoard());
+        final IssuesReader looping =
+                new IssuesReader() {
+                    @Override
+                    public TrackerIssue issue(final ForgeAccess access, final String reference) {
+                        return fake.issue(access, reference);
+                    }
+
+                    @Override
+                    public IssuePage board(
+                            final ForgeAccess access,
+                            final String scope,
+                            final BoardSide which,
+                            final @Nullable String board,
+                            final @Nullable String cursor,
+                            final @Nullable String since) {
+                        final IssuePage page = fake.board(access, scope, which, board, null, since);
+                        return which == BoardSide.BOARD
+                                ? new IssuePage(page.issues(), "same", false, null, page.fields())
+                                : page;
+                    }
+                };
+
+        assertThatThrownBy(() -> reader(looping).read(CONFIG))
+                .as("a page that does not move the read on ends it")
+                .isInstanceOf(StoreException.Unreadable.class);
+    }
+
+    private IssuesBoardReader reader() {
+        return reader(fake);
+    }
+
+    private static IssuesBoardReader reader(final IssuesReader tracker) {
+        return new IssuesBoardReader(
+                tracker, () -> new ForgeAccess(FORGE, TOKEN), BOARD, FIRST_OPEN);
+    }
+
+    private static Touched.Ids touched(final String reference) {
+        return new Touched.Ids(Set.of(reference), Set.of(), Set.of(), Set.of());
+    }
+}

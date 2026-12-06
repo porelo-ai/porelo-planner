@@ -78,7 +78,7 @@
                                 <bannedDependencies>
                                     <searchTransitive>true</searchTransitive>
                                     <excludes>
-                                        <exclude>org.fuin.porelo:porelo-planner-store-github</exclude>
+                                        <exclude>org.fuin.porelo:porelo-planner-store-tracker</exclude>
                                         <exclude>org.fuin.porelo:porelo-forge-client-*</exclude>
                                     </excludes>
                                     <message>The local directory store depends on no tracker's store and no forge client.</message>

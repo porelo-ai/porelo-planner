@@ -58,7 +58,66 @@ class PlannerFileTest {
                 .hasMessage(
                         "planner.yml tracker: unknown kind '"
                                 + kind
-                                + "'; the trackers are github and local");
+                                + "'; the trackers are github, adapter and local");
+    }
+
+    // Harm: a project whose board an adapter's issues service serves opens on GitHub's own
+    // transport, or on another board than the file names.
+    @Test
+    void anAdapterTrackerIsReadWithItsAdapterProjectAndBoard() {
+        assertThat(
+                        PlannerFile.tracker(
+                                "tracker: {kind: adapter, adapter: github, project: porelo-ai/1,"
+                                        + " board: 'https://github.com/orgs/porelo-ai/projects/1'}\n"))
+                .as("the adapter, the project and the board the file names")
+                .hasValue(
+                        new PlannerFile.Tracker(
+                                "adapter",
+                                "porelo-ai",
+                                "1",
+                                "github",
+                                "https://github.com/orgs/porelo-ai/projects/1"));
+    }
+
+    // Harm: an adapter tracker missing its adapter or board, or naming a board that is no https
+    // address, opens on a guess instead of being refused by what is wrong.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "tracker: {kind: adapter, project: porelo-ai/1, board: 'https://github.com/x'}"
+                        + "|planner.yml tracker: an adapter tracker names kind, adapter, project and"
+                        + " board",
+                "tracker: {kind: adapter, adapter: github, project: porelo-ai/1}"
+                        + "|planner.yml tracker: an adapter tracker names kind, adapter, project and"
+                        + " board",
+                "tracker: {kind: adapter, adapter: Git_Hub, project: porelo-ai/1,"
+                        + " board: 'https://github.com/x'}"
+                        + "|planner.yml tracker: adapter must be a lower-case name",
+                "tracker: {kind: adapter, adapter: github, project: porelo-ai/1,"
+                        + " board: 'http://github.com/x'}"
+                        + "|planner.yml tracker: board must be an https address",
+                "tracker: {kind: adapter, adapter: github, project: porelo-ai/1,"
+                        + " board: 'https://u@github.com/x'}"
+                        + "|planner.yml tracker: board must be an https address",
+            })
+    void anAdapterTrackerOfAnotherShapeIsRefused(final String text, final String said) {
+        assertThatThrownBy(() -> PlannerFile.tracker(text))
+                .as("refused by what is wrong")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(said);
+    }
+
+    // Harm: a GitHub tracker read with an adapter or board it never named.
+    @Test
+    void aGitHubTrackerNamesNoAdapter() {
+        assertThat(PlannerFile.tracker("tracker: {kind: github, project: porelo-ai/1}\n"))
+                .get()
+                .satisfies(
+                        tracker -> {
+                            assertThat(tracker.adapter()).as("no adapter").isEmpty();
+                            assertThat(tracker.board()).as("no board").isEmpty();
+                        });
     }
 
     // Harm: machine paths could enter the planning repository as tracker settings.

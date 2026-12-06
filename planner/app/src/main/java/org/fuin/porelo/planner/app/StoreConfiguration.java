@@ -11,8 +11,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import org.fuin.porelo.build.api.BuildReaderException;
+import org.fuin.porelo.build.api.InstalledIssuesReader;
+import org.fuin.porelo.build.api.IssuesReader;
 import org.fuin.porelo.forge.github.GitHubClient;
 import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.app.mock.MockMode;
@@ -27,18 +31,23 @@ import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.git.CloneUrl;
 import org.fuin.porelo.planner.store.git.ForgeTokens;
 import org.fuin.porelo.planner.store.git.GitProjects;
-import org.fuin.porelo.planner.store.github.ConditionalReads;
-import org.fuin.porelo.planner.store.github.GitHubChanges;
-import org.fuin.porelo.planner.store.github.GitHubStore;
-import org.fuin.porelo.planner.store.github.GitHubStoreOpener;
-import org.fuin.porelo.planner.store.github.ProjectQueries;
-import org.fuin.porelo.planner.store.github.ProjectWrites;
-import org.fuin.porelo.planner.store.github.RepositoryIssues;
-import org.fuin.porelo.planner.store.github.RepositoryLabels;
-import org.fuin.porelo.planner.store.github.StoreTime;
 import org.fuin.porelo.planner.store.local.ItemsDirectories;
 import org.fuin.porelo.planner.store.local.LocalDirectoryStores;
+import org.fuin.porelo.planner.store.tracker.AdapterIssues;
+import org.fuin.porelo.planner.store.tracker.ConditionalReads;
+import org.fuin.porelo.planner.store.tracker.GitHubChanges;
+import org.fuin.porelo.planner.store.tracker.GitHubStoreOpener;
+import org.fuin.porelo.planner.store.tracker.IssuesBoardReader;
+import org.fuin.porelo.planner.store.tracker.IssuesBoardWriter;
+import org.fuin.porelo.planner.store.tracker.IssuesStoreOpener;
+import org.fuin.porelo.planner.store.tracker.ProjectQueries;
+import org.fuin.porelo.planner.store.tracker.ProjectWrites;
+import org.fuin.porelo.planner.store.tracker.RepositoryIssues;
+import org.fuin.porelo.planner.store.tracker.RepositoryLabels;
+import org.fuin.porelo.planner.store.tracker.StoreTime;
+import org.fuin.porelo.planner.store.tracker.TrackerStore;
 import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -236,7 +245,7 @@ public class StoreConfiguration {
                 variable == null
                         ? ForgeTokens.of(environment, limits)
                         : ForgeTokens.fromVariable(environment, variable, limits),
-                limits.polling(GitHubStore.HOLD_BOUND));
+                limits.polling(TrackerStore.HOLD_BOUND));
     }
 
     private static GitProjects gitProjects(
@@ -315,12 +324,103 @@ public class StoreConfiguration {
                 Map.of(
                         GitHubStoreOpener.KIND,
                         github,
+                        IssuesStoreOpener.KIND,
+                        adapters(environment, tokens, limits),
                         LocalDirectoryStores.KIND,
                         new LocalDirectoryStores(
                                 PrivateFiles.ofSystem(),
                                 environment,
                                 Clock.systemUTC(),
                                 itemsDirectories(environment))));
+    }
+
+    /** Where Porelo keeps the account's own adapters, below the account's data directory. */
+    private static final String PORELO_DATA = "porelo";
+
+    /**
+     * Opens the projects whose board an adapter's issues service serves: the adapter of the name
+     * {@code planner.yml} gives is found as Porelo finds it, the account's own before a packaged
+     * one, started at its first question on a socket in the planner's owner-only runtime directory,
+     * and kept for every project that names it.
+     *
+     * @param environment the process's environment, for the account's directories
+     * @param tokens holds the person's token for an instance
+     * @param limits the factors every limit follows
+     * @return the opener
+     */
+    static TrackedStores adapters(
+            final Map<String, String> environment,
+            final TokenHold tokens,
+            final LimitFactors limits) {
+        final PrivateFiles files = PrivateFiles.ofSystem();
+        final Map<String, AdapterIssues> started = new java.util.concurrent.ConcurrentHashMap<>();
+        // An adapter's process lives as long as the planner, whose every project may ask it; it
+        // ends with the planner, its socket with it.
+        Runtime.getRuntime()
+                .addShutdownHook(
+                        Thread.ofPlatform()
+                                .name("adapters-close")
+                                .unstarted(() -> started.values().forEach(AdapterIssues::close)));
+        return adapters(
+                tokens,
+                name ->
+                        started.computeIfAbsent(
+                                name,
+                                each ->
+                                        new AdapterIssues(
+                                                () -> installed(each, environment, files, limits))),
+                // A save waits for a whole read under way rather than being refused as busy.
+                limits.services(Duration.ofMinutes(2)));
+    }
+
+    /**
+     * Opens the projects whose board an issues service serves, the service of a name given.
+     *
+     * @param tokens holds the person's token for an instance
+     * @param issues the issues service of the adapter of a name
+     * @param lockWait how long a save waits for another of the same project
+     * @return the opener
+     */
+    static TrackedStores adapters(
+            final TokenHold tokens,
+            final Function<String, IssuesReader> issues,
+            final Duration lockWait) {
+        return new IssuesStoreOpener(
+                tokens,
+                issues,
+                (service, access, board, states) ->
+                        new IssuesBoardReader(service, access, board, states),
+                (service, access, board, touched, repositoryScope) ->
+                        new IssuesBoardWriter(service, access, board, touched, repositoryScope),
+                lockWait);
+    }
+
+    /** Starts the installed adapter of a name for its issues service. */
+    private static InstalledIssuesReader installed(
+            final String name,
+            final Map<String, String> environment,
+            final PrivateFiles files,
+            final LimitFactors limits) {
+        final Path executable =
+                AdapterDirectory.standard(
+                                files.base(PrivateFiles.Kind.DATA, environment)
+                                        .resolve(PORELO_DATA))
+                        .executable(name)
+                        .orElseThrow(
+                                () ->
+                                        new BuildReaderException(
+                                                "No usable adapter named "
+                                                        + name
+                                                        + " is installed for this account"));
+        final List<String> steps = new ArrayList<>(files.steps(PrivateFiles.Kind.RUNTIME));
+        steps.add("adapters");
+        final Path sockets =
+                files.directories(
+                        files.base(PrivateFiles.Kind.RUNTIME, environment),
+                        true,
+                        PrivateFiles.Kind.RUNTIME,
+                        steps);
+        return new InstalledIssuesReader(executable, name, sockets.resolve(name + ".sock"), limits);
     }
 
     /** The calls to GitHub a project's reads and writes are made of. */
@@ -373,7 +473,7 @@ public class StoreConfiguration {
                         .keepingLabels(forge.labels())
                         .holdingFilesFor(tokens.bound(), refreshes)
                         // A reader is told the board loads rather than waiting for a whole read.
-                        .answeringLoadWithin(limits.services(GitHubStore.LOAD_WAIT));
+                        .answeringLoadWithin(limits.services(TrackerStore.LOAD_WAIT));
         return copies == null ? opener : opener.keepingCopies(copies);
     }
 

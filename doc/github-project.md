@@ -8,7 +8,12 @@ The planner can keep a project's stories and issues in a GitHub project.
 
        tracker: {kind: github, project: <owner>/<number>}
 
-   `<owner>/<number>` is the GitHub project, for example `porelo-ai/1`.
+   `<owner>/<number>` is the GitHub project, for example `porelo-ai/1`. To reach it through Porelo's installed GitHub
+   adapter instead of GitHub's own API, name the adapter and the board's address:
+
+       tracker: {kind: adapter, adapter: github, project: <owner>/<number>, board: https://github.com/orgs/<owner>/projects/<number>}
+
+   The board's address lies on the forge of the project's own repository; another host is refused.
 2. Give the project's `Status` field one option for each state of the project's workflow, in the workflow's order,
    the closed states such as Finished and Rejected included.
 3. Turn off the project's built-in workflows "Item closed" and "Item reopened" under the project's *Workflows*: each

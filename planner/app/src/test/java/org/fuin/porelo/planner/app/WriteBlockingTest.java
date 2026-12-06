@@ -135,7 +135,7 @@ class WriteBlockingTest {
                 && List.of(thread.getStackTrace()).stream()
                         .anyMatch(
                                 frame ->
-                                        frame.getClassName().endsWith(".GitHubStore")
+                                        frame.getClassName().endsWith(".TrackerStore")
                                                 && frame.getMethodName().equals("apart"));
     }
 

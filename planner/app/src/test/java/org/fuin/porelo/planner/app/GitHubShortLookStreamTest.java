@@ -17,11 +17,11 @@ import org.fuin.porelo.planner.store.ReadProgress;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.github.BoardReader;
-import org.fuin.porelo.planner.store.github.GitHubStore;
-import org.fuin.porelo.planner.store.github.ProjectConfig;
-import org.fuin.porelo.planner.store.github.ProjectRef;
-import org.fuin.porelo.planner.store.github.Snapshot;
+import org.fuin.porelo.planner.store.tracker.BoardReader;
+import org.fuin.porelo.planner.store.tracker.ProjectConfig;
+import org.fuin.porelo.planner.store.tracker.ProjectRef;
+import org.fuin.porelo.planner.store.tracker.Snapshot;
+import org.fuin.porelo.planner.store.tracker.TrackerStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -59,11 +59,11 @@ class GitHubShortLookStreamTest {
         // Harm: a look shorter than the stream's five-second step is never told, so the window's
         // bar shows no look; or one told late never ends with done; or a look waiting for a save
         // is told as a whole read that stands still.
-        final GitHubStore store =
-                new GitHubStore(
+        final TrackerStore store =
+                new TrackerStore(
                         CONFIG,
                         () -> CONFIG,
-                        GitHubStore.Parts.reading(
+                        TrackerStore.Parts.reading(
                                 new BoardReader() {
                                     @Override
                                     public Snapshot read(final ProjectConfig config) {

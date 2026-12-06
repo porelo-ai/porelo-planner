@@ -32,13 +32,13 @@ import org.fuin.porelo.forge.github.model.IssuesUpdateRequestIssueFieldValuesInn
 import org.fuin.porelo.forge.github.model.Label;
 import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.TopicLabels;
-import org.fuin.porelo.planner.store.github.ConditionalReads;
-import org.fuin.porelo.planner.store.github.GitHubChanges;
-import org.fuin.porelo.planner.store.github.ProjectQueries;
-import org.fuin.porelo.planner.store.github.ProjectWrites;
-import org.fuin.porelo.planner.store.github.RepositoryIssues;
-import org.fuin.porelo.planner.store.github.RepositoryLabels;
 import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.tracker.ConditionalReads;
+import org.fuin.porelo.planner.store.tracker.GitHubChanges;
+import org.fuin.porelo.planner.store.tracker.ProjectQueries;
+import org.fuin.porelo.planner.store.tracker.ProjectWrites;
+import org.fuin.porelo.planner.store.tracker.RepositoryIssues;
+import org.fuin.porelo.planner.store.tracker.RepositoryLabels;
 import org.jspecify.annotations.Nullable;
 
 /**

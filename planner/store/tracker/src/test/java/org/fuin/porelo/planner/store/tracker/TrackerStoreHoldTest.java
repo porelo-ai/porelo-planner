@@ -1,0 +1,394 @@
+package org.fuin.porelo.planner.store.tracker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.net.URI;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
+import org.fuin.porelo.forge.github.GitHubExceptions;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.CallHold;
+import org.fuin.porelo.planner.store.ProjectRepository;
+import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.TokenHold;
+import org.fuin.porelo.planner.store.Work;
+import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.Writes;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Guards what a project's saves take from what is held: they ask for neither the token nor the
+ * project's files, a poll and a read ask for both, and every end of the hold drops them.
+ */
+class TrackerStoreHoldTest {
+
+    private static final URI GITHUB = URI.create("https://github.com");
+
+    private static final String TOKEN = "invented-token-0123456789";
+
+    private static final Workflow WORKFLOW =
+            new Workflow(
+                    List.of("Idea", "Finished"),
+                    List.of(new Workflow.Phase("All", List.of("Idea", "Finished"))),
+                    List.of("Finished"));
+
+    private static final ProjectConfig CONFIG =
+            new ProjectConfig(
+                    GITHUB,
+                    new ProjectRef("example-org", 7),
+                    "c0ffee0",
+                    WORKFLOW,
+                    new Work(Map.of(), List.of()),
+                    ProjectRepository.named(List.of("example-project")),
+                    Map.of(),
+                    Map.of());
+
+    private final AtomicLong nanos = new AtomicLong(1_000L);
+
+    private final AtomicInteger tokenAsks = new AtomicInteger();
+
+    private final AtomicInteger filesAsks = new AtomicInteger();
+
+    private final List<Runnable> refreshes = new ArrayList<>();
+
+    private final List<String> carried = new ArrayList<>();
+
+    private final List<String> read = new ArrayList<>();
+
+    private boolean locked;
+
+    private boolean overtaken;
+
+    private @Nullable RuntimeException filesFailure;
+
+    private @Nullable RuntimeException writeFailure;
+
+    private @Nullable Supplier<RuntimeException> readFailure;
+
+    private final TokenHold tokens =
+            new TokenHold(
+                    origin -> {
+                        final int ask = tokenAsks.incrementAndGet();
+                        if (locked) {
+                            throw new StoreException.VaultLocked(origin.toString());
+                        }
+                        return TOKEN + "-" + ask;
+                    },
+                    Duration.ofSeconds(30),
+                    nanos::get);
+
+    private final TrackerStore store = store();
+
+    private TrackerStore store() {
+        final BoardReader reader =
+                config -> {
+                    read.add(tokens.token(config.forge()));
+                    final Supplier<RuntimeException> failure = readFailure;
+                    if (failure != null) {
+                        throw failure.get();
+                    }
+                    return snapshot();
+                };
+        return new TrackerStore(
+                CONFIG,
+                () -> {
+                    filesAsks.incrementAndGet();
+                    final RuntimeException failure = filesFailure;
+                    if (failure != null) {
+                        throw failure;
+                    }
+                    return CONFIG;
+                },
+                TrackerStore.Parts.reading(reader, states -> null)
+                        .refusals(new ForgeAccessRefusals(GITHUB))
+                        .writer(
+                                new BoardWriter() {
+                                    @Override
+                                    public void addUnlistedIssue(
+                                            final Snapshot current,
+                                            final Revision revision,
+                                            final String issue) {
+                                        carried.add(tokens.token(GITHUB));
+                                    }
+
+                                    @Override
+                                    public void save(
+                                            final Snapshot current,
+                                            final Revision revision,
+                                            final Writes ignored) {
+                                        carried.add(tokens.token(GITHUB));
+                                        final RuntimeException failure = writeFailure;
+                                        if (overtaken) {
+                                            tokens.locked();
+                                        }
+                                        if (failure != null) {
+                                            throw failure;
+                                        }
+                                    }
+                                }),
+                tokens,
+                Duration.ofSeconds(2),
+                new Touched(),
+                Runnable::run,
+                Duration.ofSeconds(2),
+                new TrackerStore.Holding(
+                        Duration.ofSeconds(30),
+                        nanos::get,
+                        refreshes::add,
+                        length -> nanos.addAndGet(length.toNanos())));
+    }
+
+    private static Snapshot snapshot() {
+        return new Snapshot(
+                new Board(
+                        new Revision("r1"),
+                        WORKFLOW,
+                        List.of(),
+                        List.of(),
+                        new Work(Map.of(), List.of()),
+                        ProjectRepository.named(List.of("example-project"))),
+                Map.of(),
+                CONFIG);
+    }
+
+    private void save() {
+        final CallHold call = Objects.requireNonNull(CallHold.open(nanos::get));
+        try {
+            store.save(new Revision("r1"), new Writes(Map.of(), Map.of()));
+        } finally {
+            call.close();
+        }
+    }
+
+    /** Reads the board and saves once, so both values are held; then counts from zero. */
+    private void held() {
+        store.board();
+        save();
+        tokenAsks.set(0);
+        filesAsks.set(0);
+    }
+
+    @Test
+    void aSaveAsksNeitherForTheTokenNorForTheProjectsFiles() {
+        // Harm: every save waits seconds for the helper and for Git.
+        held();
+        save();
+        assertThat(List.of(tokenAsks.get(), filesAsks.get())).containsExactly(0, 0);
+    }
+
+    @Test
+    void aSaveAfterTheBoundAsksForBothOnce() {
+        // Harm: a save under project files or a token older than the bound.
+        held();
+        nanos.addAndGet(Duration.ofSeconds(30).toNanos() + 1);
+        save();
+        assertThat(List.of(tokenAsks.get(), filesAsks.get())).containsExactly(1, 1);
+    }
+
+    @Test
+    void aPollAReloadAndAnItemReadAskForTheProjectsFilesEvenWithinACall() {
+        // Harm: a read answered from what a save held, so a lock or changed files are not seen.
+        final List<Supplier<Board>> reads =
+                List.of(store::poll, store::refresh, () -> store.refreshItem("PL1"));
+        for (final Supplier<Board> read : reads) {
+            held();
+            final CallHold call = Objects.requireNonNull(CallHold.open(nanos::get));
+            try {
+                read.get();
+            } catch (final StoreException.NoSuchIssue unknown) {
+                // The board holds no item: the files were asked for before it was looked up.
+                assertThat(unknown).hasMessageContaining("PL1");
+            } finally {
+                call.close();
+            }
+            assertThat(filesAsks.get()).as("the files").isPositive();
+        }
+    }
+
+    @Test
+    void aReloadWithinACallThatSavesSeesTheLock() {
+        // Harm: a reload, sent as a POST, answered as open after the vault was locked.
+        held();
+        locked = true;
+        final CallHold call = Objects.requireNonNull(CallHold.open(nanos::get));
+        try {
+            assertThat(store.refresh().faults()).contains(StoreException.VaultLocked.FAULT);
+        } finally {
+            call.close();
+        }
+        assertThatThrownBy(this::save).isInstanceOf(StoreException.VaultLocked.class);
+    }
+
+    @Test
+    void everyLockGitAloneToldDropsTheTokenAlsoWhenAlreadyKnownLocked() {
+        // Harm: a lock, an unlock and a second lock within one bound, the second letting writes by.
+        held();
+        for (int round = 0; round < 2; round++) {
+            filesFailure = new StoreException.VaultLocked(GITHUB.toString());
+            store.poll();
+            filesFailure = null;
+            tokenAsks.set(0);
+            // No board is read in between, so the store still knows the vault as locked.
+            assertThat(store.board().faults()).contains(StoreException.VaultLocked.FAULT);
+            taken();
+            assertThat(tokenAsks.get()).as("asked anew, round %s", round).isEqualTo(1);
+            taken();
+            assertThat(tokenAsks.get()).as("then held, round %s", round).isEqualTo(1);
+        }
+        filesAsks.set(0);
+        save();
+        assertThat(filesAsks.get()).as("the files asked anew").isPositive();
+    }
+
+    /** Takes the token as a save does. */
+    private void taken() {
+        final CallHold call = Objects.requireNonNull(CallHold.open(nanos::get));
+        try {
+            tokens.token(GITHUB);
+        } finally {
+            call.close();
+        }
+    }
+
+    @Test
+    void aClosedProjectDropsTheTokenAndItsFiles() {
+        // Harm: a token held for a project nobody has open.
+        held();
+        store.retire();
+        final CallHold call = Objects.requireNonNull(CallHold.open(nanos::get));
+        try {
+            tokens.token(GITHUB);
+        } finally {
+            call.close();
+        }
+        assertThat(tokenAsks.get()).as("asked anew").isEqualTo(1);
+        refreshes.forEach(Runnable::run);
+        assertThat(List.of(tokenAsks.get(), filesAsks.get()))
+                .as("no refresh after the closing")
+                .containsExactly(1, 0);
+    }
+
+    @Test
+    void aRefusedTokenIsAskedAgainByTheNextSave() {
+        // Harm: a token GitHub refused sent again for the bound.
+        held();
+        writeFailure = GitHubExceptions.refused(401, "Bad credentials");
+        assertThatThrownBy(this::save).isInstanceOf(StoreException.NoForgeAccess.class);
+        writeFailure = null;
+        assertThat(tokenAsks.get()).as("the failed save took the token held").isZero();
+        save();
+        assertThat(tokenAsks.get()).as("asked by the next save, once").isEqualTo(1);
+    }
+
+    @Test
+    void anIdleProjectAsksNobodyAndASaveIsRefreshedOnce() {
+        // Harm: the helper asked for a project nobody saves in.
+        store.board();
+        assertThat(refreshes).as("a board read alone").isEmpty();
+        save();
+        save();
+        assertThat(refreshes).as("one refresh for two saves").hasSize(1);
+        tokenAsks.set(0);
+        filesAsks.set(0);
+        refreshes.getFirst().run();
+        assertThat(List.of(tokenAsks.get(), filesAsks.get())).containsExactly(1, 1);
+        assertThat(refreshes).hasSize(1);
+        save();
+        assertThat(List.of(tokenAsks.get(), filesAsks.get()))
+                .as("the save after the refresh asks nobody")
+                .containsExactly(1, 1);
+    }
+
+    @Test
+    void aFailedSavesTokenIsScrubbedWithoutAskingAgainAndIsInNoWordsOrTextForm() {
+        // Harm: the token the failed call carried left in its words, as one asked later was
+        // scrubbed instead.
+        held();
+        final List<Throwable> failures = new ArrayList<>();
+        final String held = carried.getLast();
+        writeFailure = new IllegalStateException("echo " + held);
+        // Another thread finds the vault locked before the failure is told.
+        overtaken = true;
+        assertThatThrownBy(this::save).satisfies(failures::add);
+        for (Throwable each = failures.getFirst(); each != null; each = each.getCause()) {
+            assertThat(String.valueOf(each.getMessage())).doesNotContain(TOKEN);
+        }
+        assertThat(failures.getFirst().getMessage()).contains("[redacted]");
+        assertThat(tokenAsks.get()).as("no ask to scrub").isZero();
+        assertThat(Set.of(tokens.toString(), store.toString()))
+                .noneMatch(text -> text.contains(TOKEN));
+    }
+
+    @Test
+    void aTokenRefusedByAReadAfterTheWriteIsAskedAgainByTheNextSave() {
+        // Harm: the save is told as partly made, and the refused token is sent on for the bound.
+        held();
+        readFailure = () -> GitHubExceptions.refused(401, "Bad credentials");
+        assertThatThrownBy(this::save).isInstanceOf(StoreException.PartlySaved.class);
+        tokenAsks.set(0);
+        taken();
+        assertThat(tokenAsks.get()).as("asked by the next save").isEqualTo(1);
+    }
+
+    @Test
+    void aTokenRefusedByTheReadAfterAnIssueWasMadeIsAskedAgainByTheNextSave() {
+        // Harm: the issue made is told as partly saved, and the refused token is sent on.
+        held();
+        readFailure = () -> GitHubExceptions.refused(401, "Bad credentials");
+        assertThatThrownBy(
+                        () -> {
+                            final CallHold call = Objects.requireNonNull(CallHold.open(nanos::get));
+                            try {
+                                store.addUnlistedIssue(new Revision("r1"), "example-project#1");
+                            } finally {
+                                call.close();
+                            }
+                        })
+                .isInstanceOf(StoreException.PartlySaved.class);
+        tokenAsks.set(0);
+        taken();
+        assertThat(tokenAsks.get()).as("asked by the next save").isEqualTo(1);
+    }
+
+    @Test
+    void aFailedReloadScrubsTheTokenItCarriedAndAsksForNoOther() {
+        // Harm: a read's own token left in its words, as one asked later was scrubbed instead.
+        readFailure = () -> new IllegalStateException("echo " + read.getLast());
+        assertThatThrownBy(store::refresh)
+                .hasMessageContaining("[redacted]")
+                .satisfies(e -> assertThat(String.valueOf(e.getMessage())).doesNotContain(TOKEN));
+        assertThat(tokenAsks.get()).as("the read's own ask alone").isEqualTo(1);
+    }
+
+    @Test
+    void aFailedFirstReadOnItsOwnThreadScrubsTheTokenItCarried() {
+        // Harm: the thread that loads a board has no call, so nothing is known to scrub.
+        readFailure = () -> new IllegalStateException("echo " + read.getLast());
+        assertThatThrownBy(store::board)
+                .satisfies(
+                        e -> {
+                            for (Throwable each = e; each != null; each = each.getCause()) {
+                                assertThat(String.valueOf(each.getMessage())).doesNotContain(TOKEN);
+                            }
+                        });
+        assertThat(tokenAsks.get()).as("the read's own ask alone").isEqualTo(1);
+    }
+
+    @Test
+    void aReadThatFailsBeforeItTookATokenAsksForNone() {
+        // Harm: the helper asked, and its prompt shown, only to clean words that carry no token.
+        filesFailure = new IllegalStateException("no files");
+        assertThatThrownBy(store::poll).isInstanceOf(StoreException.class);
+        assertThat(tokenAsks.get()).isZero();
+    }
+}

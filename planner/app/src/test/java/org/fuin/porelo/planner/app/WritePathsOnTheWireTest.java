@@ -31,7 +31,7 @@ import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
 import org.fuin.porelo.forge.github.GitHubClient;
 import org.fuin.porelo.planner.store.TopicLabels;
-import org.fuin.porelo.planner.store.github.RepositoryLabels;
+import org.fuin.porelo.planner.store.tracker.RepositoryLabels;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

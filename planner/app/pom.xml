@@ -53,8 +53,12 @@
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-planner-store-github</artifactId>
+            <artifactId>porelo-planner-store-tracker</artifactId>
             <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-build-api</artifactId>
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
@@ -111,6 +115,13 @@
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-planner-store-git</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-planner-store-tracker</artifactId>
             <version>${project.version}</version>
             <type>test-jar</type>
             <scope>test</scope>

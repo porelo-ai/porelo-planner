@@ -274,7 +274,9 @@ public final class ProjectFile {
                                         org.fuin.porelo.planner.core.StoryState.NO_RULE)
                                 : java.util.Optional.empty();
                     }
-                });
+                },
+                tracker.adapter(),
+                tracker.board());
     }
 
     /**

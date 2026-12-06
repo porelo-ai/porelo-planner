@@ -8,7 +8,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import org.fuin.porelo.planner.store.github.StoreTime;
+import org.fuin.porelo.planner.store.tracker.StoreTime;
 import org.jspecify.annotations.Nullable;
 
 /**
