@@ -441,6 +441,22 @@ void main() {
     await expectLater(agents.on(MockPlanningSource('other')), throwsStateError);
   });
 
+  // Harm: a start that fails with no word of why, where the window cannot tell which project a planner starts on.
+  test('agents asked where no project is known are refused naming that the project is not known', () async {
+    host.machines.value = [_machine('shown', current: true)];
+    final client = MockPlanningClient.of(source, name: 'planner on the path');
+    final listing = MockPlanningClient.of(source, name: 'planner on the path', projects: const []);
+    await expectLater(
+      BlockPlanningAgents(host, listing, project: () => null).on(source),
+      throwsA(isA<StateError>().having((error) => error.message, 'message', contains('does not know which project'))),
+    );
+    host.machines.value = const [];
+    await expectLater(
+      BlockPlanningAgents(host, client, project: () => 'demo').on(source),
+      throwsA(isA<StateError>().having((error) => error.message, 'message', contains('no longer knows the machine'))),
+    );
+  });
+
   // Harm: the person's token or vault offered to a planner that is not this computer's.
   test('a token and an unlock are asked only for this computer\'s planner and an https origin alone', () async {
     final handed = <(String, String)>[];

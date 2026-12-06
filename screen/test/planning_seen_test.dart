@@ -256,4 +256,26 @@ void main() {
     expect(boards.needsYou, isEmpty, reason: 'every row seen leaves the count');
     expect(line, findsNothing, reason: 'the story\'s end marked seen quiets the card');
   });
+
+  // Harm: a row of an issue whose task ended, marked seen, keeps only a put-away that a later end passes, or hides
+  // nothing, while the story's end it stands for still counts.
+  testWidgets('seen of an issue row with an end takes the story\'s end, not a put-away of the issue', (tester) async {
+    final (boards, _, seen) = await show(tester, reading(end: '2026-01-01T03:00:00Z'));
+    final row = boards.needsYou.singleWhere(
+      (each) => each.attention.issue?.id == 'Read' && each.attention.ended != null,
+    );
+
+    seen.mark(row);
+    await settle(tester);
+
+    expect(seen.rows, isEmpty, reason: 'an issue row with an end keeps no put-away');
+    expect(seen.ends, {
+      PlanningStoryEnd(machine: row.machine, project: 'checkout', story: 'Held', at: '2026-01-01T03:00:00Z'),
+    });
+    expect(
+      boards.needsYou.where((each) => each.attention.ended != null),
+      isEmpty,
+      reason: 'the story\'s end is seen with it',
+    );
+  });
 }
