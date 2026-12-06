@@ -284,7 +284,11 @@ class VelocityTest {
                         new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("own", "other")));
-        return Velocity.median(records, board, repository, size);
+        return java.util.Optional.ofNullable(
+                        Velocity.samples(records, board)
+                                .getOrDefault(repository, Map.of())
+                                .get(size))
+                .map(Velocity::median);
     }
 
     /** A task that ran from one minute to another after {@link #T0} and finished. */
@@ -339,6 +343,85 @@ class VelocityTest {
         assertThat(Velocity.samples(records, board).get("own").get("M")).hasSize(2);
         assertThat(Velocity.samples(records, board).get("own").get("M").getFirst())
                 .isCloseTo(60.0, within(1e-9));
-        assertThat(Velocity.median(records, board, "own", "M")).hasValue(90.0);
+        assertThat(Velocity.median(Velocity.samples(records, board).get("own").get("M")))
+                .isEqualTo(90.0);
+    }
+
+    // A repository's few samples must not stand for its size: two issues promise nothing, so the
+    // project's figures answer, named as the project's.
+    @Test
+    void aRepositoryWithTwoSamplesTakesTheProjectsFiguresOfItsSize() {
+        // The repository with the larger minutes comes first, so the pooled list must be sorted.
+        final Map<String, Map<String, List<Double>>> samples = new java.util.LinkedHashMap<>();
+        samples.put("own", Map.of("S", List.of(50.0, 60.0)));
+        samples.put("other", Map.of("S", List.of(10.0, 20.0, 30.0, 40.0)));
+
+        final Velocity.Figures figures = Velocity.figures(samples, "own", "S");
+
+        assertThat(figures.source())
+                .as("where the figures come from")
+                .isEqualTo(Velocity.Source.PROJECT);
+        assertThat(figures.own()).as("the repository's own samples").isEqualTo(2);
+        assertThat(figures.project()).as("the project's samples").isEqualTo(6);
+        assertThat(figures.median()).as("the project's median").isEqualTo(35.0);
+        assertThat(figures.p80()).as("the project's 80th percentile").isEqualTo(50.0);
+        assertThat(Velocity.figures(samples, "third", "S"))
+                .as("a repository with none of the size")
+                .isEqualTo(new Velocity.Figures(Velocity.Source.PROJECT, 0, 6, 35.0, 50.0));
+        assertThat(Velocity.figures(Map.of(), "own", "S"))
+                .as("nothing measured")
+                .isEqualTo(new Velocity.Figures(Velocity.Source.NONE, 0, 0, null, null));
+    }
+
+    // Five samples are enough for a repository's own figures, which then stand for it.
+    @Test
+    void aRepositoryWithFiveSamplesKeepsItsOwnFigures() {
+        final var samples =
+                Map.of(
+                        "own", Map.of("S", List.of(1.0, 2.0, 3.0, 4.0, 5.0)),
+                        "other", Map.of("S", List.of(100.0)));
+
+        final Velocity.Figures figures = Velocity.figures(samples, "own", "S");
+
+        assertThat(figures.source()).isEqualTo(Velocity.Source.REPOSITORY);
+        assertThat(figures.median()).isEqualTo(3.0);
+        assertThat(figures.p80()).isEqualTo(4.0);
+        assertThat(figures.project()).isEqualTo(6);
+    }
+
+    // Fewer than five in the whole project answer no figure at all rather than a guess.
+    @Test
+    void aSizeWithFourSamplesInTheProjectHasNoFigures() {
+        final var samples =
+                Map.of(
+                        "own",
+                        Map.of("S", List.of(1.0, 2.0)),
+                        "other",
+                        Map.of("S", List.of(3.0, 4.0)));
+
+        final Velocity.Figures own = Velocity.figures(samples, "own", "S");
+        final Velocity.Figures project = Velocity.figures(samples, null, "S");
+
+        assertThat(own.source()).isEqualTo(Velocity.Source.NONE);
+        assertThat(own.median()).as("no median").isNull();
+        assertThat(own.p80()).as("no p80").isNull();
+        assertThat(own.own()).isEqualTo(2);
+        assertThat(project.source()).as("the project's own row").isEqualTo(Velocity.Source.NONE);
+        assertThat(project.project()).isEqualTo(4);
+    }
+
+    // The project's own figures pool every repository's samples of the size.
+    @Test
+    void theProjectsFiguresPoolEveryRepository() {
+        final var samples =
+                Map.of(
+                        "own", Map.of("S", List.of(10.0, 20.0, 30.0)),
+                        "other", Map.of("S", List.of(40.0, 50.0), "M", List.of(99.0)));
+
+        final Velocity.Figures project = Velocity.figures(samples, null, "S");
+
+        assertThat(project.source()).isEqualTo(Velocity.Source.PROJECT);
+        assertThat(project.median()).isEqualTo(30.0);
+        assertThat(project.own()).as("no repository of its own").isEqualTo(5);
     }
 }

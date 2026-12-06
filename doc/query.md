@@ -38,7 +38,7 @@ SHOW COLUMNS FROM issues
 | `runs` | run of work the caller sees |
 | `runIssues` | issue a visible run follows, with its reading rounds and kept place |
 | `offers` | offer of a visible run, ended ones too, with its role, agent and status |
-| `durations` | repository and size: samples, median and 80th percentile of the minutes finished issues took |
+| `durations` | repository and size, and the project per size: samples, median and 80th percentile of the minutes finished issues took, and their source |
 | `openWork` | repository and state of the issues left to build, with their minutes |
 
 `stateSince` is the time the issue entered its state, as its store knows it: the GitHub store reads it from the project's Status value, and a store that cannot tell, such as the Git and local stores, answers null, so `WHERE stateSince < '2026-11-01T00:00:00Z'` never matches such an issue.
@@ -47,6 +47,13 @@ SHOW COLUMNS FROM issues
 first of the issue's blockers that is not done; a blocker in review counts as done.
 
 `offers` lists the runs by their start and then each run's offers in the order the run holds them.
+
+`durations` answers a size's median and 80th percentile from at least five finished issues: a repository with fewer of
+a size takes the project's figures, `source` `project`, and a size with fewer than five in the whole project has none,
+`source` `none` with both null. Each repository's row and the project's own row of the size, with a null `repository`,
+name the counts behind them in `samples` and `projectSamples`; a repository has a row for every size the project
+measured, with `samples` 0 where it has none of its own. `WHERE repository IS NOT NULL` gives the repositories' rows
+alone, and `WHERE source <> 'none'` only rows with figures.
 
 `durations` reads Porelo's records of the project's tasks, which takes a subprocess, so it is slower than the other
 views. Without a Porelo executable it answers no rows; when Porelo does not answer it is refused as `ViewUnavailable`.

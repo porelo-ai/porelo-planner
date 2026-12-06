@@ -271,7 +271,8 @@ class ModelViewsTest {
                 .containsExactly(List.of("own#1", "own#99"));
     }
 
-    // The durations rows are the finished issues' samples, by repository and size order.
+    // The durations rows are the finished issues' samples, by repository and size order, then the
+    // project's own row of each size; a size with fewer than five in the project has no figure.
     @Test
     void durationsListEachRepositoryAndSizeWithItsSamplesMedianAndEightiethPercentile() {
         final Instant t0 = Instant.parse("2026-11-10T08:00:00Z");
@@ -303,15 +304,19 @@ class ModelViewsTest {
 
         final var rows =
                 Query.answer(
-                                "SELECT repository, size, samples, median, p80 FROM durations",
+                                "SELECT repository, size, samples, projectSamples, median, p80,"
+                                        + " source FROM durations",
                                 catalog)
                         .rows();
 
         assertThat(rows)
                 .containsExactly(
-                        List.of("own", "XS", 1L, 60.0, 60.0),
-                        List.of("own", "S", 5L, 30.0, 40.0),
-                        List.of("own", "M", 1L, 70.0, 70.0));
+                        java.util.Arrays.asList("own", "XS", 1L, 1L, null, null, "none"),
+                        java.util.Arrays.asList("own", "S", 5L, 5L, 30.0, 40.0, "repository"),
+                        java.util.Arrays.asList("own", "M", 1L, 1L, null, null, "none"),
+                        java.util.Arrays.asList(null, "XS", 1L, 1L, null, null, "none"),
+                        java.util.Arrays.asList(null, "S", 5L, 5L, 30.0, 40.0, "project"),
+                        java.util.Arrays.asList(null, "M", 1L, 1L, null, null, "none"));
     }
 
     // All three kept places show their kind, and the owner sees the place in words.
@@ -583,11 +588,13 @@ class ModelViewsTest {
                         "runIssues.place:STRING:null",
                         "runIssues.task:STRING:null",
                         "runIssues.head:STRING:null",
-                        "durations.repository:STRING:required",
+                        "durations.repository:STRING:null",
                         "durations.size:STRING:required",
                         "durations.samples:INTEGER:required",
-                        "durations.median:DECIMAL:required",
-                        "durations.p80:DECIMAL:required",
+                        "durations.projectSamples:INTEGER:required",
+                        "durations.median:DECIMAL:null",
+                        "durations.p80:DECIMAL:null",
+                        "durations.source:STRING:required",
                         "openWork.repository:STRING:required",
                         "openWork.state:STRING:required",
                         "openWork.issues:INTEGER:required",

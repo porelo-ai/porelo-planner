@@ -9,7 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -23,39 +22,70 @@ public final class Velocity {
 
     private static final String REJECTED = "Rejected";
 
+    /** The fewest finished issues of a size whose minutes stand for it. */
+    public static final int LEAST = 5;
+
     private Velocity() {}
 
+    /** Where a size's figures come from. */
+    public enum Source {
+        /** The repository's own finished issues of the size, at least {@value #LEAST}. */
+        REPOSITORY,
+        /** Every repository's of the size together, as the repository has too few. */
+        PROJECT,
+        /** Too few in the whole project: no figure. */
+        NONE
+    }
+
     /**
-     * Answers the median of the minutes each finished issue of a size in a repository took.
+     * A size's figures in a repository or over the project.
+     *
+     * @param source where the median and the 80th percentile come from
+     * @param own the repository's own samples of the size, or the project's for the project
+     * @param project the project's samples of the size
+     * @param median the median minutes, or null when the source is {@link Source#NONE}
+     * @param p80 the 80th percentile, or null when the source is {@link Source#NONE}
+     */
+    public record Figures(
+            Source source, int own, int project, @Nullable Double median, @Nullable Double p80) {}
+
+    /**
+     * Answers a size's median and 80th percentile: the repository's own when it has at least
+     * {@value #LEAST} samples of it, else the project's when the project has that many, else none.
+     *
+     * @param samples the sorted samples by repository, then size, as {@link #samples} answers them
+     * @param repository the repository, or null for the project's own figures
+     * @param size the size
+     * @return the figures, with the counts behind them
+     */
+    public static Figures figures(
+            final Map<String, Map<String, List<Double>>> samples,
+            final @Nullable String repository,
+            final String size) {
+        final List<Double> pooled = new ArrayList<>();
+        samples.values().forEach(sizes -> pooled.addAll(sizes.getOrDefault(size, List.of())));
+        pooled.sort(Comparator.naturalOrder());
+        final List<Double> own =
+                repository == null
+                        ? pooled
+                        : samples.getOrDefault(repository, Map.of()).getOrDefault(size, List.of());
+        if (repository != null && own.size() >= LEAST) {
+            return new Figures(Source.REPOSITORY, own.size(), pooled.size(), median(own), p80(own));
+        }
+        if (pooled.size() >= LEAST) {
+            return new Figures(
+                    Source.PROJECT, own.size(), pooled.size(), median(pooled), p80(pooled));
+        }
+        return new Figures(Source.NONE, own.size(), pooled.size(), null, null);
+    }
+
+    /**
+     * Groups the minutes each finished issue took by repository and size, each list sorted.
      *
      * <p>A task counts once it ended, however it ended. An issue its calls name gets the union of
      * those calls' intervals within the task, scaled down where parallel issues add up to more than
      * the task lasted; the rest of the task is split evenly among every issue it worked. The
      * records must reach back to the first task of every issue counted, or its sample is too low.
-     *
-     * @param records Porelo's records of the project's tasks
-     * @param board the board that says each issue's repository, size and state
-     * @param repository the repository's name
-     * @param size the size
-     * @return the median minutes, or empty when no finished issue of the size has a record
-     * @throws IllegalArgumentException when one record is given twice, the same task name with the
-     *     same start
-     */
-    public static Optional<Double> median(
-            final List<TaskRecord> records,
-            final Board board,
-            final String repository,
-            final String size) {
-        final List<Double> samples =
-                samples(records, board).getOrDefault(repository, Map.of()).get(size);
-        if (samples == null) {
-            return Optional.empty();
-        }
-        return Optional.of(median(samples));
-    }
-
-    /**
-     * Groups the minutes each finished issue took by repository and size, each list sorted.
      *
      * @param records Porelo's records of the project's tasks
      * @param board the board that says each issue's repository, size and state
