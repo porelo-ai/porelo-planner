@@ -77,6 +77,7 @@ void main() {
     Duration follow = const Duration(seconds: 2),
     String shown = UserService.missing,
     PlanningLimits limits = PlanningLimits.ones,
+    Future<List<({int owner, int mode})>?> Function(List<String> paths)? addressStat,
   }) {
     final service = UserService(shown);
     services.add(service);
@@ -92,6 +93,7 @@ void main() {
       wait: const Duration(seconds: 5),
       poll: const Duration(milliseconds: 20),
       follow: follow,
+      addressStat: addressStat,
     );
     clients.add(made);
     return made;
@@ -442,6 +444,58 @@ void main() {
     await local.reach();
 
     expect(File('${runtime.path}/porelo-planner/planner.json').existsSync(), isTrue, reason: 'not taken away');
+    expect(local.providers, isEmpty, reason: 'not trusted');
+  });
+
+  /// What stat(1) says of [paths], with the owner of the last one, the address file, made [owner] more than this
+  /// account's: another account's file where a test cannot make one.
+  Future<List<({int owner, int mode})>?> Function(List<String>) statOwnedByAnother(int owner) => (paths) async {
+    final result = await Process.run('/usr/bin/stat', ['--format=%u %f', '--', ...paths], environment: {'LC_ALL': 'C'});
+    final entries = [
+      for (final line in (result.stdout as String).trim().split('\n'))
+        (owner: int.parse(line.split(' ')[0]), mode: int.parse(line.split(' ')[1], radix: 16)),
+    ];
+    entries.last = (owner: entries.last.owner + owner, mode: entries.last.mode);
+    return entries;
+  };
+
+  // Harm: an address file of another account, which names a gone planner, is trusted or taken away by the block.
+  test('an address file of another account is neither read nor taken away', () async {
+    final gone = await planner();
+    await gone.announce(runtime.path, pid: 999999999);
+    await gone.server.close(force: true);
+    final local = client(addressStat: statOwnedByAnother(1));
+
+    await local.reach();
+
+    expect(File('${runtime.path}/porelo-planner/planner.json').existsSync(), isTrue, reason: 'not taken away');
+    expect(local.providers, isEmpty, reason: 'not trusted');
+    expect(local.notReached, allOf(contains('planner.json'), contains('belongs to another account')));
+  });
+
+  // Harm: a symbolic link in the planner's place, which names a gone planner, is trusted or taken away by the block.
+  test('an address file that is a symbolic link is neither read nor taken away', () async {
+    final gone = await planner();
+    await gone.announce(runtime.path, pid: 999999999);
+    await gone.server.close(force: true);
+    final file = File('${runtime.path}/porelo-planner/planner.json');
+    await file.rename('${runtime.path}/porelo-planner/real.json');
+    await Link(file.path).create('${runtime.path}/porelo-planner/real.json');
+    final local = client();
+
+    await local.reach();
+    final said = local.notReached;
+    await local.reach();
+
+    expect(said, contains('is not a file'), reason: 'refused in words');
+    expect(local.notReached, said, reason: 'the same words, not another refusal');
+    expect(
+      logged.where((words) => words.contains('planner.json')),
+      isEmpty,
+      reason: 'no warning repeats: with no planner held the block logs none, and says it in the place',
+    );
+    expect(FileSystemEntity.isLinkSync(file.path), isTrue, reason: 'the link stays');
+    expect(File('${runtime.path}/porelo-planner/real.json').existsSync(), isTrue);
     expect(local.providers, isEmpty, reason: 'not trusted');
   });
 

@@ -192,6 +192,7 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     PlanningLimits Function()? limits,
     void Function(BlockLogLevel level, String words)? log,
     Future<DateTime?> Function()? packagesChangedAt,
+    this._addressStat,
   }) : _packagesChangedAt = packagesChangedAt ?? _packageDatabaseChangedAt,
        _limits = limits ?? _ones,
        _write = log ?? _writesNothing,
@@ -225,6 +226,9 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   final OpenPlanner? _given;
   final PlanningLimits Function() _limits;
   final void Function(BlockLogLevel level, String words) _write;
+
+  /// Reads each path's owner and mode for the address file's checks; null reads them from the system.
+  final Future<List<({int owner, int mode})>?> Function(List<String> paths)? _addressStat;
 
   /// The account's planner service.
   final PlannerService _service;
@@ -523,7 +527,10 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     final runtime = runtimeDirectory;
     if (runtime == null) return null;
     try {
-      return await PlannerAddress.readText(runtimeDirectory: runtime);
+      return await switch (_addressStat) {
+        final stat? => PlannerAddress.readText(runtimeDirectory: runtime, stat: stat),
+        null => PlannerAddress.readText(runtimeDirectory: runtime),
+      };
     } on PlanningRefusal catch (refusal) {
       if (refusal.name == 'NoAddress') return null;
       rethrow;
