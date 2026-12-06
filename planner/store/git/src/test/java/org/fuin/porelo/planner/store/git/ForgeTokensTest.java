@@ -164,6 +164,36 @@ class ForgeTokensTest {
     }
 
     @Test
+    void anInstanceWithoutAPathIsAskedForByItsRootAddressAndWithoutAPathLine() throws IOException {
+        // Harm: Porelo's helper matches no declared credential for "https://host" or an empty
+        // path line, so no board of a GitHub-tracked project can be read.
+        assertThat(
+                        ForgeTokens.of(person("answer"))
+                                .token(URI.create("https://forge.example.org"), "team"))
+                .as("the token for the instance itself")
+                .isEqualTo(token);
+        assertThat(Files.readString(beside("arguments")))
+                .as("the helper's arguments")
+                .endsWith("\n--for\nhttps://forge.example.org/\nget\n");
+        assertThat(Files.readString(beside("request")))
+                .as("the request on the helper's input")
+                .isEqualTo("protocol=https\nhost=forge.example.org\n\n");
+    }
+
+    @Test
+    void anInstanceOnAPortIsAskedForWithItsPortOnBothTheAddressAndTheHostLine() throws IOException {
+        // Harm: a forge on its own port gets the token of the same host's default port, or none.
+        ForgeTokens.of(person("answer"))
+                .token(URI.create("https://forge.example.org:8443/"), "team");
+        assertThat(Files.readString(beside("arguments")))
+                .as("the helper's arguments")
+                .endsWith("\n--for\nhttps://forge.example.org:8443/\nget\n");
+        assertThat(Files.readString(beside("request")))
+                .as("the request on the helper's input")
+                .isEqualTo("protocol=https\nhost=forge.example.org:8443\n\n");
+    }
+
+    @Test
     void theHelperIsAskedForTheAddressAsGitWouldAskItAndNeverSeesTheTokenOnItsLine()
             throws IOException {
         // Harm: a token for another address or host, or a token visible in the process list.

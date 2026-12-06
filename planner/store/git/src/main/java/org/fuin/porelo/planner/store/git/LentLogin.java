@@ -288,6 +288,9 @@ final class LentLogin {
         }
         final String path =
                 uri.getRawPath().startsWith("/") ? uri.getRawPath().substring(1) : uri.getRawPath();
+        // Porelo's helper matches an instance only by its root address and a request without a
+        // path.
+        final String asked = path.isEmpty() ? "https://" + uri.getRawAuthority() + "/" : address;
         final ProcessBuilder builder =
                 new ProcessBuilder(
                         executable,
@@ -296,7 +299,7 @@ final class LentLogin {
                         "vault",
                         "credential",
                         "--for",
-                        address,
+                        asked,
                         "get");
         builder.environment().clear();
         builder.environment().putAll(environment);
@@ -314,8 +317,7 @@ final class LentLogin {
                 in.write(
                         ("protocol=https\nhost="
                                         + uri.getRawAuthority()
-                                        + "\npath="
-                                        + path
+                                        + (path.isEmpty() ? "" : "\npath=" + path)
                                         + "\n\n")
                                 .getBytes(StandardCharsets.UTF_8));
             } catch (final IOException e) {
