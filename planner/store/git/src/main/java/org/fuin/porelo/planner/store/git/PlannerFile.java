@@ -23,8 +23,8 @@ public final class PlannerFile {
      * The tracker the file names under {@code tracker}, which keeps the project's stories and
      * issues.
      *
-     * @param kind the tracker's kind, such as {@code github}, or {@code local} for a directory on
-     *     the person's computer
+     * @param kind the tracker's kind: {@code adapter} for a board an installed adapter's issues
+     *     service serves, or {@code local} for a directory on the person's computer
      * @param owner the owner the tracker's project belongs to; empty for a local tracker
      * @param project the tracker's project within the owner; empty for a local tracker
      * @param adapter the adapter whose issues service serves the board, as Porelo names its
@@ -37,8 +37,8 @@ public final class PlannerFile {
         /** The kind of a tracker that is a directory on the person's computer. */
         public static final String LOCAL = "local";
 
-        /** The kind of a tracker that is a project on GitHub. */
-        public static final String GITHUB = "github";
+        /** The kind GitHub's own transport had, refused with the form that replaces it. */
+        private static final String GITHUB = "github";
 
         /** The kind of a tracker an adapter's issues service serves. */
         public static final String ADAPTER = "adapter";
@@ -53,7 +53,7 @@ public final class PlannerFile {
         private static final int MOST_BOARD = 256;
 
         /**
-         * A tracker of GitHub's own transport or a local one, which names no adapter or board.
+         * A tracker that names no adapter or board, as a local one.
          *
          * @param kind the tracker's kind
          * @param owner the owner; empty for a local tracker
@@ -111,29 +111,39 @@ public final class PlannerFile {
          * project of a removed or misspelled kind never opens on another tracker.
          *
          * @param kind the kind the file names
-         * @throws IllegalArgumentException when the kind is no lower-case name or none of {@code
-         *     github}, {@code adapter} and {@code local}
+         * @throws IllegalArgumentException when the kind is no lower-case name or neither {@code
+         *     adapter} nor {@code local}
          */
         static void known(final String kind) {
             if (!KIND.matcher(kind).matches()) {
                 throw new IllegalArgumentException(
                         FILE + " tracker: kind must be a lower-case name");
             }
-            if (!GITHUB.equals(kind) && !ADAPTER.equals(kind) && !LOCAL.equals(kind)) {
+            if (GITHUB.equals(kind)) {
+                // The planner keeps no GitHub transport of its own; GitHub is one adapter's
+                // tracker.
+                throw new IllegalArgumentException(
+                        FILE
+                                + " tracker: the kind github is no longer read; GitHub is reached"
+                                + " through the GitHub adapter: {kind: adapter, adapter: github,"
+                                + " project: <owner>/<number>, board:"
+                                + " https://github.com/orgs/<owner>/projects/<number>}");
+            }
+            if (!ADAPTER.equals(kind) && !LOCAL.equals(kind)) {
                 // The kind is a short lower-case name here, so it is shown as it stands.
                 throw new IllegalArgumentException(
                         FILE
                                 + " tracker: unknown kind '"
                                 + kind
-                                + "'; the trackers are github, adapter and local");
+                                + "'; the trackers are adapter and local");
             }
         }
     }
 
     /**
-     * Reads the tracker the file names: a mapping of exactly {@code kind} and {@code project}, the
-     * latter {@code <owner>/<number>}, or of {@code kind: local} alone. A key the file does not
-     * know is refused by its name, never passed over.
+     * Reads the tracker the file names: a mapping of {@code kind: adapter} with its {@code
+     * adapter}, {@code project} ({@code <owner>/<number>}) and {@code board}, or of {@code kind:
+     * local} alone. A key the file does not know is refused by its name, never passed over.
      *
      * @param text the file's text
      * @return the tracker, or empty when the file names none or is empty or comments alone
@@ -193,19 +203,7 @@ public final class PlannerFile {
                             Project.string(tracker, "adapter", where),
                             Project.string(tracker, "board", where)));
         }
-        if (!tracker.isObject()
-                || tracker.size() != 2
-                || !tracker.has("kind")
-                || !tracker.has("project")) {
-            throw new IllegalArgumentException(where + ": expected a mapping of kind and project");
-        }
-        final String kind = Project.string(tracker, "kind", where);
-        final String reference = Project.string(tracker, "project", where);
-        final int slash = reference.indexOf('/');
-        if (slash < 0) {
-            throw new IllegalArgumentException(where + ": project must be <owner>/<number>");
-        }
-        return Optional.of(
-                new Tracker(kind, reference.substring(0, slash), reference.substring(slash + 1)));
+        // Every kind there is was read above, so what is left names no kind the file can have.
+        throw new IllegalArgumentException(where + ": expected a mapping that names its kind");
     }
 }

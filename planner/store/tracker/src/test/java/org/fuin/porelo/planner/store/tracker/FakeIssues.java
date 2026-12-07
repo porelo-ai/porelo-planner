@@ -23,6 +23,7 @@ import org.fuin.porelo.build.api.IssueComment;
 import org.fuin.porelo.build.api.IssueLabel;
 import org.fuin.porelo.build.api.IssuePage;
 import org.fuin.porelo.build.api.IssuesReader;
+import org.fuin.porelo.build.api.LabelChanges;
 import org.fuin.porelo.build.api.NewIssue;
 import org.fuin.porelo.build.api.ReviewAccount;
 import org.fuin.porelo.build.api.TrackerComment;
@@ -74,6 +75,10 @@ public final class FakeIssues implements IssuesReader {
         LABELS(false),
         /** {@code addLabel}. */
         ADD_LABEL(true),
+        /** {@code deleteLabel}. */
+        DELETE_LABEL(true),
+        /** {@code updateLabel}. */
+        UPDATE_LABEL(true),
         /** {@code account}. */
         ACCOUNT(false);
 
@@ -168,6 +173,10 @@ public final class FakeIssues implements IssuesReader {
     private int commentPageSize = 100;
     private ReviewAccount account = new ReviewAccount("1", "tester");
     private @Nullable String createFailsAt;
+    private @Nullable Fn readAfterWrite;
+    private volatile @Nullable Runnable beforeBoardWrite;
+    private int readsAfterWrite;
+    private @Nullable ForgeIssuesRefused readAfterWriteError;
 
     /** Creates an empty tracker. */
     public FakeIssues() {
@@ -294,6 +303,35 @@ public final class FakeIssues implements IssuesReader {
                                 FailureKind.UNKNOWN_WITHOUT_WRITE,
                                 new ForgeIssuesRefused(
                                         ForgeIssuesRefused.Reason.WRITE_OUTCOME_UNKNOWN)));
+        return this;
+    }
+
+    /**
+     * The next write call arms the given number of refusals of the read function: the reads after
+     * that write fail, the write itself is made.
+     *
+     * @param read the read function that fails after the write
+     * @param times how many of its calls fail
+     * @param error the refusal they throw
+     * @return this
+     */
+    public synchronized FakeIssues failReadsAfterNextWrite(
+            final Fn read, final int times, final ForgeIssuesRefused error) {
+        this.readAfterWrite = read;
+        this.readsAfterWrite = times;
+        this.readAfterWriteError = error;
+        return this;
+    }
+
+    /**
+     * Runs the action at each board write before the write takes the tracker, outside its lock, so
+     * a test can hold a write while others go on.
+     *
+     * @param action what runs, or null for nothing
+     * @return this
+     */
+    public FakeIssues beforeEachBoardWrite(final @Nullable Runnable action) {
+        this.beforeBoardWrite = action;
         return this;
     }
 
@@ -578,7 +616,17 @@ public final class FakeIssues implements IssuesReader {
     }
 
     @Override
-    public synchronized List<BoardOutcome> boardWrite(
+    public List<BoardOutcome> boardWrite(
+            final ForgeAccess access, final String scope, final List<BoardChange> changes) {
+        final Runnable hook = beforeBoardWrite;
+        if (hook != null) {
+            // Outside the fake's lock, so a write held here leaves the tracker to the others.
+            hook.run();
+        }
+        return boardWriteNow(access, scope, changes);
+    }
+
+    private synchronized List<BoardOutcome> boardWriteNow(
             final ForgeAccess access, final String scope, final List<BoardChange> changes) {
         final Failure failure = enter(Fn.BOARD_WRITE, access, scope);
         final Board board = knownBoard(scope);
@@ -609,6 +657,43 @@ public final class FakeIssues implements IssuesReader {
         }
         afterwards(failure);
         return added;
+    }
+
+    @Override
+    public synchronized boolean deleteLabel(
+            final ForgeAccess access, final String scope, final String name) {
+        final Failure failure = enter(Fn.DELETE_LABEL, access, scope);
+        final boolean deleted =
+                labels.getOrDefault(scope, new ArrayList<>())
+                        .removeIf(held -> held.name().equals(name));
+        afterwards(failure);
+        return deleted;
+    }
+
+    @Override
+    public synchronized @Nullable IssueLabel updateLabel(
+            final ForgeAccess access,
+            final String scope,
+            final String name,
+            final LabelChanges changes) {
+        final Failure failure = enter(Fn.UPDATE_LABEL, access, scope);
+        final List<IssueLabel> held = labels.getOrDefault(scope, new ArrayList<>());
+        IssueLabel updated = null;
+        for (int at = 0; at < held.size(); at++) {
+            final IssueLabel old = held.get(at);
+            if (old.name().equals(name)) {
+                updated =
+                        new IssueLabel(
+                                java.util.Objects.requireNonNullElse(changes.name(), old.name()),
+                                java.util.Objects.requireNonNullElse(changes.color(), old.color()),
+                                changes.description() != null
+                                        ? changes.description()
+                                        : old.description());
+                held.set(at, updated);
+            }
+        }
+        afterwards(failure);
+        return updated;
     }
 
     @Override
@@ -959,6 +1044,15 @@ public final class FakeIssues implements IssuesReader {
     private Failure enter(final Fn fn, final ForgeAccess access, final @Nullable String target) {
         calls.add(new Call(fn, access.api(), access.token(), target));
         counts.merge(fn, 1, Integer::sum);
+        final Fn armed = readAfterWrite;
+        final ForgeIssuesRefused error = readAfterWriteError;
+        if (fn.write() && armed != null && error != null) {
+            for (int i = 0; i < readsAfterWrite; i++) {
+                failures.get(armed).add(new Failure(FailureKind.REFUSE, error));
+            }
+            readAfterWrite = null;
+            readAfterWriteError = null;
+        }
         final Failure failure = failures.get(fn).poll();
         if (failure != null && failure.kind() != FailureKind.UNKNOWN_AFTER_WRITE) {
             throw failure.error();
@@ -1023,6 +1117,21 @@ public final class FakeIssues implements IssuesReader {
                     board.changes++;
                 }
                 return new IssueBuilder(item);
+            }
+        }
+
+        /**
+         * Takes an issue off the board, as a person does at the tracker; the issue stays.
+         *
+         * @param reference the issue's reference
+         * @return this
+         */
+        public BoardBuilder remove(final String reference) {
+            synchronized (FakeIssues.this) {
+                if (board.members.remove(reference)) {
+                    board.changes++;
+                }
+                return this;
             }
         }
 
@@ -1118,7 +1227,7 @@ public final class FakeIssues implements IssuesReader {
 
         /**
          * Sets a field's value; a field the issue's boards do not define is defined as text on the
-         * first board the issue is on.
+         * first board the issue is on, and an issue on no board holds it as its own field.
          *
          * @param name the field's name
          * @param value its value
@@ -1128,10 +1237,9 @@ public final class FakeIssues implements IssuesReader {
             return set(
                     () -> {
                         final List<Board> on = boardsOf(item);
-                        if (on.isEmpty()) {
-                            throw new IllegalStateException(item.reference + " is on no board");
-                        }
-                        if (on.stream().noneMatch(b -> b.fields.containsKey(name))) {
+                        // An issue on no board holds only its own fields, such as its Priority.
+                        if (!on.isEmpty()
+                                && on.stream().noneMatch(b -> b.fields.containsKey(name))) {
                             on.get(0)
                                     .fields
                                     .put(

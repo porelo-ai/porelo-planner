@@ -112,12 +112,48 @@ final class CallReads {
             return;
         }
         final long began = nanos.getAsLong();
-        final Snapshot base = snapshot;
-        snapshot =
-                reread.apply(
-                        base == null ? held : base,
-                        new Touched.Ids(due, Set.of(), Set.of(), Set.of()));
+        final Snapshot base = snapshot == null ? held : snapshot;
+        final Snapshot read =
+                reread.apply(base, new Touched.Ids(due, Set.of(), Set.of(), Set.of()));
         due.forEach(node -> readAt.put(node, began));
+        snapshot = withOwnKept(base, read, due);
+    }
+
+    /**
+     * The read with the view read before of each issue the call wrote that a reread of another, its
+     * story or its issue, laid anew, where nothing but what the call wrote differs: the call's
+     * later saves are judged on that view, not refused for the call's own write.
+     */
+    private Snapshot withOwnKept(
+            final Snapshot before, final Snapshot read, final Set<String> due) {
+        final Map<String, ItemView> items = new LinkedHashMap<>(read.items());
+        boolean kept = false;
+        for (final Map.Entry<String, ItemView> entry : before.items().entrySet()) {
+            final ItemView old = entry.getValue();
+            final Set<String> written = own.get(old.issueId());
+            final ItemView now = items.get(entry.getKey());
+            if (written != null
+                    && !due.contains(old.issueId())
+                    && readAt.containsKey(old.issueId())
+                    && now != null
+                    && !now.equals(old)
+                    && parts(now, written).equals(parts(old, written))) {
+                items.put(entry.getKey(), old);
+                kept = true;
+            }
+        }
+        return kept
+                ? new Snapshot(
+                        read.board(),
+                        items,
+                        read.config(),
+                        read.raw(),
+                        read.fieldFaults(),
+                        read.fieldNames(),
+                        read.restFieldIds(),
+                        read.waits(),
+                        read.unlisted())
+                : read;
     }
 
     /**

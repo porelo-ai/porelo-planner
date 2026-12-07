@@ -44,9 +44,9 @@ final class StandInBoard {
 
     static TrackedProject project() {
         return new TrackedProject(
-                URI.create("https://github.com"),
-                StandInGitHub.OWNER,
-                "github",
+                URI.create(StandInAdapter.FORGE),
+                StandInAdapter.OWNER,
+                "adapter",
                 "7",
                 org.fuin.porelo.planner.store.ProjectRepository.named(REPOSITORIES),
                 WORKFLOW,
@@ -59,7 +59,9 @@ final class StandInBoard {
                         }
                     }
                     return null;
-                });
+                },
+                "github",
+                StandInAdapter.BOARD);
     }
 
     static Work rules() {
@@ -97,23 +99,24 @@ final class StandInBoard {
                 Roles.forRule(blocked, result));
     }
 
-    /** Takes a topic label from a repository, as a person does on GitHub. */
-    static void dropLabel(final StandInGitHub github, final String repository) {
-        github.labels(
-                repository,
-                org.fuin.porelo.planner.store.TopicLabels.NAMES.stream().skip(1).toList());
-    }
-
     // ---- the board ----
 
     /**
      * Story 1 holds one issue, story 2 four, every other five; those beyond 300 are finished; the
-     * rest stand in no story.
+     * rest stand in no story; four stories have no priority, and each repository lacks one topic
+     * label.
      */
-    static void fill(final StandInGitHub github) {
+    static void fill(final StandInAdapter tracker) {
+        for (int at = 0; at < 4; at++) {
+            tracker.withoutPriority(story(100 + at));
+        }
         for (int at = 1; at <= STORIES; at++) {
-            final StandInGitHub.Held story = github.add(OWN, "Story", "Backlog");
-            github.describe(
+            final StandInAdapter.Held story =
+                    tracker.add(
+                            OWN,
+                            org.fuin.porelo.planner.store.issues.IssueMapping.STORY_TYPE,
+                            "Backlog");
+            tracker.describe(
                     story,
                     "Story " + at,
                     "**What must be true.** It gains " + at + ".\n\n## Acceptance\n\nTry it.\n",
@@ -122,22 +125,22 @@ final class StandInBoard {
         for (int at = 1; at <= STORIES; at++) {
             final int size = at == 1 ? 1 : at == 2 ? 4 : 5;
             for (int n = 0; n < size; n++) {
-                github.under(github.held(story(at)), issue(github, CODE.get(at % CODE.size())));
+                tracker.under(tracker.held(story(at)), issue(tracker, CODE.get(at % CODE.size())));
             }
         }
-        while (github.size() < ITEMS) {
-            issue(github, OWN);
+        while (tracker.size() < ITEMS) {
+            issue(tracker, OWN);
         }
         for (int at = 0; at < 4; at++) {
-            github.describe(github.add("example-app", null, null), "Not listed", "A text.", null);
-            github.withoutPriority(github.held(story(100 + at)));
-            dropLabel(github, REPOSITORIES.get(at));
+            tracker.describe(tracker.add("example-app", null, null), "Not listed", "A text.", null);
+            tracker.labelsBut(REPOSITORIES.get(at), 1);
         }
     }
 
-    private static StandInGitHub.Held issue(final StandInGitHub github, final String repository) {
-        final StandInGitHub.Held held = github.add(repository, null, "Backlog");
-        github.describe(held, "Issue", "**What must be true.** It works.\n", "M");
+    private static StandInAdapter.Held issue(
+            final StandInAdapter tracker, final String repository) {
+        final StandInAdapter.Held held = tracker.add(repository, null, "Backlog");
+        tracker.describe(held, "Issue", "**What must be true.** It works.\n", "M");
         return held;
     }
 

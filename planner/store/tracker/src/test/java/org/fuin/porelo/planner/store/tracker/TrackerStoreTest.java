@@ -11,9 +11,8 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.fuin.porelo.forge.github.GitHubGraphQl;
-import org.fuin.porelo.forge.github.GitHubRefusals;
-import org.fuin.porelo.forge.github.GraphQlCost;
+import org.fuin.porelo.build.api.ForgeAccess;
+import org.fuin.porelo.build.api.ForgeIssuesRefused;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.NewIdea;
@@ -721,50 +720,22 @@ class TrackerStoreTest {
                     }
                     return TOKEN;
                 };
-        final List<String> readWith = new java.util.ArrayList<>();
-        final GitHubGraphQl.PageInfo last = new GitHubGraphQl.PageInfo(false, null);
-        final GraphQlCost cost = new GraphQlCost(1, 4999, Instant.EPOCH);
-        final ProjectQueries queries =
-                new ProjectQueries() {
-                    /** Records the credential that reaches the project's field read. */
-                    @Override
-                    public GitHubGraphQl.ProjectFields projectFields(
-                            final String token,
-                            final String owner,
-                            final int number,
-                            final @Nullable String after) {
-                        readWith.add(token);
-                        return new GitHubGraphQl.ProjectFields(
-                                "PVT_7", "Plan", Instant.EPOCH, List.of(), last, cost);
-                    }
-
-                    /** Records the credential that reaches the project's item read. */
-                    @Override
-                    public GitHubGraphQl.ProjectItems projectItems(
-                            final String token,
-                            final String owner,
-                            final int number,
-                            final @Nullable String after) {
-                        readWith.add(token);
-                        return new GitHubGraphQl.ProjectItems(List.of(), last, cost, 0);
-                    }
-
-                    /** An empty project has no issues whose board must be read separately. */
-                    @Override
-                    public GitHubGraphQl.IssueBoard issueBoard(
-                            final String token,
-                            final List<String> issueIds,
-                            final String projectId) {
-                        throw new AssertionError("An empty project needs no issue read");
-                    }
-                };
+        final FakeIssues issues = new FakeIssues();
+        issues.board("https://github.com/orgs/example-org/projects/7");
         final TrackerStore store =
                 new TrackerStore(
                         CONFIG,
                         () -> CONFIG,
                         TrackerStore.Parts.reading(
-                                new ItemsBoardReader(
-                                        queries, tokens, AccessRefusals.DEFAULT, states -> null),
+                                new IssuesBoardReader(
+                                        issues,
+                                        () ->
+                                                new ForgeAccess(
+                                                        "https://github.com",
+                                                        tokens.token(
+                                                                URI.create("https://github.com"))),
+                                        "https://github.com/orgs/example-org/projects/7",
+                                        states -> null),
                                 states -> null),
                         tokens,
                         Duration.ofMillis(200));
@@ -780,9 +751,10 @@ class TrackerStoreTest {
         assertThat(renewed.revision().value())
                 .as("the board read anew has a revision")
                 .isNotEmpty();
-        assertThat(readWith)
-                .as("the renewed token reaches both GitHub reads through the production reader")
-                .containsExactly(TOKEN, TOKEN);
+        assertThat(issues.tokens())
+                .as("the renewed token reaches every call of the tracker's reader")
+                .isNotEmpty()
+                .containsOnly(TOKEN);
         assertThat(calls.get()).as("the token source is asked on both reads").isEqualTo(2);
     }
 
@@ -795,7 +767,7 @@ class TrackerStoreTest {
                         TrackerStore.Parts.reading(
                                         config -> snapshot("r" + reads.incrementAndGet()),
                                         states -> null)
-                                .refusals(new ForgeAccessRefusals(URI.create("https://github.com")))
+                                .refusals(new IssuesRefusals(URI.create("https://github.com")))
                                 .writer(
                                         new BoardWriter() {
                                             @Override
@@ -804,11 +776,9 @@ class TrackerStoreTest {
                                                     final Revision revision,
                                                     final Writes writes) {
                                                 throw new BoardWriter.AfterWriting(
-                                                        GitHubRefusals.answered(
-                                                                403,
-                                                                "refused",
-                                                                false,
-                                                                "issues=write"));
+                                                        new ForgeIssuesRefused(
+                                                                ForgeIssuesRefused.Reason
+                                                                        .CREDENTIAL_REFUSED));
                                             }
                                         }));
         store.board();
@@ -938,14 +908,11 @@ class TrackerStoreTest {
                                             if (reads.incrementAndGet() == 1) {
                                                 return snapshot("r1");
                                             }
-                                            throw GitHubRefusals.answered(
-                                                    403,
-                                                    "refused",
-                                                    false,
-                                                    "organization_projects=read");
+                                            throw new ForgeIssuesRefused(
+                                                    ForgeIssuesRefused.Reason.CREDENTIAL_REFUSED);
                                         },
                                         states -> null)
-                                .refusals(new ForgeAccessRefusals(URI.create("https://github.com")))
+                                .refusals(new IssuesRefusals(URI.create("https://github.com")))
                                 .writer(
                                         new BoardWriter() {
                                             @Override

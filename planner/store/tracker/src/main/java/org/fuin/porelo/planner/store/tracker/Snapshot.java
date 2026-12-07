@@ -4,7 +4,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.issues.ItemView;
 import org.fuin.porelo.planner.store.issues.Waited;
@@ -33,7 +32,7 @@ public record Snapshot(
         Board board,
         Map<String, ItemView> items,
         ProjectConfig config,
-        Map<String, GitHubGraphQl.ProjectItem> raw,
+        Map<String, BoardModel.ProjectItem> raw,
         List<String> fieldFaults,
         Map<String, String> fieldNames,
         Map<String, Long> restFieldIds,
@@ -107,7 +106,7 @@ public record Snapshot(
             final Board board,
             final Map<String, ItemView> items,
             final ProjectConfig config,
-            final Map<String, GitHubGraphQl.ProjectItem> raw,
+            final Map<String, BoardModel.ProjectItem> raw,
             final List<String> fieldFaults,
             final Map<String, String> fieldNames,
             final Map<String, Long> restFieldIds) {
@@ -128,7 +127,7 @@ public record Snapshot(
             final Board board,
             final Map<String, ItemView> items,
             final ProjectConfig config,
-            final Map<String, GitHubGraphQl.ProjectItem> raw,
+            final Map<String, BoardModel.ProjectItem> raw,
             final List<String> fieldFaults,
             final Map<String, String> fieldNames) {
         this(board, items, config, raw, fieldFaults, fieldNames, Map.of());

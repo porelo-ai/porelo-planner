@@ -245,8 +245,10 @@ class ProjectFileTest {
                     central: "https://github.com/porelo-ai/porelo-frontend"
                     issues: ["F"]
             tracker:
-                kind: github
+                kind: adapter
+                adapter: github
                 project: porelo-ai/7
+                board: "https://github.com/orgs/porelo-ai/projects/7"
             """;
 
     /**
@@ -286,7 +288,7 @@ class ProjectFileTest {
                                 project.project(),
                                 project.filesCommit()))
                 .as("the tracker as the file names it, and the commit its files were read at")
-                .containsExactly("porelo-ai", "github", "7", "c1");
+                .containsExactly("porelo-ai", "adapter", "7", "c1");
         assertThat(project.repositories())
                 .as("the repositories, the own first, each with the folder Porelo reads it in")
                 .containsExactly(
@@ -301,7 +303,9 @@ class ProjectFileTest {
     void aLocalTrackerIsHandedOnWithoutForgeOrOwner() throws Exception {
         // Harm: a project kept in a local directory cannot open, or is asked of a forge.
         final String text =
-                TRACKED.replace("kind: github\n    project: porelo-ai/7", "kind: local")
+                TRACKED.replace(
+                                "kind: adapter\n    adapter: github\n    project: porelo-ai/7\n    board: \"https://github.com/orgs/porelo-ai/projects/7\"",
+                                "kind: local")
                         .replace(
                                 "https://github.com/porelo-ai/porelo-frontend",
                                 "https://forge.example.org/team/porelo-frontend");
@@ -389,7 +393,7 @@ class ProjectFileTest {
     @Test
     void aTrackerOfAKindThatIsNoLowerCaseNameIsRefused() throws Exception {
         // Harm: a kind no store keeps read on as if the file were well formed.
-        final String text = TRACKED.replace("kind: github", "kind: UPPER");
+        final String text = TRACKED.replace("kind: adapter", "kind: UPPER");
         assertThatThrownBy(() -> ProjectFile.read(tracked(text), HTTPS_OWN, null, 10))
                 .as("a kind in capitals")
                 .isInstanceOf(StoreException.Unreadable.class)

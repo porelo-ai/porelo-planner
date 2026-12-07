@@ -13,7 +13,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
-import org.fuin.porelo.forge.github.GitHubExceptions;
+import org.fuin.porelo.build.api.ForgeIssuesRefused;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.ProjectRepository;
@@ -110,7 +110,7 @@ class TrackerStoreHoldTest {
                     return CONFIG;
                 },
                 TrackerStore.Parts.reading(reader, states -> null)
-                        .refusals(new ForgeAccessRefusals(GITHUB))
+                        .refusals(new IssuesRefusals(GITHUB))
                         .writer(
                                 new BoardWriter() {
                                     @Override
@@ -280,9 +280,9 @@ class TrackerStoreHoldTest {
 
     @Test
     void aRefusedTokenIsAskedAgainByTheNextSave() {
-        // Harm: a token GitHub refused sent again for the bound.
+        // Harm: a token the tracker refused sent again for the bound.
         held();
-        writeFailure = GitHubExceptions.refused(401, "Bad credentials");
+        writeFailure = new ForgeIssuesRefused(ForgeIssuesRefused.Reason.CREDENTIAL_REFUSED);
         assertThatThrownBy(this::save).isInstanceOf(StoreException.NoForgeAccess.class);
         writeFailure = null;
         assertThat(tokenAsks.get()).as("the failed save took the token held").isZero();
@@ -333,7 +333,7 @@ class TrackerStoreHoldTest {
     void aTokenRefusedByAReadAfterTheWriteIsAskedAgainByTheNextSave() {
         // Harm: the save is told as partly made, and the refused token is sent on for the bound.
         held();
-        readFailure = () -> GitHubExceptions.refused(401, "Bad credentials");
+        readFailure = () -> new ForgeIssuesRefused(ForgeIssuesRefused.Reason.CREDENTIAL_REFUSED);
         assertThatThrownBy(this::save).isInstanceOf(StoreException.PartlySaved.class);
         tokenAsks.set(0);
         taken();
@@ -344,7 +344,7 @@ class TrackerStoreHoldTest {
     void aTokenRefusedByTheReadAfterAnIssueWasMadeIsAskedAgainByTheNextSave() {
         // Harm: the issue made is told as partly saved, and the refused token is sent on.
         held();
-        readFailure = () -> GitHubExceptions.refused(401, "Bad credentials");
+        readFailure = () -> new ForgeIssuesRefused(ForgeIssuesRefused.Reason.CREDENTIAL_REFUSED);
         assertThatThrownBy(
                         () -> {
                             final CallHold call = Objects.requireNonNull(CallHold.open(nanos::get));

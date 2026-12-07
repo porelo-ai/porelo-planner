@@ -35,9 +35,9 @@ class GitStoreNativeTest {
     // Prevents a native planner from failing to tell which tracker a project's planner.yml names.
     @Test
     void readsThePlannerFile() {
-        assertThat(PlannerFile.tracker("tracker: {kind: github, project: porelo-ai/1}\n"))
+        assertThat(PlannerFile.tracker("tracker: {kind: local}\n"))
                 .as("the tracker the planner file names")
-                .hasValue(new PlannerFile.Tracker("github", "porelo-ai", "1"));
+                .hasValue(new PlannerFile.Tracker("local", "", ""));
     }
 
     // Prevents a native planner from losing a project's work rules, so no task could be started.

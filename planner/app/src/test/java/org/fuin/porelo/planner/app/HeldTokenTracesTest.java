@@ -28,7 +28,7 @@ import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.tracker.BoardWriter;
-import org.fuin.porelo.planner.store.tracker.ForgeAccessRefusals;
+import org.fuin.porelo.planner.store.tracker.IssuesRefusals;
 import org.fuin.porelo.planner.store.tracker.ProjectConfig;
 import org.fuin.porelo.planner.store.tracker.ProjectRef;
 import org.fuin.porelo.planner.store.tracker.Snapshot;
@@ -77,7 +77,7 @@ class HeldTokenTracesTest {
                         CONFIG,
                         () -> CONFIG,
                         TrackerStore.Parts.reading(config -> snapshot(), states -> null)
-                                .refusals(new ForgeAccessRefusals(GITHUB))
+                                .refusals(new IssuesRefusals(GITHUB))
                                 .writer(
                                         new BoardWriter() {
                                             @Override

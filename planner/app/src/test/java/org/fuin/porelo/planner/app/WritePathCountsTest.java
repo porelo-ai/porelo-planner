@@ -27,18 +27,18 @@ import org.slf4j.LoggerFactory;
 
 /**
  * What each write path costs on a board of real size, as {@code write-path-counts.txt} says it for
- * one item and for four side by side: the saves, the requests to GitHub by kind, the reads before
- * and after a save's first write, the helpers asked by kind, the requests made while the work
- * record was locked, the call's time, and what the looks asked for cost after it. A path that takes
- * one item is called four times in a row.
+ * one item and for four side by side: the saves, the calls to the tracker by method, the reads
+ * before and after a save's first write, the helpers asked by kind, the requests made while the
+ * work record was locked, the call's time, and what the looks asked for cost after it. A path that
+ * takes one item is called four times in a row.
  *
- * <p>GitHub, the helpers, the pace, the call's hold, its budget and the outbox run on one clock, so
- * a call's time repeats exactly. These still take the machine's time, none of them in a call that
- * no other call blocks: the store's wait for its own lock and for a read of another thread, the
- * thread and the stamps of a whole read; the record's steps of 50 ms while its lock is held, its
- * drain and its wait for a save in flight; the command runner's drain; the event streams; the
- * stamps a run writes. Not run here are the helpers' processes, the HTTP client and its limits, the
- * lock file of a project and the timers of the watches.
+ * <p>The tracker, the helpers, the pace, the call's hold, its budget and the outbox run on one
+ * clock, so a call's time repeats exactly. These still take the machine's time, none of them in a
+ * call that no other call blocks: the store's wait for its own lock and for a read of another
+ * thread, the thread and the stamps of a whole read; the record's steps of 50 ms while its lock is
+ * held, its drain and its wait for a save in flight; the command runner's drain; the event streams;
+ * the stamps a run writes. Not run here are the helpers' processes, the HTTP client and its limits,
+ * the lock file of a project and the timers of the watches.
  */
 class WritePathCountsTest {
 
@@ -104,7 +104,8 @@ class WritePathCountsTest {
     @MethodSource("driven")
     void aPathCostsWhatItsRowSaysForOneItemAndForFour(final WritePaths.Entry entry)
             throws Exception {
-        // Harm: a write that asks GitHub or a helper once more for each item, reads the board once
+        // Harm: a write that asks the tracker or a helper once more for each item, reads the board
+        // once
         // more, or holds the record's lock over more of it, seen only on the real board.
         // Harm also: a wait nobody named hidden in the planner's own work, or a request the call's
         // log line leaves out, so the line of a slow call points at the wrong part.
@@ -136,16 +137,16 @@ class WritePathCountsTest {
 
     @Test
     void aSecondRequestOfAWriteChangesItsRow() throws Exception {
-        // Harm: a table that stays green whatever a path asks GitHub.
+        // Harm: a table that stays green whatever a path asks the tracker.
         final WritePaths.Entry entry = named("moveIssues");
         try (WritePathRig rig = new WritePathRig(state.resolve("twice"))) {
             final WritePathRig.Call call = Objects.requireNonNull(entry.drive()).prepare(rig, 1);
-            rig.github.sendEachWriteTwice();
+            rig.tracker.sendEachWriteTwice();
 
             assertThat("  one:  " + rig.measure(call))
                     .as("the row of a write that is sent twice")
                     .isNotEqualTo(expected().get(entry.name()).lines().toList().getFirst())
-                    .contains("writes setFieldValues 2");
+                    .contains("writes boardWrite 2");
         }
     }
 

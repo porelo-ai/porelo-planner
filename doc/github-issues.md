@@ -2,7 +2,7 @@
 
 For what a person does with it, see [Keeping a project in GitHub Issues](github-project.md).
 
-A project whose `planner.yml` names GitHub Issues as its tracker keeps its stories and issues in a GitHub project.
+A project whose `planner.yml` names the GitHub adapter's board as its tracker keeps its stories and issues in a GitHub project, which the planner reaches through the installed GitHub adapter. The calls the adapter makes to GitHub are not described here.
 This page says where each part of a story and an issue stands there. The workflow and the
 [work rules](task-roles.md) stay files in the project's own repository; for a file it does not keep, the planner takes
 the workflow or the work rules it carries.
@@ -162,10 +162,7 @@ shows each `Status` change with its time, its actor and the states before and af
 - **Unsupported priority:** GitHub's field has no option for Lowest, so a priority Lowest is refused before any call, as
   a priority the planner does not know is: an edit of an issue's fields or a story's priority as `MoveNotAllowed`, a new
   issue as `IssueNotAllowed` and an idea or a story made from issues as `IdeaRefused`, each HTTP 422.
-- **Writing priority:** A priority is written through GitHub's REST update of the issue, which replaces every issue
-  field value it holds: the planner sends the other values back as they stand, and refuses the save before any write
-  when one of them is of a kind it cannot send back. A priority the issue holds already sends nothing. A new issue is
-  made with its priority; one GitHub answers without it is partly saved and finished by the next try.
+- **Writing priority:** A new issue is made with its priority; one the tracker answers without it is partly saved and finished by the next try.
 
 ### Warnings and references
 
@@ -190,13 +187,14 @@ shows each `Status` change with its time, its actor and the states before and af
   on GitHub is, is answered in the board's `unlisted`, apart from the stories, and the window shows it under "Issues not
   on the project", its title, its author's login and how the author stands to the repository as plain text and its link,
   built from its repository and number, opened only when it is HTTPS.
+- **Complete reads:** The list is read at each whole read of the board, each repository's to its last page; a
+  repository the tracker refuses to list keeps the list last read of it and is named as a fault, and a page whose
+  cursor repeats an earlier one ends the read as unreadable.
 - **Author information:** A login of no login's form and an association GitHub does not name are left out, and the
   window shows none; neither stands in a fault or a log line.
 - **Story or issue:** It is a story when its issue type is `Story` and it is in the project's own repository, and an
   issue otherwise; the label `story` does not decide it.
-- **Complete reads:** The list is read at each whole read of the board, each repository's to its last page, all within
-  20 s times the factor `services`; a repository not reached, one GitHub refuses to list, or one whose next page GitHub
-  answers as the page before keeps the list last read for it and is named as a fault.
+- **Complete reads:** The list is read at each whole read of the board; a repository not reached keeps the list last read for it and is named as a fault.
 - **Revision:** A new or retitled one changes the board's revision.
 - **Excluded items:** Only an item without a valid reference, one of another owner and one of a repository `project.yml`
   does not name are left out and named as a fault; an item without an issue is left out unnamed.
@@ -221,8 +219,7 @@ Every other item a person edited into something the board cannot hold is shown, 
   write take the live one.
 - **Links to held issues:** No edit adds an issue held back to a story or as a blocker, nor takes one out; one kept in a
   story's list may still be reordered.
-- **Partial pages:** An item with more sub-issues, blockers, labels or field values than one page of GitHub's answer
-  carries is shown as far as it was read, warned, and its story says that an issue of it may be missing.
+- **Partial pages:** An item whose sub-issues, blockers, labels or field values were not read whole is shown as far as it was read, warned, and its story says that an issue of it may be missing.
 - **Unknown worker or risk:** An issue whose `Worker` or `Risk` is an option the planner does not know is shown as an
   agent's and at the highest risk, warned, and held: no work starts on it until a person sets an option the planner
   knows on GitHub. A sub-issue held for its `Risk` still raises the care of a task over its parent to the highest.
@@ -253,16 +250,9 @@ Every other item a person edited into something the board cannot hold is shown, 
   analysis, estimation and the other work move a blocked issue with its story. A start into the building work reads the
   offered issues' waits once more and refuses on an open or unread one; a run already started goes on when a wait opens
   again.
-- **Wait refresh:** A look at the board asks each repository outside the project that a wait stands in, up to 10,
-  whether its issues changed, and reads only the waits again when one did; with more of them, or when a look runs out of
-  time, the waits are read again once a minute.
-- **Unreadable repositories:** A repository the token cannot read is asked once after each whole read.
+- **Wait refresh:** The GitHub adapter reads the waits again as the repositories they stand in change.
 - **Blocker limit:** A blocker counts toward GitHub's 50 blockers of an issue whether the board holds it or not.
 - **Fault identity:** A fault names the item by its repository and number, never by its title or body.
-- **Missing project sub-issues:** A story's sub-issue the project's item list lacks is looked up once, by its own
-  project items: when they name the project, GitHub's list is taken to lag an add, and the list is read again up to
-  three times a second apart before the sub-issue is named as outside the project; when they do not, it is named at
-  once.
 
 ## Writes
 
@@ -294,23 +284,7 @@ Every other item a person edited into something the board cannot hold is shown, 
 
 ### Field values and partial saves
 
-- **Requests:** Field values go to GitHub in mutations of at most 10 values; closes, reopens and the comments that
-  keep reasons go in requests of at most 5 each, since GitHub applies a request's parts one after another and ends a
-  request after about ten seconds. A save has at most 3 such requests at GitHub at once. A request of closes, reopens
-  or field values takes one turn of the write pace, however many parts it carries; a request of comments takes one
-  turn per comment, since GitHub counts comments one by one, at most 80 in any minute, and the pace keeps the
-  comments of every save sharing a token at most 80 in any 60 seconds. A comment GitHub refuses as "submitted too
-  quickly" was not written: since GitHub also counts the token's comments the planner never sent, every comment of
-  the token waits a whole 60 seconds from the refusal, and only the refused ones are sent again. How GitHub counts
-  the parts of a request of closes, reopens or field values is not measured. An item's closing comment and its
-  readiness comment go in one request, in this order. The comments of up to 100 items are read in one request.
-- **A request that fails midway:** GitHub may fail on its side, or not answer, after it applied a part of a request.
-  The planner then reads back the items' open state, at once, or their comments, 12 seconds after the request began,
-  since GitHub may still write a comment until it ends the request, and sends only the parts not applied, in at most
-  3 rounds; a comment is never sent twice. A request of comments GitHub refuses as rate limited is read back the same
-  way, never sent whole again; a request of closes or reopens is. A part GitHub refuses for its rate limit holds
-  every write of the save for the wait GitHub asks for, then only those parts are sent again. What is still not
-  applied ends the save as partly saved, naming every item not known to be written, wherever the save stopped.
+- **Requests:** The GitHub adapter sends a save's parts in requests its tracker takes and, after a request that fails midway, reads back what was applied and sends only the parts not applied. What is still not applied ends the save as partly saved, naming every item not known to be written, wherever the save stopped.
 - **Partial saves:** GitHub has no transaction: a save of which GitHub took a part, or a call GitHub took without
   answering, is refused as partly saved, naming the repositories a part was saved in, and the board is read anew.
 - **Write order:** An issue's body is written first, a stage's comment next, then its close or its reopen, and its
@@ -322,9 +296,7 @@ Every other item a person edited into something the board cannot hold is shown, 
 
 ### Status options
 
-- **Option replacement:** GitHub gives every option a new id when a field's options are set, and clears every item's
-  value of that field.
-- **Workflow states:** So the planner never sets the `Status` options: they are the workflow's states as the person set
+- **Workflow states:** The planner never sets the `Status` options: they are the workflow's states as the person set
   them on the project, the closed ones included, and an item whose `Status` is an option the workflow does not have is
   warned. A state the field has no option for is named among the board's faults, and a move into it is refused.
 - **Stage body sections:** A stage's result overwrites the sections of the body its kind writes and no other byte.
@@ -344,8 +316,7 @@ Every other item a person edited into something the board cannot hold is shown, 
 - **Idea story:** An idea's story is made first in the project's own repository, of the issue type `Story`, its gain and
   its test in its body, given `Priority` and `Rank`, and no `Status`, so its state follows its issues; then each issue
   is made, and they become the story's sub-issues in the idea's order.
-- **Issue type permission:** GitHub drops an issue type in silence for an account that may not set one, so a story made
-  or found without its type stops the write.
+- **Issue type permission:** A story made or found without its type stops the write.
 
 ### Adding an issue not on the project
 
@@ -382,26 +353,13 @@ Every other item a person edited into something the board cannot hold is shown, 
 - **No longer offered:** An issue GitHub no longer gives is refused as no longer offered, and the board is read whole,
   so the offer drops it at once.
 
-### Issue type changes
-
-A look reads an item again when its own `updatedAt` or its issue's moved. GitHub moves an issue's `updatedAt` when its
-type is set, changed or cleared, so the next look sees a story made or unmade by its type.
-
 ### A call that makes an issue
 
-- **No blind retry:** A call that makes an issue is never sent twice blindly.
-- **Search after no answer:** When it goes without an answer, the planner reads the open issues the person made in that
-  repository from a minute before the call on, pull requests, closed issues and the issues the board or the same write
-  already holds left out, so a duplicate the person closed is never found again.
-- **Search results:** One with the same title and body is taken as made, none makes it once more, and more than one
-  stops the write, naming them.
-- **Failure answer:** A call GitHub answered with a failure on its side, or with an answer that cannot be read, is not
-  sent again.
-- **Partial saves:** Once a call that makes an issue may have reached GitHub, every stop is refused as partly saved,
-  naming the repositories, with the references of what GitHub holds in its words, so the window reads the board anew and
-  never hands the same idea in again.
-- **Remaining race:** An issue GitHub makes only after the read that looked for it is not found and is made once more;
-  that moment is the one left.
+A call that makes an issue is sent once and never again blindly: one the tracker cannot say it made is held as a write
+whose outcome is unknown, and the board is read anew before anything is made again; one the tracker made but whose
+later step failed is finished on the issue it names. Once a call may have reached the tracker every stop is refused as
+partly saved, naming the repositories, with the references of what the tracker holds, so the window reads the board
+anew and never hands the same idea in again.
 
 ### Edits by hand
 
@@ -416,9 +374,8 @@ type is set, changed or cleared, so the next look sees a story made or unmade by
   refused taken out, since the edit leaves the body as it is; a list that moves it from there, or hangs a new issue in
   after it, is refused too, since GitHub orders sub-issues only.
 - **Blockers:** An issue's blockers are added and removed as GitHub's "blocked by".
-- **REST id:** GitHub names the issue linked by its REST id, which the read right before the write answers.
-- **Refused writes:** A link or an update of an issue GitHub refuses is refused naming only the status GitHub answered,
-  since GitHub's own words may repeat what was sent; one refused after another was written is partly saved.
+- **Refused writes:** A link or an update the tracker refuses is refused naming only the status it answered, since
+  its own words may repeat what was sent; one refused after another was written is partly saved.
 - **Comments:** A comment is written as the person's text, never one opening with the planner's own marker
   `<!-- porelo:`, and the board is not read again after it; a comment GitHub took without answering is partly saved, so
   it is not written twice.
@@ -459,7 +416,6 @@ type is set, changed or cleared, so the next look sees a story made or unmade by
   splits into sections unambiguously before and after; a part whose text would open a part of its own, leave a code
   block, an HTML comment, a `pre` or a `details` block open, or grow the body past the 65536 characters GitHub takes is
   refused before anything is written.
-- **Update contents:** Title and body go to GitHub in one update, which sends neither labels, assignees nor state.
 - **Version and body check:** The edit is checked against the version the window saw of the item, and right before the
   update the item is read again and compared, title and body included; the body sent is built from exactly the body that
   read confirms, so a section not named keeps every byte.

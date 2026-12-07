@@ -3,12 +3,12 @@ package org.fuin.porelo.planner.store.tracker;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -89,13 +89,9 @@ class TrackerStoreFailedSaveTest {
         return new Snapshot(board, Map.of("PL1", item), CONFIG);
     }
 
-    /** GitHub's writes that answer nothing; only what they touch is recorded. */
-    private static ProjectWrites silent() {
-        return (ProjectWrites)
-                Proxy.newProxyInstance(
-                        ProjectWrites.class.getClassLoader(),
-                        new Class<?>[] {ProjectWrites.class},
-                        (proxy, method, args) -> null);
+    /** The issue one a save names touched, as the tracker's writer names what it sends. */
+    private static void tookOne(final Touched touched) {
+        touched.add(new Touched.Ids(Set.of("I_one"), Set.of(), Set.of(), Set.of()));
     }
 
     /** What the store read: whole reads counted, reads by id recorded, a read by id failing. */
@@ -142,10 +138,9 @@ class TrackerStoreFailedSaveTest {
         }
     }
 
-    /** A store whose saves run [save] with a recording of GitHub's writes. */
+    /** A store whose saves run [save] with the record of what the tracker's writes touch. */
     private static TrackerStore store(final Reads reads, final Save save) {
         final Touched touched = new Touched();
-        final ProjectWrites writes = touched.recording(silent());
         return new TrackerStore(
                 CONFIG,
                 () -> CONFIG,
@@ -157,7 +152,7 @@ class TrackerStoreFailedSaveTest {
                                             final Snapshot current,
                                             final Revision revision,
                                             final Writes ignored) {
-                                        save.run(current, writes);
+                                        save.run(current, touched);
                                     }
                                 }),
                 origin -> TOKEN,
@@ -167,7 +162,7 @@ class TrackerStoreFailedSaveTest {
 
     /** A save's writes against the board held. */
     private interface Save {
-        void run(Snapshot current, ProjectWrites writes);
+        void run(Snapshot current, Touched touched);
     }
 
     private static Writes nothing() {
@@ -182,7 +177,7 @@ class TrackerStoreFailedSaveTest {
         final TrackerStore store =
                 store(
                         reads,
-                        (current, writes) -> {
+                        (current, touched) -> {
                             throw new IllegalStateException("HTTP 502");
                         });
         store.board();
@@ -203,8 +198,8 @@ class TrackerStoreFailedSaveTest {
         final TrackerStore store =
                 store(
                         reads,
-                        (current, writes) -> {
-                            writes.issueTaken("I_one");
+                        (current, touched) -> {
+                            tookOne(touched);
                             throw new IllegalStateException("HTTP 502");
                         });
         store.board();
@@ -230,7 +225,7 @@ class TrackerStoreFailedSaveTest {
         final TrackerStore store =
                 store(
                         reads,
-                        (current, writes) -> {
+                        (current, touched) -> {
                             throw new StoreException.StaleRevision(
                                     current.board().revision().value(), "PL1");
                         });
@@ -258,7 +253,7 @@ class TrackerStoreFailedSaveTest {
         // of a large project, minutes during which every call waits; or the items written are
         // shown as current although GitHub was never asked for them again.
         final Reads reads = new Reads();
-        final TrackerStore store = store(reads, (current, writes) -> writes.issueTaken("I_one"));
+        final TrackerStore store = store(reads, (current, touched) -> tookOne(touched));
         store.board();
         reads.byIdFailure = new IllegalStateException("HTTP 502");
 
@@ -293,7 +288,7 @@ class TrackerStoreFailedSaveTest {
         // Harm: an item the person had read anew keeps the fault that it was saved and not read
         // again, though the board shows it as GitHub holds it.
         final Reads reads = new Reads();
-        final TrackerStore store = store(reads, (current, writes) -> writes.issueTaken("I_one"));
+        final TrackerStore store = store(reads, (current, touched) -> tookOne(touched));
         store.board();
         reads.byIdFailure = new IllegalStateException("HTTP 502");
         assertThatThrownBy(() -> store.save(new Revision("r1"), nothing()))
@@ -321,9 +316,9 @@ class TrackerStoreFailedSaveTest {
         final Reads reads = new Reads();
         final java.util.concurrent.atomic.AtomicReference<Save> saving =
                 new java.util.concurrent.atomic.AtomicReference<>(
-                        (current, writes) -> writes.issueTaken("I_one"));
+                        (current, touched) -> tookOne(touched));
         final TrackerStore store =
-                store(reads, (current, writes) -> saving.get().run(current, writes));
+                store(reads, (current, touched) -> saving.get().run(current, touched));
         store.board();
         reads.byIdFailure = new IllegalStateException("HTTP 502");
         assertThatThrownBy(() -> store.save(new Revision("r1"), nothing()))
@@ -334,7 +329,7 @@ class TrackerStoreFailedSaveTest {
         // A save that writes nothing and is refused as changed, after it read again what was left
         // unread.
         saving.set(
-                (current, writes) -> {
+                (current, touched) -> {
                     throw new StoreException.Changed(List.of("PL1"));
                 });
 
@@ -362,8 +357,8 @@ class TrackerStoreFailedSaveTest {
         final TrackerStore store =
                 store(
                         reads,
-                        (current, writes) -> {
-                            writes.issueTaken("I_one");
+                        (current, touched) -> {
+                            tookOne(touched);
                             throw new IllegalStateException("HTTP 502");
                         });
         store.board();
@@ -386,7 +381,7 @@ class TrackerStoreFailedSaveTest {
         final TrackerStore store =
                 store(
                         reads,
-                        (current, writes) -> {
+                        (current, touched) -> {
                             throw new StoreException.StaleRevision(
                                     current.board().revision().value(), "PL1");
                         });
@@ -416,7 +411,7 @@ class TrackerStoreFailedSaveTest {
         final TrackerStore store =
                 store(
                         reads,
-                        (current, writes) -> {
+                        (current, touched) -> {
                             throw new StoreException.StaleRevision(
                                     current.board().revision().value(), "PL9");
                         });
@@ -441,7 +436,7 @@ class TrackerStoreFailedSaveTest {
         final TrackerStore store =
                 store(
                         reads,
-                        (current, writes) -> {
+                        (current, touched) -> {
                             throw new StoreException.StaleRevision(
                                     current.board().revision().value(), "PL9");
                         });

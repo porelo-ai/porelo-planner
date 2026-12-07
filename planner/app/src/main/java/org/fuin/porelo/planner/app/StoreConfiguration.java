@@ -1,7 +1,5 @@
 package org.fuin.porelo.planner.app;
 
-import java.net.URI;
-import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
 import java.time.Clock;
@@ -9,7 +7,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -17,8 +14,6 @@ import java.util.function.Supplier;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.InstalledIssuesReader;
 import org.fuin.porelo.build.api.IssuesReader;
-import org.fuin.porelo.forge.github.GitHubClient;
-import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.mock.MockStore;
 import org.fuin.porelo.planner.store.CallPhases;
@@ -34,17 +29,9 @@ import org.fuin.porelo.planner.store.git.GitProjects;
 import org.fuin.porelo.planner.store.local.ItemsDirectories;
 import org.fuin.porelo.planner.store.local.LocalDirectoryStores;
 import org.fuin.porelo.planner.store.tracker.AdapterIssues;
-import org.fuin.porelo.planner.store.tracker.ConditionalReads;
-import org.fuin.porelo.planner.store.tracker.GitHubChanges;
-import org.fuin.porelo.planner.store.tracker.GitHubStoreOpener;
 import org.fuin.porelo.planner.store.tracker.IssuesBoardReader;
 import org.fuin.porelo.planner.store.tracker.IssuesBoardWriter;
 import org.fuin.porelo.planner.store.tracker.IssuesStoreOpener;
-import org.fuin.porelo.planner.store.tracker.ProjectQueries;
-import org.fuin.porelo.planner.store.tracker.ProjectWrites;
-import org.fuin.porelo.planner.store.tracker.RepositoryIssues;
-import org.fuin.porelo.planner.store.tracker.RepositoryLabels;
-import org.fuin.porelo.planner.store.tracker.StoreTime;
 import org.fuin.porelo.planner.store.tracker.TrackerStore;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
@@ -68,9 +55,6 @@ public class StoreConfiguration {
 
     private static final org.slf4j.Logger LOG =
             org.slf4j.LoggerFactory.getLogger(StoreConfiguration.class);
-
-    /** How long GitHub may leave a tracked project's read without an answer, by default. */
-    static final Duration READ_SILENCE = Duration.ofSeconds(60);
 
     /**
      * Answers a refused item of a batch as the call alone would answer it, for the board's service.
@@ -136,22 +120,16 @@ public class StoreConfiguration {
     @Bean
     @Lazy
     public GitProjects gitProjects(
-            @Value("${planner.github.read-silence:60s}") final Duration readSilence,
-            final ObjectProvider<LimitFactors> limits,
-            final TokenHold tokens) {
+            final ObjectProvider<LimitFactors> limits, final TokenHold tokens) {
         return gitProjects(
-                System.getenv(),
-                positive("planner.github.read-silence", readSilence),
-                limits.getIfAvailable(() -> LimitFactors.DEFAULT),
-                null,
-                tokens);
+                System.getenv(), limits.getIfAvailable(() -> LimitFactors.DEFAULT), null, tokens);
     }
 
     /**
      * Holds the person's token for each forge across the saves of every project, in memory only,
      * until the planner stops.
      *
-     * @param interval how often a GitHub project is asked whether it changed
+     * @param interval how often a tracked project is asked whether it changed
      * @param limits the factors from the command line; the bound follows {@code polling}
      * @return the hold
      */
@@ -194,29 +172,23 @@ public class StoreConfiguration {
      * @return the opener
      */
     static GitProjects gitProjects(final Map<String, String> environment) {
-        return gitProjects(environment, READ_SILENCE, LimitFactors.DEFAULT);
+        return gitProjects(environment, LimitFactors.DEFAULT);
     }
 
     /**
-     * Opens projects with a given environment, limit on GitHub's silence during a read, and the
-     * factors every limit follows.
+     * Opens projects with a given environment and the factors every limit follows.
      *
      * @param environment the environment, which holds the person's Git login
-     * @param readSilence how long GitHub may leave a tracked project's read without an answer,
-     *     before the factor {@code services}
      * @param limits the factors
      * @return the opener
      */
     static GitProjects gitProjects(
-            final Map<String, String> environment,
-            final Duration readSilence,
-            final LimitFactors limits) {
-        return gitProjects(
-                environment, readSilence, limits, null, commandTokens(environment, limits, null));
+            final Map<String, String> environment, final LimitFactors limits) {
+        return gitProjects(environment, limits, null, commandTokens(environment, limits, null));
     }
 
     /**
-     * Opens projects reading GitHub with a token the environment's variable holds instead of
+     * Opens projects reading their tracker with a token the environment's variable holds instead of
      * Porelo's login, for one command that runs where Porelo is not.
      *
      * @param environment the environment, which holds the variable
@@ -229,11 +201,7 @@ public class StoreConfiguration {
             final String variable,
             final LimitFactors limits) {
         return gitProjects(
-                environment,
-                READ_SILENCE,
-                limits,
-                variable,
-                commandTokens(environment, limits, variable));
+                environment, limits, variable, commandTokens(environment, limits, variable));
     }
 
     /** The tokens of a planner without the bean's hold, under the interval's default. */
@@ -250,7 +218,6 @@ public class StoreConfiguration {
 
     private static GitProjects gitProjects(
             final Map<String, String> environment,
-            final Duration readSilence,
             final LimitFactors limits,
             final @Nullable String tokenVariable,
             final TokenHold tokens) {
@@ -262,7 +229,7 @@ public class StoreConfiguration {
                         16 << 20,
                         1 << 20,
                         64),
-                tracked(environment, limits.services(readSilence), limits, tokens),
+                tracked(environment, limits, tokens),
                 limits,
                 tokenVariable);
     }
@@ -283,47 +250,17 @@ public class StoreConfiguration {
         return value;
     }
 
-    /** GitHub's API, to which the client adds each call's path. */
-    private static final URI GITHUB_API = URI.create("https://api.github.com");
-
     /**
-     * Opens a project by its tracker's kind: one a GitHub project keeps, with the token Porelo's
-     * vault lends for its forge, or one whose items lie in a directory on this computer.
+     * Opens a project by its tracker's kind: one an installed adapter's issues service serves, with
+     * the token Porelo's vault lends for its forge, or one whose items lie in a directory on this
+     * computer.
      */
     private static TrackedStores tracked(
             final Map<String, String> environment,
-            final Duration readSilence,
             final LimitFactors limits,
             final TokenHold tokens) {
-        // GitHub's answers are never followed elsewhere, so the token goes to GitHub's API alone.
-        final HttpClient http =
-                new TimedHttpClient(
-                        HttpClient.newBuilder()
-                                .followRedirects(HttpClient.Redirect.NEVER)
-                                .connectTimeout(limits.services(Duration.ofSeconds(10)))
-                                .build());
-        final GitHubGraphQl graphQl = new GitHubGraphQl(GITHUB_API, http);
-        final GitHubClient rest = new GitHubClient(GITHUB_API, http);
-        final TrackedStores github =
-                github(
-                        new Forge(
-                                ProjectQueries.over(graphQl),
-                                ProjectWrites.over(graphQl, rest),
-                                ConditionalReads.over(rest),
-                                RepositoryIssues.Pages.over(rest),
-                                GitHubChanges.ItemPages.over(rest),
-                                RepositoryLabels.Forge.over(rest)),
-                        tokens,
-                        task -> Thread.ofVirtual().name("github-probe").start(task),
-                        StoreTime.SYSTEM,
-                        readSilence,
-                        limits,
-                        () -> boardCopies(environment),
-                        GitHubStoreOpener.REFRESHES);
         return TrackedStores.byKind(
                 Map.of(
-                        GitHubStoreOpener.KIND,
-                        github,
                         IssuesStoreOpener.KIND,
                         adapters(environment, tokens, limits),
                         LocalDirectoryStores.KIND,
@@ -370,7 +307,30 @@ public class StoreConfiguration {
                                         new AdapterIssues(
                                                 () -> installed(each, environment, files, limits))),
                 // A save waits for a whole read under way rather than being refused as busy.
-                limits.services(Duration.ofMinutes(2)));
+                limits.services(Duration.ofMinutes(2)),
+                System::nanoTime,
+                // The copy on disk serves the board while the vault is locked.
+                () -> boardCopies(environment));
+    }
+
+    /**
+     * Opens the projects whose board an issues service serves, on a clock given and keeping each
+     * board's copy where the copies say: the environment's path, and a test's on its own clock.
+     *
+     * @param tokens holds the person's token for an instance
+     * @param issues the issues service of the adapter of a name
+     * @param lockWait how long a save waits for another of the same project
+     * @param nanos the stores' monotonic clock, in nanoseconds
+     * @param copies gives the place of the boards' copies
+     * @return the opener
+     */
+    static IssuesStoreOpener adapters(
+            final TokenHold tokens,
+            final Function<String, IssuesReader> issues,
+            final Duration lockWait,
+            final LongSupplier nanos,
+            final Supplier<BoardCopies> copies) {
+        return adapters(tokens, issues, lockWait).timed(nanos).keepingCopies(copies);
     }
 
     /**
@@ -381,7 +341,7 @@ public class StoreConfiguration {
      * @param lockWait how long a save waits for another of the same project
      * @return the opener
      */
-    static TrackedStores adapters(
+    static IssuesStoreOpener adapters(
             final TokenHold tokens,
             final Function<String, IssuesReader> issues,
             final Duration lockWait) {
@@ -421,60 +381,6 @@ public class StoreConfiguration {
                         PrivateFiles.Kind.RUNTIME,
                         steps);
         return new InstalledIssuesReader(executable, name, sockets.resolve(name + ".sock"), limits);
-    }
-
-    /** The calls to GitHub a project's reads and writes are made of. */
-    record Forge(
-            ProjectQueries queries,
-            ProjectWrites writes,
-            ConditionalReads conditional,
-            RepositoryIssues.Pages issues,
-            GitHubChanges.ItemPages items,
-            RepositoryLabels.Forge labels) {}
-
-    /**
-     * Opens the projects GitHub keeps.
-     *
-     * @param forge the calls to GitHub
-     * @param tokens holds the person's token across saves
-     * @param executor runs what goes beside a call
-     * @param time the time the reads and writes run on
-     * @param readSilence how long GitHub may leave a read without an answer
-     * @param limits the factors every limit follows
-     * @param copies gives the place of the boards' copies, or null to keep none
-     * @param refreshes runs what asks anew, beside the saves, for what they use
-     * @return the opener
-     */
-    static TrackedStores github(
-            final Forge forge,
-            final TokenHold tokens,
-            final Executor executor,
-            final StoreTime time,
-            final Duration readSilence,
-            final LimitFactors limits,
-            final @Nullable Supplier<BoardCopies> copies,
-            final Executor refreshes) {
-        final GitHubStoreOpener opener =
-                new GitHubStoreOpener(
-                                // Held across the saves of every project, never for a poll.
-                                tokens,
-                                forge.queries(),
-                                forge.writes(),
-                                forge.conditional(),
-                                forge.issues(),
-                                executor,
-                                time,
-                                // A save waits for a whole read under way rather than being refused
-                                // as busy.
-                                limits.services(Duration.ofMinutes(2)),
-                                readSilence,
-                                limits)
-                        .lookingForChanges(forge.items(), forge.queries())
-                        .keepingLabels(forge.labels())
-                        .holdingFilesFor(tokens.bound(), refreshes)
-                        // A reader is told the board loads rather than waiting for a whole read.
-                        .answeringLoadWithin(limits.services(TrackerStore.LOAD_WAIT));
-        return copies == null ? opener : opener.keepingCopies(copies);
     }
 
     /**
@@ -522,8 +428,8 @@ public class StoreConfiguration {
      *
      * @param projects the projects the window has given
      * @param interval how often a followed project's repositories are fetched
-     * @param probed how often a followed GitHub project is asked whether it changed, which costs no
-     *     rate limit when it did not
+     * @param probed how often a followed tracked project is asked whether it changed, which costs
+     *     no rate limit when it did not
      * @param limits the factors from the command line; both intervals and the longest wait between
      *     two polls follow {@code polling}
      * @param held gives each project the saves its outbox keeps, which its board carries
@@ -653,7 +559,7 @@ public class StoreConfiguration {
     }
 
     /**
-     * The saves each project's outbox keeps for the owner account: a GitHub project's, and none of
+     * The saves each project's outbox keeps for the owner account: a tracked project's, and none of
      * a Git or local project, whose saves go through no outbox; in the mock mode, the held save the
      * mock gives a project on request.
      *
@@ -775,8 +681,6 @@ public class StoreConfiguration {
      * @param gits opens a project from Git, made only outside the mock mode
      * @param mocks the mock store, made only in the mock mode
      * @param records the project's durable or mock work records
-     * @param readSilence how long a read of GitHub may wait for an answer, refused at start in the
-     *     mock mode too, which makes no Git opener to check it
      * @return the registry
      */
     @Bean(destroyMethod = "forgetAll")
@@ -784,11 +688,9 @@ public class StoreConfiguration {
             final ObjectProvider<MockMode> mode,
             final ObjectProvider<GitProjects> gits,
             final ObjectProvider<MockStore> mocks,
-            final WorkRecord records,
-            @Value("${planner.github.read-silence:60s}") final Duration readSilence) {
+            final WorkRecord records) {
         // Decided at run time, not by @Profile: a native image fixes its beans when it is built.
         if (mode.getIfAvailable() != null) {
-            positive("planner.github.read-silence", readSilence);
             final MockStore mock = mocks.getObject();
             // The same refusals as a real start, so the window can test them against the mock.
             return new Projects(

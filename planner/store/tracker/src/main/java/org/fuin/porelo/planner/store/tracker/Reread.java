@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.store.tracker;
 
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.store.issues.Waited;
 import org.jspecify.annotations.Nullable;
 
@@ -20,7 +19,7 @@ import org.jspecify.annotations.Nullable;
 record Reread(
         ProjectConfig read,
         @Nullable Snapshot whole,
-        Map<String, GitHubGraphQl.ProjectItem> put,
+        Map<String, BoardModel.ProjectItem> put,
         Set<String> issues,
         Map<String, Boolean> archived,
         Map<String, Waited> waits) {

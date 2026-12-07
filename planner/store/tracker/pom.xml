@@ -10,7 +10,7 @@
     </parent>
     <artifactId>porelo-planner-store-tracker</artifactId>
     <name>Porelo Planner Tracker Store</name>
-    <description>The planning store in a tracker, reached through GitHub or an adapter's issues service with the person's own access</description>
+    <description>The planning store in a tracker, reached through an installed adapter's issues service with the person's own access</description>
     <packaging>jar</packaging>
     <properties>
         <planner.native.test>TrackerStoreNativeTest</planner.native.test>
@@ -44,10 +44,6 @@
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-planner-store-cache</artifactId>
             <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-forge-client-github</artifactId>
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>

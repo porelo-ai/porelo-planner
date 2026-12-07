@@ -4,8 +4,10 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.IssuesReader;
@@ -15,7 +17,11 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.TrackedStores;
+import org.fuin.porelo.planner.store.cache.BoardCopies;
 import org.fuin.porelo.planner.store.issues.StoryStates;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Opens the tracker store of a project whose {@code planner.yml} names an adapter's issues service:
@@ -23,6 +29,8 @@ import org.fuin.porelo.planner.store.issues.StoryStates;
  * instance lent to each call, never through a forge's own transport.
  */
 public final class IssuesStoreOpener implements TrackedStores {
+
+    private static final Logger LOG = LoggerFactory.getLogger(IssuesStoreOpener.class);
 
     /** The kind of tracker this opener keeps, as {@code planner.yml} names it. */
     public static final String KIND = "adapter";
@@ -80,6 +88,13 @@ public final class IssuesStoreOpener implements TrackedStores {
 
     private final Duration lockWait;
 
+    /** Gives the place of the boards' copies, or null to keep none. */
+    private final @Nullable Supplier<BoardCopies> copies;
+
+    private final LongSupplier nanos;
+
+    private final Executor refreshes;
+
     /**
      * Makes the opener.
      *
@@ -96,11 +111,92 @@ public final class IssuesStoreOpener implements TrackedStores {
             final Readers readers,
             final Writers writers,
             final Duration lockWait) {
+        this(
+                tokens,
+                adapters,
+                readers,
+                writers,
+                lockWait,
+                null,
+                System::nanoTime,
+                TrackerStore.Holding.REFRESHES);
+    }
+
+    private IssuesStoreOpener(
+            final TokenSource tokens,
+            final Function<String, IssuesReader> adapters,
+            final Readers readers,
+            final Writers writers,
+            final Duration lockWait,
+            final @Nullable Supplier<BoardCopies> copies,
+            final LongSupplier nanos,
+            final Executor refreshes) {
         this.tokens = tokens;
         this.adapters = adapters;
         this.readers = readers;
         this.writers = writers;
         this.lockWait = lockWait;
+        this.copies = copies;
+        this.nanos = nanos;
+        this.refreshes = refreshes;
+    }
+
+    /**
+     * The same opener, keeping each project's board on disk, so a start shows it before the tracker
+     * is read, a start while the vault is locked included.
+     *
+     * @param copies gives the copies' place; asked as each project is opened, and a place it cannot
+     *     give leaves that project without a copy, read whole from the tracker
+     * @return the opener
+     */
+    public IssuesStoreOpener keepingCopies(final Supplier<BoardCopies> copies) {
+        return new IssuesStoreOpener(
+                tokens,
+                adapters,
+                readers,
+                writers,
+                lockWait,
+                Objects.requireNonNull(copies),
+                nanos,
+                refreshes);
+    }
+
+    /**
+     * The same opener whose stores hold and bound their saves on another monotonic clock, as a test
+     * runs them on its own.
+     *
+     * @param clock the clock, in nanoseconds
+     * @return the opener
+     */
+    public IssuesStoreOpener timed(final LongSupplier clock) {
+        return new IssuesStoreOpener(
+                tokens,
+                adapters,
+                readers,
+                writers,
+                lockWait,
+                copies,
+                Objects.requireNonNull(clock),
+                refreshes);
+    }
+
+    /**
+     * The same opener whose stores ask the token and the files again, while a save is held, on
+     * other threads, as a test runs them on its own or not at all.
+     *
+     * @param threads runs each refresh
+     * @return the opener
+     */
+    public IssuesStoreOpener refreshing(final Executor threads) {
+        return new IssuesStoreOpener(
+                tokens,
+                adapters,
+                readers,
+                writers,
+                lockWait,
+                copies,
+                nanos,
+                Objects.requireNonNull(threads));
     }
 
     @Override
@@ -122,11 +218,16 @@ public final class IssuesStoreOpener implements TrackedStores {
                     final TrackedProject now =
                             CallPhases.during(CallPhases.Part.FILES, again::current);
                     if (!now.adapter().equals(project.adapter())
-                            || !now.board().equals(project.board())) {
-                        // Another adapter or board is another store; the window opens it anew.
+                            || !now.board().equals(project.board())
+                            || !Objects.equals(now.forge(), project.forge())
+                            || !now.owner().equals(project.owner())
+                            || !now.project().equals(project.project())) {
+                        // Another adapter, board or project is another store, whose writer
+                        // writes another owner's repositories; the window opens it anew.
                         throw new StoreException.Unreadable(
                                 now.repositories().get(0).name(),
-                                "planner.yml names another adapter or board than the one open");
+                                "planner.yml names another adapter, board or project than the one"
+                                        + " open");
                     }
                     final ProjectConfig config = config(now);
                     latest.set(now);
@@ -150,10 +251,42 @@ public final class IssuesStoreOpener implements TrackedStores {
                                                         + project.owner()
                                                         + "/"
                                                         + repository))
-                        .refusals(new IssuesRefusals(instance)),
+                        .refusals(new IssuesRefusals(instance))
+                        .copies(copies())
+                        // A save answers before the board's copy is on disk.
+                        .copyWrites(
+                                command ->
+                                        Thread.ofVirtual()
+                                                .name("planner-board-copy")
+                                                .start(command))
+                        .labels(
+                                new RepositoryLabels(
+                                        new AdapterLabels(issues, instance.toString())))
+                        .nanos(nanos),
                 tokens,
                 lockWait,
-                touched);
+                touched,
+                Runnable::run,
+                TrackerStore.LOAD_WAIT,
+                new TrackerStore.Holding(TrackerStore.HOLD_BOUND, nanos, refreshes, Thread::sleep));
+    }
+
+    /** The copies' place, or null when none is kept or it cannot be given now. */
+    private @Nullable BoardCopies copies() {
+        if (copies == null) {
+            return null;
+        }
+        try {
+            return copies.get();
+        } catch (final RuntimeException e) {
+            // The failure's words may quote the environment or a path naming the person's account,
+            // so only its class is named.
+            LOG.warn(
+                    "The board's copies cannot be kept ({}); the board is read whole from the"
+                            + " tracker",
+                    e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     @Override

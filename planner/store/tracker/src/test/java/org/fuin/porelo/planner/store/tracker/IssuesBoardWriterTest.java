@@ -389,6 +389,46 @@ class IssuesBoardWriterTest {
     }
 
     @Test
+    void aMoveOfAnItemTakenOffTheBoardSinceItWasReadIsRefusedAndWritesNothing() {
+        // Harm: an issue a person took off the board is closed and written to as if still on it.
+        final String one =
+                fake.board(BOARD)
+                        .issue(scope(OWN) + "#1")
+                        .title("Issue 1")
+                        .body("What must be true.")
+                        .reference();
+        final Snapshot held = snapshot(one);
+        final Basis seen = Basis.none().with(id(one), ItemVersions.of(held.items().get(id(one))));
+        fake.board(BOARD).remove(one);
+
+        assertThatThrownBy(() -> writer.save(held, SHOWN, moves(Map.of(id(one), "Rejected"))))
+                .as("a revision's write is refused as stale")
+                .isInstanceOf(StoreException.StaleRevision.class);
+        assertThatThrownBy(() -> writer.save(held, seen, moves(Map.of(id(one), "Rejected"))))
+                .as("a write on the version seen is refused as changed")
+                .isInstanceOf(StoreException.Changed.class);
+        assertThat(fake.writeCalls()).as("nothing written").isZero();
+        assertThat(fake.current(one).state()).as("the issue stays open").isEqualTo("open");
+    }
+
+    @Test
+    void aMoveOfAnItemArchivedSinceItWasReadIsRefusedAndWritesNothing() {
+        // Harm: an item a person archived is closed and moved as if it were still on the board.
+        final String one = issue(OWN, 1, "Idea");
+        final Snapshot held = snapshot(one);
+        final Basis seen = Basis.none().with(id(one), ItemVersions.of(held.items().get(id(one))));
+        fake.board(BOARD).issue(one).archived(true);
+
+        assertThatThrownBy(() -> writer.save(held, SHOWN, moves(Map.of(id(one), "Rejected"))))
+                .as("a revision's write is refused as stale")
+                .isInstanceOf(StoreException.StaleRevision.class);
+        assertThatThrownBy(() -> writer.save(held, seen, moves(Map.of(id(one), "Rejected"))))
+                .as("a write on the version seen is refused as changed")
+                .isInstanceOf(StoreException.Changed.class);
+        assertThat(fake.writeCalls()).as("nothing written").isZero();
+    }
+
+    @Test
     void aMoveAgainstAVersionTheCallerDidNotSeeIsRefusedAsChanged() {
         // Harm: a command built on an older view of the item writes over a newer one.
         final String one = issue(OWN, 1, "Idea");
@@ -997,6 +1037,187 @@ class IssuesBoardWriterTest {
                                                     : null))
                     .toList();
         }
+    }
+
+    /**
+     * The fake, whose board reads name the same next page each time, as a tracker answering without
+     * end; it gives up after some pages, so a read that never stops fails its test.
+     */
+    private static final class Repeating implements org.fuin.porelo.build.api.IssuesReader {
+        private final FakeIssues fake;
+        private int pages;
+
+        Repeating(final FakeIssues fake) {
+            this.fake = fake;
+        }
+
+        @Override
+        public TrackerIssue issue(final ForgeAccess access, final String reference) {
+            return fake.issue(access, reference);
+        }
+
+        @Override
+        public org.fuin.porelo.build.api.IssuePage board(
+                final ForgeAccess access,
+                final String scope,
+                final org.fuin.porelo.build.api.BoardSide which,
+                final @org.jspecify.annotations.Nullable String board,
+                final @org.jspecify.annotations.Nullable String cursor,
+                final @org.jspecify.annotations.Nullable String since) {
+            if (++pages > 20) {
+                throw new IllegalStateException("the board was read without end");
+            }
+            final org.fuin.porelo.build.api.IssuePage page =
+                    fake.board(access, scope, which, board, null, since);
+            return new org.fuin.porelo.build.api.IssuePage(
+                    page.issues(), "again", false, null, page.fields());
+        }
+
+        @Override
+        public TrackerIssue edit(
+                final ForgeAccess access,
+                final String reference,
+                final org.fuin.porelo.build.api.IssueChanges changes,
+                final String version) {
+            return fake.edit(access, reference, changes, version);
+        }
+
+        @Override
+        public List<org.fuin.porelo.build.api.BoardOutcome> boardWrite(
+                final ForgeAccess access,
+                final String scope,
+                final List<org.fuin.porelo.build.api.BoardChange> changes) {
+            return fake.boardWrite(access, scope, changes);
+        }
+    }
+
+    @Test
+    void aBoardReadNamingTheSamePageAgainEndsTheSaveRefusedAndWritesNothing() {
+        // Harm: a save holds its lock for good while the tracker names the same page again.
+        final String one = issue(OWN, 1, "Idea");
+
+        assertThatThrownBy(
+                        () ->
+                                over(new Repeating(fake))
+                                        .save(
+                                                snapshot(one),
+                                                SHOWN,
+                                                moves(Map.of(id(one), "Rejected"))))
+                .as("refused as not savable, never read without end")
+                .isInstanceOf(StoreException.NotSavable.class);
+        assertThat(fake.writeCalls()).as("nothing written").isZero();
+    }
+
+    @Test
+    void anUnlistedAddWhoseBoardReadNamesTheSamePageAgainIsRefusedAndWritesNothing() {
+        // Harm: an add holds the save's lock for good while the tracker names the same page again.
+        issue(OWN, 1, "Idea");
+        final String outside =
+                fake.repositoryIssue(scope(OWN) + "#5").title("Outside").body("").reference();
+        final Snapshot held =
+                snapshot(List.of(new Snapshot.Unlisted(outside, OWN, 5, "Outside", null)));
+
+        assertThatThrownBy(
+                        () -> over(new Repeating(fake)).addUnlistedIssue(held, SHOWN, OWN + "#5"))
+                .as("refused as not savable, never read without end")
+                .isInstanceOf(StoreException.NotSavable.class);
+        assertThat(fake.writeCalls()).as("nothing written").isZero();
+    }
+
+    @Test
+    void anUnlistedIssuesLinksReadRefusalIsFreeOfTheToken() {
+        // Harm: the person's token, echoed in the tracker's words, shown in a refusal.
+        final String outside =
+                fake.repositoryIssue(scope(OWN) + "#5").title("Outside").body("").reference();
+        final Snapshot held =
+                snapshot(List.of(new Snapshot.Unlisted(outside, OWN, 5, "Outside", null)));
+        fake.failNext(FakeIssues.Fn.ISSUE, ForgeIssuesRefused.refused("field " + TOKEN, null));
+
+        assertThatThrownBy(() -> writer.unlistedLinks(held, OWN + "#5"))
+                .as("refused, the token scrubbed from the tracker's words")
+                .isInstanceOf(StoreException.NotSavable.class)
+                .satisfies(e -> assertThat(e.getMessage()).doesNotContain(TOKEN));
+    }
+
+    /** The fake, whose board writes answer done for another issue than the one sent. */
+    private static final class Misnaming implements org.fuin.porelo.build.api.IssuesReader {
+        private final FakeIssues fake;
+
+        Misnaming(final FakeIssues fake) {
+            this.fake = fake;
+        }
+
+        @Override
+        public TrackerIssue issue(final ForgeAccess access, final String reference) {
+            return fake.issue(access, reference);
+        }
+
+        @Override
+        public org.fuin.porelo.build.api.IssuePage board(
+                final ForgeAccess access,
+                final String scope,
+                final org.fuin.porelo.build.api.BoardSide which,
+                final @org.jspecify.annotations.Nullable String board,
+                final @org.jspecify.annotations.Nullable String cursor,
+                final @org.jspecify.annotations.Nullable String since) {
+            return fake.board(access, scope, which, board, cursor, since);
+        }
+
+        @Override
+        public List<org.fuin.porelo.build.api.BoardOutcome> boardWrite(
+                final ForgeAccess access,
+                final String scope,
+                final List<org.fuin.porelo.build.api.BoardChange> changes) {
+            return changes.stream()
+                    .map(
+                            change ->
+                                    new org.fuin.porelo.build.api.BoardOutcome(
+                                            change.reference() + "0",
+                                            org.fuin.porelo.build.api.BoardOutcome.Outcome.DONE,
+                                            null))
+                    .toList();
+        }
+    }
+
+    @Test
+    void anAddAnsweredDoneForAnotherIssueIsNotToldAsSaved() {
+        // Harm: an add told as saved while the tracker answered for another issue.
+        final String outside =
+                fake.repositoryIssue(scope(OWN) + "#5").title("Outside").body("").reference();
+        final Snapshot held =
+                snapshot(List.of(new Snapshot.Unlisted(outside, OWN, 5, "Outside", null)));
+
+        assertThatThrownBy(
+                        () -> over(new Misnaming(fake)).addUnlistedIssue(held, SHOWN, OWN + "#5"))
+                .as("not told as saved: the outcome names no issue sent")
+                .isInstanceOf(BoardWriter.AfterWriting.class);
+    }
+
+    @Test
+    void anIssueAnEarlierTryLeftOffTheBoardIsPlacedWithItsValuesInOneBoardWrite() {
+        // Harm: every finished creation writes its values twice, as one issue's read answers no
+        // board values to compare with.
+        final NewIssue asked = newIssue("A new issue", null);
+        final String left =
+                fake.repositoryIssue(scope(OWN) + "#1")
+                        .title("A new issue")
+                        .body(org.fuin.porelo.planner.store.issues.NewItemTexts.issueBody(asked))
+                        .reference();
+
+        writer.createIssue(
+                snapshot(
+                        List.of(
+                                new Snapshot.Unlisted(
+                                        left, OWN, 1, fake.current(left).title(), null))),
+                SHOWN,
+                asked);
+
+        assertThat(fake.current(left).fields())
+                .as("its values stand")
+                .containsEntry(FieldNames.STATUS, "Idea");
+        assertThat(fake.calls(FakeIssues.Fn.BOARD_WRITE))
+                .as("placed with its values in one board write")
+                .isEqualTo(1);
     }
 
     private IssuesBoardWriter over(final org.fuin.porelo.build.api.IssuesReader reader) {

@@ -48,14 +48,14 @@ class BoardChangePersonEditsTest {
                         // Each save begins well past the bound of the call's reads.
                         rig.clock.pass(Duration.ofSeconds(11));
                         if (saves.getAndIncrement() == gap) {
-                            rig.github.personEdits(issue, part, WritePathRig.story(8));
+                            rig.tracker.personEdits(issue, part, WritePathRig.story(8));
                         }
                     };
             final String answer =
                     rig.call("POST", "/changes", List.of(), body.toString()).toString();
             if (gap >= 0
                     && gap < saves.get()
-                    && !rig.github.personKept(issue, part, WritePathRig.story(8))) {
+                    && !rig.tracker.personKept(issue, part, WritePathRig.story(8))) {
                 lost.add(part + " before save " + gap + " of " + saves.get() + ": " + answer);
             }
             if (gap < 0) {

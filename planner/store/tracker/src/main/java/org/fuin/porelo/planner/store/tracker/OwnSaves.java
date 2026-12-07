@@ -11,9 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.store.Version;
-import org.fuin.porelo.planner.store.cache.ChangeCursor;
 import org.fuin.porelo.planner.store.cache.OverlaidItem;
 import org.fuin.porelo.planner.store.issues.ItemVersions;
 import org.fuin.porelo.planner.store.issues.ItemView;
@@ -45,12 +43,6 @@ final class OwnSaves {
     static final Version ABSENT = new Version("absent");
 
     /**
-     * The most reads by id the looks make of one entry no page of their list carries; the next
-     * whole read still takes it after.
-     */
-    static final int MOST_READS_BY_ID = 3;
-
-    /**
      * One item held over the list.
      *
      * @param item the item as last read by id; when gone, as last seen, which names its issue
@@ -60,7 +52,7 @@ final class OwnSaves {
      * @param read when the read by id that gave it began, as {@link #begin()} counts
      */
     private record Entry(
-            GitHubGraphQl.ProjectItem item,
+            BoardModel.ProjectItem item,
             boolean gone,
             Version version,
             Set<Version> earlier,
@@ -79,11 +71,11 @@ final class OwnSaves {
     /** The items whole lists released, kept while the board lists them or one read after. */
     private final Map<String, Released> released = new HashMap<>();
 
-    /** How often a look read each entry by id that no page of its list carries. */
-    private final Map<String, Integer> looked = new HashMap<>();
-
     /** Counts the reads by id begun, so an older read never replaces a newer one's answer. */
     private long ticks;
+
+    /** When the newest whole read taken began, as {@link #begin()} counts. */
+    private long wholeRead;
 
     /**
      * Marks a read by id as begun, before GitHub is asked.
@@ -92,6 +84,21 @@ final class OwnSaves {
      */
     synchronized long begin() {
         return ++ticks;
+    }
+
+    /**
+     * Takes a whole read as the newest unless one begun after it was taken already: reads beside
+     * each other may end in any order, and an older one would hide what the newer one shows.
+     *
+     * @param began when the whole read began, from {@link #begin()}
+     * @return whether the read is the newest taken, and now counts as such
+     */
+    synchronized boolean takesWhole(final long began) {
+        if (began < wholeRead) {
+            return false;
+        }
+        wholeRead = began;
+        return true;
     }
 
     /**
@@ -116,14 +123,14 @@ final class OwnSaves {
                 // A read begun after this one answered the item already.
                 continue;
             }
-            final GitHubGraphQl.ProjectItem now = after.raw().get(id);
-            final GitHubGraphQl.ProjectItem was = before.raw().get(id);
+            final BoardModel.ProjectItem now = after.raw().get(id);
+            final BoardModel.ProjectItem was = before.raw().get(id);
             final Version is = version(now, after);
             final Version had = entry != null ? entry.version() : version(was, before);
             if (is.equals(had)) {
                 continue;
             }
-            final GitHubGraphQl.ProjectItem shown =
+            final BoardModel.ProjectItem shown =
                     now != null ? now : entry != null ? entry.item() : was;
             if (shown == null || shown.issue() == null) {
                 // No planning item: nothing to lay over a list or to name.
@@ -148,7 +155,7 @@ final class OwnSaves {
     synchronized Set<String> readSince(final long began) {
         final Set<String> issues = new LinkedHashSet<>();
         for (final Entry entry : entries.values()) {
-            final GitHubGraphQl.BoardIssue issue = entry.item().issue();
+            final BoardModel.BoardIssue issue = entry.item().issue();
             if (entry.read() > began && issue != null) {
                 issues.add(issue.id());
             }
@@ -181,14 +188,13 @@ final class OwnSaves {
                     || matches(entry.item(), inFlight)) {
                 continue;
             }
-            final GitHubGraphQl.BoardIssue issue = entry.item().issue();
+            final BoardModel.BoardIssue issue = entry.item().issue();
             released.put(held.getKey(), new Released(issue == null ? null : issue.id(), began));
             now.add(held.getKey());
             each.remove();
         }
         // Bounded by the board: an item off the list keeps its mark for this one read only.
         released.keySet().removeIf(id -> !now.contains(id) && !list.raw().containsKey(id));
-        looked.keySet().retainAll(entries.keySet());
     }
 
     /**
@@ -199,13 +205,13 @@ final class OwnSaves {
      * @return what to lay onto the board, or null when it holds every entry as it is
      */
     synchronized @Nullable Reread over(final Snapshot board) {
-        final Map<String, GitHubGraphQl.ProjectItem> put = new LinkedHashMap<>();
+        final Map<String, BoardModel.ProjectItem> put = new LinkedHashMap<>();
         final Set<String> issues = new LinkedHashSet<>();
         final Map<String, Boolean> archived = new LinkedHashMap<>();
         boolean differs = false;
         for (final Map.Entry<String, Entry> each : entries.entrySet()) {
             final Entry entry = each.getValue();
-            final GitHubGraphQl.BoardIssue issue = entry.item().issue();
+            final BoardModel.BoardIssue issue = entry.item().issue();
             if (issue == null) {
                 continue;
             }
@@ -215,7 +221,7 @@ final class OwnSaves {
                         board.raw().values().stream()
                                 .anyMatch(
                                         item -> {
-                                            final GitHubGraphQl.BoardIssue other = item.issue();
+                                            final BoardModel.BoardIssue other = item.issue();
                                             return other != null && issue.id().equals(other.id());
                                         });
             } else {
@@ -229,52 +235,17 @@ final class OwnSaves {
     }
 
     /**
-     * Answers the entries of items no page of a look's list carries, to be read again by id, as the
-     * list cannot show GitHub's later changes to them; one a save made while the look ran touched
-     * is left for the next look, one the look read by id itself needs no second read, and each is
-     * read so at most {@link #MOST_READS_BY_ID} times.
-     *
-     * @param cursor where the look stands now
-     * @param during what the saves made while the look ran touched
-     * @param began when the look's own reads by id began, from {@link #begin()}
-     * @return the items' ids by their issues' node ids
-     */
-    synchronized Map<String, String> unlisted(
-            final ChangeCursor cursor, final List<Touched.Ids> during, final long began) {
-        final Set<String> carried = new HashSet<>();
-        cursor.pages().forEach(page -> carried.addAll(page.itemIds()));
-        final Map<String, String> unlisted = new LinkedHashMap<>();
-        for (final Map.Entry<String, Entry> each : entries.entrySet()) {
-            final Entry entry = each.getValue();
-            final GitHubGraphQl.BoardIssue issue = entry.item().issue();
-            if (entry.gone()
-                    || issue == null
-                    || carried.contains(each.getKey())
-                    || entry.read() >= began
-                    || during.stream().anyMatch(touched -> matches(entry.item(), touched))
-                    || looked.getOrDefault(each.getKey(), 0) >= MOST_READS_BY_ID) {
-                continue;
-            }
-            unlisted.put(issue.id(), each.getKey());
-            looked.merge(each.getKey(), 1, Integer::sum);
-        }
-        return unlisted;
-    }
-
-    /**
      * Drops the entries of a write that failed: what GitHub holds of them is read anew.
      *
      * @param touched what the write touched
      */
     synchronized void forget(final Touched.Ids touched) {
         entries.values().removeIf(entry -> matches(entry.item(), touched));
-        looked.keySet().retainAll(entries.keySet());
     }
 
-    /** Drops every entry, as the board is dropped and read anew from GitHub. */
+    /** Drops every entry, as the board is dropped and read anew from the tracker. */
     synchronized void clear() {
         entries.clear();
-        looked.clear();
         released.clear();
     }
 
@@ -334,12 +305,12 @@ final class OwnSaves {
      * @param board the board it was read into, which names the fields
      * @return its version
      */
-    static Version version(final GitHubGraphQl.@Nullable ProjectItem item, final Snapshot board) {
+    static Version version(final BoardModel.@Nullable ProjectItem item, final Snapshot board) {
         if (item == null) {
             return ABSENT;
         }
         final ItemView view =
-                ItemsBoardReader.view(
+                BoardMapping.view(
                         item,
                         board.config(),
                         board.fieldNames(),
@@ -349,12 +320,11 @@ final class OwnSaves {
     }
 
     /** Whether a write touched an item, by any of the names GitHub's calls gave it. */
-    private static boolean matches(
-            final GitHubGraphQl.ProjectItem item, final Touched.Ids touched) {
+    private static boolean matches(final BoardModel.ProjectItem item, final Touched.Ids touched) {
         if (touched.items().contains(item.id())) {
             return true;
         }
-        final GitHubGraphQl.BoardIssue issue = item.issue();
+        final BoardModel.BoardIssue issue = item.issue();
         if (issue == null) {
             return false;
         }

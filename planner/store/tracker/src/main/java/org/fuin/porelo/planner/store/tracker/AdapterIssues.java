@@ -16,6 +16,7 @@ import org.fuin.porelo.build.api.IssueComment;
 import org.fuin.porelo.build.api.IssueLabel;
 import org.fuin.porelo.build.api.IssuePage;
 import org.fuin.porelo.build.api.IssuesReader;
+import org.fuin.porelo.build.api.LabelChanges;
 import org.fuin.porelo.build.api.NewIssue;
 import org.fuin.porelo.build.api.ReviewAccount;
 import org.fuin.porelo.build.api.SignInGrant;
@@ -124,6 +125,20 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
     @Override
     public boolean addLabel(final ForgeAccess access, final String scope, final IssueLabel label) {
         return asked(service -> service.addLabel(access, scope, label));
+    }
+
+    @Override
+    public boolean deleteLabel(final ForgeAccess access, final String scope, final String name) {
+        return asked(service -> service.deleteLabel(access, scope, name));
+    }
+
+    @Override
+    public @Nullable IssueLabel updateLabel(
+            final ForgeAccess access,
+            final String scope,
+            final String name,
+            final LabelChanges changes) {
+        return asked(service -> service.updateLabel(access, scope, name, changes));
     }
 
     @Override

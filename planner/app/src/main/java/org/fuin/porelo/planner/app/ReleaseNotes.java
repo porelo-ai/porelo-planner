@@ -213,8 +213,7 @@ final class ReleaseNotes {
                         chosen
                                 ? StoreConfiguration.gitProjectsWithToken(
                                         environment, TOKEN, limits)
-                                : StoreConfiguration.gitProjects(
-                                        environment, StoreConfiguration.READ_SILENCE, limits);
+                                : StoreConfiguration.gitProjects(environment, limits);
             } catch (final IllegalArgumentException refused) {
                 // The message names the variable, never its value.
                 throw new GitFailure(GitFailure.Kind.FAILED, String.valueOf(refused.getMessage()));

@@ -4,20 +4,15 @@ import java.util.Collection;
 import java.util.List;
 import org.fuin.porelo.planner.store.StoreException;
 
-/**
- * Turns a failure of a GitHub call into the store's refusal, scrubbed of the token, with GitHub's
- * own answer kept on it when GitHub answered the call.
- */
+/** Turns a failure of a tracker's call into the store's refusal, scrubbed of the token. */
 @FunctionalInterface
 public interface AccessRefusals {
 
     /**
      * Keeps a store refusal as it is, answers a failure after a part of a save was written as
-     * partly saved, and any other failure as GitHub unreachable, in words free of the token.
+     * partly saved, and any other failure as the tracker unreachable, in words free of the token.
      */
-    AccessRefusals DEFAULT =
-            (repository, failure, tokens) ->
-                    ForgeAnswers.kept(plain(repository, failure, tokens), failure, tokens);
+    AccessRefusals DEFAULT = AccessRefusals::plain;
 
     /**
      * Answers the refusal for a failure.

@@ -135,10 +135,7 @@ public interface BoardReader {
      *     whose state was not read is not known done
      */
     record StartRead(
-            java.util.Map<
-                            String,
-                            java.util.List<org.fuin.porelo.forge.github.GitHubGraphQl.IssueRef>>
-                    blockers,
+            java.util.Map<String, java.util.List<BoardModel.IssueRef>> blockers,
             java.util.Set<String> unread,
             java.util.Map<String, Waited> waits) {
 

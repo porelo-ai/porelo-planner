@@ -72,6 +72,24 @@ class AdapterIssuesTest {
         issues.close();
     }
 
+    @Test
+    void everyCallOfTheIssuesServiceIsPassedToTheInstalledAdapter() throws Exception {
+        // Harm: a call the wrapper leaves to the interface's default is refused as not supported
+        // in use, though the adapter serves it and every test over the fake passes.
+        for (final java.lang.reflect.Method call :
+                org.fuin.porelo.build.api.IssuesReader.class.getMethods()) {
+            if (java.lang.reflect.Modifier.isStatic(call.getModifiers())) {
+                continue;
+            }
+            assertThat(
+                            AdapterIssues.class
+                                    .getMethod(call.getName(), call.getParameterTypes())
+                                    .getDeclaringClass())
+                    .as("the class that answers " + call.getName())
+                    .isEqualTo(AdapterIssues.class);
+        }
+    }
+
     private static void ask(
             final AdapterIssues issues, final AtomicReference<RuntimeException> failed) {
         try {

@@ -8,16 +8,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Executor;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedStores;
-import org.fuin.porelo.planner.store.tracker.GitHubStoreOpener;
-import org.fuin.porelo.planner.store.tracker.StoreTime;
 import org.fuin.porelo.planner.store.tracker.TrackerStore;
-import org.fuin.porelo.wire.LimitFactors;
 import org.slf4j.LoggerFactory;
 
-/** The build after the write-path changes: its store takes a time, and its calls log phases. */
+/** The build after the write-path changes: its calls log phases. */
 final class MeasureNewTree implements MeasureTree {
 
     private final ListAppender<ILoggingEvent> lines = new ListAppender<>();
@@ -44,25 +40,11 @@ final class MeasureNewTree implements MeasureTree {
 
     @Override
     public TrackedStores store(
-            final StandInGitHub github,
-            final TokenSource tokens,
-            final Executor beside,
-            final double factor) {
-        final StoreTime time =
-                new StoreTime(
-                        StoreTime.SYSTEM.clock(),
-                        System::nanoTime,
-                        wait -> new RealClock(factor).pass(wait),
-                        StoreTime.SYSTEM.lanes());
-        return StoreConfiguration.github(
-                WritePathRig.forgeOf(github),
+            final StandInAdapter tracker, final TokenSource tokens, final double factor) {
+        return StoreConfiguration.adapters(
                 StoreConfiguration.tokenHold(tokens, TrackerStore.HOLD_BOUND, System::nanoTime),
-                beside,
-                time,
-                Duration.ofMinutes(1),
-                LimitFactors.DEFAULT,
-                null,
-                GitHubStoreOpener.REFRESHES);
+                adapter -> tracker,
+                Duration.ofMinutes(2));
     }
 
     @Override

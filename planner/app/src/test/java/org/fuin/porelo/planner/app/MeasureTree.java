@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.concurrent.Executor;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedStores;
 
@@ -25,8 +24,8 @@ interface MeasureTree {
     /** The queues of a project's commands. */
     ProjectQueues queues();
 
-    /** The opener of the projects GitHub keeps, over the stand-in. */
-    TrackedStores store(StandInGitHub github, TokenSource tokens, Executor beside, double factor);
+    /** The opener of the projects an adapter serves, over the stand-in. */
+    TrackedStores store(StandInAdapter tracker, TokenSource tokens, double factor);
 
     /** The filter that logs a call's phases, or null where the build has none. */
     jakarta.servlet.Filter callLog();

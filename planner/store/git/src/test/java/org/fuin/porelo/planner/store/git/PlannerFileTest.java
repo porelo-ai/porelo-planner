@@ -10,12 +10,21 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class PlannerFileTest {
 
-    // Harm: a project a GitHub project keeps opened on another project than the file names.
+    // Harm: a planner.yml naming the GitHub transport the planner no longer has opens on a guess,
+    // or is refused without the form that reaches GitHub now.
     @Test
-    void aGitHubTrackerIsReadFromKindAndProject() {
-        assertThat(PlannerFile.tracker("tracker: {kind: github, project: porelo-ai/1}\n"))
-                .as("the owner and the number the file names")
-                .hasValue(new PlannerFile.Tracker("github", "porelo-ai", "1"));
+    void theGitHubKindIsRefusedNamingTheAdapterFormThatReplacesIt() {
+        assertThatThrownBy(
+                        () ->
+                                PlannerFile.tracker(
+                                        "tracker: {kind: github, project: porelo-ai/1}\n"))
+                .as("refused, with the adapter form to write instead")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(
+                        "planner.yml tracker: the kind github is no longer read; GitHub is reached"
+                                + " through the GitHub adapter: {kind: adapter, adapter: github,"
+                                + " project: <owner>/<number>, board:"
+                                + " https://github.com/orgs/<owner>/projects/<number>}");
     }
 
     // Harm: a local project cannot open when tracker parsing demands a forge project.
@@ -58,7 +67,7 @@ class PlannerFileTest {
                 .hasMessage(
                         "planner.yml tracker: unknown kind '"
                                 + kind
-                                + "'; the trackers are github, adapter and local");
+                                + "'; the trackers are adapter and local");
     }
 
     // Harm: a project whose board an adapter's issues service serves opens on GitHub's own
@@ -108,18 +117,6 @@ class PlannerFileTest {
                 .hasMessage(said);
     }
 
-    // Harm: a GitHub tracker read with an adapter or board it never named.
-    @Test
-    void aGitHubTrackerNamesNoAdapter() {
-        assertThat(PlannerFile.tracker("tracker: {kind: github, project: porelo-ai/1}\n"))
-                .get()
-                .satisfies(
-                        tracker -> {
-                            assertThat(tracker.adapter()).as("no adapter").isEmpty();
-                            assertThat(tracker.board()).as("no board").isEmpty();
-                        });
-    }
-
     // Harm: machine paths could enter the planning repository as tracker settings.
     @Test
     void aLocalTrackerRefusesAdditionalSettings() {
@@ -135,13 +132,14 @@ class PlannerFileTest {
     @CsvSource(
             delimiter = '|',
             value = {
-                "tracker: {kind: github, project: porelo-ai/1}\\nvelocity: 3|"
-                        + "planner.yml: unknown key 'velocity'",
-                "tracker: [github]|planner.yml tracker: expected a mapping of kind and project",
-                "tracker: {kind: github}|planner.yml tracker: expected a mapping of kind and project",
-                "tracker: {kind: github, project: porelo-ai}|"
+                "tracker: {kind: local}\\nvelocity: 3|" + "planner.yml: unknown key 'velocity'",
+                "tracker: [local]|planner.yml tracker: expected a mapping that names its kind",
+                "tracker: {project: porelo-ai/1}|"
+                        + "planner.yml tracker: expected a mapping that names its kind",
+                "tracker: {kind: adapter, adapter: github, project: porelo-ai,"
+                        + " board: 'https://github.com/x'}|"
                         + "planner.yml tracker: project must be <owner>/<number>",
-                "tracker: {kind: GitHub, project: porelo-ai/1}|"
+                "tracker: {kind: Adapter, project: porelo-ai/1}|"
                         + "planner.yml tracker: kind must be a lower-case name",
                 "[tracker]|planner.yml: expected a YAML mapping",
             })

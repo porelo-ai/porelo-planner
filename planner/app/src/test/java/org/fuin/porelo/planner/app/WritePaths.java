@@ -456,14 +456,14 @@ final class WritePaths {
                         "ReportIntake.resave ReportIntake.keptUnder",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
-                            rig.github.gate(WritePaths::busy);
+                            rig.tracker.gate(WritePaths::busy);
                             rig.send(
                                     "POST",
                                     "/tasks/build/events",
                                     List.of(),
                                     event(offer, "ENDED", "Built"),
                                     null);
-                            rig.github.gate(null);
+                            rig.tracker.gate(null);
                             final String save = rig.heldSaves().getFirst();
                             return () -> rig.call("POST", "/saves/{id}/resend", List.of(save), "");
                         }));
@@ -722,7 +722,7 @@ final class WritePaths {
                         "",
                         "WorkRecordGate.afterFlight",
                         (rig, n) -> {
-                            stopped(rig, n, StandInGitHub.Request::write, null);
+                            stopped(rig, n, StandInAdapter.Request::write, null);
                             return rig::reopen;
                         }));
         all.add(
@@ -734,7 +734,7 @@ final class WritePaths {
                             stopped(
                                     rig,
                                     n,
-                                    request -> request.kind().equals("createIssueComment"),
+                                    request -> request.kind().equals("comment"),
                                     new Caller("task:walk:coord"));
                             return rig::reopen;
                         }));
@@ -811,7 +811,6 @@ final class WritePaths {
                         "setIssueFields",
                         "WorkRecordGate.aloneBeside",
                         (rig, n) -> {
-                            rig.lookInside();
                             final List<String> bodies = new ArrayList<>();
                             for (final String id : frees(n)) {
                                 bodies.add(
@@ -1016,7 +1015,7 @@ final class WritePaths {
         rig.call("PUT", "/issues/{id}/blockedBy", List.of(id), body.toString());
     }
 
-    private static void busy(final StandInGitHub.Request request) {
+    private static void busy(final StandInAdapter.Request request) {
         if (request.write()) {
             throw new StoreException.Busy("");
         }
@@ -1024,9 +1023,9 @@ final class WritePaths {
 
     /** A save GitHub answered nothing to before its first write, held for the person. */
     private static String heldSave(final WritePathRig rig, final int n) throws Exception {
-        rig.github.gate(WritePaths::busy);
+        rig.tracker.gate(WritePaths::busy);
         rig.send("PUT", "/fields", List.of(), sizes(frees(n)), null);
-        rig.github.gate(null);
+        rig.tracker.gate(null);
         return rig.heldSaves().getFirst();
     }
 
@@ -1034,10 +1033,10 @@ final class WritePaths {
     private static void stopped(
             final WritePathRig rig,
             final int n,
-            final java.util.function.Predicate<StandInGitHub.Request> at,
+            final java.util.function.Predicate<StandInAdapter.Request> at,
             final @Nullable Caller caller)
             throws Exception {
-        rig.github.gate(
+        rig.tracker.gate(
                 request -> {
                     if (at.test(request)) {
                         throw new Stopped();
@@ -1046,7 +1045,7 @@ final class WritePaths {
         try {
             rig.send("PUT", "/fields", List.of(), sizes(frees(n)), caller);
         } catch (final jakarta.servlet.ServletException | Stopped stopped) {
-            rig.github.gate(null);
+            rig.tracker.gate(null);
             return;
         }
         throw new AssertionError("The planner was not stopped");

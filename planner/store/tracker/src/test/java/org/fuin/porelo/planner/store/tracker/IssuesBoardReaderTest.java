@@ -10,6 +10,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.build.api.BoardField;
 import org.fuin.porelo.build.api.BoardSide;
 import org.fuin.porelo.build.api.ForgeAccess;
@@ -259,6 +263,146 @@ class IssuesBoardReaderTest {
     }
 
     @Test
+    void aReadAfterASaveNeverTakesThePageAProbeKeptBeforeIt() {
+        // Harm: a save's read-back, or the poll after it, shows the board from before the save,
+        // so the save seems undone until the board changes again.
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        board.issue(STORY).title("Seen by the probe");
+        assertThat(reader.probe().unchanged(held)).as("the board changed").isFalse();
+        board.issue(STORY).title("Written by the save");
+
+        final Snapshot saved =
+                reader.apply(held, reader.fetch(CONFIG, held, touched(STORY), Map.of()));
+        final Snapshot polled = reader.read(CONFIG);
+
+        assertThat(saved.board().stories())
+                .as("the save's read-back shows the save")
+                .extracting(Story::title)
+                .containsExactly("Written by the save");
+        assertThat(polled.board().stories())
+                .as("a read after the save's takes no page kept from before it")
+                .extracting(Story::title)
+                .containsExactly("Written by the save");
+    }
+
+    @Test
+    void aBoardReadThatEndsAfterANewerOneNeverMovesTheProbesTokenBack() throws Exception {
+        // Harm: the probe asks with the token of the older read, finds the board changed and reads
+        // it whole again at every look, or holds a token that vouches for another read's board.
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        final HookedIssues hooked = new HookedIssues(fake);
+        final IssuesBoardReader reader = reader(hooked);
+        reader.read(CONFIG);
+        final Interleave older = new Interleave(BoardSide.BOARD);
+        hooked.afterEachPage(older);
+
+        final Future<Snapshot> late = older.start(() -> reader.read(CONFIG));
+        board.issue(STORY).title("Changed meanwhile");
+        final Snapshot newer = reader.read(CONFIG);
+        older.release();
+        late.get(10, TimeUnit.SECONDS);
+
+        assertThat(reader.probe().unchanged(newer))
+                .as("the probe asks with the newer read's token, which the board still has")
+                .isTrue();
+    }
+
+    @Test
+    void aListReadThatEndsAfterANewerOneNeverReplacesTheListHeld() throws Exception {
+        // Harm: an issue opened off the board vanishes from the list kept for a refused read,
+        // or a list is held under a token that vouches for another one.
+        story(fullBoard());
+        final HookedIssues hooked = new HookedIssues(fake);
+        final IssuesBoardReader reader = reader(hooked);
+        reader.read(CONFIG);
+        final Interleave older = new Interleave(BoardSide.UNLISTED);
+        hooked.afterEachPage(older);
+
+        final Future<Snapshot> late = older.start(() -> reader.read(CONFIG));
+        fake.repositoryIssue(PROJECT + "#9").title("Opened meanwhile");
+        reader.read(CONFIG);
+        older.release();
+        late.get(10, TimeUnit.SECONDS);
+        fake.failNext(
+                FakeIssues.Fn.BOARD,
+                new ForgeIssuesRefused(ForgeIssuesRefused.Reason.NO_SUCH_SCOPE));
+        final Snapshot refused = reader.read(CONFIG);
+
+        assertThat(refused.board().unlisted())
+                .as("the list kept for the refused read is the newer read's")
+                .extracting(UnlistedIssue::id)
+                .containsExactly("example-project#9");
+    }
+
+    /**
+     * Holds one read on another thread after the first page of a side it gets, until the test lets
+     * it go on, so a newer read runs to its end meanwhile.
+     */
+    private static final class Interleave implements java.util.function.Consumer<BoardSide> {
+
+        private final BoardSide side;
+
+        private final java.util.concurrent.CountDownLatch reached =
+                new java.util.concurrent.CountDownLatch(1);
+
+        private final java.util.concurrent.CountDownLatch released =
+                new java.util.concurrent.CountDownLatch(1);
+
+        private final java.util.concurrent.atomic.AtomicReference<@Nullable Thread> held =
+                new java.util.concurrent.atomic.AtomicReference<>();
+
+        private final java.util.concurrent.atomic.AtomicBoolean once =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+
+        Interleave(final BoardSide side) {
+            this.side = side;
+        }
+
+        /** Starts the read to hold and waits until it is held. */
+        Future<Snapshot> start(final java.util.concurrent.Callable<Snapshot> read)
+                throws InterruptedException {
+            final ExecutorService thread = Executors.newSingleThreadExecutor();
+            final Future<Snapshot> running =
+                    thread.submit(
+                            () -> {
+                                held.set(Thread.currentThread());
+                                return read.call();
+                            });
+            thread.shutdown();
+            assertThat(reached.await(10, TimeUnit.SECONDS))
+                    .as("the older read reached the page it is held after")
+                    .isTrue();
+            return running;
+        }
+
+        void release() {
+            released.countDown();
+        }
+
+        @Override
+        public void accept(final BoardSide answered) {
+            if (answered != side
+                    || Thread.currentThread() != held.get()
+                    || !once.compareAndSet(true, false)) {
+                return;
+            }
+            reached.countDown();
+            try {
+                if (!released.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("the held read was never let go on");
+                }
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    @Test
     void aProbeSeesAnIssueOpenedOffTheBoardWhichTheBoardsTokenDoesNotCover() {
         story(fullBoard());
         final IssuesBoardReader reader = reader();
@@ -311,6 +455,79 @@ class IssuesBoardReaderTest {
         assertThat(read.config().priorities())
                 .as("Urgent is the planner's Highest")
                 .containsExactly("Highest", "High");
+    }
+
+    @Test
+    void aRereadOfIssuesLaysOnlyThoseAndTheirStoryOnTheBoardHeld() {
+        // Harm: a call that reads one issue again takes another issue it wrote meanwhile as a
+        // person's change, as the tracker's board is read whole, and refuses its own next step.
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        board.issue(ISSUE).field(FieldNames.STATUS, "Backlog").parent(STORY);
+        final String apart = LIB + "#4";
+        board.issue(apart).field(FieldNames.STATUS, "Backlog");
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        board.issue(STORY).title("The story's new title");
+        board.issue(ISSUE).title("The issue's new title");
+        board.issue(apart).title("Another title");
+
+        final Snapshot after = reader.reread(CONFIG, held, touched(ISSUE));
+
+        assertThat(after.items().values())
+                .as("the issue and its story read again, the issue apart as held")
+                .extracting(ItemView::issueId, ItemView::title)
+                .contains(
+                        tuple(ISSUE, "The issue's new title"),
+                        tuple(STORY, "The story's new title"),
+                        tuple(apart, titleOf(held, apart)));
+    }
+
+    @Test
+    void aRereadOfAStoryLaysAnIssueAPersonHungUnderItSinceTheBoardWasRead() {
+        // Harm: a story's close is judged without the open issue a person just hung under it, as
+        // the story names the issue while the board held lacks it.
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        board.issue(ISSUE).field(FieldNames.STATUS, "Backlog").parent(STORY);
+
+        final Snapshot after = reader.reread(CONFIG, held, touched(STORY));
+
+        assertThat(after.items().values())
+                .as("the issue new under the story is laid with it")
+                .extracting(ItemView::issueId)
+                .contains(STORY, ISSUE);
+    }
+
+    @Test
+    void aRereadOfAnIssueLaysTheStateOfTheBlockersOffTheBoardItWaitsOnNow() {
+        // Harm: an issue read again keeps a blocker it waits on as done after it was reopened,
+        // or never waits on one a person added since.
+        final FakeIssues.IssueBuilder done = fake.repositoryIssue(OTHER + "#5").state("completed");
+        fake.repositoryIssue(OTHER + "#8");
+        final FakeIssues.BoardBuilder board = fullBoard();
+        board.issue(ISSUE).field(FieldNames.STATUS, "Backlog").blockedBy(OTHER + "#5");
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        done.state("open");
+        board.issue(ISSUE).blockedBy(OTHER + "#8");
+
+        final Snapshot after = reader.reread(CONFIG, held, touched(ISSUE));
+
+        assertThat(after.waits())
+                .as("the reopened blocker and the one added, each as it stands now")
+                .containsEntry(OTHER + "#5", new Waited(OWNER + "/other", 5, false))
+                .containsEntry(OTHER + "#8", new Waited(OWNER + "/other", 8, false));
+    }
+
+    private static String titleOf(final Snapshot held, final String issue) {
+        return held.items().values().stream()
+                .filter(item -> item.issueId().equals(issue))
+                .findFirst()
+                .orElseThrow()
+                .title();
     }
 
     @Test

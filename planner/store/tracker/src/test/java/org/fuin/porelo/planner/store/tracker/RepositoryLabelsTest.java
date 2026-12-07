@@ -9,8 +9,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.fuin.porelo.forge.github.Page;
-import org.fuin.porelo.forge.github.model.Label;
 import org.junit.jupiter.api.Test;
 
 /** The labels kept of a project's repositories. */
@@ -18,15 +16,15 @@ class RepositoryLabelsTest {
 
     @Test
     void aBoardAnswerDoesNotWaitForALabelReadInFlight() throws Exception {
-        // Harm: every board answer waits for the whole label read at GitHub, repository by
-        // repository and page by page, so the board stops while GitHub is slow.
+        // Harm: every board answer waits for the whole label read at the tracker, repository by
+        // repository and page by page, so the board stops while the tracker is slow.
         final CountDownLatch inside = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
         final RepositoryLabels labels =
                 new RepositoryLabels(
                         new RepositoryLabels.Forge() {
                             @Override
-                            public Page<Label> labels(
+                            public RepositoryLabels.Page<RepositoryLabels.Label> labels(
                                     final String token,
                                     final String owner,
                                     final String repository,
@@ -37,7 +35,7 @@ class RepositoryLabelsTest {
                                 } catch (final InterruptedException e) {
                                     throw new IllegalStateException(e);
                                 }
-                                throw new IllegalStateException("slow GitHub");
+                                throw new IllegalStateException("slow tracker");
                             }
 
                             @Override
@@ -67,7 +65,7 @@ class RepositoryLabelsTest {
                         });
         final CompletableFuture<?> read =
                 CompletableFuture.runAsync(() -> labels.read("t", "o", List.of("alpha")));
-        assertThat(inside.await(5, TimeUnit.SECONDS)).as("the read is at GitHub").isTrue();
+        assertThat(inside.await(5, TimeUnit.SECONDS)).as("the read is at the tracker").isTrue();
         final CompletableFuture<?> served =
                 CompletableFuture.runAsync(
                         () -> {
@@ -85,7 +83,7 @@ class RepositoryLabelsTest {
             read.get(5, TimeUnit.SECONDS);
         }
 
-        assertThat(answered).as("the answers while the label read waits on GitHub").isTrue();
+        assertThat(answered).as("the answers while the label read waits on the tracker").isTrue();
         assertThat(labels.faults(List.of("alpha")))
                 .as("the read's result is kept once it ends")
                 .hasSize(1);
@@ -94,7 +92,7 @@ class RepositoryLabelsTest {
     @Test
     void boardAnswersFindingTheLabelsUnreadAtOnceMakeOneRead() throws Exception {
         // Harm: each of several board answers that find the labels unread reads every repository
-        // anew, one after the other, so GitHub is asked as many times as answers came.
+        // anew, one after the other, so the tracker is asked as many times as answers came.
         final AtomicInteger asked = new AtomicInteger();
         final CountDownLatch inside = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
@@ -102,7 +100,7 @@ class RepositoryLabelsTest {
                 new RepositoryLabels(
                         new RepositoryLabels.Forge() {
                             @Override
-                            public Page<Label> labels(
+                            public RepositoryLabels.Page<RepositoryLabels.Label> labels(
                                     final String token,
                                     final String owner,
                                     final String repository,
@@ -114,7 +112,7 @@ class RepositoryLabelsTest {
                                 } catch (final InterruptedException e) {
                                     throw new IllegalStateException(e);
                                 }
-                                return new Page<>(List.of(), false);
+                                return new RepositoryLabels.Page<>(List.of(), false);
                             }
 
                             @Override
@@ -152,13 +150,13 @@ class RepositoryLabelsTest {
                                 }
                             }));
         }
-        assertThat(inside.await(5, TimeUnit.SECONDS)).as("a read is at GitHub").isTrue();
+        assertThat(inside.await(5, TimeUnit.SECONDS)).as("a read is at the tracker").isTrue();
         Thread.sleep(200);
         release.countDown();
         for (final CompletableFuture<?> answer : answers) {
             answer.get(5, TimeUnit.SECONDS);
         }
 
-        assertThat(asked.get()).as("the calls to GitHub for one repository").isEqualTo(1);
+        assertThat(asked.get()).as("the calls to the tracker for one repository").isEqualTo(1);
     }
 }

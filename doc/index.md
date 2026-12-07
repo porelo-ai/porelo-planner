@@ -15,9 +15,9 @@ tasks.
 ![The planner between the issue tracker and Porelo's tasks](images/planner-bridge.svg)
 
 For example, a person opens the board in the Porelo window, sees a story waiting in Backlog and asks for its work.
-The planner reads the story's issues from GitHub and proposes, by the project's work rules, which issue is built
+The planner reads the story's issues from the tracker and proposes, by the project's work rules, which issue is built
 first and by which agent and model; the window starts those tasks in Porelo. As each task ends, the planner moves its
-issue on in GitHub, for example to Review, with the person's own login, so the tracker always shows where the work
+issue on in the tracker, for example to Review, with the person's own login, so the tracker always shows where the work
 stands.
 
 The window shows the plan in two views:

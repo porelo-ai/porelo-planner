@@ -5,17 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.forge.github.GitHubException;
-import org.fuin.porelo.forge.github.GitHubExceptions;
-import org.fuin.porelo.forge.github.GitHubGraphQl;
-import org.fuin.porelo.forge.github.GraphQlCost;
-import org.fuin.porelo.forge.github.Page;
-import org.fuin.porelo.forge.github.model.Label;
+import org.fuin.porelo.build.api.BoardField;
+import org.fuin.porelo.build.api.ForgeAccess;
+import org.fuin.porelo.build.api.ForgeIssuesRefused;
+import org.fuin.porelo.build.api.IssueLabel;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.RepositoryWarning;
 import org.fuin.porelo.planner.store.StoreException;
@@ -23,15 +20,14 @@ import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.issues.FieldNames;
-import org.fuin.porelo.planner.store.issues.IssueMapping;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /**
- * The GitHub store's check of each repository's labels against the topic labels, over a fake GitHub
- * whose own repository holds GitHub's eight defaults, one topic label with another color and one
- * label of the project's own: the warning, the correction's calls, a second run, and when the
- * labels are read.
+ * The tracker store's check of each repository's labels against the topic labels, over a fake
+ * tracker whose own repository holds the tracker's eight defaults, one topic label with another
+ * color and one label of the project's own: the warning, the correction's calls, a second run, and
+ * when the labels are read; and the same over an adapter, which deletes and updates a label by its
+ * name.
  */
 class TrackerStoreLabelsTest {
 
@@ -62,15 +58,13 @@ class TrackerStoreLabelsTest {
                     Map.of(),
                     Map.of());
 
-    private static final GraphQlCost COST = new GraphQlCost(1, 4999, Instant.EPOCH);
-
-    private static final GitHubGraphQl.PageInfo LAST = new GitHubGraphQl.PageInfo(false, null);
+    private static final String BOARD = FORGE + "/orgs/" + OWNER + "/projects/7";
 
     /** The labels a fake page carries, fewer than a repository holds, so a read must page. */
     private static final int FAKE_PAGE = 4;
 
-    /** Each repository's labels as the fake GitHub holds them, by name. */
-    private final Map<String, Map<String, Label>> held = new LinkedHashMap<>();
+    /** Each repository's labels as the fake tracker holds them, by name. */
+    private final Map<String, Map<String, RepositoryLabels.Label>> held = new LinkedHashMap<>();
 
     /** The pages of labels read, as repository and page. */
     private final List<String> reads = new ArrayList<>();
@@ -85,18 +79,18 @@ class TrackerStoreLabelsTest {
     private final List<URI> origins = new ArrayList<>();
 
     /** A failure the next write meets, by label name. */
-    private final Map<String, GitHubException> failing = new LinkedHashMap<>();
+    private final Map<String, ForgeIssuesRefused> failing = new LinkedHashMap<>();
 
     /** A failure the next read of a repository meets, by repository. */
     private final Map<String, RuntimeException> unreadable = new LinkedHashMap<>();
 
     TrackerStoreLabelsTest() {
-        final Map<String, Label> own = new LinkedHashMap<>();
-        TopicLabels.DEFAULTS.forEach(name -> own.put(name, label(name, "ededed", "GitHub's")));
+        final Map<String, RepositoryLabels.Label> own = new LinkedHashMap<>();
+        TopicLabels.DEFAULTS.forEach(name -> own.put(name, label(name, "ededed", "A default")));
         own.put("tests", label("tests", "ff0000", "Tests and what runs them"));
         own.put("customer", label("customer", "123456", "Asked for by a customer"));
         held.put(OWN, own);
-        final Map<String, Label> lib = new LinkedHashMap<>();
+        final Map<String, RepositoryLabels.Label> lib = new LinkedHashMap<>();
         TopicLabels.ALL.forEach(
                 topic ->
                         lib.put(
@@ -108,23 +102,15 @@ class TrackerStoreLabelsTest {
         held.put(LIB, lib);
     }
 
-    private static Label label(final String name, final String color, final String description) {
-        return new Label(
-                1L,
-                "LA_" + name,
-                URI.create("https://example.invalid/l"),
-                name,
-                description,
-                color,
-                false,
-                null,
-                null);
+    private static RepositoryLabels.Label label(
+            final String name, final String color, final String description) {
+        return new RepositoryLabels.Label(name, color, description);
     }
 
     private final RepositoryLabels.Forge forge =
             new RepositoryLabels.Forge() {
                 @Override
-                public Page<Label> labels(
+                public RepositoryLabels.Page<RepositoryLabels.Label> labels(
                         final String token,
                         final String owner,
                         final String repository,
@@ -135,10 +121,11 @@ class TrackerStoreLabelsTest {
                     if (fails != null) {
                         throw fails;
                     }
-                    final List<Label> all = List.copyOf(held.get(repository).values());
+                    final List<RepositoryLabels.Label> all =
+                            List.copyOf(held.get(repository).values());
                     final int from = Math.min(all.size(), (page - 1) * FAKE_PAGE);
                     final int to = Math.min(all.size(), from + FAKE_PAGE);
-                    return new Page<>(all.subList(from, to), to < all.size());
+                    return new RepositoryLabels.Page<>(all.subList(from, to), to < all.size());
                 }
 
                 @Override
@@ -179,87 +166,34 @@ class TrackerStoreLabelsTest {
     private void write(
             final String token, final String action, final String repository, final String name) {
         tokensGiven.add(token);
-        final GitHubException fails = failing.remove(name);
+        final ForgeIssuesRefused fails = failing.remove(name);
         if (fails != null) {
             throw fails;
         }
         writes.add(action + " " + repository + " " + name);
     }
 
-    private final ProjectQueries queries =
-            new ProjectQueries() {
-                @Override
-                public GitHubGraphQl.ProjectFields projectFields(
-                        final String token,
-                        final String owner,
-                        final int number,
-                        final @Nullable String after) {
-                    return new GitHubGraphQl.ProjectFields(
-                            "PVT_7", "Plan", Instant.EPOCH, fields(), LAST, COST);
-                }
+    /** The tracker's board, empty, with the field the store reads a story's state from. */
+    private final FakeIssues issues = new FakeIssues();
 
-                @Override
-                public GitHubGraphQl.ProjectItems projectItems(
-                        final String token,
-                        final String owner,
-                        final int number,
-                        final @Nullable String after) {
-                    return new GitHubGraphQl.ProjectItems(List.of(), LAST, COST, 0);
-                }
-
-                @Override
-                public GitHubGraphQl.IssueBoard issueBoard(
-                        final String token, final List<String> issueIds, final String projectId) {
-                    return new GitHubGraphQl.IssueBoard(List.of(), COST);
-                }
-            };
-
-    /** Every field the store uses, of its kind and with its options. */
-    private static List<GitHubGraphQl.ProjectField> fields() {
-        final Map<String, List<String>> options =
-                Map.of(
-                        FieldNames.STATUS, WORKFLOW.states(),
-                        FieldNames.PRIORITY, org.fuin.porelo.planner.store.Story.PRIORITIES,
-                        FieldNames.SIZE, IssueMapping.SIZES,
-                        FieldNames.WORKER, List.of("Agent", "Manual"),
-                        FieldNames.RISK, List.of("harm", "ordinary", "small"));
-        final List<GitHubGraphQl.ProjectField> fields = new ArrayList<>();
-        FieldNames.ALL.forEach(
-                (name, kind) ->
-                        fields.add(
-                                new GitHubGraphQl.ProjectField(
-                                        "F_" + name,
-                                        name,
-                                        kind.name(),
-                                        options.getOrDefault(name, List.of()).stream()
-                                                .map(
-                                                        option ->
-                                                                new GitHubGraphQl.FieldOption(
-                                                                        "O_" + option,
-                                                                        option,
-                                                                        "GRAY",
-                                                                        ""))
-                                                .toList(),
-                                        1L)));
-        return fields;
+    {
+        issues.board(BOARD).field(FieldNames.STATUS, BoardField.Kind.SELECT, "Idea", "Finished");
     }
 
     private TrackerStore store(final RepositoryLabels labels) {
-        final OpenIssues pages = new OpenIssues();
-        final ItemsBoardReader reader =
-                new ItemsBoardReader(
-                        queries,
-                        origin -> TOKEN,
-                        AccessRefusals.DEFAULT,
-                        issueStates -> issueStates.isEmpty() ? null : "Idea",
-                        pages.clock(),
-                        ItemsBoardReader.DEADLINE,
-                        length -> {},
-                        pages);
+        final IssuesBoardReader reader =
+                new IssuesBoardReader(
+                        issues,
+                        () -> new ForgeAccess(FORGE.toString(), TOKEN),
+                        BOARD,
+                        issueStates -> issueStates.isEmpty() ? null : "Idea");
         return new TrackerStore(
                 CONFIG,
                 () -> CONFIG,
-                TrackerStore.Parts.reading(reader, states -> null).labels(labels),
+                TrackerStore.Parts.reading(reader, states -> null)
+                        .probe(reader.probe())
+                        .refusals(new IssuesRefusals(FORGE))
+                        .labels(labels),
                 origin -> {
                     origins.add(origin);
                     return TOKEN;
@@ -278,8 +212,8 @@ class TrackerStoreLabelsTest {
 
     @Test
     void theWarningNamesTheDefaultsTheMissingAndTheDifferingButNeverTheOwnLabel() {
-        // Harm: a repository with GitHub's defaults and a topic label of another color showed no
-        // warning, or one that offered to delete the project's own label.
+        // Harm: a repository with the tracker's defaults and a topic label of another color showed
+        // no warning, or one that offered to delete the project's own label.
         final Board board = store().board();
 
         final RepositoryWarning warning = warningOf(board, OWN);
@@ -334,8 +268,8 @@ class TrackerStoreLabelsTest {
 
     @Test
     void aPlainReadKeepsTheLabelsReadAndOnlyARefreshReadsThemAgain() {
-        // Harm: every read of the board asked GitHub for each repository's labels, spending the
-        // person's rate limit on what changes only by hand; or a refresh never saw a change.
+        // Harm: every read of the board asked the tracker for each repository's labels, spending
+        // the person's rate limit on what changes only by hand; or a refresh never saw a change.
         final TrackerStore store = store();
         store.board();
         final int first = reads.size();
@@ -381,35 +315,37 @@ class TrackerStoreLabelsTest {
     }
 
     @Test
-    void oneRepositorysLabelsThatCannotBeReadAnewAreRefusedByStatusAndNoLongerWarnedOf() {
-        // Harm: a correction computed from labels kept from before, though GitHub could not say
-        // what they are now, or GitHub's words reaching the window.
+    void oneRepositorysLabelsThatCannotBeReadAnewAreRefusedByTheRefusalAndNoLongerWarnedOf() {
+        // Harm: a correction computed from labels kept from before, though the tracker could not
+        // say what they are now, or the tracker's words reaching the window.
         final TrackerStore store = store();
         store.board();
-        unreadable.put(OWN, GitHubExceptions.refused(404, "Not Found: secret words"));
+        unreadable.put(OWN, new ForgeIssuesRefused(ForgeIssuesRefused.Reason.NO_SUCH_SCOPE));
 
         assertThatThrownBy(() -> store.rereadLabels(OWN))
                 .isInstanceOf(StoreException.NotSavable.class)
                 .hasMessage(
                         "The labels of repository "
                                 + OWN
-                                + " could not be read: GitHub answered status 404");
+                                + " could not be read: the tracker refused the read: "
+                                + ForgeIssuesRefused.Reason.NO_SUCH_SCOPE.wire());
         assertThat(store.board().repositoryWarning(OWN, RepositoryWarning.TOPIC_LABELS))
                 .as("no warning from the labels read before")
                 .isEmpty();
     }
 
     @Test
-    void aRefusedCallIsNamedByItsStatusAloneAndTheCallsBeforeItStayMade() {
-        // Harm: GitHub's own words reached the window, or the calls after a refusal went on.
+    void aRefusedCallIsNamedByItsRefusalAloneAndTheCallsBeforeItStayMade() {
+        // Harm: the tracker's own words reached the window, or the calls after a refusal went on.
         final TrackerStore store = store();
         final List<RepositoryWarning.Call> calls = warningOf(store.board(), OWN).calls();
-        failing.put("security", GitHubExceptions.refused(422, "Validation Failed: secret words"));
+        failing.put("security", ForgeIssuesRefused.refused("secret words", null));
 
         assertThatThrownBy(() -> store.correctLabels(OWN, calls))
-                .as("a call GitHub refused")
+                .as("a call the tracker refused")
                 .isInstanceOf(StoreException.NotSavable.class)
-                .hasMessageContaining("GitHub refused the call with status 422")
+                .hasMessageContaining(
+                        "the tracker refused the call: " + ForgeIssuesRefused.Reason.REFUSED.wire())
                 .hasMessageNotContaining("secret words");
         assertThat(writes)
                 .as("the calls before the refusal, none after")
@@ -422,10 +358,10 @@ class TrackerStoreLabelsTest {
     }
 
     @Test
-    void aRepositoryWhoseLabelsCannotBeReadIsAFaultNamingTheStatusAlone() {
-        // Harm: a repository whose labels GitHub refused showed GitHub's words, or a warning
-        // built from nothing.
-        unreadable.put(LIB, GitHubExceptions.refused(404, "Not Found: secret words"));
+    void aRepositoryWhoseLabelsCannotBeReadIsAFaultNamingTheRefusalAlone() {
+        // Harm: a repository whose labels the tracker refused showed the tracker's words, or a
+        // warning built from nothing.
+        unreadable.put(LIB, ForgeIssuesRefused.refused("secret words", null));
 
         final Board board = store().board();
 
@@ -434,7 +370,8 @@ class TrackerStoreLabelsTest {
                 .contains(
                         "The labels of repository "
                                 + LIB
-                                + " could not be read: GitHub answered status 404")
+                                + " could not be read: the tracker refused the read: "
+                                + ForgeIssuesRefused.Reason.REFUSED.wire())
                 .noneMatch(fault -> fault.contains("secret words"));
         assertThat(board.repositoryWarning(LIB, RepositoryWarning.TOPIC_LABELS))
                 .as("no warning for it")
@@ -447,7 +384,7 @@ class TrackerStoreLabelsTest {
     @Test
     void aListLongerThanThePlannerReadsIsAFault() {
         // Harm: a repository answering more pages without end held the read forever.
-        final Map<String, Label> many = held.get(LIB);
+        final Map<String, RepositoryLabels.Label> many = held.get(LIB);
         for (int i = 0; i < RepositoryLabels.MOST_PAGES * FAKE_PAGE; i++) {
             many.put("own-" + i, label("own-" + i, "123456", ""));
         }
@@ -466,8 +403,9 @@ class TrackerStoreLabelsTest {
     }
 
     @Test
-    void theTokenIsAskedForGitHubAloneAndGoesOnlyToItsCalls() {
-        // Harm: the person's token was asked for another origin, or sent to a call not GitHub's.
+    void theTokenIsAskedForTheTrackerAloneAndGoesOnlyToItsCalls() {
+        // Harm: the person's token was asked for another origin, or sent to a call not the
+        // tracker's.
         final TrackerStore store = store();
         store.correctLabels(OWN, warningOf(store.board(), OWN).calls());
 
@@ -486,5 +424,139 @@ class TrackerStoreLabelsTest {
         assertThatThrownBy(() -> store.correctLabels(OWN, List.of()))
                 .isInstanceOf(UnsupportedOperationException.class);
         assertThat(reads).as("no label read").isEmpty();
+    }
+
+    /** The store with its labels kept over the fake tracker's adapter. */
+    private TrackerStore overAdapter() {
+        held.forEach(
+                (repository, labels) ->
+                        labels.values()
+                                .forEach(
+                                        label ->
+                                                issues.label(
+                                                        scope(repository),
+                                                        new IssueLabel(
+                                                                label.name(),
+                                                                label.color(),
+                                                                java.util.Objects
+                                                                        .requireNonNullElse(
+                                                                                label.description(),
+                                                                                "")))));
+        return store(new RepositoryLabels(new AdapterLabels(issues, FORGE.toString())));
+    }
+
+    private static String scope(final String repository) {
+        return FORGE + "/" + OWNER + "/" + repository;
+    }
+
+    @Test
+    void overAnAdapterTheLabelsAreReadWholeInOneCallWithTheTokenForTheTracker() {
+        // Harm: an adapter's labels asked page by page, which it answers whole each time, or
+        // asked for another repository's scope or with another token.
+        final Board board = overAdapter().board();
+
+        assertThat(warningOf(board, OWN).defaults())
+                .as("the defaults the adapter's list holds")
+                .isEqualTo(TopicLabels.DEFAULTS);
+        assertThat(board.repositoryWarning(LIB, RepositoryWarning.TOPIC_LABELS))
+                .as("a repository whose labels are right")
+                .isEmpty();
+        assertThat(issues.log())
+                .as("the label reads, one per repository")
+                .filteredOn(call -> call.fn() == FakeIssues.Fn.LABELS)
+                .extracting(FakeIssues.Call::target, FakeIssues.Call::token)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(scope(OWN), TOKEN),
+                        org.assertj.core.groups.Tuple.tuple(scope(LIB), TOKEN));
+    }
+
+    @Test
+    void overAnAdapterACorrectionDeletesCreatesAndUpdatesUntilNoWarningIsLeft() {
+        // Harm: a correction over an adapter that stops at a delete or an update, so the
+        // repository keeps GitHub's defaults or a topic label of another color.
+        final TrackerStore store = overAdapter();
+        final List<RepositoryWarning.Call> calls = warningOf(store.board(), OWN).calls();
+        assertThat(calls)
+                .as("the correction holds a delete, a create and an update")
+                .extracting(RepositoryWarning.Call::action)
+                .contains(
+                        RepositoryWarning.Call.Action.DELETE,
+                        RepositoryWarning.Call.Action.CREATE,
+                        RepositoryWarning.Call.Action.UPDATE);
+
+        final Board after = store.correctLabels(OWN, calls);
+
+        assertThat(after.repositoryWarning(OWN, RepositoryWarning.TOPIC_LABELS))
+                .as("no warning left once every call was made")
+                .isEmpty();
+        assertThat(issues.calls(FakeIssues.Fn.DELETE_LABEL))
+                .as("the defaults deleted through the adapter")
+                .isEqualTo(TopicLabels.DEFAULTS.size());
+        assertThat(issues.calls(FakeIssues.Fn.UPDATE_LABEL))
+                .as("the differing label updated through the adapter")
+                .isPositive();
+        assertThat(issues.labels(new ForgeAccess(FORGE.toString(), TOKEN), scope(OWN)))
+                .as("the labels the adapter holds")
+                .extracting(IssueLabel::name)
+                .doesNotContainAnyElementsOf(TopicLabels.DEFAULTS)
+                .contains("documentation", "usability");
+    }
+
+    @Test
+    void overAnAdapterALabelGoneBeforeItsDeleteCountsAsDeleted() {
+        // Harm: a correction refused because a person deleted a default label meanwhile.
+        final TrackerStore store = overAdapter();
+        final List<RepositoryWarning.Call> deletes =
+                warningOf(store.board(), OWN).calls().stream()
+                        .filter(call -> call.action() == RepositoryWarning.Call.Action.DELETE)
+                        .toList();
+        final ForgeAccess access = new ForgeAccess(FORGE.toString(), TOKEN);
+        issues.deleteLabel(access, scope(OWN), deletes.get(0).label());
+
+        store.correctLabels(OWN, deletes);
+
+        assertThat(issues.labels(access, scope(OWN)))
+                .as("every default gone")
+                .extracting(IssueLabel::name)
+                .doesNotContainAnyElementsOf(TopicLabels.DEFAULTS);
+    }
+
+    @Test
+    void overAnAdapterAnUpdateOfALabelGoneIsRefusedNamingTheLabel() {
+        // Harm: an update of a label a person deleted meanwhile reported as made.
+        final TrackerStore store = overAdapter();
+        final List<RepositoryWarning.Call> updates =
+                warningOf(store.board(), OWN).calls().stream()
+                        .filter(call -> call.action() == RepositoryWarning.Call.Action.UPDATE)
+                        .toList();
+        issues.deleteLabel(
+                new ForgeAccess(FORGE.toString(), TOKEN), scope(OWN), updates.get(0).label());
+
+        assertThatThrownBy(() -> store.correctLabels(OWN, updates))
+                .as("the update of a label the tracker no longer has")
+                .isInstanceOf(StoreException.NotSavable.class)
+                .hasMessageContaining(updates.get(0).label());
+    }
+
+    @Test
+    void overAnAdapterACorrectionCreatesTheMissingLabelsAndRefusesACreateOfOneItHas() {
+        // Harm: a label the adapter did not add counted as made.
+        final TrackerStore store = overAdapter();
+        final List<RepositoryWarning.Call> creates =
+                warningOf(store.board(), OWN).calls().stream()
+                        .filter(call -> call.action() == RepositoryWarning.Call.Action.CREATE)
+                        .toList();
+
+        final Board after = store.correctLabels(OWN, creates);
+
+        assertThat(warningOf(after, OWN).missing())
+                .as("no topic label missing after the creates")
+                .isEmpty();
+        assertThatThrownBy(() -> store.correctLabels(OWN, creates.subList(0, 1)))
+                .as("a create of a label the adapter has already")
+                .isInstanceOf(StoreException.NotSavable.class)
+                .hasMessageContaining(
+                        "the tracker refused the call: "
+                                + ForgeIssuesRefused.Reason.REFUSED.wire());
     }
 }

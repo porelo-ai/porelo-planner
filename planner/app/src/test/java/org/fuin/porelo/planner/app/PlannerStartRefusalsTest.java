@@ -34,13 +34,13 @@ class PlannerStartRefusalsTest {
     }
 
     @Test
-    void aReadSilenceBelowZeroIsRefusedAtAMockStartToo() {
+    void aPollIntervalBelowZeroIsRefusedAtAMockStartToo() {
         // Harm: the window's tests against the mock taking a property a real start refuses, so
         // the refusal is first met by the person.
-        assertThatThrownBy(() -> start("--planner.github.read-silence=-5s").close())
-                .as("a mock start with a read silence below zero")
+        assertThatThrownBy(() -> start("--planner.github.poll-interval=-5s").close())
+                .as("a mock start with a poll interval below zero")
                 .rootCause()
-                .hasMessage("planner.github.read-silence must be longer than zero, not PT-5S");
+                .hasMessage("planner.github.poll-interval must be longer than zero, not PT-5S");
     }
 
     private AutoCloseable start(final String property) {

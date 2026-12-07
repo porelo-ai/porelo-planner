@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.store.tracker;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.store.cache.BoardCopy;
 import org.fuin.porelo.planner.store.cache.ChangeCursor;
 import org.fuin.porelo.planner.store.cache.OverlaidItem;
@@ -38,8 +37,8 @@ final class BoardCopyMapping {
 
     /**
      * The copy of a snapshot read from GitHub's item list: every item as GitHub gave it, and the
-     * project's fields and their faults, so {@link ItemsBoardReader#fromCopy} gives the snapshot's
-     * board and revision again.
+     * project's fields and their faults, so {@link BoardReader#fromCopy} gives the snapshot's board
+     * and revision again.
      *
      * @param snapshot the snapshot
      * @param cursor where the tracker's look for changes stands
@@ -59,7 +58,8 @@ final class BoardCopyMapping {
             final Instant takenAt) {
         final ProjectConfig read = snapshot.config();
         if (read.projectId().isEmpty()) {
-            throw new IllegalArgumentException("The snapshot was not read from GitHub's item list");
+            throw new IllegalArgumentException(
+                    "The snapshot was not read from the tracker's item list");
         }
         return new BoardCopy(
                 project(read),
@@ -108,7 +108,7 @@ final class BoardCopyMapping {
      * @param item the item
      * @return the copy's item
      */
-    static TrackedItem tracked(final GitHubGraphQl.ProjectItem item) {
+    static TrackedItem tracked(final BoardModel.ProjectItem item) {
         return tracked(item, null);
     }
 
@@ -121,8 +121,8 @@ final class BoardCopyMapping {
      * @return the copy's item
      */
     static TrackedItem tracked(
-            final GitHubGraphQl.ProjectItem item, final @Nullable Instant listedAt) {
-        final GitHubGraphQl.BoardIssue issue = item.issue();
+            final BoardModel.ProjectItem item, final @Nullable Instant listedAt) {
+        final BoardModel.BoardIssue issue = item.issue();
         return new TrackedItem(
                 item.id(),
                 item.archived(),
@@ -153,16 +153,16 @@ final class BoardCopyMapping {
      * @param item the copy's item
      * @return the item
      */
-    static GitHubGraphQl.ProjectItem item(final TrackedItem item) {
+    static BoardModel.ProjectItem item(final TrackedItem item) {
         final TrackedItem.Issue issue = item.issue();
-        return new GitHubGraphQl.ProjectItem(
+        return new BoardModel.ProjectItem(
                 item.id(),
                 item.archived(),
                 issue == null ? null : issue(issue, item.partial()),
                 item.values().stream()
                         .map(
                                 value ->
-                                        new GitHubGraphQl.ItemValue(
+                                        new BoardModel.ItemValue(
                                                 value.fieldId(),
                                                 value.optionId(),
                                                 value.name(),
@@ -171,11 +171,11 @@ final class BoardCopyMapping {
                                                 value.updatedAt()))
                         .toList(),
                 // Where a partial list goes on is not kept; it stays marked as not whole.
-                new GitHubGraphQl.PageInfo(item.partial(), null),
+                new BoardModel.PageInfo(item.partial(), null),
                 item.valueCount());
     }
 
-    private static TrackedItem.Issue issue(final GitHubGraphQl.BoardIssue issue) {
+    private static TrackedItem.Issue issue(final BoardModel.BoardIssue issue) {
         return new TrackedItem.Issue(
                 issue.id(),
                 issue.databaseId(),
@@ -199,9 +199,9 @@ final class BoardCopyMapping {
                 issue.labelCount());
     }
 
-    private static GitHubGraphQl.BoardIssue issue(
+    private static BoardModel.BoardIssue issue(
             final TrackedItem.Issue issue, final boolean partial) {
-        return new GitHubGraphQl.BoardIssue(
+        return new BoardModel.BoardIssue(
                 issue.id(),
                 issue.key(),
                 issue.number(),
@@ -215,14 +215,14 @@ final class BoardCopyMapping {
                 issue.parentId(),
                 refs(issue.subIssues()),
                 refs(issue.blockedBy()),
-                new GitHubGraphQl.PageInfo(partial, null),
+                new BoardModel.PageInfo(partial, null),
                 issue.type(),
                 // A story read from the copy keeps the day its test passed.
                 issue.closedAt(),
                 issue.choices().stream()
                         .map(
                                 chosen ->
-                                        new GitHubGraphQl.IssueFieldOption(
+                                        new BoardModel.IssueFieldOption(
                                                 chosen.field(), chosen.option()))
                         .toList(),
                 issue.labelCount(),
@@ -231,8 +231,8 @@ final class BoardCopyMapping {
                 "NONE");
     }
 
-    private static TrackedItem.Links links(final GitHubGraphQl.IssueRefs refs) {
-        final GitHubGraphQl.PageInfo page = refs.pageInfo();
+    private static TrackedItem.Links links(final BoardModel.IssueRefs refs) {
+        final BoardModel.PageInfo page = refs.pageInfo();
         return new TrackedItem.Links(
                 refs.nodes().stream()
                         .map(
@@ -250,19 +250,19 @@ final class BoardCopyMapping {
                 refs.totalCount());
     }
 
-    private static GitHubGraphQl.IssueRefs refs(final TrackedItem.Links links) {
+    private static BoardModel.IssueRefs refs(final TrackedItem.Links links) {
         final @Nullable String after = links.after();
-        return new GitHubGraphQl.IssueRefs(
+        return new BoardModel.IssueRefs(
                 links.links().stream()
                         .map(
                                 link ->
-                                        new GitHubGraphQl.IssueRef(
+                                        new BoardModel.IssueRef(
                                                 link.id(),
                                                 link.key(),
                                                 link.number(),
                                                 link.repository()))
                         .toList(),
-                new GitHubGraphQl.PageInfo(links.more(), after),
+                new BoardModel.PageInfo(links.more(), after),
                 links.total());
     }
 }

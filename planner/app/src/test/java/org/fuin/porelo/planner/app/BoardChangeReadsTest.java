@@ -50,12 +50,12 @@ class BoardChangeReadsTest {
 
     /** A person sets the size of an issue on GitHub; the planner's board does not show it yet. */
     private void editedByAPerson(final String issue) {
-        rig.github.describe(rig.github.held(issue), "Issue", BODY, "XL");
+        rig.tracker.describe(rig.tracker.held(issue), "Issue", BODY, "XL");
     }
 
     private void atTheFirst(final String write, final Runnable then) {
         final AtomicBoolean once = new AtomicBoolean();
-        rig.github.gate(
+        rig.tracker.gate(
                 request -> {
                     if (request.kind().equals(write) && once.compareAndSet(false, true)) {
                         then.run();
@@ -91,7 +91,7 @@ class BoardChangeReadsTest {
         // issues, however long that took.
         final String edited = WritePathRig.free(1);
         atTheFirst(
-                "setFieldValues",
+                "boardWrite",
                 () -> {
                     rig.clock.pass(Duration.ofSeconds(11));
                     editedByAPerson(edited);
@@ -110,20 +110,26 @@ class BoardChangeReadsTest {
     }
 
     @Test
-    void anIssueBegunSoonAfterTheReadIsJudgedByItAndTheAnswerShowsWhatStands() throws Exception {
-        // Harm: the read after the call is left out, so the board shows what no longer stands.
+    void anIssueBegunAfterTheAdaptersWholeReadsIsJudgedByANewReadAndTheAnswerShowsWhatStands()
+            throws Exception {
+        // Harm: the read after the call is left out, so the board shows what no longer stands, or
+        // an edit a person made after the call's read is written over.
+        // Over the adapter the first write's whole board reads outlast the call's read, so the next
+        // issue is read again and the person's edit stands.
         final String edited = WritePathRig.free(1);
-        atTheFirst("setFieldValues", () -> editedByAPerson(edited));
+        atTheFirst("boardWrite", () -> editedByAPerson(edited));
 
         final JsonNode results = applied(sizes(WritePathRig.free(0), edited));
 
-        assertThat(results.get(1).path("outcome").asString())
-                .as("an edit within the read's time is written over")
-                .isEqualTo("SAVED");
-        assertThat(sizeOf(edited)).as("the size the call set, as read after it").isEqualTo("L");
-        assertThat(results.get(1).path("version").asString())
+        assertThat(results.get(1).toString())
+                .as("the issue edited after the read")
+                .contains("REFUSED")
+                .contains("ItemChanged");
+        assertThat(sizeOf(edited)).as("what the person set stands").isEqualTo("XL");
+        saved(results.get(0));
+        assertThat(results.get(0).path("version").asString())
                 .as("the version answered is the one the board holds")
-                .isEqualTo(rig.board().issue(edited).orElseThrow().version().value());
+                .isEqualTo(rig.board().issue(WritePathRig.free(0)).orElseThrow().version().value());
     }
 
     @Test
@@ -133,8 +139,8 @@ class BoardChangeReadsTest {
         final ObjectNode body = sizes(WritePathRig.free(0), edited);
         ((ObjectNode) body.withArray("updates").get(1)).put("title", "Ours");
         atTheFirst(
-                "setFieldValues",
-                () -> rig.github.describe(rig.github.held(edited), "Theirs", BODY, null));
+                "boardWrite",
+                () -> rig.tracker.describe(rig.tracker.held(edited), "Theirs", BODY, null));
 
         final JsonNode results = applied(body);
 
@@ -142,7 +148,7 @@ class BoardChangeReadsTest {
                 .as("the issue whose title a person changed within the read's time")
                 .contains("REFUSED")
                 .contains("ItemChanged");
-        assertThat(rig.github.held(edited).title()).as("the person's title").isEqualTo("Theirs");
+        assertThat(rig.tracker.held(edited).title()).as("the person's title").isEqualTo("Theirs");
     }
 
     @Test
@@ -152,7 +158,7 @@ class BoardChangeReadsTest {
         final ObjectNode body = sizes(WritePathRig.free(0), WritePathRig.free(1));
         body.withArray("updates")
                 .forEach(each -> ((ObjectNode) each).put("story", WritePathRig.story(9)));
-        atTheFirst("setFieldValues", () -> rig.clock.pass(Duration.ofSeconds(11)));
+        atTheFirst("boardWrite", () -> rig.clock.pass(Duration.ofSeconds(11)));
 
         final WritePathRig.Counts counts =
                 rig.measure(() -> applied(body).forEach(BoardChangeReadsTest::saved));
@@ -173,11 +179,11 @@ class BoardChangeReadsTest {
                 .put("title", "Another")
                 .putArray("blockedBy")
                 .add(WritePathRig.free(5));
-        atTheFirst("updateIssue", () -> rig.clock.pass(Duration.ofSeconds(11)));
+        atTheFirst("edit", () -> rig.clock.pass(Duration.ofSeconds(11)));
 
         applied(body).forEach(BoardChangeReadsTest::saved);
 
-        assertThat(rig.github.held(issue).title()).as("the title on GitHub").isEqualTo("Another");
+        assertThat(rig.tracker.held(issue).title()).as("the title on GitHub").isEqualTo("Another");
     }
 
     @Test
@@ -194,7 +200,7 @@ class BoardChangeReadsTest {
                 .put("state", "Analyzed")
                 .putArray("blockedBy")
                 .add(WritePathRig.free(20));
-        rig.github.gate(
+        rig.tracker.gate(
                 request -> {
                     if (request.write()) {
                         rig.clock.pass(Duration.ofSeconds(11));
@@ -220,11 +226,11 @@ class BoardChangeReadsTest {
                 .forEach(each -> ((ObjectNode) each).put("story", WritePathRig.story(9)));
         final java.util.concurrent.atomic.AtomicInteger writes =
                 new java.util.concurrent.atomic.AtomicInteger();
-        rig.github.gate(
+        rig.tracker.gate(
                 request -> {
-                    if (request.kind().equals("setFieldValues") && writes.incrementAndGet() == 2) {
+                    if (request.kind().equals("boardWrite") && writes.incrementAndGet() == 2) {
                         rig.clock.pass(Duration.ofSeconds(11));
-                        rig.github.describe(rig.github.held(edited), "Theirs", BODY, null);
+                        rig.tracker.describe(rig.tracker.held(edited), "Theirs", BODY, null);
                     }
                 });
 
@@ -269,7 +275,7 @@ class BoardChangeReadsTest {
         // Harm: the story is raised for an issue whose own priority was refused, and stands above
         // its issues for no reason.
         final String issue = rig.issuesOf(9).getFirst();
-        rig.github.describe(rig.github.held(issue), "Issue", BODY, "XL");
+        rig.tracker.describe(rig.tracker.held(issue), "Issue", BODY, "XL");
         final ObjectNode body = WritePathRig.JSON.createObjectNode();
         update(body, issue).put("priority", "High");
         update(body, rig.issuesOf(9).get(1)).put("size", "L");
@@ -307,7 +313,7 @@ class BoardChangeReadsTest {
         update(body, rig.issuesOf(9).getFirst()).put("priority", "High");
         update(body, rig.issuesOf(9).get(1)).withArray("blockedBy").add(WritePathRig.free(0));
 
-        stopped(body, kind -> kind.equals("changeItems"));
+        stopped(body, kind -> kind.equals("boardWrite"));
         rig.reopen();
 
         assertThat(priorityOfStory()).as("the story's priority").isEqualTo("High");
@@ -344,7 +350,7 @@ class BoardChangeReadsTest {
     /** Applies a body that the planner's stop cuts off at the write named. */
     private void stopped(final ObjectNode body, final java.util.function.Predicate<String> write) {
         final AtomicBoolean stopped = new AtomicBoolean();
-        rig.github.gate(
+        rig.tracker.gate(
                 request -> {
                     if (request.write() && (stopped.get() || write.test(request.kind()))) {
                         stopped.set(true);
@@ -356,7 +362,7 @@ class BoardChangeReadsTest {
         } catch (final Throwable cut) {
             // The call has no answer.
         }
-        rig.github.gate(null);
+        rig.tracker.gate(null);
         assertThat(stopped).as("the stop").isTrue();
     }
 
@@ -373,20 +379,20 @@ class BoardChangeReadsTest {
         // Harm: an issue answered as saved is taken out of its story again by the write of the
         // next one, when the read between the two failed.
         final String held = WritePathRig.free(2);
-        rig.github.describe(
-                rig.github.held(WritePathRig.story(8)),
+        rig.tracker.describe(
+                rig.tracker.held(WritePathRig.story(8)),
                 "Story 8",
                 "**What must be true.** It gains.\n\n## Also needs\n\n- " + held + "\n",
                 null);
         rig.projects.store(WritePathRig.PROJECT).refresh();
         final AtomicBoolean joined = new AtomicBoolean();
         final AtomicBoolean failed = new AtomicBoolean();
-        rig.github.gate(
+        rig.tracker.gate(
                 request -> {
-                    if (request.kind().equals("changeItems")) {
+                    if (request.kind().equals("boardWrite")) {
                         joined.set(true);
                     } else if (joined.get()
-                            && request.kind().equals("issueBoard")
+                            && request.kind().equals("board")
                             && failed.compareAndSet(false, true)) {
                         throw new IllegalStateException("GitHub answers nothing");
                     }
@@ -418,7 +424,9 @@ class BoardChangeReadsTest {
 
         saved(results.get(0));
         assertThat(rig.issuesOf(9)).as("the story's issues").contains(WritePathRig.free(0));
-        assertThat(rig.github.held(WritePathRig.free(0)).title()).as("the title").isEqualTo("Ours");
+        assertThat(rig.tracker.held(WritePathRig.free(0)).title())
+                .as("the title")
+                .isEqualTo("Ours");
     }
 
     @Test
@@ -429,18 +437,19 @@ class BoardChangeReadsTest {
         final ObjectNode body = joins(9, raiser, other);
         ((ObjectNode) body.withArray("updates").get(0)).put("priority", "High");
         final AtomicBoolean joined = new AtomicBoolean();
-        rig.github.gate(
+        rig.tracker.gate(
                 request -> {
-                    if (request.kind().equals("changeItems")) {
+                    // The join is an edit of the story; the raise after it a board write.
+                    if (request.kind().equals("edit")) {
                         joined.set(true);
                     } else if (joined.get() && request.write()) {
-                        throw new IllegalStateException("GitHub answers nothing");
+                        throw new IllegalStateException("The tracker answers nothing");
                     }
                 });
 
         final JsonNode results = applied(body);
 
-        rig.github.gate(null);
+        rig.tracker.gate(null);
         rig.forget();
         assertThat(rig.issuesOf(9)).as("the story on GitHub").contains(raiser, other);
         assertThat(results.get(0).toString())
@@ -454,34 +463,47 @@ class BoardChangeReadsTest {
     void anIssueThatMayNotJoinDoesNotKeepAnotherFromRaisingTheStory() throws Exception {
         // Harm: the issue already in the story is answered with the joining one's refusal, and the
         // story stays below it.
-        editedByAPerson(WritePathRig.free(0));
+        // The tracker refuses the join, an edit of the story.
+        rig.tracker.gate(
+                request -> {
+                    if (request.kind().equals("edit")) {
+                        throw org.fuin.porelo.build.api.ForgeIssuesRefused.refused(
+                                "children", null);
+                    }
+                });
         final ObjectNode body = joins(9, WritePathRig.free(0));
         update(body, rig.issuesOf(9).getFirst()).put("priority", "High");
 
         final JsonNode results = applied(body);
 
-        assertThat(results.get(0).toString()).as("the edited issue").contains("ItemChanged");
+        rig.tracker.gate(null);
+        assertThat(results.get(0).toString()).as("the joining issue").contains("REFUSED");
         saved(results.get(1));
         assertThat(priorityOfStory()).as("the story's priority").isEqualTo("High");
     }
 
     @Test
     void anIssueStillAboveItsStoryIsNotAnsweredAsSaved() throws Exception {
-        // Harm: the second issue to raise a story is answered as saved while the story, whose
-        // priority a person took away, stays below it.
-        rig.github.withoutPriority(rig.github.held(WritePathRig.story(9)));
+        // Harm: an issue is answered as saved while the story, whose priority a person took away,
+        // stays below it.
+        // The person's change lands within the call; the first raise is refused for it, and the
+        // board read again shows it, so the next raise is judged on what the person set.
+        atTheFirst(
+                "boardWrite",
+                () -> rig.tracker.withoutPriority(rig.tracker.held(WritePathRig.story(9))));
         final ObjectNode body = WritePathRig.JSON.createObjectNode();
         rig.issuesOf(9).subList(0, 2).forEach(id -> update(body, id).put("priority", "High"));
 
         final JsonNode results = applied(body);
 
-        assertThat(priorityOfStory()).as("the story's priority").isNotEqualTo("High");
-        for (final JsonNode result : results) {
-            assertThat(result.toString())
-                    .as("an issue above its story")
-                    .contains("PartlySaved")
-                    .contains("ItemChanged");
-        }
+        assertThat(results.get(0).toString())
+                .as("the issue whose raise met the person's change")
+                .contains("PartlySaved")
+                .contains("ItemChanged");
+        saved(results.get(1));
+        assertThat(priorityOfStory())
+                .as("the story raised for the issue answered as saved")
+                .isEqualTo("High");
     }
 
     @Test
@@ -491,9 +513,10 @@ class BoardChangeReadsTest {
         for (int at = 0; at < 4; at++) {
             update(body, WritePathRig.free(at)).put("story", WritePathRig.story(9 + at));
         }
-        rig.github.gate(
+        rig.tracker.gate(
                 request -> {
-                    if (request.kind().equals("changeItems")) {
+                    // A story's issues are written in an edit of the story.
+                    if (request.kind().equals("edit")) {
                         rig.clock.pass(Duration.ofSeconds(50));
                     }
                 });
@@ -514,7 +537,7 @@ class BoardChangeReadsTest {
         final String moved = rig.issuesOf(8).getFirst();
         final ObjectNode body = joins(9, moved);
         update(body, WritePathRig.free(0)).put("story", WritePathRig.story(8));
-        atTheFirst("changeItems", () -> rig.clock.pass(Duration.ofSeconds(11)));
+        atTheFirst("boardWrite", () -> rig.clock.pass(Duration.ofSeconds(11)));
 
         applied(body).forEach(BoardChangeReadsTest::saved);
 
@@ -531,7 +554,7 @@ class BoardChangeReadsTest {
         final int before = rig.heldSaves().size();
         applied(joins(9, WritePathRig.free(0)));
         final int one = rig.heldSaves().size() - before;
-        rig.github.describe(rig.github.held(WritePathRig.story(9)), "Edited again", BODY, "XL");
+        rig.tracker.describe(rig.tracker.held(WritePathRig.story(9)), "Edited again", BODY, "XL");
 
         applied(joins(9, WritePathRig.free(1), WritePathRig.free(2)));
 
@@ -592,11 +615,11 @@ class BoardChangeReadsTest {
         // Harm: issues that stand are answered as refused, so the caller sends them again.
         final AtomicBoolean written = new AtomicBoolean();
         final AtomicBoolean tried = new AtomicBoolean();
-        rig.github.gate(
+        rig.tracker.gate(
                 request -> {
                     if (request.write()) {
                         written.set(true);
-                    } else if (written.get() && request.kind().equals("issueBoard")) {
+                    } else if (written.get() && request.kind().equals("board")) {
                         tried.set(true);
                         throw new IllegalStateException("GitHub answers nothing");
                     }
@@ -607,7 +630,7 @@ class BoardChangeReadsTest {
         saved(results.get(0));
         assertThat(results.get(0).has("version")).as("a version nobody read is answered").isFalse();
         assertThat(tried).as("the read after was tried").isTrue();
-        rig.github.gate(null);
+        rig.tracker.gate(null);
         applied(sizes(WritePathRig.free(1)));
         assertThat(sizeOf(WritePathRig.free(0)))
                 .as("what the next save's read shows of the issue")
@@ -654,7 +677,7 @@ class BoardChangeReadsTest {
                             }
                         });
         atTheFirst(
-                "setFieldValues",
+                "boardWrite",
                 () -> {
                     closing.start();
                     while (closing.isAlive() && closing.getState() != Thread.State.TIMED_WAITING) {
@@ -676,9 +699,10 @@ class BoardChangeReadsTest {
     @Test
     void aStoryRefusedForALockedVaultStaysWithTheHeldSaves() throws Exception {
         // Harm: what could be sent again once the vault is open is dropped, seen by nobody.
-        rig.github.gate(
+        rig.tracker.gate(
                 request -> {
-                    if (request.kind().equals("changeItems")) {
+                    // A story's issues are written in an edit of the story.
+                    if (request.kind().equals("edit")) {
                         throw new org.fuin.porelo.planner.store.StoreException.VaultLocked(
                                 "https://github.com");
                     }
@@ -702,12 +726,12 @@ class BoardChangeReadsTest {
             issues[at] = WritePathRig.free(at);
             text.append("- ").append(issues[at]).append('\n');
         }
-        rig.github.describe(
-                rig.github.held(WritePathRig.story(8)), "Story 8", text.toString(), null);
+        rig.tracker.describe(
+                rig.tracker.held(WritePathRig.story(8)), "Story 8", text.toString(), null);
         rig.projects.store(WritePathRig.PROJECT).refresh();
-        rig.github.gate(
+        rig.tracker.gate(
                 request -> {
-                    if (request.kind().equals("issueBoard")) {
+                    if (request.kind().equals("board")) {
                         rig.clock.pass(Duration.ofSeconds(35));
                     }
                 });

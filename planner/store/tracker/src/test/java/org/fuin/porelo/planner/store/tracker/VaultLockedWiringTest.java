@@ -12,11 +12,11 @@ import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedStores;
 import org.junit.jupiter.api.Test;
 
-/** Guards the way of a lock found as a project opens to the token held for GitHub. */
+/** Guards the way of a lock found as a project opens to the token held for the tracker. */
 class VaultLockedWiringTest {
 
     @Test
-    void aLockToldToTheStoresByKindDropsTheTokenOfTheGitHubOpener() {
+    void aLockToldToTheStoresByKindDropsTheTokenOfTheIssuesOpener() {
         // Harm: a lock found as a project opens never reaches the held token, which is written
         // with.
         final AtomicInteger asks = new AtomicInteger();
@@ -25,14 +25,22 @@ class VaultLockedWiringTest {
         final TrackedStores stores =
                 TrackedStores.byKind(
                         Map.of(
-                                GitHubStoreOpener.KIND,
-                                new GitHubStoreOpener(
+                                IssuesStoreOpener.KIND,
+                                new IssuesStoreOpener(
                                         tokens,
-                                        states ->
-                                                config -> {
-                                                    throw new AssertionError("nothing is read");
-                                                },
-                                        () -> BoardWriter.NONE,
+                                        name -> {
+                                            throw new AssertionError("no adapter is started");
+                                        },
+                                        (issues, access, board, states) ->
+                                                new IssuesBoardReader(
+                                                        issues, access, board, states),
+                                        (issues, access, board, touched, repositoryScope) ->
+                                                new IssuesBoardWriter(
+                                                        issues,
+                                                        access,
+                                                        board,
+                                                        touched,
+                                                        repositoryScope),
                                         Duration.ofSeconds(1))));
         assertThat(taken(tokens)).isEqualTo("token-1");
         assertThat(taken(tokens)).as("held").isEqualTo("token-1");

@@ -117,8 +117,8 @@ class CallLogTest {
     @Test
     void aQueryThatWaitsForTheBoardSaysSo() throws Exception {
         // Harm: a query that takes half a minute while another thread reads the board, its line
-        // showing no request and its time as the planner's own work.
-        try (WritePathRig rig = new WritePathRig(state)) {
+        // showing no request and its time as the planner's own work. No copy serves the board.
+        try (WritePathRig rig = new WritePathRig(state, false)) {
             rig.giveUnread();
             lines.list.clear();
 

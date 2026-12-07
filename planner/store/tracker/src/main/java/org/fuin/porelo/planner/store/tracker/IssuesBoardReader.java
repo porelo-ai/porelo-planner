@@ -19,8 +19,14 @@ import org.fuin.porelo.build.api.ForgeIssuesRefused;
 import org.fuin.porelo.build.api.IssuePage;
 import org.fuin.porelo.build.api.IssuesReader;
 import org.fuin.porelo.build.api.TrackerIssue;
-import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.cache.BoardCopy;
+import org.fuin.porelo.planner.store.cache.ChangeCursor;
+import org.fuin.porelo.planner.store.cache.OverlaidItem;
+import org.fuin.porelo.planner.store.cache.TrackedItem;
+import org.fuin.porelo.planner.store.cache.TrackedWait;
+import org.fuin.porelo.planner.store.cache.TrackerBoard;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssuePriority;
 import org.fuin.porelo.planner.store.issues.StoryStates;
@@ -30,7 +36,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Reads a board through an adapter's issues service and maps it as {@link ItemsBoardReader} maps a
+ * Reads a board through an adapter's issues service and maps it as {@link BoardMapping} maps a
  * GitHub project: each issue on the board is given to the mapping as the project item GitHub's read
  * would have given, its item id and node id the issue's reference, so the store holds the same
  * snapshot for the same board. It only reads: nothing it holds can change the person's tracker.
@@ -59,7 +65,7 @@ public final class IssuesBoardReader implements BoardReader {
     private static final Pattern REPOSITORY_PART = Pattern.compile("[A-Za-z0-9._-]{1,100}");
 
     /** A page that names no next one. */
-    private static final GitHubGraphQl.PageInfo WHOLE = new GitHubGraphQl.PageInfo(false, null);
+    private static final BoardModel.PageInfo WHOLE = new BoardModel.PageInfo(false, null);
 
     private final IssuesReader issues;
 
@@ -71,16 +77,32 @@ public final class IssuesBoardReader implements BoardReader {
 
     private final InstantSource clock;
 
-    /** The change token the last whole read of the board ended with, or null before one. */
-    private volatile @Nullable String changes;
+    /** Counts the reads begun, so a read that ends after a later one never replaces its state. */
+    private final java.util.concurrent.atomic.AtomicLong begun =
+            new java.util.concurrent.atomic.AtomicLong();
 
-    /** Each repository's open issues off the board as last read, kept for a list refused. */
-    private final Map<String, List<Snapshot.Unlisted>> unlistedHeld =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * Counts the reads a save or a call asked for; a page a probe kept before one of them began may
+     * lack what that save wrote.
+     */
+    private final java.util.concurrent.atomic.AtomicLong asked =
+            new java.util.concurrent.atomic.AtomicLong();
 
-    /** Each repository's change token of its list off the board, where the tracker gives one. */
-    private final Map<String, String> unlistedChanges =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    /** A change token and when the read that gave it began, as {@link #begun} counts. */
+    private record Token(@Nullable String token, long began) {}
+
+    /** The change token of the newest whole read of the board, or null before one. */
+    private final java.util.concurrent.atomic.AtomicReference<@Nullable Token> changes =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    /**
+     * A repository's open issues off the board as a read gave them, with the list's change token
+     * where the tracker gives one, held as one, so a token never stands for another read's list.
+     */
+    private record Listed(List<Snapshot.Unlisted> issues, @Nullable String token, long began) {}
+
+    /** Each repository's list off the board as the newest read gave it, kept for a list refused. */
+    private final Map<String, Listed> unlistedHeld = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * How long the board's first page a probe found changed is taken by the read that follows it,
@@ -88,8 +110,11 @@ public final class IssuesBoardReader implements BoardReader {
      */
     static final java.time.Duration PAGE_KEPT = java.time.Duration.ofSeconds(10);
 
-    /** A first page of the board a probe found changed, and when it came. */
-    private record KeptPage(IssuePage page, Instant at) {}
+    /**
+     * A first page of the board a probe found changed, when it came, and how many reads saves and
+     * calls had asked for before the probe began.
+     */
+    private record KeptPage(IssuePage page, Instant at, long asked) {}
 
     /** The first page the last probe found changed, until a read takes it. */
     private final java.util.concurrent.atomic.AtomicReference<@Nullable KeptPage> kept =
@@ -156,18 +181,20 @@ public final class IssuesBoardReader implements BoardReader {
 
         @Override
         public boolean unchanged(final Snapshot current) {
-            final String since = changes;
+            final Token held = changes.get();
+            final String since = held == null ? null : held.token();
             if (since == null || !board.equals(current.config().projectId())) {
                 return false;
             }
+            final long before = asked.get();
             final ForgeAccess lent = access.get();
             final IssuePage first = issues.board(lent, board, BoardSide.BOARD, null, null, since);
             if (!first.unchanged()) {
-                kept.set(new KeptPage(first, clock.instant()));
+                kept.set(new KeptPage(first, clock.instant(), before));
                 return false;
             }
             // An issue opened, closed or retitled off the board moves none of the board's tokens.
-            return readUnlisted(current.config(), lent, new ArrayList<>())
+            return readUnlisted(current.config(), lent, new ArrayList<>(), begun.incrementAndGet())
                     .equals(current.unlisted());
         }
 
@@ -182,21 +209,134 @@ public final class IssuesBoardReader implements BoardReader {
         return clock.instant();
     }
 
+    /**
+     * Answers the board's copy, taken now; see {@link BoardCopyMapping#toCopy}. The copy holds no
+     * change token, so the first read after a start from it reads the board whole.
+     *
+     * @param held the snapshot
+     * @param cursor where the tracker's look for changes stands
+     * @param heldItems the items held over the tracker's last whole list until it shows them
+     * @return the copy, or null for a snapshot not read from this board
+     */
+    @Override
+    public @Nullable BoardCopy toCopy(
+            final Snapshot held, final ChangeCursor cursor, final List<OverlaidItem> heldItems) {
+        if (!board.equals(held.config().projectId())) {
+            // Not read from this board: its items could not be mapped again to its board.
+            return null;
+        }
+        return BoardCopyMapping.toCopy(held, cursor, heldItems, Map.of(), clock.instant());
+    }
+
+    /**
+     * Maps the board anew from a copy's items, as a read of them maps them, so the board and its
+     * revision are the ones the copy was taken of.
+     *
+     * @param copy the copy
+     * @param config what the project is read with, as its files name it now
+     * @return the snapshot, or null when the copy is of another project, board, project files or
+     *     repositories, or holds a priority none of the planner's
+     */
+    @Override
+    public @Nullable Snapshot fromCopy(final BoardCopy copy, final ProjectConfig config) {
+        final TrackerBoard copied = copy.board();
+        if (!copy.project().equals(BoardCopyMapping.project(config))
+                || !copy.filesCommit().equals(config.commit())
+                || !copy.repositories().equals(config.names())
+                || !board.equals(copied.id())
+                || !Story.PRIORITIES.containsAll(copied.priorities())) {
+            return null;
+        }
+        final ProjectConfig read =
+                new ProjectConfig(
+                        config.forge(),
+                        config.project(),
+                        config.commit(),
+                        config.workflow(),
+                        config.work(),
+                        config.repositories(),
+                        copied.fieldIds(),
+                        copied.optionIds(),
+                        board,
+                        copied.priorities());
+        final Map<String, BoardModel.ProjectItem> items = new LinkedHashMap<>();
+        for (final TrackedItem item : copy.items()) {
+            items.putIfAbsent(item.id(), BoardCopyMapping.item(item));
+        }
+        final Map<String, Waited> waits = new LinkedHashMap<>();
+        for (final TrackedWait wait : copy.waits()) {
+            waits.put(wait.id(), new Waited(wait.repository(), wait.number(), wait.closed()));
+        }
+        final List<Snapshot.Unlisted> repositoryIssues =
+                copy.unlisted().stream()
+                        .map(
+                                issue ->
+                                        new Snapshot.Unlisted(
+                                                issue.id(),
+                                                issue.repository(),
+                                                issue.number(),
+                                                issue.title(),
+                                                issue.type(),
+                                                issue.author(),
+                                                issue.authorAssociation()))
+                        .toList();
+        // A repository the next read cannot list keeps what the copy held of it.
+        for (final String repository : config.names()) {
+            unlistedHeld.putIfAbsent(
+                    repository,
+                    new Listed(
+                            repositoryIssues.stream()
+                                    .filter(issue -> issue.repository().equals(repository))
+                                    .toList(),
+                            null,
+                            0));
+        }
+        return BoardMapping.mappedSnapshot(
+                read,
+                BoardMapping.withStatusOptions(copied.faults(), read),
+                items,
+                copied.fieldNames(),
+                copied.restFieldIds(),
+                waits,
+                repositoryIssues,
+                states);
+    }
+
     @Override
     public Snapshot read(final ProjectConfig config) {
+        return read(config, keptPage());
+    }
+
+    /** Reads the board whole, from the first page given or, for none, from the tracker's. */
+    private Snapshot read(final ProjectConfig config, final @Nullable IssuePage first) {
+        final long began = begun.incrementAndGet();
         final ForgeAccess lent = access.get();
         final List<String> faults = new ArrayList<>();
         // Read before the board, so an issue placed on it meanwhile is an item of this read and
         // never shown as outside it.
-        final List<Snapshot.Unlisted> repositoryIssues = readUnlisted(config, lent, faults);
-        final BoardRead read = boardPages(config, lent, keptPage());
-        return whole(config, lent, read, faults, repositoryIssues);
+        final List<Snapshot.Unlisted> repositoryIssues = readUnlisted(config, lent, faults, began);
+        final BoardRead read = boardPages(config, lent, first);
+        return whole(config, lent, read, faults, repositoryIssues, began);
     }
 
-    /** The first page a probe kept a moment ago, taken once, or null for none. */
+    /**
+     * Reads the board whole for a save or a call: never from a page a probe kept, which may be from
+     * before the save wrote, and no page kept until now is taken after it either.
+     */
+    private Snapshot readAsked(final ProjectConfig config) {
+        asked.incrementAndGet();
+        return read(config, null);
+    }
+
+    /**
+     * The first page a probe kept a moment ago, taken once, or null for none or for one kept before
+     * a save or a call asked for a read.
+     */
     private @Nullable IssuePage keptPage() {
         final KeptPage page = kept.getAndSet(null);
-        return page == null || page.at().plus(PAGE_KEPT).isBefore(clock.instant())
+        return page == null
+                        || page.asked() != asked.get()
+                        || page.at().plus(PAGE_KEPT).isBefore(clock.instant())
                 ? null
                 : page.page();
     }
@@ -212,7 +352,7 @@ public final class IssuesBoardReader implements BoardReader {
             final Snapshot held,
             final Touched.Ids touched,
             final Map<String, Boolean> archived) {
-        return Reread.whole(read(config));
+        return Reread.whole(readAsked(config));
     }
 
     @Override
@@ -227,7 +367,107 @@ public final class IssuesBoardReader implements BoardReader {
             final Snapshot held,
             final Touched.Ids touched,
             final Map<String, Boolean> archived) {
-        return apply(held, fetch(config, held, touched, archived));
+        final Snapshot whole = readAsked(config);
+        return onlyIssues(touched) ? laid(held, whole, touched.issues()) : whole;
+    }
+
+    /**
+     * The issues named with those a write of them changes too: the story each stands under, before
+     * and now, and the issues under each, before and now, so a story and its issues agree.
+     */
+    private static Set<String> linked(
+            final Set<String> issues, final Snapshot held, final Snapshot whole) {
+        final Set<String> linked = new LinkedHashSet<>(issues);
+        for (final Snapshot board : List.of(held, whole)) {
+            for (final BoardModel.ProjectItem item : board.raw().values()) {
+                final BoardModel.BoardIssue issue = item.issue();
+                if (issue == null) {
+                    continue;
+                }
+                final String parent = issue.parentId();
+                if (issues.contains(issue.id())) {
+                    if (parent != null) {
+                        linked.add(parent);
+                    }
+                    issue.subIssues().nodes().forEach(sub -> linked.add(sub.id()));
+                } else if (parent != null && issues.contains(parent)) {
+                    linked.add(issue.id());
+                }
+            }
+        }
+        return linked;
+    }
+
+    /** Whether a reread names issues alone, each of which the board held carries. */
+    private static boolean onlyIssues(final Touched.Ids touched) {
+        return !touched.issues().isEmpty()
+                && touched.items().isEmpty()
+                && touched.numbered().isEmpty()
+                && touched.databaseIds().isEmpty();
+    }
+
+    /**
+     * The board held with the named issues as the tracker holds them now: the tracker answers the
+     * board whole, but a reread of some issues must leave the others as they were read, or a call
+     * takes the issues it wrote since for a person's change.
+     */
+    private Snapshot laid(final Snapshot held, final Snapshot whole, final Set<String> issues) {
+        if (!held.config().equals(whole.config())) {
+            return whole;
+        }
+        final Set<String> laid = linked(issues, held, whole);
+        final Map<String, BoardModel.ProjectItem> raw = new LinkedHashMap<>();
+        held.raw()
+                .forEach(
+                        (id, item) -> {
+                            if (item.issue() == null || !laid.contains(item.issue().id())) {
+                                raw.put(id, item);
+                                return;
+                            }
+                            // An issue gone from the board is left out, as a whole read would.
+                            final BoardModel.ProjectItem read = whole.raw().get(id);
+                            if (read != null) {
+                                raw.put(id, read);
+                            }
+                        });
+        // One a person hung under a story or over an issue since is laid too, so the two agree.
+        whole.raw()
+                .forEach(
+                        (id, item) -> {
+                            if (item.issue() != null
+                                    && laid.contains(item.issue().id())
+                                    && !held.raw().containsKey(id)) {
+                                raw.put(id, item);
+                            }
+                        });
+        // The blockers off the board that the issues laid wait on, as they stand now.
+        final Map<String, Waited> waits = new LinkedHashMap<>(held.waits());
+        raw.values()
+                .forEach(
+                        item -> {
+                            if (item.issue() != null && laid.contains(item.issue().id())) {
+                                item.issue()
+                                        .blockedBy()
+                                        .nodes()
+                                        .forEach(
+                                                blocker -> {
+                                                    final Waited wait =
+                                                            whole.waits().get(blocker.id());
+                                                    if (wait != null) {
+                                                        waits.put(blocker.id(), wait);
+                                                    }
+                                                });
+                            }
+                        });
+        return BoardMapping.mappedSnapshot(
+                whole.config(),
+                whole.fieldFaults(),
+                raw,
+                whole.fieldNames(),
+                whole.restFieldIds(),
+                waits,
+                whole.unlisted(),
+                states);
     }
 
     /**
@@ -247,13 +487,13 @@ public final class IssuesBoardReader implements BoardReader {
         final Map<String, Waited> waits = new LinkedHashMap<>(newest.waits());
         waits.putAll(delta.waits());
         final Map<String, Waited> ordered = new LinkedHashMap<>();
-        for (final String id : ItemsBoardReader.offBoard(newest.raw(), read).keySet()) {
+        for (final String id : BoardMapping.offBoard(newest.raw(), read).keySet()) {
             final Waited wait = waits.get(id);
             if (wait != null) {
                 ordered.put(id, wait);
             }
         }
-        return ItemsBoardReader.mappedSnapshot(
+        return BoardMapping.mappedSnapshot(
                 read,
                 newest.fieldFaults(),
                 newest.raw(),
@@ -275,9 +515,9 @@ public final class IssuesBoardReader implements BoardReader {
         }
         final ForgeAccess lent = access.get();
         final Map<String, Waited> waits = new LinkedHashMap<>();
-        for (final Map.Entry<String, GitHubGraphQl.IssueRef> blocker :
-                ItemsBoardReader.offBoard(held.raw(), held.config()).entrySet()) {
-            final GitHubGraphQl.IssueRef ref = blocker.getValue();
+        for (final Map.Entry<String, BoardModel.IssueRef> blocker :
+                BoardMapping.offBoard(held.raw(), held.config()).entrySet()) {
+            final BoardModel.IssueRef ref = blocker.getValue();
             final TrackerIssue issue = shown(lent, blocker.getKey());
             waits.put(
                     blocker.getKey(),
@@ -364,7 +604,8 @@ public final class IssuesBoardReader implements BoardReader {
             final ForgeAccess lent,
             final BoardRead read,
             final List<String> faults,
-            final List<Snapshot.Unlisted> repositoryIssues) {
+            final List<Snapshot.Unlisted> repositoryIssues,
+            final long began) {
         final Map<String, BoardField> defined = new LinkedHashMap<>();
         final List<BoardField> fields = read.fields();
         if (fields != null) {
@@ -386,7 +627,7 @@ public final class IssuesBoardReader implements BoardReader {
                 optionIds.put(field.name(), byName);
             }
         }
-        ItemsBoardReader.checkFields(config, dataTypes, optionIds, faults);
+        BoardMapping.checkFields(config, dataTypes, optionIds, faults);
         final ProjectConfig mapped =
                 new ProjectConfig(
                         config.forge(),
@@ -407,18 +648,18 @@ public final class IssuesBoardReader implements BoardReader {
             byReference.putIfAbsent(issue.reference(), issue);
         }
         final Map<String, TrackerIssue> named = named(lent, byReference);
-        final Map<String, GitHubGraphQl.ProjectItem> items = new LinkedHashMap<>();
+        final Map<String, BoardModel.ProjectItem> items = new LinkedHashMap<>();
         for (final TrackerIssue issue : byReference.values()) {
-            final GitHubGraphQl.ProjectItem item = item(config, issue, defined, named, faults);
+            final BoardModel.ProjectItem item = item(config, issue, defined, named, faults);
             if (item != null) {
                 items.put(item.id(), item);
             }
         }
         final Map<String, Waited> waits = new LinkedHashMap<>();
-        for (final Map.Entry<String, GitHubGraphQl.IssueRef> blocker :
-                ItemsBoardReader.offBoard(items, mapped).entrySet()) {
+        for (final Map.Entry<String, BoardModel.IssueRef> blocker :
+                BoardMapping.offBoard(items, mapped).entrySet()) {
             final TrackerIssue issue = named.get(blocker.getKey());
-            final GitHubGraphQl.IssueRef ref = blocker.getValue();
+            final BoardModel.IssueRef ref = blocker.getValue();
             waits.put(
                     blocker.getKey(),
                     new Waited(
@@ -426,8 +667,9 @@ public final class IssuesBoardReader implements BoardReader {
                             ref.number(),
                             issue == null ? null : done(issue.state())));
         }
-        changes = read.changes();
-        return ItemsBoardReader.mappedSnapshot(
+        final Token token = new Token(read.changes(), began);
+        changes.accumulateAndGet(token, IssuesBoardReader::newer);
+        return BoardMapping.mappedSnapshot(
                 mapped, faults, items, fieldNames, Map.of(), waits, repositoryIssues, states);
     }
 
@@ -473,7 +715,7 @@ public final class IssuesBoardReader implements BoardReader {
      * with a fault for one the mapping cannot place: one of a state the planner does not know, or
      * without a number or a time it last changed.
      */
-    private static GitHubGraphQl.@Nullable ProjectItem item(
+    private static BoardModel.@Nullable ProjectItem item(
             final ProjectConfig config,
             final TrackerIssue issue,
             final Map<String, BoardField> defined,
@@ -511,10 +753,10 @@ public final class IssuesBoardReader implements BoardReader {
             faults.add(where + " has no time of its last change that can be read and is left out");
             return null;
         }
-        final List<GitHubGraphQl.ItemValue> values = values(issue, defined);
+        final List<BoardModel.ItemValue> values = values(issue, defined);
         final String priority = issue.fields().get(FieldNames.PRIORITY);
-        final GitHubGraphQl.BoardIssue mapped =
-                new GitHubGraphQl.BoardIssue(
+        final BoardModel.BoardIssue mapped =
+                new BoardModel.BoardIssue(
                         issue.reference(),
                         0L,
                         (int) (long) number,
@@ -534,14 +776,14 @@ public final class IssuesBoardReader implements BoardReader {
                         priority == null
                                 ? List.of()
                                 : List.of(
-                                        new GitHubGraphQl.IssueFieldOption(
+                                        new BoardModel.IssueFieldOption(
                                                 FieldNames.PRIORITY, priority)),
                         issue.labels().size(),
                         issue.assignees(),
                         issue.author(),
                         // GitHub's own word for the standing, NONE where the tracker gives none.
                         issue.authorStanding() == null ? "NONE" : issue.authorStanding().name());
-        return new GitHubGraphQl.ProjectItem(
+        return new BoardModel.ProjectItem(
                 issue.reference(),
                 Boolean.TRUE.equals(issue.archived()),
                 mapped,
@@ -555,24 +797,24 @@ public final class IssuesBoardReader implements BoardReader {
      * counted but not named, as GitHub leaves out one the person's login cannot read, so it holds
      * its issue back.
      */
-    private static GitHubGraphQl.IssueRefs refs(
+    private static BoardModel.IssueRefs refs(
             final ProjectConfig config,
             final List<String> references,
             final Map<String, TrackerIssue> named) {
-        final List<GitHubGraphQl.IssueRef> refs = new ArrayList<>();
+        final List<BoardModel.IssueRef> refs = new ArrayList<>();
         for (final String reference : references) {
             final TrackerIssue issue = named.get(reference);
             final Long number = issue == null ? null : issue.number();
             if (issue != null && number != null && number > 0 && number <= Integer.MAX_VALUE) {
                 refs.add(
-                        new GitHubGraphQl.IssueRef(
+                        new BoardModel.IssueRef(
                                 reference,
                                 0L,
                                 (int) (long) number,
                                 repository(config, issue.scope())));
             }
         }
-        return new GitHubGraphQl.IssueRefs(refs, WHOLE, references.size());
+        return new BoardModel.IssueRefs(refs, WHOLE, references.size());
     }
 
     /**
@@ -581,9 +823,9 @@ public final class IssuesBoardReader implements BoardReader {
      * field Priority is the issue's own, as on GitHub, and a field the board does not define is
      * none of its values.
      */
-    private static List<GitHubGraphQl.ItemValue> values(
+    private static List<BoardModel.ItemValue> values(
             final TrackerIssue issue, final Map<String, BoardField> defined) {
-        final List<GitHubGraphQl.ItemValue> values = new ArrayList<>();
+        final List<BoardModel.ItemValue> values = new ArrayList<>();
         for (final Map.Entry<String, String> value : issue.fields().entrySet()) {
             final BoardField field = defined.get(value.getKey());
             if (field == null || FieldNames.PRIORITY.equals(field.name())) {
@@ -594,11 +836,11 @@ public final class IssuesBoardReader implements BoardReader {
             final String text = value.getValue();
             final Double number = field.kind() == BoardField.Kind.NUMBER ? number(text) : null;
             if (field.kind() == BoardField.Kind.SELECT) {
-                values.add(new GitHubGraphQl.ItemValue(field.name(), text, text, null, null, at));
+                values.add(new BoardModel.ItemValue(field.name(), text, text, null, null, at));
             } else if (number != null) {
-                values.add(new GitHubGraphQl.ItemValue(field.name(), null, null, null, number, at));
+                values.add(new BoardModel.ItemValue(field.name(), null, null, null, number, at));
             } else {
-                values.add(new GitHubGraphQl.ItemValue(field.name(), null, null, text, null, at));
+                values.add(new BoardModel.ItemValue(field.name(), null, null, text, null, at));
             }
         }
         return values;
@@ -689,30 +931,33 @@ public final class IssuesBoardReader implements BoardReader {
         };
     }
 
+    /** The token of the read begun later, so a read that ends late never moves the token back. */
+    private static Token newer(final @Nullable Token held, final Token read) {
+        return held == null || read.began() >= held.began() ? read : held;
+    }
+
     /**
      * Reads the open issues off the board of each of the project's repositories; a repository the
      * tracker shows no list of adds a fault and keeps the list last read of it.
+     *
+     * @param began when the read began, as {@link #begun} counts
      */
-    /** Keeps a list's change token, or forgets the one held when the tracker gave none. */
-    private void tokenOf(final String repository, final @Nullable String token) {
-        if (token == null) {
-            unlistedChanges.remove(repository);
-        } else {
-            unlistedChanges.put(repository, token);
-        }
-    }
-
     private List<Snapshot.Unlisted> readUnlisted(
-            final ProjectConfig config, final ForgeAccess lent, final List<String> faults) {
+            final ProjectConfig config,
+            final ForgeAccess lent,
+            final List<String> faults,
+            final long began) {
         final List<Snapshot.Unlisted> all = new ArrayList<>();
         for (final String repository : config.names()) {
             final String scope = scope(config, repository);
             final List<Snapshot.Unlisted> read = new ArrayList<>();
+            // The list and its token are taken as one, so a token never vouches for another list.
+            final Listed before = unlistedHeld.get(repository);
+            final String since = before == null ? null : before.token();
+            @Nullable String token = since;
             try {
                 final Set<String> cursors = new HashSet<>();
                 @Nullable String cursor = null;
-                final List<Snapshot.Unlisted> before = unlistedHeld.get(repository);
-                final String since = before == null ? null : unlistedChanges.get(repository);
                 do {
                     final IssuePage page =
                             issues.board(
@@ -723,7 +968,7 @@ public final class IssuesBoardReader implements BoardReader {
                                     cursor,
                                     cursor == null ? since : null);
                     if (page.unchanged() && before != null) {
-                        read.addAll(before);
+                        read.addAll(before.issues());
                         break;
                     }
                     for (final TrackerIssue issue : page.issues()) {
@@ -744,7 +989,7 @@ public final class IssuesBoardReader implements BoardReader {
                     }
                     cursor = next(config, page, cursors, "the issues of " + repository);
                     if (cursor == null) {
-                        tokenOf(repository, page.changes());
+                        token = page.changes();
                     }
                 } while (cursor != null);
             } catch (final ForgeIssuesRefused e) {
@@ -757,10 +1002,14 @@ public final class IssuesBoardReader implements BoardReader {
                                 + " ("
                                 + e.reason().wire()
                                 + "); the list last read of it is kept");
-                all.addAll(unlistedHeld.getOrDefault(repository, List.of()));
+                all.addAll(before == null ? List.of() : before.issues());
                 continue;
             }
-            unlistedHeld.put(repository, List.copyOf(read));
+            // A read begun before the list held never replaces it.
+            unlistedHeld.merge(
+                    repository,
+                    new Listed(List.copyOf(read), token, began),
+                    (held, mine) -> mine.began() >= held.began() ? mine : held);
             all.addAll(read);
         }
         return all;

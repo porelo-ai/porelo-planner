@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -20,7 +19,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.store.AgedHold;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -88,7 +86,7 @@ public final class TrackerStore implements PlanningStore {
     /**
      * The start of the board's fault naming items a save wrote and GitHub was not asked for again.
      */
-    static final String UNREAD_SAVED = "Saved, not read again from GitHub yet: ";
+    static final String UNREAD_SAVED = "Saved, not read again from the tracker yet: ";
 
     /**
      * The parts the store is made of; each one left out does nothing or refuses.
@@ -101,7 +99,6 @@ public final class TrackerStore implements PlanningStore {
      * @param storyStates derives a story's state
      * @param copies keeps the board's copy on disk, which a start serves before GitHub is read, or
      *     null to keep none
-     * @param changes tells what changed on the board since its copy's last look
      * @param labels the repositories' labels, read at the project's first read and at each refresh
      * @param copyWrites runs each write of the copy, the newest board waiting the one written
      * @param nanos the monotonic clock of what a save holds and waits for, in nanoseconds
@@ -114,7 +111,6 @@ public final class TrackerStore implements PlanningStore {
             StageMetrics metrics,
             StoryStates storyStates,
             @Nullable BoardCopies copies,
-            TrackerChanges changes,
             RepositoryLabels labels,
             Executor copyWrites,
             LongSupplier nanos) {
@@ -135,7 +131,6 @@ public final class TrackerStore implements PlanningStore {
                     StageMetrics.NONE,
                     storyStates,
                     null,
-                    TrackerChanges.NONE,
                     RepositoryLabels.NONE,
                     Runnable::run,
                     System::nanoTime);
@@ -156,7 +151,6 @@ public final class TrackerStore implements PlanningStore {
                     metrics,
                     storyStates,
                     copies,
-                    changes,
                     labels,
                     copyWrites,
                     nanos);
@@ -177,7 +171,6 @@ public final class TrackerStore implements PlanningStore {
                     metrics,
                     storyStates,
                     copies,
-                    changes,
                     labels,
                     copyWrites,
                     nanos);
@@ -198,7 +191,6 @@ public final class TrackerStore implements PlanningStore {
                     metrics,
                     storyStates,
                     copies,
-                    changes,
                     labels,
                     copyWrites,
                     nanos);
@@ -219,7 +211,6 @@ public final class TrackerStore implements PlanningStore {
                     other,
                     storyStates,
                     copies,
-                    changes,
                     labels,
                     copyWrites,
                     nanos);
@@ -239,28 +230,6 @@ public final class TrackerStore implements PlanningStore {
                     refusals,
                     metrics,
                     storyStates,
-                    other,
-                    changes,
-                    labels,
-                    copyWrites,
-                    nanos);
-        }
-
-        /**
-         * The same parts asking another tracker what changed since the copy's last look.
-         *
-         * @param other the tracker's changes
-         * @return the parts
-         */
-        public Parts changes(final TrackerChanges other) {
-            return new Parts(
-                    reader,
-                    writer,
-                    probe,
-                    refusals,
-                    metrics,
-                    storyStates,
-                    copies,
                     other,
                     labels,
                     copyWrites,
@@ -282,7 +251,6 @@ public final class TrackerStore implements PlanningStore {
                     metrics,
                     storyStates,
                     copies,
-                    changes,
                     other,
                     copyWrites,
                     nanos);
@@ -303,7 +271,6 @@ public final class TrackerStore implements PlanningStore {
                     metrics,
                     storyStates,
                     copies,
-                    changes,
                     labels,
                     other,
                     nanos);
@@ -324,7 +291,6 @@ public final class TrackerStore implements PlanningStore {
                     metrics,
                     storyStates,
                     copies,
-                    changes,
                     labels,
                     copyWrites,
                     other);
@@ -491,9 +457,6 @@ public final class TrackerStore implements PlanningStore {
      */
     private final Map<String, Instant> listedAt = new ConcurrentHashMap<>();
 
-    /** How far the look for changes under way has come, or null while none runs. */
-    private volatile @Nullable ReadProgress looking;
-
     /** A whole read whose items are read, while it waits to take them in; null otherwise. */
     private volatile @Nullable ReadProgress finishing;
 
@@ -515,9 +478,6 @@ public final class TrackerStore implements PlanningStore {
 
     /** When the first Reload still asked for was asked, or null while none is. */
     private volatile java.time.@Nullable Instant reloadAskedAt;
-
-    /** What the saves since the look under way began touched; null while none runs. */
-    private @Nullable List<Touched.Ids> lookSaves;
 
     /** Guards the whole read under way and what saves touched while it ran. */
     private final Object fold = new Object();
@@ -682,7 +642,7 @@ public final class TrackerStore implements PlanningStore {
                 final Instant closedAt = item.closedAt();
                 if (closedAt == null) {
                     throw new UnsupportedOperationException(
-                            "GitHub did not give every completed story's close time.");
+                            "The tracker did not give every completed story's close time.");
                 }
                 stories.add(
                         new org.fuin.porelo.planner.store.FinishedStory(
@@ -766,7 +726,7 @@ public final class TrackerStore implements PlanningStore {
         synchronized (loads) {
             since = loadingSince;
         }
-        return new ReadProgress(since, 0, null, null, "GitHub");
+        return new ReadProgress(since, 0, null, null, "the tracker");
     }
 
     /**
@@ -906,7 +866,7 @@ public final class TrackerStore implements PlanningStore {
             parts.probe().adoptNext();
             LOG.info(
                     "Took the board from its copy of {} items held at {} in {} ms ({} ms the"
-                            + " project's files, {} ms the copy); GitHub is read next",
+                            + " project's files, {} ms the copy); the tracker is read next",
                     copy.items().size(),
                     copy.takenAt(),
                     millis(began, taken),
@@ -916,7 +876,7 @@ public final class TrackerStore implements PlanningStore {
         } catch (final RuntimeException e) {
             // The copy only spares a whole read: one that cannot be used leaves the read to do.
             LOG.warn(
-                    "The board's copy could not be taken: {}; GitHub is read whole",
+                    "The board's copy could not be taken: {}; the tracker is read whole",
                     e.getClass().getSimpleName());
             return null;
         }
@@ -1047,7 +1007,6 @@ public final class TrackerStore implements PlanningStore {
         FIRST("no board is held yet"),
         CONFIG("the project's files changed"),
         UNTOLD("the change look gave no answer"),
-        UNLISTED("the change check saw a change the item list does not show"),
         COPY_CUT("the copy's issues outside the project were not all read"),
         PROBED("the change check saw a change"),
         RELOAD("a read anew was asked for"),
@@ -1066,7 +1025,7 @@ public final class TrackerStore implements PlanningStore {
     /** Whether a board's lists of the issues outside the project were read in part. */
     private static boolean listsCutShort(final Snapshot board) {
         return board.board().faults().stream()
-                .anyMatch(fault -> fault.startsWith(RepositoryIssues.CUT_SHORT));
+                .anyMatch(fault -> fault.startsWith(BoardMapping.CUT_SHORT));
     }
 
     private static long millis(final long from, final long to) {
@@ -1192,12 +1151,13 @@ public final class TrackerStore implements PlanningStore {
         final Snapshot current = snapshot;
         if (current == null) {
             throw new StoreException.Unreachable(
-                    config.own(), Objects.requireNonNullElse(pace.hold(), "GitHub asked to wait"));
+                    config.own(),
+                    Objects.requireNonNullElse(pace.hold(), "the tracker asked to wait"));
         }
         return served(current.board());
     }
 
-    /** Asks GitHub as often as a project whose changes are probed, as its pace allows. */
+    /** Asks the tracker as often as a project whose changes are probed, as its pace allows. */
     /** A whole read of a large board takes minutes, longer than the window waits for a reload. */
     @Override
     public boolean reloadsAlone() {
@@ -1299,8 +1259,7 @@ public final class TrackerStore implements PlanningStore {
         for (final Map.Entry<String, ItemView> each : named.entrySet()) {
             final ItemView item = each.getValue();
             final List<Wait> fresh = new ArrayList<>();
-            final List<org.fuin.porelo.forge.github.GitHubGraphQl.IssueRef> now =
-                    read.blockers().get(item.issueId());
+            final List<BoardModel.IssueRef> now = read.blockers().get(item.issueId());
             // A wait the board holds that the read named none for, such as one not readable, stays.
             final List<Wait> carried =
                     held.board().issue(each.getKey()).orElseThrow().waitsOn().stream()
@@ -1318,7 +1277,7 @@ public final class TrackerStore implements PlanningStore {
                     }
                 }
             } else {
-                for (final org.fuin.porelo.forge.github.GitHubGraphQl.IssueRef ref : now) {
+                for (final BoardModel.IssueRef ref : now) {
                     final String boardId = boardIds.get(ref.id());
                     final org.fuin.porelo.planner.store.Issue blocking =
                             boardId == null ? null : held.board().issue(boardId).orElse(null);
@@ -2352,10 +2311,9 @@ public final class TrackerStore implements PlanningStore {
         if (asked != null) {
             // A Reload asked for waits behind a look the planner's own poll runs: told as the
             // whole read it is, before it reads anything.
-            return java.util.Optional.of(new ReadProgress(asked, 0, null, null, "GitHub"));
+            return java.util.Optional.of(new ReadProgress(asked, 0, null, null, "the tracker"));
         }
-        final ReadProgress look = looking;
-        return look == null ? java.util.Optional.empty() : java.util.Optional.of(look);
+        return java.util.Optional.empty();
     }
 
     @Override
@@ -2423,25 +2381,8 @@ public final class TrackerStore implements PlanningStore {
                 // so they are read anew at once, never shown with the fault of a past read.
                 return wholeBesideSaves(now, true, WholeRead.COPY_CUT);
             }
-            if (fromCopy || parts.changes() != TrackerChanges.NONE) {
-                final Looked looked = lookBesideSaves(now, current);
-                if (looked != null) {
-                    if (looked.named()) {
-                        // The look read again what it named; the probe takes what it sees as this
-                        // board, so the next poll asks it from here.
-                        parts.probe().adoptNext();
-                        parts.probe().unchanged(looked.board());
-                        return waitsBesideSaves(now, looked.board());
-                    }
-                    // The item list carries only the board's items: an issue of the project's
-                    // repositories it lacks changes only the probe's answer, and is read whole.
-                    return parts.probe().unlistedUnchanged(looked.board())
-                            ? waitsBesideSaves(now, looked.board())
-                            : wholeBesideSaves(now, false, WholeRead.UNLISTED);
-                }
-                // A tracker that cannot tell what changed has the board read whole, never the probe
-                // alone: within its wait after a save, the probe takes another's change for the
-                // save's own.
+            if (fromCopy) {
+                // A board taken from the copy is read whole: no look tells what changed since.
                 return wholeBesideSaves(now, true, WholeRead.UNTOLD);
             }
             same = parts.probe().unchanged(current);
@@ -2503,393 +2444,16 @@ public final class TrackerStore implements PlanningStore {
         return read;
     }
 
-    /**
-     * The items of a board, as the copy holds them, by their ids; the items held over GitHub's list
-     * are on the board already.
-     */
-    private Map<String, TrackedItem> known(final Snapshot current) {
-        final Map<String, TrackedItem> known = new LinkedHashMap<>();
-        current.raw()
-                .forEach(
-                        (id, item) ->
-                                known.put(id, BoardCopyMapping.tracked(item, listedAt.get(id))));
-        return known;
-    }
-
-    /**
-     * A look's board and whether the look named any item changed, new or gone.
-     *
-     * @param board the board with the look's answer folded in
-     * @param named whether the answer named any item
-     */
-    private record Looked(Snapshot board, boolean named) {}
-
-    /**
-     * Asks the tracker what changed since the last look, beside the saves: they go on against the
-     * board held while the look runs, and what they touched is laid onto its answer.
-     *
-     * @return the board with the answer folded in, or null when the tracker cannot tell, the answer
-     *     names an item new on the board that cannot be read by its issue, or a failed save dropped
-     *     the board meanwhile
-     */
-    private @Nullable Looked lookBesideSaves(final ProjectConfig now, final Snapshot base) {
-        final List<Touched.Ids> during = new ArrayList<>();
-        synchronized (fold) {
-            lookSaves = during;
-        }
-        final java.time.Instant began = java.time.Instant.now();
-        final int held = base.raw().size();
-        looking = new ReadProgress(began, 0, held, null, "GitHub", ReadProgress.Kind.LOOK, null);
-        final java.util.function.IntConsumer pageRead =
-                listedSoFar ->
-                        looking =
-                                new ReadProgress(
-                                        began,
-                                        listedSoFar,
-                                        Math.max(held, listedSoFar),
-                                        null,
-                                        "GitHub",
-                                        ReadProgress.Kind.LOOK,
-                                        null);
-        try {
-            final String token = tokens.token(now.forge());
-            final Map<String, TrackedItem> known = known(base);
-            // The board's own read names the project's node id and fields, which its files do
-            // not; the commit is the files' own, checked before the look.
-            final ProjectConfig read = base.config();
-            final TrackerChanges.Changed changed =
-                    (parts.changes() instanceof GitHubChanges github
-                                    ? github.since(
-                                            read,
-                                            token,
-                                            cursor,
-                                            known,
-                                            GitHubChanges.plannersFields(base),
-                                            pageRead)
-                                    : parts.changes().since(read, token, cursor, known))
-                            .orElse(null);
-            if (changed == null) {
-                return null;
-            }
-            final Map<String, String> added = new LinkedHashMap<>();
-            for (final String item : changed.added()) {
-                final String issue =
-                        parts.changes() instanceof ItemIssues issues ? issues.issueOf(item) : null;
-                if (issue == null) {
-                    // An item the look cannot name the issue of is read with the whole board.
-                    return null;
-                }
-                added.put(item, issue);
-            }
-            final Snapshot board = folded(now, changed, added, during);
-            return board == null
-                    ? null
-                    : new Looked(
-                            board,
-                            !changed.changed().isEmpty()
-                                    || !changed.added().isEmpty()
-                                    || !changed.gone().isEmpty());
-        } finally {
-            synchronized (fold) {
-                lookSaves = null;
-            }
-            looking = null;
-        }
-    }
-
-    /**
-     * Folds what changed since the last look into the board held now, under the reads: the gone
-     * items dropped, the changed ones read again by id, the new ones by their issues, the saves
-     * made during the look that touched any of them read again too, and the sub-issues a parent
-     * gained or lost read again, so their parent is right. A board a failed save dropped meanwhile
-     * drops the look, and the board is read whole.
-     *
-     * @param added the new items' issues' node ids by the items' ids
-     * @param during what the saves since the look began touched; taken with what the saves still in
-     *     flight sent, so no save falls between them and the fold
-     */
-    private @Nullable Snapshot folded(
-            final ProjectConfig now,
-            final TrackerChanges.Changed changed,
-            final Map<String, String> added,
-            final List<Touched.Ids> during) {
-        final java.util.function.Function<String, ItemIssues.@Nullable Listed> listed =
-                parts.changes() instanceof ItemIssues issues ? issues::listed : id -> null;
-        final Snapshot start = snapshot;
-        if (start == null) {
-            return null;
-        }
-        final boolean nothing =
-                changed.changed().isEmpty()
-                        && changed.added().isEmpty()
-                        && changed.gone().isEmpty();
-        // GitHub is asked for what changed before the fold, which only works in memory.
-        final long began = saves.begin();
-        final Reread first;
-        final @Nullable Reread second;
-        if (nothing) {
-            first = null;
-            second = null;
-        } else {
-            final Snapshot without = without(start, changed.gone());
-            final Set<String> items = new LinkedHashSet<>(changed.changed());
-            final Set<String> issues = new LinkedHashSet<>(added.values());
-            issues.addAll(issuesOf(start, items));
-            // A read by id does not tell whether an item is archived; the list does.
-            final Map<String, Boolean> archived = new LinkedHashMap<>();
-            final Set<String> named = new LinkedHashSet<>(changed.changed());
-            named.addAll(added.keySet());
-            for (final String id : named) {
-                final ItemIssues.Listed shown = listed.apply(id);
-                if (shown != null) {
-                    archived.put(id, shown.archived());
-                }
-            }
-            first =
-                    parts.reader()
-                            .fetch(
-                                    now,
-                                    without,
-                                    new Touched.Ids(issues, items, Set.of(), Set.of()),
-                                    archived);
-            if (first.whole() != null) {
-                // A reader that cannot read by id reads the board whole instead of the look.
-                return null;
-            }
-            final Snapshot read = parts.reader().apply(without, first);
-            // A parent gone, new or changed may have gained or lost a sub-issue, whose own item
-            // the list shows unchanged.
-            final Set<String> children = new LinkedHashSet<>();
-            final Set<String> moved = new LinkedHashSet<>(named);
-            moved.addAll(changed.gone());
-            for (final String id : moved) {
-                children.addAll(movedChildren(start.raw().get(id), read.raw().get(id)));
-            }
-            second =
-                    children.isEmpty()
-                            ? null
-                            : parts.reader()
-                                    .fetch(
-                                            now,
-                                            read,
-                                            new Touched.Ids(children, Set.of(), Set.of(), Set.of()),
-                                            archived);
-            if (second != null && second.whole() != null) {
-                return null;
-            }
-        }
-        final @Nullable Snapshot result =
-                this.<@Nullable Snapshot>guarded(
-                        () -> {
-                            // The saves that ended during the look. One still in flight reads its
-                            // items after its write; the reads' order decides whose answer stands,
-                            // as between any two reads by id.
-                            final List<Touched.Ids> saved;
-                            synchronized (fold) {
-                                lookSaves = null;
-                                saved = List.copyOf(during);
-                            }
-                            // The look's answer is computed on this board, GitHub asked outside the
-                            // swap, and laid onto the newest board held only at the end.
-                            final Snapshot base = snapshot;
-                            if (base == null) {
-                                return null;
-                            }
-                            if (!base.config().commit().equals(start.config().commit())) {
-                                // GitHub was asked under other project files: never laid on, the
-                                // board is read whole instead.
-                                return null;
-                            }
-                            if (first == null) {
-                                // Nothing changed: the board stays, and its copy is written only
-                                // for a look that moved.
-                                boolean moves = !changed.next().equals(cursor);
-                                cursor = changed.next();
-                                moves |= tookTimes(base, listed);
-                                final Snapshot read = readUnshown(now, base, saved, began);
-                                return laidOver(base, read, moves);
-                            }
-                            // An item a save wrote during the look keeps the board's value: the
-                            // save read it after its own write, as did any read by id begun later.
-                            final Set<String> kept = touchedIssues(base, saved);
-                            kept.addAll(saves.readSince(began));
-                            final Set<String> gone = new LinkedHashSet<>(changed.gone());
-                            gone.removeIf(
-                                    id ->
-                                            issuesOf(base, List.of(id)).stream()
-                                                    .anyMatch(kept::contains));
-                            final Reread firstKept = withoutIssues(first, kept);
-                            Snapshot folded = parts.reader().apply(without(base, gone), firstKept);
-                            // The look's reads by id are current: they update the items held
-                            // over GitHub's lists and release none.
-                            final Set<String> readIds = affected(base, firstKept);
-                            readIds.addAll(gone);
-                            saves.readById(base, folded, readIds, began);
-                            if (second != null) {
-                                final Reread secondKept = withoutIssues(second, kept);
-                                final Snapshot next = parts.reader().apply(folded, secondKept);
-                                saves.readById(folded, next, affected(folded, secondKept), began);
-                                folded = next;
-                            }
-                            final boolean keptAny =
-                                    first.issues().stream().anyMatch(kept::contains)
-                                            || second != null
-                                                    && second.issues().stream()
-                                                            .anyMatch(kept::contains);
-                            if (keptAny) {
-                                // The cursor stays, so the next look covers the same range again
-                                // and an edit made outside after the save is never hidden.
-                                LOG.info(
-                                        "The look kept items saves wrote during it; the next look"
-                                                + " covers the same range again");
-                            } else {
-                                cursor = changed.next();
-                                tookTimes(folded, listed);
-                            }
-                            folded = readUnshown(now, folded, saved, began);
-                            final @Nullable Snapshot laid = laidOver(base, folded, true);
-                            LOG.info(
-                                    "Took {} changed, {} new and {} gone items since the last look into"
-                                            + " the board, beside {} saves made during it",
-                                    changed.changed().size(),
-                                    added.size(),
-                                    changed.gone().size(),
-                                    saved.size());
-                            return laid;
-                        });
-        if (result == null) {
-            // A failed save dropped the board, or the project's files moved, while the look ran.
-            LOG.info(
-                    "The look's answer is dropped, since the board was dropped or read under other"
-                            + " files meanwhile");
-        }
-        return result;
-    }
-
-    /**
-     * Lays a look's board onto the newest board held, in one step with holding it: an item a save
-     * or a read laid on since the look's board was taken keeps that value, every other item the
-     * look read takes the look's.
-     *
-     * @param base the board the look's answer was computed on
-     * @param looked that board with the look's answer
-     * @param moved whether the look moved its cursor or its times, which the copy then takes
-     * @return the board held now, or null when a failed save dropped the board meanwhile
-     */
-    private @Nullable Snapshot laidOver(
-            final Snapshot base, final Snapshot looked, final boolean moved) {
-        synchronized (holding) {
-            final Snapshot newest = snapshot;
-            if (newest == null) {
-                return null;
-            }
-            if (newest == base) {
-                if (moved || looked != base) {
-                    holdNow(looked, null);
-                }
-                return looked;
-            }
-            if (!newest.config().commit().equals(base.config().commit())) {
-                // Read with other project files meanwhile: the look's answer describes another
-                // board.
-                return newest;
-            }
-            final Map<String, GitHubGraphQl.ProjectItem> put = new LinkedHashMap<>();
-            final Map<String, Boolean> archived = new LinkedHashMap<>();
-            looked.raw()
-                    .forEach(
-                            (id, item) -> {
-                                final GitHubGraphQl.ProjectItem was = base.raw().get(id);
-                                if (!item.equals(was)
-                                        && Objects.equals(was, newest.raw().get(id))) {
-                                    put.put(id, item);
-                                    archived.put(id, item.archived());
-                                }
-                            });
-            final Set<String> gone = new LinkedHashSet<>();
-            base.raw()
-                    .forEach(
-                            (id, item) -> {
-                                final GitHubGraphQl.BoardIssue issue = item.issue();
-                                if (issue != null
-                                        && !looked.raw().containsKey(id)
-                                        && item.equals(newest.raw().get(id))) {
-                                    gone.add(issue.id());
-                                }
-                            });
-            final Map<String, Waited> waits = new LinkedHashMap<>(looked.waits());
-            waits.entrySet()
-                    .removeIf(wait -> wait.getValue().equals(base.waits().get(wait.getKey())));
-            if (put.isEmpty() && gone.isEmpty() && waits.isEmpty()) {
-                if (moved) {
-                    holdNow(newest, null);
-                }
-                return newest;
-            }
-            final Snapshot fresh =
-                    parts.reader()
-                            .apply(
-                                    newest,
-                                    new Reread(newest.config(), null, put, gone, archived, waits));
-            holdNow(fresh, null);
-            return fresh;
-        }
-    }
-
-    /** The board without the items gone, as the look's list says. */
-    private static Snapshot without(final Snapshot base, final Set<String> gone) {
-        if (gone.isEmpty()) {
-            return base;
-        }
-        final Map<String, GitHubGraphQl.ProjectItem> kept = new LinkedHashMap<>(base.raw());
-        gone.forEach(kept::remove);
-        return new Snapshot(
-                base.board(),
-                base.items(),
-                base.config(),
-                kept,
-                base.fieldFaults(),
-                base.fieldNames(),
-                base.restFieldIds(),
-                base.waits(),
-                base.unlisted());
-    }
-
-    /** The node ids of the issues the saves touched, by any of the names GitHub's calls gave. */
-    private static Set<String> touchedIssues(final Snapshot base, final List<Touched.Ids> saves) {
-        final Set<String> issues = new LinkedHashSet<>();
-        for (final Touched.Ids save : saves) {
-            issues.addAll(save.issues());
-            for (final GitHubGraphQl.ProjectItem item : base.raw().values()) {
-                final GitHubGraphQl.BoardIssue issue = item.issue();
-                if (issue == null) {
-                    continue;
-                }
-                final String name = issue.repository();
-                final String numbered =
-                        name.substring(name.indexOf('/') + 1).toLowerCase(Locale.ROOT)
-                                + "#"
-                                + issue.number();
-                if (save.items().contains(item.id())
-                        || save.numbered().contains(numbered)
-                        || save.databaseIds().contains(issue.databaseId())) {
-                    issues.add(issue.id());
-                }
-            }
-        }
-        return issues;
-    }
-
     /** What a read by id found, less the issues given, which keep the board's value. */
     private static Reread withoutIssues(final Reread delta, final Set<String> kept) {
         if (kept.isEmpty()) {
             return delta;
         }
-        final Map<String, GitHubGraphQl.ProjectItem> put = new LinkedHashMap<>();
+        final Map<String, BoardModel.ProjectItem> put = new LinkedHashMap<>();
         delta.put()
                 .forEach(
                         (id, item) -> {
-                            final GitHubGraphQl.BoardIssue issue = item.issue();
+                            final BoardModel.BoardIssue issue = item.issue();
                             if (issue == null || !kept.contains(issue.id())) {
                                 put.put(id, item);
                             }
@@ -2899,29 +2463,10 @@ public final class TrackerStore implements PlanningStore {
         return new Reread(delta.read(), null, put, issues, delta.archived(), delta.waits());
     }
 
-    /**
-     * Takes each item's own time as the look's list showed it, for a board that holds the item as
-     * it is now: read again by id when the list named it, or unchanged when it did not.
-     *
-     * @return whether any time changed
-     */
-    private boolean tookTimes(
-            final Snapshot board,
-            final java.util.function.Function<String, ItemIssues.@Nullable Listed> listed) {
-        boolean changed = false;
-        for (final String id : board.raw().keySet()) {
-            final ItemIssues.Listed shown = listed.apply(id);
-            if (shown != null && !shown.updatedAt().equals(listedAt.put(id, shown.updatedAt()))) {
-                changed = true;
-            }
-        }
-        return changed;
-    }
-
     /** The node ids of the sub-issues an issue gained or lost between two reads of it. */
     private static Set<String> movedChildren(
-            final GitHubGraphQl.@Nullable ProjectItem before,
-            final GitHubGraphQl.@Nullable ProjectItem after) {
+            final BoardModel.@Nullable ProjectItem before,
+            final BoardModel.@Nullable ProjectItem after) {
         final Set<String> was = childrenOf(before);
         final Set<String> is = childrenOf(after);
         final Set<String> moved = new LinkedHashSet<>(was);
@@ -2932,62 +2477,18 @@ public final class TrackerStore implements PlanningStore {
         return moved;
     }
 
-    private static @Nullable String parentOf(final GitHubGraphQl.@Nullable ProjectItem item) {
-        final GitHubGraphQl.BoardIssue issue = item == null ? null : item.issue();
+    private static @Nullable String parentOf(final BoardModel.@Nullable ProjectItem item) {
+        final BoardModel.BoardIssue issue = item == null ? null : item.issue();
         return issue == null ? null : issue.parentId();
     }
 
-    private static Set<String> childrenOf(final GitHubGraphQl.@Nullable ProjectItem item) {
-        final GitHubGraphQl.BoardIssue issue = item == null ? null : item.issue();
+    private static Set<String> childrenOf(final BoardModel.@Nullable ProjectItem item) {
+        final BoardModel.BoardIssue issue = item == null ? null : item.issue();
         final Set<String> children = new LinkedHashSet<>();
         if (issue != null) {
             issue.subIssues().nodes().forEach(ref -> children.add(ref.id()));
         }
         return children;
-    }
-
-    /**
-     * Reads again by id the items held over GitHub's lists that no page of a look's list carries
-     * yet, such as one just made, so the board takes GitHub's later changes to them at the look
-     * instead of at the next whole read; runs under the reads.
-     */
-    private Snapshot readUnshown(
-            final ProjectConfig now,
-            final Snapshot board,
-            final List<Touched.Ids> during,
-            final long looked) {
-        final Map<String, String> unshown = saves.unlisted(cursor, during, looked);
-        if (unshown.isEmpty()) {
-            return board;
-        }
-        final long began = saves.begin();
-        final Reread delta;
-        try {
-            delta =
-                    parts.reader()
-                            .fetch(
-                                    now,
-                                    board,
-                                    new Touched.Ids(
-                                            new LinkedHashSet<>(unshown.keySet()),
-                                            Set.of(),
-                                            Set.of(),
-                                            Set.of()),
-                                    Map.of());
-        } catch (final RuntimeException e) {
-            // The look's own changes are folded and its cursor taken; only these items wait.
-            LOG.warn(
-                    "Could not read {} items held over GitHub's list again by id: {}",
-                    unshown.size(),
-                    refused(e).getMessage());
-            return board;
-        }
-        final Snapshot read = laidOn(board, delta, began);
-        LOG.info(
-                "Read {} items held over GitHub's list again by id, which its pages do not carry"
-                        + " yet",
-                unshown.size());
-        return read;
     }
 
     /**
@@ -3002,7 +2503,7 @@ public final class TrackerStore implements PlanningStore {
         base.raw()
                 .forEach(
                         (id, item) -> {
-                            final GitHubGraphQl.BoardIssue issue = item.issue();
+                            final BoardModel.BoardIssue issue = item.issue();
                             if (issue != null && delta.issues().contains(issue.id())) {
                                 items.add(id);
                             }
@@ -3023,6 +2524,10 @@ public final class TrackerStore implements PlanningStore {
     private Snapshot laidOn(final Snapshot base, final Reread delta, final long began) {
         final Snapshot whole = delta.whole();
         if (whole != null) {
+            if (!saves.takesWhole(began)) {
+                // A whole read begun after this one is held already and shows all this one could.
+                return base;
+            }
             return overList(whole, whole, List.of(), base, began);
         }
         final Reread kept = withoutIssues(delta, saves.readSince(began));
@@ -3099,8 +2604,15 @@ public final class TrackerStore implements PlanningStore {
             final Snapshot result,
             final List<Round> rounds,
             final long listBegan,
+            final long newestBegan,
             final Instant wholeReadBegan) {
         synchronized (holding) {
+            final Snapshot held = snapshot;
+            if (!saves.takesWhole(newestBegan) && held != null) {
+                // A save's whole read begun after this one is held already and shows all this
+                // one could.
+                return held;
+            }
             final Snapshot fresh = overList(list, result, rounds, snapshot, listBegan);
             holdNow(fresh, wholeReadBegan);
             if (unreadFailed < listBegan) {
@@ -3110,19 +2622,6 @@ public final class TrackerStore implements PlanningStore {
             }
             return fresh;
         }
-    }
-
-    /** The issues' node ids of items a board holds, for a read of them by id. */
-    private static Set<String> issuesOf(final Snapshot board, final Iterable<String> itemIds) {
-        final Set<String> issues = new LinkedHashSet<>();
-        for (final String id : itemIds) {
-            final GitHubGraphQl.ProjectItem item = board.raw().get(id);
-            final GitHubGraphQl.BoardIssue issue = item == null ? null : item.issue();
-            if (issue != null) {
-                issues.add(issue.id());
-            }
-        }
-        return issues;
     }
 
     /**
@@ -3224,11 +2723,14 @@ public final class TrackerStore implements PlanningStore {
                     millis(started, System.nanoTime()),
                     why.words);
             finishing =
-                    new ReadProgress(since, read.raw().size(), read.raw().size(), null, "GitHub");
+                    new ReadProgress(
+                            since, read.raw().size(), read.raw().size(), null, "the tracker");
             // The saves made during the read are read again by id before the fold, round after
             // round while more come; only those made after the last round are read in it.
             Snapshot outside = read;
             final List<Round> rounds = new ArrayList<>();
+            // When the newest whole answer among the read and its rounds began.
+            final long[] newestBegan = {listBegan};
             int fetched = 0;
             for (int round = 0; round < SAVE_ROUNDS; round++) {
                 final List<Touched.Ids> saved;
@@ -3247,6 +2749,9 @@ public final class TrackerStore implements PlanningStore {
                                         merged(saved.subList(fetched, saved.size())),
                                         Map.of());
                 final Snapshot next = parts.reader().apply(outside, delta);
+                if (delta.whole() != null) {
+                    newestBegan[0] = readBegan;
+                }
                 rounds.add(new Round(outside, next, affected(outside, delta), readBegan));
                 outside = next;
                 fetched = saved.size();
@@ -3275,6 +2780,9 @@ public final class TrackerStore implements PlanningStore {
                                                                             saved.size())),
                                                             Map.of());
                                     final Snapshot next = parts.reader().apply(result, delta);
+                                    if (delta.whole() != null) {
+                                        newestBegan[0] = readBegan;
+                                    }
                                     rounds.add(
                                             new Round(
                                                     result,
@@ -3290,7 +2798,14 @@ public final class TrackerStore implements PlanningStore {
                                             saved.size(),
                                             readBefore);
                                 }
-                                result = heldWhole(read, result, rounds, listBegan, wholeReadBegan);
+                                result =
+                                        heldWhole(
+                                                read,
+                                                result,
+                                                rounds,
+                                                listBegan,
+                                                newestBegan[0],
+                                                wholeReadBegan);
                                 synchronized (fold) {
                                     inFlight = null;
                                 }
@@ -3430,15 +2945,15 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Reads every repository's labels anew with the person's token for GitHub alone; a read that
-     * cannot be made leaves each repository a fault until the next.
+     * Reads every repository's labels anew with the person's token for the tracker alone; a read
+     * that cannot be made leaves each repository a fault until the next.
      */
     private void readLabels(final List<String> repositories, final boolean first) {
         final String token;
         try {
             token = tokens.token(config.forge());
         } catch (final RuntimeException e) {
-            parts.labels().unread(repositories, "no token for GitHub is at hand");
+            parts.labels().unread(repositories, "no token for the tracker is at hand");
             return;
         }
         if (first) {
@@ -3636,7 +3151,7 @@ public final class TrackerStore implements PlanningStore {
                     config.own(),
                     List.copyOf(repositories),
                     refusal.getMessage()
-                            + "; GitHub holds "
+                            + "; the tracker holds "
                             + String.join(", ", made)
                             + " from this save");
         }
@@ -3756,10 +3271,6 @@ public final class TrackerStore implements PlanningStore {
                             if (inFlight != null) {
                                 pending.add(wrote);
                             }
-                            final List<Touched.Ids> during = lookSaves;
-                            if (during != null) {
-                                during.add(wrote);
-                            }
                             scope.close();
                         }
                     }
@@ -3811,7 +3322,7 @@ public final class TrackerStore implements PlanningStore {
         }
     }
 
-    /** Reads by id what earlier saves wrote and GitHub was not asked for again after them. */
+    /** Reads by id what earlier saves wrote and the tracker was not asked for again after them. */
     private void readUnread() {
         final Touched.Ids pending;
         synchronized (holding) {
@@ -4034,7 +3545,7 @@ public final class TrackerStore implements PlanningStore {
         return apart.getReadHoldCount() > 0 || apart.isWriteLockedByCurrentThread();
     }
 
-    /** A failure as the store refuses it, GitHub's words scrubbed of the token. */
+    /** A failure as the store refuses it, the tracker's words scrubbed of the token. */
     private RuntimeException refused(final RuntimeException e) {
         if (e instanceof UnsupportedOperationException || e instanceof TextEdit.Refused) {
             // Refused before any call, in fixed words and at most a line of the caller's own text:

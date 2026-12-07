@@ -7,10 +7,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.fuin.porelo.forge.github.GitHubGraphQl;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
@@ -59,7 +60,7 @@ class TrackerStoreWaitsTest {
 
     /**
      * A board whose issue example-lib#3 waits on other-org/elsewhere#7, done or not, and when
-     * {@code hidden} on a blocker GitHub counts but does not name.
+     * {@code hidden} on a blocker the tracker counts but does not name.
      */
     private static Snapshot board(final String revision, final boolean done, final boolean hidden) {
         final ItemView item =
@@ -159,7 +160,7 @@ class TrackerStoreWaitsTest {
         private volatile Map<String, Waited> now =
                 Map.of("I_far_7", new Waited("other-org/elsewhere", 7, false));
 
-        /** Whether the board read names a blocker GitHub counts but does not name. */
+        /** Whether the board read names a blocker the tracker counts but does not name. */
         private volatile boolean hidden;
 
         @Override
@@ -174,8 +175,10 @@ class TrackerStoreWaitsTest {
             return board("waits-" + waitReads.get(), true);
         }
 
-        /** The blockers GitHub names now for the issues, or null for a reader that reads none. */
-        private volatile Map<String, List<GitHubGraphQl.IssueRef>> blockersNow = Map.of();
+        /**
+         * The blockers the tracker names now for the issues, or null for a reader that reads none.
+         */
+        private volatile Map<String, List<BoardModel.IssueRef>> blockersNow = Map.of();
 
         private volatile Set<String> unread = Set.of();
 
@@ -254,9 +257,8 @@ class TrackerStoreWaitsTest {
                 Map.of(
                         "I_lib_3",
                         List.of(
-                                new GitHubGraphQl.IssueRef(
-                                        "I_far_7", 70L, 7, "other-org/elsewhere"),
-                                new GitHubGraphQl.IssueRef("I_new_9", 90L, 9, "other-org/new")));
+                                new BoardModel.IssueRef("I_far_7", 70L, 7, "other-org/elsewhere"),
+                                new BoardModel.IssueRef("I_new_9", 90L, 9, "other-org/new")));
 
         assertThat(store.waitsNow(List.of("example-lib#3")).get("example-lib#3"))
                 .as("the known wait done, the new one not known done")
@@ -273,7 +275,7 @@ class TrackerStoreWaitsTest {
     }
 
     @Test
-    void aStartOnAnIssueWithOneBlockerGitHubDoesNotNameListsOneWaitNotReadable() {
+    void aStartOnAnIssueWithOneBlockerTheTrackerDoesNotNameListsOneWaitNotReadable() {
         // Harm: a start names one blocker the person cannot read twice, so the person is told the
         // issue waits on two things not readable where it waits on one.
         final Reader reader = new Reader();
@@ -284,9 +286,7 @@ class TrackerStoreWaitsTest {
         reader.blockersNow =
                 Map.of(
                         "I_lib_3",
-                        List.of(
-                                new GitHubGraphQl.IssueRef(
-                                        "I_far_7", 70L, 7, "other-org/elsewhere")));
+                        List.of(new BoardModel.IssueRef("I_far_7", 70L, 7, "other-org/elsewhere")));
         reader.unread = Set.of("I_lib_3");
 
         assertThat(store.waitsNow(List.of("example-lib#3")).get("example-lib#3"))
@@ -341,10 +341,10 @@ class TrackerStoreWaitsTest {
                             }
                         },
                         "poller");
-        synchronized (TrackerStoreLookTest.holding(store)) {
+        synchronized (holding(store)) {
             poller.start();
             // The look read the waits and waits to lay them on; the save's read lands first.
-            TrackerStoreLookTest.awaitWaitingIn(poller, "waitsBesideSaves");
+            awaitWaitingIn(poller, "waitsBesideSaves");
             store.readAfter(Set.of());
         }
         poller.join(5000);
@@ -353,5 +353,29 @@ class TrackerStoreWaitsTest {
         assertThat(store.board().revision().value())
                 .as("the board the save read after its write")
                 .isEqualTo("whole-2");
+    }
+
+    /** The store's lock that a save holds while it writes. */
+    private static Object holding(final TrackerStore store) throws ReflectiveOperationException {
+        final java.lang.reflect.Field field = TrackerStore.class.getDeclaredField("holding");
+        field.setAccessible(true);
+        return Objects.requireNonNull(field.get(store));
+    }
+
+    /** Waits until the thread given waits for a lock or a monitor inside the method named. */
+    private static void awaitWaitingIn(final Thread thread, final String method) {
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < until) {
+            final Thread.State state = thread.getState();
+            if (state != Thread.State.RUNNABLE
+                    && state != Thread.State.NEW
+                    && state != Thread.State.TERMINATED
+                    && java.util.Arrays.stream(thread.getStackTrace())
+                            .anyMatch(frame -> frame.getMethodName().contains(method))) {
+                return;
+            }
+            java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+        }
+        throw new AssertionError(thread.getName() + " never waited in " + method);
     }
 }

@@ -8,10 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
-import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
-import java.util.function.UnaryOperator;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -33,9 +31,9 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The planner's calls from HTTP to GitHub as production wires them, over a board of real size: the
- * controllers, the durable work record, the command queue, the call's hold and the write pace, with
- * GitHub, the project's files and the token helper standing in on one clock.
+ * The planner's calls from HTTP to the tracker as production wires them, over a board of real size:
+ * the controllers, the durable work record, the command queue and the call's hold, with an
+ * adapter's issues service, the project's files and the token helper standing in on one clock.
  */
 final class WritePathRig implements AutoCloseable {
 
@@ -50,7 +48,9 @@ final class WritePathRig implements AutoCloseable {
     /** How long the token and the project's files are held. */
     static final Duration HOLD = Duration.ofSeconds(30);
 
-    /** The store's methods that write to GitHub; naming a task's call is no save of its own. */
+    /**
+     * The store's methods that write to the tracker; naming a task's call is no save of its own.
+     */
     private static final java.util.Set<String> SAVES =
             java.util.Set.of(
                     "addUnlistedIssue",
@@ -120,26 +120,11 @@ final class WritePathRig implements AutoCloseable {
     final VirtualClock clock = new VirtualClock();
     final WorkRecord records;
     final Projects projects;
-    final StandInGitHub github;
+    final StandInAdapter tracker;
     final MockMvc mvc;
     final List<String> helpers = new ArrayList<>();
 
-    /** The calls to GitHub a project's reads and writes are made of, from the stand-in. */
-    static StoreConfiguration.Forge forgeOf(final StandInGitHub github) {
-        return new StoreConfiguration.Forge(
-                github.queries(),
-                github.writes(),
-                github.conditionalReads(),
-                github.issuePages(),
-                github.itemPages(),
-                github.labelForge());
-    }
-
-    private final List<Runnable> looks = new ArrayList<>();
     private final ChangesRegistry changes;
-    private final UnaryOperator<StoreConfiguration.Forge> made;
-    private volatile boolean lookingInside;
-    private volatile boolean settling;
     private final java.util.concurrent.atomic.AtomicInteger saves =
             new java.util.concurrent.atomic.AtomicInteger();
 
@@ -149,22 +134,23 @@ final class WritePathRig implements AutoCloseable {
      * @param state the folder the work record and the outbox lie in
      */
     WritePathRig(final Path state) {
-        this(state, UnaryOperator.identity());
+        this(state, true);
     }
 
     /**
-     * Opens the project with some of the calls to GitHub made another way, and reads its board.
+     * Opens the project, keeping its board's copy on disk or none, and reads its board.
      *
-     * @param state the folder the work record and the outbox lie in
-     * @param made answers the calls from the stand-in's
+     * @param state the folder the work record, the outbox and the copies lie in
+     * @param copies whether the board's copy is kept, as the planner keeps it
      */
-    WritePathRig(final Path state, final UnaryOperator<StoreConfiguration.Forge> made) {
-        this.made = made;
+    WritePathRig(final Path state, final boolean copies) {
+        this.copies = copies;
+        cache = Map.of("XDG_CACHE_HOME", privateDirectory(state.resolve("cache")).toString());
         records = new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), clock::nanos);
-        github =
-                new StandInGitHub(
+        tracker =
+                new StandInAdapter(
                         clock, StandInBoard.WORKFLOW.states(), () -> records.held(PROJECT));
-        StandInBoard.fill(github);
+        StandInBoard.fill(tracker);
         projects =
                 new Projects(
                         (name, repository, branch) -> open(), records, new RunnerQueues(clock));
@@ -201,23 +187,11 @@ final class WritePathRig implements AutoCloseable {
                         .build();
         projects.put(PROJECT, StandInBoard.CLONE, null);
         projects.store(PROJECT).refresh();
-        settle();
         forget();
     }
 
     private PlanningStore open() {
         final TrackedProject project = StandInBoard.project();
-        final Executor beside =
-                task -> {
-                    // A look hands its own parts on, which it waits for.
-                    if (lookingInside || settling) {
-                        task.run();
-                    } else {
-                        synchronized (looks) {
-                            looks.add(task);
-                        }
-                    }
-                };
         // As the bean's hold, on the test's clock; no refresh runs, so the counts are the calls'.
         final TokenHold tokens =
                 StoreConfiguration.tokenHold(
@@ -225,17 +199,37 @@ final class WritePathRig implements AutoCloseable {
                         HOLD,
                         clock::nanos);
         final PlanningStore store =
-                StoreConfiguration.github(
-                                made.apply(forgeOf(github)),
-                                tokens,
-                                beside,
-                                clock.storeTime(),
-                                Duration.ofMinutes(1),
-                                LimitFactors.DEFAULT,
-                                null,
-                                refresh -> {})
+                (copies
+                                ? StoreConfiguration.adapters(
+                                        tokens,
+                                        adapter -> tracker,
+                                        Duration.ofMinutes(2),
+                                        clock::nanos,
+                                        () -> StoreConfiguration.boardCopies(cache))
+                                : StoreConfiguration.adapters(
+                                                tokens, adapter -> tracker, Duration.ofMinutes(2))
+                                        .timed(clock::nanos))
+                        // A held save's refresh asks the token and the files on a thread and a
+                        // clock of its own, which would make the rows differ from run to run.
+                        .refreshing(refresh -> {})
                         .open(PROJECT, project, () -> helper("files", 350, () -> project));
         return counted(store);
+    }
+
+    /** The environment whose cache the board's copies lie in, closed to others as the planner's. */
+    private final Map<String, String> cache;
+
+    private final boolean copies;
+
+    private static Path privateDirectory(final Path directory) {
+        try {
+            return java.nio.file.Files.createDirectories(
+                    directory,
+                    java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                            java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
+        } catch (final java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     /** Runs as each save handed to the store begins. */
@@ -251,7 +245,7 @@ final class WritePathRig implements AutoCloseable {
                             if (SAVES.contains(method.getName())) {
                                 saves.incrementAndGet();
                                 atSave.run();
-                                github.begins();
+                                tracker.begins();
                             }
                             try {
                                 return method.invoke(store, arguments);
@@ -278,19 +272,14 @@ final class WritePathRig implements AutoCloseable {
         return StandInBoard.free(at);
     }
 
-    /** Takes a topic label from a repository, as a person does on GitHub. */
-    void dropLabel(final String repository) {
-        StandInBoard.dropLabel(github, repository);
-    }
-
     /** The issues of a story, in its order. */
     List<String> issuesOf(final int story) {
-        return github.childrenOf(story(story));
+        return tracker.childrenOf(story(story));
     }
 
-    /** An issue of GitHub the board does not list. */
+    /** An issue of the tracker the board does not list. */
     String unlisted(final int at) {
-        return "example-app#" + github.unlisted("example-app").get(at);
+        return "example-app#" + tracker.unlisted("example-app").get(at);
     }
 
     Board board() {
@@ -368,7 +357,7 @@ final class WritePathRig implements AutoCloseable {
             final String body,
             final @Nullable Caller caller)
             throws Exception {
-        github.begins();
+        tracker.begins();
         final RequestAttributes before = RequestContextHolder.getRequestAttributes();
         try {
             return mvc.perform(
@@ -391,35 +380,10 @@ final class WritePathRig implements AutoCloseable {
 
     // ---- what is measured ----
 
-    /** Makes each look run where it is asked for, as a machine that is quick to start it does. */
-    void lookInside() {
-        lookingInside = true;
-    }
-
-    /** Runs the looks asked for, after the calls that asked. */
-    void settle() {
-        while (true) {
-            final List<Runnable> due;
-            synchronized (looks) {
-                due = List.copyOf(looks);
-                looks.clear();
-            }
-            if (due.isEmpty()) {
-                return;
-            }
-            settling = true;
-            try {
-                due.forEach(Runnable::run);
-            } finally {
-                settling = false;
-            }
-        }
-    }
-
-    /** Forgets what was counted so far, and lets the pace's and the hold's time run out. */
+    /** Forgets what was counted so far, and lets the hold's time run out. */
     void forget() {
         clock.pass(Duration.ofMinutes(10));
-        github.take();
+        tracker.take();
         saves.set(0);
         synchronized (helpers) {
             helpers.clear();
@@ -428,21 +392,20 @@ final class WritePathRig implements AutoCloseable {
 
     /** Counts what the calls do. */
     Counts measure(final Call calls) throws Exception {
-        settle();
         forget();
         final long started = clock.nanos();
         calls.run();
         final long millis = Duration.ofNanos(clock.nanos() - started).toMillis();
-        final List<StandInGitHub.Request> made = github.take();
+        final List<StandInAdapter.Request> made = tracker.take();
         final Map<String, Integer> asked = new TreeMap<>();
         synchronized (helpers) {
             helpers.forEach(kind -> asked.merge(kind, 1, Integer::sum));
             helpers.clear();
         }
-        settle();
+        // What the calls left running asks after they answered.
         final Map<String, Integer> looked = new TreeMap<>();
-        github.take().stream()
-                .filter(request -> request != StandInGitHub.BEGIN)
+        tracker.take().stream()
+                .filter(request -> request != StandInAdapter.BEGIN)
                 .forEach(request -> looked.merge(request.kind(), 1, Integer::sum));
         synchronized (helpers) {
             helpers.forEach(kind -> looked.merge(kind, 1, Integer::sum));
@@ -453,8 +416,8 @@ final class WritePathRig implements AutoCloseable {
         final Map<String, Integer> after = new TreeMap<>();
         int locked = 0;
         boolean wrote = false;
-        for (final StandInGitHub.Request request : made) {
-            if (request == StandInGitHub.BEGIN) {
+        for (final StandInAdapter.Request request : made) {
+            if (request == StandInAdapter.BEGIN) {
                 wrote = false;
                 continue;
             }
@@ -468,8 +431,10 @@ final class WritePathRig implements AutoCloseable {
 
     @Override
     public void close() {
-        github.gate(null);
+        tracker.gate(null);
         changes.close();
+        // Closes the store, whose hold refresh would keep the board and the stand-in alive.
+        projects.forgetAll();
         records.close();
     }
 }

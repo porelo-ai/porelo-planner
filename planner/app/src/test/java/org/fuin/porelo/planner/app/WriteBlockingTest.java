@@ -44,7 +44,7 @@ class WriteBlockingTest {
         private Standing(final WritePathRig rig, final WritePathRig.Call write) throws Exception {
             // A save's calls go out on lanes, not on the thread that asked.
             final AtomicBoolean first = new AtomicBoolean(true);
-            rig.github.gate(
+            rig.tracker.gate(
                     request -> {
                         if (request.write() && first.compareAndSet(true, false)) {
                             reached.countDown();
@@ -162,7 +162,6 @@ class WriteBlockingTest {
             }
             try (WritePathRig rig = rig("path" + at++)) {
                 final WritePathRig.Call call = drive.prepare(rig, 1);
-                rig.settle();
                 try (Standing standing = new Standing(rig, size(rig, WritePathRig.free(30)))) {
                     seen.put(entry.name(), beside(rig, standing, call, true));
                 }

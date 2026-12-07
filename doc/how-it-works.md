@@ -25,12 +25,12 @@ at the commit it reads `project.yml` at, and never from Porelo's `project.yml`; 
 refuses it once it no longer reads it:
 
 - **`planner.yml`**, beside `project.yml`, names the tracker that keeps the stories and issues under its one key
-  `tracker`: `{kind: github, project: <owner>/<number>}` for a GitHub project read over GitHub's own API,
-  `{kind: adapter, adapter: <name>, project: <owner>/<number>, board: <https address>}` for a board an installed
+  `tracker`: `{kind: adapter, adapter: <name>, project: <owner>/<number>, board: <https address>}` for a board an installed
   adapter's issues service serves (the adapter found as Porelo finds it, `adapters/<name>/adapter`, the person's
   token for the instance lent to each call), or `{kind: local}` for a directory on the person's computer. A project
   without the file, with an empty file or one of comments alone, or without the key is refused, saying that
-  `planner.yml` must name a tracker, `github`, `adapter` or `local`.
+  `planner.yml` must name a tracker, `adapter` or `local`. A `kind: github` is refused, naming the adapter form; GitHub
+  is reached through the GitHub adapter, `adapter: github`.
 
 A `planner.yml` with a key it does not know or a setting of the wrong shape refuses the project, naming the key.
 
@@ -159,9 +159,9 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
   `--end-with-input` is no option any more and ends a start with exit code 64. A bad line, the option
   anywhere but first, given twice or written as `--limits=<line>` ends the planner with exit code 64 and
   `--limits: <what is wrong>` before anything starts.
-- **`services`**: an answer from GitHub, a Git host or Porelo; **`machines`**: a git call and a save's wait for the project; **`polling`**: how often a followed project is fetched or asked whether it
+- **`services`**: an answer from a tracker's adapter, a Git host or Porelo; **`machines`**: a git call and a save's wait for the project; **`polling`**: how often a followed project is fetched or asked whether it
   changed; **`retries`**: how often a failed read, write or push is made again, and the pause before each try.
-- **The duration properties follow their factor too**: `planner.github.read-silence` times `services`,
+- **The duration properties follow their factor too**:
   `planner.poll-interval` and `planner.github.poll-interval` times `polling`; a value of zero or less of these, or of
   the fixed `planner.keep-alive`, is refused at start, in the mock mode too.
 - **Porelo's own executable is handed the same line** before its verb, for its credential helper.

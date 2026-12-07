@@ -210,8 +210,7 @@ that costs milliseconds, and a cache would hold a second copy of every descripti
 
 ## A tracked board starts from its own copy, written by Apache Fory
 
-A board tracked on GitHub is kept as a copy on the person's computer, so a start shows it at once and a look for
-changes reads again only what changed, not the whole project. The copy lies in the planner's cache, a file the person
+A tracked board is kept as a copy on the person's computer, so a start shows it at once, before the tracker is read. The copy lies in the planner's cache, a file the person
 alone may read and write, checked on every read, and is never the truth: one the planner cannot read, or one written
 for another project, commit or set of repositories, is dropped and the board read whole. Apache Fory writes it, with
 its strings compressed, the copy's records registered with it and its serializers made when the executable is built.
@@ -221,17 +220,6 @@ a write took 25 ms against 59 ms (16 ms with the strings compressed), a read at 
 copy no person can read, and a build that warns of Fory's use of `sun.misc.Unsafe`, which a later JDK may refuse;
 the copy is then dropped and the board read whole, as with any copy the planner cannot read. Fory carries the Janino
 compiler it builds its serializers with inside itself, so its separate jars are not linked.
-
-## A save's links go in one request, and a refused one stops none of the others
-
-Blockers and sub-issues are written by GraphQL mutations of at most eight aliased parts, as many as GitHub applies well
-within the ten seconds after which it ends a request with a 502. GitHub runs the parts in order and goes on after one it
-refuses, so the links after it stand: the save is then partly saved, names the link refused and sends no further
-request, and the same save again sends only what is missing. A link GitHub refuses is judged by a read, not by GitHub's
-words: one that stands as it was to be is done. After a lost answer, or one that cannot be read, each part is read back;
-a sub-issue is judged by its own parent, since a story's list may be longer than one read. Each link made takes a turn
-of the pace, as GitHub counts what creates content. A place among a story's sub-issues has no such mutation and stays a
-call of its own, after the links; so does the link of a new issue.
 
 ## A board change reads its items once, so a field edited within ten seconds may be written over
 

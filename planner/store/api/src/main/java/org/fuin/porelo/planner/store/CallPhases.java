@@ -51,14 +51,17 @@ public final class CallPhases {
         }
     }
 
-    /** How the forge client's methods that write begin. */
+    /** How the methods of a forge client or of an issues service that write begin. */
     private static final List<String> WRITING =
             List.of(
                     "add",
+                    "boardWrite",
                     "changeItems",
                     "close",
+                    "comment",
                     "create",
                     "delete",
+                    "edit",
                     "remove",
                     "reopen",
                     "reprioritize",

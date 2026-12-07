@@ -30,8 +30,8 @@ included; a person on Windows uses the planner of the WSL distribution. It runs 
 
 The planner serves a project's stories and issues to the Porelo window over a REST API described in OpenAPI, with
 Server-Sent Events for changes. It runs as a GraalVM native executable on the computer the window runs on, reads the
-project's settings from its Git repository, and reads and writes the stories and issues in the tracker, GitHub's
-Issues and Projects or a local directory, with the person's own login. Its [parts](planner/README.md)
+project's settings from its Git repository, and reads and writes the stories and issues in the tracker, a board an installed
+adapter serves, such as GitHub's Issues and Projects through the GitHub adapter, or a local directory, with the person's own login. Its [parts](planner/README.md)
 are compiled into that one executable; the window's planning [screen](screen/README.md), a Flutter package the window
 embeds, is built beside it, with a [test app](screen-app/README.md) that shows the screen alone and is only run from
 the source. The CI's [clean-up](tool/cleanup/README.md) of old snapshot executables is built on its own, outside the reactor, and never shipped.

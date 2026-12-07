@@ -6,25 +6,21 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import org.fuin.porelo.forge.github.Delivery;
-import org.fuin.porelo.forge.github.GitHubClient;
-import org.fuin.porelo.forge.github.GitHubException;
-import org.fuin.porelo.forge.github.Page;
-import org.fuin.porelo.forge.github.model.IssuesCreateLabelRequest;
-import org.fuin.porelo.forge.github.model.IssuesUpdateLabelRequest;
-import org.fuin.porelo.forge.github.model.Label;
+import org.fuin.porelo.build.api.ForgeIssuesRefused;
 import org.fuin.porelo.planner.store.RepositoryWarning;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TopicLabels;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Each repository's labels as last read, compared with the topic labels and GitHub's defaults. They
- * are read only when asked - at the project's first read and at each refresh, and one repository's
- * at its correction's preview and confirm - and kept between, so a plain read of the board asks
- * GitHub nothing about them; a correction's calls change the labels kept as they change GitHub's.
+ * Each repository's labels as last read, compared with the topic labels and the tracker's default
+ * labels. They are read only when asked - at the project's first read and at each refresh, and one
+ * repository's at its correction's preview and confirm - and kept between, so a plain read of the
+ * board asks the tracker nothing about them; a correction's calls change the labels kept as they
+ * change the tracker's.
  */
 public final class RepositoryLabels {
 
@@ -36,7 +32,7 @@ public final class RepositoryLabels {
     /** The most pages read of one repository's labels; a list longer is a fault. */
     static final int MOST_PAGES = 30;
 
-    /** One repository's labels as GitHub keeps them. */
+    /** One repository's labels as the tracker keeps them. */
     public interface Forge {
 
         /**
@@ -95,68 +91,39 @@ public final class RepositoryLabels {
                 String name,
                 String color,
                 String description);
+    }
 
-        /**
-         * Asks through the forge client's REST calls.
-         *
-         * @param client the client
-         * @return the calls
-         */
-        static Forge over(final GitHubClient client) {
-            return new Forge() {
-                @Override
-                public Page<Label> labels(
-                        final String token,
-                        final String owner,
-                        final String repository,
-                        final int page) {
-                    return client.labels(token, owner, repository, page, PAGE_SIZE);
-                }
+    /**
+     * A label as the tracker keeps it.
+     *
+     * @param name the label's name
+     * @param color its color, six hex digits
+     * @param description its description, or null
+     */
+    public record Label(String name, String color, @Nullable String description) {
 
-                @Override
-                public void delete(
-                        final String token,
-                        final String owner,
-                        final String repository,
-                        final String name) {
-                    client.deleteLabel(token, owner, repository, name);
-                }
-
-                @Override
-                public void create(
-                        final String token,
-                        final String owner,
-                        final String repository,
-                        final String name,
-                        final String color,
-                        final String description) {
-                    client.createLabel(
-                            token,
-                            owner,
-                            repository,
-                            new IssuesCreateLabelRequest(name, color, description));
-                }
-
-                @Override
-                public void update(
-                        final String token,
-                        final String owner,
-                        final String repository,
-                        final String name,
-                        final String color,
-                        final String description) {
-                    client.updateLabel(
-                            token,
-                            owner,
-                            repository,
-                            name,
-                            new IssuesUpdateLabelRequest(null, color, description, null));
-                }
-            };
+        /** Checks the name and color. */
+        public Label {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(color, "color");
         }
     }
 
-    /** A list of labels longer than the planner reads. */
+    /**
+     * A page of labels.
+     *
+     * @param items the labels
+     * @param more whether a next page follows
+     * @param <T> the entry
+     */
+    public record Page<T>(List<T> items, boolean more) {
+
+        /** Copies the entries. */
+        public Page {
+            items = List.copyOf(items);
+        }
+    }
+
     private static final class TooMany extends RuntimeException {
         private static final long serialVersionUID = 1L;
 
@@ -183,7 +150,7 @@ public final class RepositoryLabels {
 
     /**
      * Held for a whole read or correction, so two never interleave their calls and results; the
-     * calls to GitHub run under it alone, never under the monitor that every answer about the
+     * calls to the tracker run under it alone, never under the monitor that every answer about the
      * labels takes.
      */
     private final Object calling = new Object();
@@ -218,7 +185,7 @@ public final class RepositoryLabels {
 
     /**
      * Reads every repository's labels anew, each to its last page; one that cannot be read is a
-     * fault naming GitHub's status alone, and its warning is left out until the next read.
+     * fault naming the tracker's refusal alone, and its warning is left out until the next read.
      *
      * @param token the person's token
      * @param owner the repositories' owner
@@ -237,7 +204,7 @@ public final class RepositoryLabels {
     /**
      * Reads every repository's labels as {@link #read} does, unless they were read once already: of
      * several board answers that find the labels unread at once, one reads them and the others,
-     * once it ends, find them read and ask GitHub nothing.
+     * once it ends, find them read and ask the tracker nothing.
      *
      * @param token the person's token
      * @param owner the repositories' owner
@@ -265,12 +232,12 @@ public final class RepositoryLabels {
         for (final String repository : repositories) {
             try {
                 found.put(repository, labelsOf(calls, token, owner, repository));
-            } catch (final GitHubException e) {
-                failed.put(repository, "GitHub answered status " + e.status());
+            } catch (final ForgeIssuesRefused e) {
+                failed.put(repository, "the tracker refused the read: " + e.reason().wire());
             } catch (final TooMany e) {
                 failed.put(repository, "it has more than " + MOST_PAGES * PAGE_SIZE + " labels");
             } catch (final RuntimeException e) {
-                failed.put(repository, "GitHub did not answer");
+                failed.put(repository, "the tracker did not answer");
                 LOG.warn(
                         "The labels of a repository could not be read: {}",
                         e.getClass().getSimpleName());
@@ -293,10 +260,10 @@ public final class RepositoryLabels {
      * @param token the person's token
      * @param owner the repository's owner
      * @param repository the repository's name
-     * @throws StoreException.NotSavable when GitHub refused the read, named by its status alone, or
+     * @throws StoreException.NotSavable when the tracker refused the read, named by its refusal, or
      *     the repository has more labels than the planner reads
-     * @throws GitHubException for a read GitHub did not answer, or refused for the login or its
-     *     rate limit, which the store's refusals answer
+     * @throws ForgeIssuesRefused for a read the tracker did not answer, or refused for the login or
+     *     its rate limit, which the store's refusals answer
      * @throws UnsupportedOperationException when no labels are kept
      */
     public void reread(final String token, final String owner, final String repository) {
@@ -311,10 +278,10 @@ public final class RepositoryLabels {
                     kept.put(repository, found);
                     faults.remove(repository);
                 }
-            } catch (final GitHubException e) {
-                failed(repository, "GitHub answered status " + e.status());
+            } catch (final ForgeIssuesRefused e) {
+                failed(repository, "the tracker refused the read: " + e.reason().wire());
                 if (refusedCall(e)) {
-                    throw unread(repository, "GitHub answered status " + e.status());
+                    throw unread(repository, "the tracker refused the read: " + e.reason().wire());
                 }
                 throw e;
             } catch (final TooMany e) {
@@ -322,7 +289,7 @@ public final class RepositoryLabels {
                 failed(repository, why);
                 throw unread(repository, why);
             } catch (final RuntimeException e) {
-                failed(repository, "GitHub did not answer");
+                failed(repository, "the tracker did not answer");
                 throw e;
             }
         }
@@ -342,7 +309,8 @@ public final class RepositoryLabels {
 
     /**
      * Notes that the labels could not be read at all, as when no token is at hand; each repository
-     * is a fault until the next read.
+     * is a fault until the next read. They count as never read, so the first board served once a
+     * token is at hand reads them.
      *
      * @param repositories the project's repositories
      * @param why why, in the planner's words
@@ -351,7 +319,6 @@ public final class RepositoryLabels {
         if (forge == null) {
             return;
         }
-        read = true;
         kept.clear();
         faults.clear();
         repositories.forEach(repository -> faults.put(repository, why));
@@ -446,15 +413,17 @@ public final class RepositoryLabels {
 
     /**
      * Makes a correction's calls on one repository in their order and keeps the labels as each call
-     * left them; a call GitHub refuses stops the calls after it, those made before it stay made.
+     * left them; a call the tracker refuses, or one its adapter does not offer, stops the calls
+     * after it, those made before it stay made.
      *
      * @param token the person's token
      * @param owner the repository's owner
      * @param repository the repository's name
      * @param calls the calls
-     * @throws StoreException.NotSavable for a call GitHub refused, named by its status alone
-     * @throws GitHubException for a call GitHub did not answer, or refused for the login or its
-     *     rate limit, which the store's refusals answer
+     * @throws StoreException.NotSavable for a call the tracker refused, named by its refusal, or
+     *     one its adapter does not offer
+     * @throws ForgeIssuesRefused for a call the tracker did not answer, or refused for the login or
+     *     its rate limit, which the store's refusals answer
      * @throws UnsupportedOperationException when no labels are kept
      */
     public void correct(
@@ -468,15 +437,20 @@ public final class RepositoryLabels {
         }
         synchronized (calling) {
             final Map<String, Kept> labels;
+            final boolean read;
             synchronized (this) {
+                read = kept.containsKey(repository);
                 labels = new LinkedHashMap<>(kept.getOrDefault(repository, Map.of()));
             }
             try {
                 correcting(made, token, owner, repository, calls, labels);
             } finally {
-                // The labels as the calls made so far left them, also when one was refused.
-                synchronized (this) {
-                    kept.put(repository, labels);
+                // The labels as the calls made so far left them, also when one was refused; a
+                // repository never read keeps none, since the calls show only what they set.
+                if (read) {
+                    synchronized (this) {
+                        kept.put(repository, labels);
+                    }
                 }
             }
         }
@@ -502,32 +476,34 @@ public final class RepositoryLabels {
                         final String color = Objects.requireNonNull(call.color());
                         final String description = Objects.requireNonNull(call.description());
                         made.create(token, owner, repository, name, color, description);
-                        labels.put(key, new Kept(color, description));
+                        labels.put(key, new Kept(color.toLowerCase(Locale.ROOT), description));
                     }
                     case UPDATE -> {
                         final String color = Objects.requireNonNull(call.color());
                         final String description = Objects.requireNonNull(call.description());
                         made.update(token, owner, repository, name, color, description);
-                        labels.put(key, new Kept(color, description));
+                        labels.put(key, new Kept(color.toLowerCase(Locale.ROOT), description));
                     }
                 }
-            } catch (final GitHubException e) {
+            } catch (final ForgeIssuesRefused e) {
                 if (refusedCall(e)) {
                     throw new StoreException.NotSavable(
-                            repository, "GitHub refused the call with status " + e.status());
+                            repository, "the tracker refused the call: " + e.reason().wire());
                 }
                 throw e;
+            } catch (final FunctionNotSupported e) {
+                throw new StoreException.NotSavable(
+                        repository,
+                        "the tracker's adapter does not offer the call " + e.function());
             }
         }
     }
 
     /** A refusal of the call itself, not of the login, its rate limit or an unanswered call. */
-    private static boolean refusedCall(final GitHubException e) {
-        return e.delivery() != Delivery.SENT_UNANSWERED
-                && e.status() >= 400
-                && e.status() < 500
-                && e.status() != 401
-                && e.status() != 403
-                && e.status() != 429;
+    private static boolean refusedCall(final ForgeIssuesRefused e) {
+        return switch (e.reason()) {
+            case REFUSED, CONFLICT, NO_SUCH_SCOPE, NO_SUCH_ISSUE -> true;
+            default -> false;
+        };
     }
 }

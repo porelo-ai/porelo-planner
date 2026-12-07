@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedProject;
@@ -22,9 +21,9 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The planner's calls from MockMvc, which stands for the HTTP layer, to the stand-in for GitHub,
- * over the board of real size, as the production wiring makes them, in real time: the controllers,
- * the work record, the command queues and the write pace are the planner's own; GitHub, the
+ * The planner's calls from MockMvc, which stands for the HTTP layer, to the stand-in adapter, over
+ * the board of real size, as the production wiring makes them, in real time: the controllers, the
+ * work record, the command queues and the write pace are the planner's own; the tracker, the
  * project's files and the token helper take the time the stand-in gives them, times a factor.
  */
 final class MeasureRig implements AutoCloseable {
@@ -39,10 +38,9 @@ final class MeasureRig implements AutoCloseable {
 
     final MeasureTree tree = MeasureTree.current();
     final RealClock clock;
-    final StandInGitHub github;
+    final StandInAdapter tracker;
     final Projects projects;
     final MockMvc mvc;
-    private final AtomicInteger pending = new AtomicInteger();
 
     /**
      * Opens the project and reads its board.
@@ -53,8 +51,8 @@ final class MeasureRig implements AutoCloseable {
     MeasureRig(final Path state, final double factor) {
         clock = new RealClock(factor);
         final WorkRecord records = tree.records(state);
-        github = new StandInGitHub(clock, StandInBoard.WORKFLOW.states(), () -> false);
-        StandInBoard.fill(github);
+        tracker = new StandInAdapter(clock, StandInBoard.WORKFLOW.states(), () -> false);
+        StandInBoard.fill(tracker);
         projects = new Projects((name, repository, branch) -> open(factor), records, tree.queues());
         final ChangesRegistry changes =
                 new ChangesRegistry(
@@ -92,7 +90,6 @@ final class MeasureRig implements AutoCloseable {
         mvc = builder.build();
         projects.put(StandInBoard.PROJECT, StandInBoard.CLONE, null);
         projects.store(StandInBoard.PROJECT).refresh();
-        settle();
         forget();
     }
 
@@ -102,49 +99,19 @@ final class MeasureRig implements AutoCloseable {
                 origin -> {
                     final long started = clock.nanos();
                     clock.pass(Duration.ofMillis(TOKEN_MILLIS));
-                    github.spend("helper token", clock.nanos() - started);
+                    tracker.spend("helper token", clock.nanos() - started);
                     return "github_pat_stand_in_0123456789";
                 };
-        return tree.store(
-                        github,
-                        tokens,
-                        task -> {
-                            pending.incrementAndGet();
-                            Thread.ofVirtual()
-                                    .name("measure-beside")
-                                    .start(
-                                            () -> {
-                                                try {
-                                                    task.run();
-                                                } finally {
-                                                    pending.decrementAndGet();
-                                                }
-                                            });
-                        },
-                        factor)
+        return tree.store(tracker, tokens, factor)
                 .open(
                         StandInBoard.PROJECT,
                         project,
                         () -> {
                             final long started = clock.nanos();
                             clock.pass(Duration.ofMillis(FILES_MILLIS));
-                            github.spend("helper files", clock.nanos() - started);
+                            tracker.spend("helper files", clock.nanos() - started);
                             return project;
                         });
-    }
-
-    /** Waits until the looks the calls asked for have run, which no measurement counts. */
-    void settle() {
-        try {
-            int quiet = 0;
-            while (quiet < 3) {
-                Thread.sleep(50);
-                quiet = pending.get() == 0 ? quiet + 1 : 0;
-            }
-        } catch (final InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
-        }
     }
 
     /**
@@ -162,8 +129,8 @@ final class MeasureRig implements AutoCloseable {
                 throw new IllegalStateException(e);
             }
         }
-        github.take();
-        github.takeSpent();
+        tracker.take();
+        tracker.takeSpent();
         tree.takeLines();
     }
 
@@ -209,7 +176,7 @@ final class MeasureRig implements AutoCloseable {
      * What the stand-in and the helpers took since the last call, by kind: count and nanoseconds.
      */
     Map<String, long[]> spent() {
-        return github.takeSpent();
+        return tracker.takeSpent();
     }
 
     List<MeasureTree.Line> lines() {
@@ -217,7 +184,5 @@ final class MeasureRig implements AutoCloseable {
     }
 
     @Override
-    public void close() {
-        settle();
-    }
+    public void close() {}
 }

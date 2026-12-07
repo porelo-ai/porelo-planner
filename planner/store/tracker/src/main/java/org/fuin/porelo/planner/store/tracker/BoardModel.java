@@ -1,0 +1,196 @@
+package org.fuin.porelo.planner.store.tracker;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The planner's own records of a tracker's board, into which an adapter's issues service's answers
+ * are mapped and from which the store maps its snapshot; no tracker's own client type reaches the
+ * store.
+ */
+public final class BoardModel {
+
+    private BoardModel() {}
+
+    /**
+     * Where a list of a board's answer stands.
+     *
+     * @param hasNextPage whether more follows
+     * @param endCursor where the next page starts, or null
+     */
+    public record PageInfo(Boolean hasNextPage, @Nullable String endCursor) {
+
+        /** Checks the flag. */
+        public PageInfo {
+            Objects.requireNonNull(hasNextPage, "hasNextPage");
+        }
+    }
+
+    /**
+     * An issue as another names it.
+     *
+     * @param id the issue's id at its tracker
+     * @param databaseId the issue's numeric id, 0 where the tracker has none
+     * @param number the issue's number in its repository
+     * @param repository the repository, {@code <owner>/<name>}
+     */
+    public record IssueRef(String id, long databaseId, int number, String repository) {
+
+        /** Checks the id and repository. */
+        public IssueRef {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(repository, "repository");
+        }
+    }
+
+    /**
+     * Issues another names, as far as read.
+     *
+     * @param nodes the issues read
+     * @param pageInfo whether more were left unread
+     * @param totalCount how many there are
+     */
+    public record IssueRefs(List<IssueRef> nodes, PageInfo pageInfo, int totalCount) {
+
+        /** Copies the list and checks the count. */
+        public IssueRefs {
+            nodes = List.copyOf(nodes);
+            Objects.requireNonNull(pageInfo, "pageInfo");
+            if (totalCount < 0) throw new IllegalArgumentException("Expected a count of 0 or more");
+        }
+    }
+
+    /**
+     * An issue field's chosen option on an issue.
+     *
+     * @param field the field's name
+     * @param option the option's name
+     */
+    public record IssueFieldOption(String field, String option) {
+
+        /** Checks both names. */
+        public IssueFieldOption {
+            Objects.requireNonNull(field, "field");
+            Objects.requireNonNull(option, "option");
+        }
+    }
+
+    /**
+     * An issue on a board.
+     *
+     * @param id the issue's id at its tracker
+     * @param databaseId the issue's numeric id, 0 where the tracker has none
+     * @param number the issue's number in its repository
+     * @param title the title
+     * @param body the body, or null
+     * @param state {@code OPEN} or {@code CLOSED}
+     * @param stateReason why it was closed, or null
+     * @param updatedAt when it last changed
+     * @param repository the repository, {@code <owner>/<name>}
+     * @param labels the labels read
+     * @param parentId the parent issue's id, or null
+     * @param subIssues the sub-issues
+     * @param blockedBy the issues that block it
+     * @param labelsPage whether labels were left unread
+     * @param issueType the issue's type, or null
+     * @param closedAt when it was closed, or null
+     * @param fieldOptions the issue fields' options
+     * @param labelCount how many labels there are
+     * @param assignees the people it is assigned to
+     * @param author who opened it, or null
+     * @param authorAssociation the author's association with the repository
+     */
+    public record BoardIssue(
+            String id,
+            long databaseId,
+            int number,
+            String title,
+            @Nullable String body,
+            String state,
+            @Nullable String stateReason,
+            Instant updatedAt,
+            String repository,
+            List<String> labels,
+            @Nullable String parentId,
+            IssueRefs subIssues,
+            IssueRefs blockedBy,
+            PageInfo labelsPage,
+            @Nullable String issueType,
+            @Nullable Instant closedAt,
+            List<IssueFieldOption> fieldOptions,
+            int labelCount,
+            List<String> assignees,
+            @Nullable String author,
+            String authorAssociation) {
+
+        /** Copies the lists and checks what must be given. */
+        public BoardIssue {
+            assignees = List.copyOf(assignees);
+            Objects.requireNonNull(authorAssociation, "authorAssociation");
+            Objects.requireNonNull(labelsPage, "labelsPage");
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(title, "title");
+            Objects.requireNonNull(state, "state");
+            Objects.requireNonNull(updatedAt, "updatedAt");
+            Objects.requireNonNull(repository, "repository");
+            labels = List.copyOf(labels);
+            Objects.requireNonNull(subIssues, "subIssues");
+            Objects.requireNonNull(blockedBy, "blockedBy");
+            fieldOptions = List.copyOf(fieldOptions);
+            if (labelCount < 0) throw new IllegalArgumentException("Expected a count of 0 or more");
+        }
+    }
+
+    /**
+     * A board field's value on an item.
+     *
+     * @param fieldId the field's id
+     * @param optionId the chosen option's id, or null
+     * @param name the chosen option's name, or null
+     * @param text the text, or null
+     * @param number the number, or null
+     * @param updatedAt when it last changed, or null
+     */
+    public record ItemValue(
+            String fieldId,
+            @Nullable String optionId,
+            @Nullable String name,
+            @Nullable String text,
+            @Nullable Double number,
+            @Nullable Instant updatedAt) {
+
+        /** Checks the field. */
+        public ItemValue {
+            Objects.requireNonNull(fieldId, "fieldId");
+        }
+    }
+
+    /**
+     * An item of a board.
+     *
+     * @param id the item's id
+     * @param archived whether it is archived
+     * @param issue its issue, or null for an item that is no issue
+     * @param values its field values read
+     * @param valuesPage whether values were left unread
+     * @param valueCount how many values there are
+     */
+    public record ProjectItem(
+            String id,
+            boolean archived,
+            @Nullable BoardIssue issue,
+            List<ItemValue> values,
+            PageInfo valuesPage,
+            int valueCount) {
+
+        /** Copies the values and checks what must be given. */
+        public ProjectItem {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(valuesPage, "valuesPage");
+            values = List.copyOf(values);
+            if (valueCount < 0) throw new IllegalArgumentException("Expected a count of 0 or more");
+        }
+    }
+}
