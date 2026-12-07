@@ -139,6 +139,22 @@ class TaskHeldsTest {
         assertThat(helds.due("project", ended)).as("read once after its end").isFalse();
     }
 
+    @Test
+    void aRecordNamingTheContainerTheWindowReportedCountsForTheTaskItStarted() {
+        // Harm: Porelo names a record by the task's container, the window reports the task by its
+        // name and container; matched by name alone, no count ever reaches the task's card.
+        final TaskHelds helds = new TaskHelds();
+
+        helds.read(
+                "project",
+                List.of(record("porelo-project_box", 2)),
+                List.of(new Started("box", null, true, "porelo-project_box")));
+
+        assertThat(helds.of("project", "box"))
+                .as("the count of the record that names the task's container")
+                .isEqualTo(2);
+    }
+
     private static List<Started> working(final String task) {
         return List.of(new Started(task, null, true));
     }

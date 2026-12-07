@@ -84,7 +84,8 @@ final class ReadingPlaces {
                             new Started(
                                     task,
                                     offer.since() == null ? run.since() : offer.since(),
-                                    atWork(run, offer, board)));
+                                    atWork(run, offer, board),
+                                    offer.containerId()));
                 }
             }
         }

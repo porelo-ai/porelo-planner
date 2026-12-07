@@ -1,0 +1,2 @@
+title: A started task's count of undecided held items is taken from Porelo's record that names the task's container, so it no longer stays unknown on the task's card.
+type: fixed

@@ -47,11 +47,12 @@ final class TaskHelds {
 
     /**
      * Keeps what a project's records say of the tasks asked for, the last record of a task
-     * standing; a record of a task not asked for is left. A record without a count, whose hold
-     * journal Porelo could not read or that predates the count, stands as unknown, never as none. A
-     * task asked for that no record names is kept as read without a count, so it is not asked for
-     * again while it stands. Each project keeps its own most tasks, the oldest read forgotten
-     * first.
+     * standing, found by the task's container, which Porelo's records name, or by its name where no
+     * container is known; a record of a task not asked for is left. A record without a count, whose
+     * hold journal Porelo could not read or that predates the count, stands as unknown, never as
+     * none. A task asked for that no record names is kept as read without a count, so it is not
+     * asked for again while it stands. Each project keeps its own most tasks, the oldest read
+     * forgotten first.
      *
      * @param project the project
      * @param records Porelo's records, oldest first
@@ -78,9 +79,14 @@ final class TaskHelds {
         boolean changed = false;
         for (final Started task : asked) {
             final Read before = tasks.remove(task.task());
+            // Porelo names a record by the task's container; the name stands where none is known.
+            final String named =
+                    task.container() != null && newest.containsKey(task.container())
+                            ? task.container()
+                            : task.task();
             final Integer held =
-                    newest.containsKey(task.task())
-                            ? newest.get(task.task())
+                    newest.containsKey(named)
+                            ? newest.get(named)
                             : before == null ? null : before.held();
             tasks.put(task.task(), new Read(held, task.atWork()));
             changed |= !Objects.equals(before == null ? null : before.held(), held);

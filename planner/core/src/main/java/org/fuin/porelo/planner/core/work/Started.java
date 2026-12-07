@@ -9,5 +9,20 @@ import org.jspecify.annotations.Nullable;
  * @param since when it started, or its run's start where the task's is not known; null where
  *     neither is known
  * @param atWork whether it is still at work
+ * @param container the task's container as the window reported it, which Porelo's records name the
+ *     task by; null where none was reported
  */
-public record Started(String task, @Nullable String since, boolean atWork) {}
+public record Started(
+        String task, @Nullable String since, boolean atWork, @Nullable String container) {
+
+    /**
+     * A task whose container is not known.
+     *
+     * @param task Porelo's name of the task
+     * @param since when it started, or its run's start; null where neither is known
+     * @param atWork whether it is still at work
+     */
+    public Started(final String task, final @Nullable String since, final boolean atWork) {
+        this(task, since, atWork, null);
+    }
+}
