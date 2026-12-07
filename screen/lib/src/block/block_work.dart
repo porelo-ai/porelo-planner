@@ -78,6 +78,10 @@ class BlockWork implements PlanningTaskChanges {
       if (kept.project != board.project || kept.task != task) continue;
       if (starts.machineNamed(kept.machine) case final machine?) return machine;
     }
+    // A task gone from its machine is still said missing on that machine, not looked for on the planning one.
+    if (starts.kept.goneFrom(board.project, task) case final name? when starts.machineNamed(name) != null) {
+      return starts.machineNamed(name);
+    }
     return planningMachineOf(window.machines.value, client, board.backend, project: board.project);
   }
 

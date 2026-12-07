@@ -147,6 +147,7 @@ class PlannedOffer {
     this.story,
     this.task,
     this.startedReported = false,
+    this.listed = false,
     this.ended,
     this.run,
     this.landedReported = false,
@@ -177,6 +178,9 @@ class PlannedOffer {
 
   /// Whether its start was reported.
   final bool startedReported;
+
+  /// Whether its machine's known list has shown the task, so a later list without it means the task is gone.
+  final bool listed;
 
   /// The end of its agent last reported, or seen when it started, as the window keys an end; null for none.
   final String? ended;
@@ -237,25 +241,31 @@ class PlannedOffer {
   bool get reportable => provider != null && project != null && story != null && task != null;
 
   /// The same, with what was reported since.
-  PlannedOffer copyWith({bool? startedReported, String? ended, bool? landedReported, String? resultHanded}) =>
-      PlannedOffer(
-        machine: machine,
-        container: container,
-        offer: offer,
-        provider: provider,
-        project: project,
-        story: story,
-        task: task,
-        startedReported: startedReported ?? this.startedReported,
-        ended: ended ?? this.ended,
-        run: run,
-        landedReported: landedReported ?? this.landedReported,
-        result: result,
-        resultHanded: resultHanded ?? this.resultHanded,
-        role: role,
-        endKind: endKind,
-        issues: issues,
-      );
+  PlannedOffer copyWith({
+    bool? startedReported,
+    bool? listed,
+    String? ended,
+    bool? landedReported,
+    String? resultHanded,
+  }) => PlannedOffer(
+    machine: machine,
+    container: container,
+    offer: offer,
+    provider: provider,
+    project: project,
+    story: story,
+    task: task,
+    startedReported: startedReported ?? this.startedReported,
+    listed: listed ?? this.listed,
+    ended: ended ?? this.ended,
+    run: run,
+    landedReported: landedReported ?? this.landedReported,
+    result: result,
+    resultHanded: resultHanded ?? this.resultHanded,
+    role: role,
+    endKind: endKind,
+    issues: issues,
+  );
 }
 
 /// The offers the block handed to Start, its started tasks and its refused starts, kept in the window's store over a
@@ -363,6 +373,8 @@ class KeptStarts {
     final keptRole = role != null && _validRole(role) ? role : null;
     final keptEndKind = endKind != null && _validEndKind(endKind) ? endKind : null;
     final keptIssues = issues.length <= _mostIssues && issues.every(_validLabel) ? issues : const <String>[];
+    // A task started again is found through its own offer, not through where an earlier one of its name ran.
+    if (project != null && task != null) _gone.remove((project, task));
     _planningOffers[(machine, container)] = PlannedOffer(
       machine: machine,
       container: container,
@@ -387,6 +399,14 @@ class KeptStarts {
 
   /// What is kept of the task in [container] on [machine] that this window started for a planner.
   PlannedOffer? plannedOffer(String machine, String container) => _planningOffers[(machine, container)];
+
+  /// Notes that its machine's known list showed the task in [container] on [machine] kept for [offer].
+  Future<void> planningOfferListed(String machine, String container, {required String offer}) async {
+    final kept = _planningOffers[(machine, container)];
+    if (kept == null || kept.offer != offer || kept.listed) return;
+    _planningOffers[(machine, container)] = kept.copyWith(listed: true);
+    await _write();
+  }
 
   /// Notes what was reported of the task in [container] on [machine]: that it started, or the end last reported.
   Future<void> planningOfferReported(
@@ -510,6 +530,32 @@ class KeptStarts {
     if (_planningOffers.remove((machine, container)) != null) await _write();
   }
 
+  /// How many gone tasks' machines are kept, the oldest dropped first.
+  static const mostGone = 200;
+
+  // The machine each gone task ran on, by project and task name, oldest first.
+  final _gone = <(String, String), String>{};
+
+  /// The machine a task of [project] named [task] ran on and is gone from, or null where none is known.
+  String? goneFrom(String project, String task) => _gone[(project, task)];
+
+  /// Drops the offer kept for the task in [container] on [machine], whose machine's list showed it before and no longer
+  /// does, and keeps where it ran so the window can still say which machine it is gone from. One write.
+  Future<void> forgetGonePlanningOffer(String machine, String container) async {
+    final kept = _planningOffers.remove((machine, container));
+    if (kept == null) return;
+    if (kept.project case final project? when kept.task != null) {
+      final key = (project, kept.task!);
+      _gone
+        ..remove(key)
+        ..[key] = machine;
+      while (_gone.length > mostGone) {
+        _gone.remove(_gone.keys.first);
+      }
+    }
+    await _write();
+  }
+
   // The planner sends an offer of at most 200 characters; a longer one was not written by this window.
   static bool _validOffer(String machine, String container, String offer) =>
       [machine, container, offer].every(_validName) && offer.length <= 200;
@@ -564,6 +610,7 @@ class KeptStarts {
             story: reportable ? named[2] as String : null,
             task: reportable ? named[3] as String : null,
             startedReported: reportable && value['startedReported'] == true,
+            listed: reportable && value['listed'] == true,
             ended: reportable && ended is String && _validEnd(ended) ? ended : null,
             run: reportable && run is String && _validLabel(run) ? run : null,
             landedReported: reportable && value['landedReported'] == true,
@@ -580,6 +627,18 @@ class KeptStarts {
                 : const [],
           );
         }
+      }
+    }
+    _gone.clear();
+    if (stored['planningGone'] case final List<dynamic> gone) {
+      for (final value in gone) {
+        if (value case {'project': final String project, 'task': final String task, 'machine': final String machine}
+            when [project, task, machine].every(_validLabel)) {
+          _gone[(project, task)] = machine;
+        }
+      }
+      while (_gone.length > mostGone) {
+        _gone.remove(_gone.keys.first);
       }
     }
     _handedOffers.clear();
@@ -672,6 +731,7 @@ class KeptStarts {
             'story': kept.story,
             'task': kept.task,
             'startedReported': kept.startedReported,
+            if (kept.listed) 'listed': true,
             'ended': ?kept.ended,
             'run': ?kept.run,
             if (kept.landedReported) 'landedReported': true,
@@ -682,6 +742,10 @@ class KeptStarts {
             if (kept.issues.isNotEmpty) 'issues': kept.issues,
           },
         },
+    ],
+    'planningGone': [
+      for (final MapEntry(key: (project, task), value: machine) in _gone.entries)
+        {'project': project, 'task': task, 'machine': machine},
     ],
     'planningOffersHanded': _handedOffers.toList(),
     'planningStartsPending': [

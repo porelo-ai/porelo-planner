@@ -116,6 +116,16 @@ class PlannedWindow extends FakeBlockHost {
   /// Start answers, or never reaches the machine, and the window ends before it hears it: the call never returns.
   bool hangAfterStart = false, hangBeforeStart = false;
 
+  /// Whether a started task shows in the list only after [showLagged], as a watch that has not pushed yet.
+  bool lagList = false;
+  final lagged = <BlockTaskRow>[];
+
+  /// Lists the tasks whose listing lagged.
+  void showLagged() {
+    listed = [...listed, ...lagged];
+    lagged.clear();
+  }
+
   /// The end its next task shows as it starts.
   Map<String, Object?>? endBeforeStart;
 
@@ -169,9 +179,14 @@ class PlannedWindow extends FakeBlockHost {
       'agentEnded': endBeforeStart,
     }, on: machine);
     await holdStart?.future;
-    tasks(machine).value = [...?tasks(machine).value?.where((each) => each.task.name != container), row];
+    if (lagList) {
+      // Start answered with its row, but the machine's list shows it only once [showLagged] says so.
+      lagged.add(row);
+    } else {
+      tasks(machine).value = [...?tasks(machine).value?.where((each) => each.task.name != container), row];
+    }
     if (hangAfterStart) await Completer<void>().future;
-    return BlockStarted(row.task);
+    return BlockStarted(row.task, row: row);
   }
 
   @override

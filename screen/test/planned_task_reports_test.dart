@@ -637,6 +637,154 @@ void main() {
     expect((await loaded()).plannedOffer('laptop', started.container), isNull);
   });
 
+  // Harm: the offer of a task the person deleted stays in every later window's settings for ever.
+  test('an offer whose task its machine\'s known list showed once and no longer is forgotten', () async {
+    final (starts, reports) = window();
+    final started = await starts(planner, 'demo', 'ST291', (await plannedOrders()).first);
+    await reports.idle;
+    reports.sweep();
+    await reports.idle;
+    machine.unlist(machine.listed.singleWhere((task) => task.task.name == started.container));
+    expect((await loaded()).plannedOffer('laptop', started.container), isNotNull);
+
+    final (_, reopened) = window(kept: await loaded());
+    reopened.sweep();
+    await reopened.idle;
+
+    expect((await loaded()).plannedOffers, isEmpty);
+    expect(planner.calls.map((call) => call.event), [PlanningTaskEvent.started], reason: 'nothing more is told');
+  });
+
+  // Harm: a task whose start was told but which the machine's list does not show yet loses its offer to any sweep, and
+  // its end is never reported.
+  test('an offer whose start was told is kept while its machine\'s known list does not show the task yet', () async {
+    machine.lagList = true;
+    machine.listed = const [];
+    final (starts, reports) = window();
+    final started = await starts(planner, 'demo', 'ST291', (await plannedOrders()).first);
+    await reports.idle;
+    expect(planner.calls.map((call) => call.event), [PlanningTaskEvent.started]);
+
+    reports.sweep();
+    await reports.idle;
+    expect((await loaded()).plannedOffer('laptop', started.container), isNotNull, reason: 'not listed yet');
+
+    machine.showLagged();
+    machine.end(started.container, {'at': 'the end', 'finished': true});
+    reports.sweep();
+    await reports.idle;
+    expect(planner.calls.map((call) => call.event), [PlanningTaskEvent.started, PlanningTaskEvent.ended]);
+  });
+
+  // Harm: a task that is only not listed yet loses its offer, and its story is never told of it.
+  test('an offer on a machine whose tasks are not known yet is kept', () async {
+    final (starts, reports) = window();
+    final started = await starts(planner, 'demo', 'ST291', (await plannedOrders()).first);
+    await reports.idle;
+    reports.sweep();
+    await reports.idle;
+    machine.listed = null;
+
+    final (_, reopened) = window(kept: await loaded());
+    reopened.sweep();
+    await reopened.idle;
+
+    expect((await loaded()).plannedOffer('laptop', started.container), isNotNull);
+  });
+
+  // Harm: a new task under the name of a deleted one is reported under the deleted task's offer, which has no run to
+  // tell the two apart.
+  test('a new task under the name of a deleted one gets none of the old offer\'s words', () async {
+    await settings.rememberPlanningOffer(
+      machine: 'laptop',
+      container: 'porelo-demo-porelo',
+      offer: 'the-old-offer',
+      provider: _provider,
+      project: 'demo',
+      story: 'ST291',
+      task: 'porelo',
+    );
+    machine.list({'name': 'porelo-demo-porelo', 'task': 'porelo', 'project': 'demo', 'running': true});
+    final (_, reports) = window();
+    reports.sweep();
+    await reports.idle;
+    expect(planner.calls.map((call) => call.offer), ['the-old-offer']);
+    machine.listed = const [];
+    reports.sweep();
+    await reports.idle;
+    expect((await loaded()).plannedOffers, isEmpty);
+
+    machine.list({
+      'name': 'porelo-demo-porelo',
+      'task': 'porelo',
+      'project': 'demo',
+      'running': false,
+      'agentEnded': {'at': 'T1', 'finished': true, 'answer': 'Done.'},
+    });
+    reports.sweep();
+    await reports.idle;
+
+    expect(planner.calls.map((call) => call.offer), ['the-old-offer'], reason: 'nothing under the old offer again');
+  });
+
+  // Harm: a restart loses what the list showed, so a deleted task's offer stays, or a fresh task's offer goes.
+  test(
+    'an offer restored from settings is forgotten when its task is gone only if its list showed it before',
+    () async {
+      for (final (listed, kept) in [(true, false), (false, true)]) {
+        machine.store.values.clear();
+        settings = KeptStarts(machine.store);
+        await settings.rememberPlanningOffer(
+          machine: 'laptop',
+          container: 'porelo-demo-porelo',
+          offer: 'a-kept-offer',
+          provider: _provider,
+          project: 'demo',
+          story: 'ST291',
+          task: 'porelo',
+          run: 'run-1',
+        );
+        await settings.planningOfferReported('laptop', 'porelo-demo-porelo', offer: 'a-kept-offer', started: true);
+        if (listed) await settings.planningOfferListed('laptop', 'porelo-demo-porelo', offer: 'a-kept-offer');
+        machine.listed = const [];
+        final (_, reopened) = window(kept: await loaded());
+
+        reopened.sweep();
+        await reopened.idle;
+
+        expect(
+          (await loaded()).plannedOffer('laptop', 'porelo-demo-porelo') != null,
+          kept,
+          reason: listed ? 'it showed the task' : 'it never showed the task',
+        );
+      }
+    },
+  );
+
+  // Harm: where a gone task ran is forgotten with its offer, or kept for ever.
+  test('where a gone task ran survives a restore, the newest first, and the oldest of 200 is dropped', () async {
+    for (var number = 0; number < 201; number++) {
+      await settings.rememberPlanningOffer(
+        machine: 'laptop',
+        container: 'porelo-demo-t$number',
+        offer: 'offer-$number',
+        provider: _provider,
+        project: 'demo',
+        story: 'ST291',
+        task: 't$number',
+      );
+      await settings.planningOfferListed('laptop', 'porelo-demo-t$number', offer: 'offer-$number');
+      await settings.forgetGonePlanningOffer('laptop', 'porelo-demo-t$number');
+    }
+
+    final restored = await loaded();
+    expect(restored.plannedOffers, isEmpty);
+    expect(restored.goneFrom('demo', 't200'), 'laptop');
+    expect(restored.goneFrom('demo', 't1'), 'laptop');
+    expect(restored.goneFrom('demo', 't0'), isNull, reason: 'the oldest of 201 is dropped');
+    expect(restored.goneFrom('other', 't200'), isNull);
+  });
+
   // Harm: a discussion's start is kept for ever in every later window's settings, or its end is reported to the
   // planner as a story's task: its idea comes back as a report its planner reads itself.
   test('a discussion keeps nothing, started or not answered yet, and reports nothing', () async {

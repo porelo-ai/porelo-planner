@@ -438,6 +438,27 @@ void main() {
     expect(block.work.unavailable(board, started.task), 'It is being removed.');
   });
 
+  // Harm: a task gone from the machine it ran on is said missing on another machine, or looked for there.
+  test('a task gone from the machine it was started on still names that machine', () async {
+    final planned = PlannedWindow();
+    addTearDown(planned.dispose);
+    final reporting = _Reporting(_figures(review: 0, left: 1));
+    final block = _block(planned, FakePlanningClient([provider('planner', reporting)]));
+    addTearDown(block.dispose);
+    final board = block.boards.sources.single;
+    final started = await block.work.starts(reporting, 'demo', 'ST291', (await plannedOrders()).first);
+    await block.work.reports.idle;
+    // A host now stands for the board's planning, so the window can name the task's machine only by its kept record.
+    planned.machines.value = [machineOf('server', kind: 'host'), ...planned.machines.value];
+    block.work.reports.sweep();
+    await block.work.reports.idle;
+
+    planned.listed = const [];
+    await block.work.reports.idle;
+
+    expect(block.work.unavailable(board, started.task), 'This window does not know task ${started.task} on laptop.');
+  });
+
   // Harm: a start on a machine that does not carry the project, or with another machine's agents.
   test('the agents are those of the machine that carries the project, its host first', () async {
     host.machines.value = [

@@ -503,8 +503,17 @@ class PlannedTaskReports {
         _sayOlder(kept);
         continue;
       }
-      final task = tasksOn(kept.machine)?.where((each) => each.task.name == kept.container).firstOrNull;
-      if (task == null) continue;
+      final listed = tasksOn(kept.machine);
+      final task = listed?.where((each) => each.task.name == kept.container).firstOrNull;
+      if (task == null) {
+        // Gone only if the known list showed the task before; a task just started may not be in it yet.
+        if (listed != null && kept.listed) await store.forgetGonePlanningOffer(kept.machine, kept.container);
+        continue;
+      }
+      if (!kept.listed) {
+        await store.planningOfferListed(kept.machine, kept.container, offer: kept.offer);
+        kept = store.plannedOffer(kept.machine, kept.container) ?? kept;
+      }
       // A later task took the container's name after the one started for the offer was removed: it is not that task.
       if ((kept.run, task.run) case (final run?, final listed?) when listed != run) {
         await store.forgetEarlierPlanningOffer(kept.machine, kept.container);
