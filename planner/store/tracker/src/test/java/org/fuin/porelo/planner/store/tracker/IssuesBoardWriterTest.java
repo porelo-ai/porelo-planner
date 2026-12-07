@@ -584,6 +584,29 @@ class IssuesBoardWriterTest {
     }
 
     @Test
+    void aSaveOnTheCallsYoungReadIsRefusedWhenAPersonClosedTheIssueSince() {
+        // Harm: an issue a person closed within the call's read is written on as if still open.
+        refusedOnTheCallsRead(() -> fake.board(BOARD).issue(scope(OWN) + "#1").state("completed"));
+    }
+
+    @Test
+    void aSaveOnTheCallsYoungReadIsRefusedWhenAPersonChangedTheIssueTypeSince() {
+        // Harm: an issue a person retyped within the call's read is written on unseen.
+        refusedOnTheCallsRead(() -> fake.board(BOARD).issue(scope(OWN) + "#1").type("Bug"));
+    }
+
+    @Test
+    void aSaveOnTheCallsYoungReadIsRefusedWhenTheIssueIsNoLongerOneOfTheProject() {
+        // Harm: an issue the tracker no longer holds for the project is written as if it still
+        // were.
+        refusedOnTheCallsRead(
+                () ->
+                        fake.failNext(
+                                FakeIssues.Fn.ISSUE,
+                                new ForgeIssuesRefused(ForgeIssuesRefused.Reason.NO_SUCH_ISSUE)));
+    }
+
+    @Test
     void aSaveOnTheCallsYoungReadIsWrittenWhenOnlyWhatTheCallWroteItselfDiffers() {
         // Harm: a call's own earlier writes of an issue refuse its later saves of it as changed.
         final String one =
