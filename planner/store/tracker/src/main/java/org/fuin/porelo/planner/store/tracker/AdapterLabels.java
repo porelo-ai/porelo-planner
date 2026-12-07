@@ -2,10 +2,10 @@ package org.fuin.porelo.planner.store.tracker;
 
 import java.util.Objects;
 import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.build.api.ForgeIssuesRefused;
-import org.fuin.porelo.build.api.IssueLabel;
-import org.fuin.porelo.build.api.IssuesReader;
-import org.fuin.porelo.build.api.LabelChanges;
+import org.fuin.porelo.issues.api.ForgeIssuesRefused;
+import org.fuin.porelo.issues.api.IssueLabel;
+import org.fuin.porelo.issues.api.IssuesReader;
+import org.fuin.porelo.issues.api.LabelChanges;
 import org.fuin.porelo.planner.store.StoreException;
 
 /**

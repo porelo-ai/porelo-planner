@@ -2,20 +2,20 @@ package org.fuin.porelo.planner.store.tracker;
 
 import java.util.List;
 import java.util.function.Consumer;
-import org.fuin.porelo.build.api.BoardChange;
-import org.fuin.porelo.build.api.BoardOutcome;
-import org.fuin.porelo.build.api.BoardSide;
-import org.fuin.porelo.build.api.CommentPage;
 import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.build.api.IssueChanges;
-import org.fuin.porelo.build.api.IssueComment;
-import org.fuin.porelo.build.api.IssueLabel;
-import org.fuin.porelo.build.api.IssuePage;
-import org.fuin.porelo.build.api.IssuesReader;
-import org.fuin.porelo.build.api.LabelChanges;
-import org.fuin.porelo.build.api.NewIssue;
 import org.fuin.porelo.build.api.ReviewAccount;
-import org.fuin.porelo.build.api.TrackerIssue;
+import org.fuin.porelo.issues.api.BoardChange;
+import org.fuin.porelo.issues.api.BoardOutcome;
+import org.fuin.porelo.issues.api.BoardSide;
+import org.fuin.porelo.issues.api.CommentPage;
+import org.fuin.porelo.issues.api.IssueChanges;
+import org.fuin.porelo.issues.api.IssueComment;
+import org.fuin.porelo.issues.api.IssueLabel;
+import org.fuin.porelo.issues.api.IssuePage;
+import org.fuin.porelo.issues.api.IssuesReader;
+import org.fuin.porelo.issues.api.LabelChanges;
+import org.fuin.porelo.issues.api.NewIssue;
+import org.fuin.porelo.issues.api.TrackerIssue;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -93,6 +93,12 @@ final class HookedIssues implements IssuesReader {
             hook.accept(side);
         }
         return page;
+    }
+
+    @Override
+    public List<@Nullable TrackerIssue> boardIssues(
+            final ForgeAccess access, final String scope, final List<String> references) {
+        return fake.boardIssues(access, scope, references);
     }
 
     @Override

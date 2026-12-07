@@ -113,7 +113,7 @@ class IssuesStoreOpenerTest {
         issues.board(board)
                 .field(
                         FieldNames.STATUS,
-                        org.fuin.porelo.build.api.BoardField.Kind.SELECT,
+                        org.fuin.porelo.issues.api.BoardField.Kind.SELECT,
                         "Idea",
                         "Finished");
         final BoardCopies copies =

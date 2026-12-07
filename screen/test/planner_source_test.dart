@@ -804,6 +804,7 @@ void main() {
       'rights': ['report'],
       'readLanded': <String>[],
       'projectServices': true,
+      'screenGiven': true,
     };
     planner.routes['POST /projects/demo/ideas/discussion'] = () => _Reply(200, served);
     final task = await source.discussIdea('demo', 'A board that\nremembers.');

@@ -6,27 +6,23 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * The repositories a project names in its {@code project.yml}: its own, under {@code project}, and
- * each one under {@code repositories} with the issue prefixes it owns and its central address.
+ * each one under {@code repositories}, with the central address of each. The file may still name
+ * issue prefixes under a repository; they are not read, since the project's issues are named by
+ * their tracker's references.
  *
  * @param own the name of the project's own repository
- * @param repositories every repository by name, the own one first, each with its issue prefixes in
- *     the order {@code project.yml} gives them
- * @param centrals every repository's central address by name, in the order of the repositories, as
- *     {@code project.yml} writes it under {@code central} (or a not yet renamed {@code upstream})
+ * @param centrals every repository's central address by repository name, the own one first, in the
+ *     order of the file, as {@code project.yml} writes it under {@code central} (or a not yet
+ *     renamed {@code upstream})
  */
-public record Project(
-        String own, Map<String, Set<String>> repositories, Map<String, String> centrals) {
+public record Project(String own, Map<String, String> centrals) {
 
     private static final String FILE = "project.yml";
     private static final ObjectMapper YAML =
@@ -34,37 +30,23 @@ public record Project(
                     new YAMLFactory().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION));
 
     /**
-     * Refuses a project that does not hold its own repository or whose centrals name other
-     * repositories, and copies the repositories, their prefixes and their centrals to keep it
-     * immutable, the centrals in the order of the repositories.
+     * Refuses a project that does not hold its own repository, and copies the centrals to keep it
+     * immutable.
      *
-     * @throws NullPointerException when the own repository, the repositories, the centrals, a
-     *     repository's prefixes or a central address are null
-     * @throws IllegalArgumentException when the repositories do not hold the own one, or the
-     *     centrals' names are not the repositories'
+     * @throws NullPointerException when the own repository, the centrals or a central address are
+     *     null
+     * @throws IllegalArgumentException when the centrals do not hold the own repository
      */
     public Project {
         Objects.requireNonNull(own, "own");
-        Objects.requireNonNull(repositories, "repositories");
         Objects.requireNonNull(centrals, "centrals");
-        if (!repositories.containsKey(own))
+        if (!centrals.containsKey(own))
             throw new IllegalArgumentException(
                     "own repository '" + Central.shown(own) + "' is not among the repositories");
-        if (!centrals.keySet().equals(repositories.keySet()))
-            throw new IllegalArgumentException(
-                    "centrals "
-                            + centrals.keySet()
-                            + " are not those of the repositories "
-                            + repositories.keySet());
-        final Map<String, Set<String>> copied = new LinkedHashMap<>();
         final Map<String, String> addresses = new LinkedHashMap<>();
-        for (final var entry : repositories.entrySet()) {
-            copied.put(entry.getKey(), ordered(entry.getValue()));
-            addresses.put(
-                    entry.getKey(),
-                    Objects.requireNonNull(centrals.get(entry.getKey()), "central"));
+        for (final var entry : centrals.entrySet()) {
+            addresses.put(entry.getKey(), Objects.requireNonNull(entry.getValue(), "central"));
         }
-        repositories = Collections.unmodifiableMap(copied);
         centrals = Collections.unmodifiableMap(addresses);
     }
 
@@ -83,11 +65,6 @@ public record Project(
         return central;
     }
 
-    /** The prefixes in the order given, since a new issue takes a repository's first one. */
-    private static Set<String> ordered(final Set<String> prefixes) {
-        return Collections.unmodifiableSet(new LinkedHashSet<>(List.copyOf(prefixes)));
-    }
-
     /** A repository's name, derived from its central address, and the address as written. */
     private record Repository(String name, String central) {}
 
@@ -95,16 +72,12 @@ public record Project(
      * Reads a project from the text of its {@code project.yml}.
      *
      * @param text the text of {@code project.yml}
-     * @param ownPrefixes the issue prefixes of the project's own repository, which {@code
-     *     project.yml} does not name
      * @return the project
      * @throws IllegalArgumentException when the text is no project, naming what is wrong
-     * @throws NullPointerException when {@code ownPrefixes} is null, with that message
      */
-    public static Project read(String text, Set<String> ownPrefixes) {
-        Objects.requireNonNull(ownPrefixes, "ownPrefixes");
+    public static Project read(String text) {
         final JsonNode project = yaml(text, FILE);
-        return of(project, own(project), ownPrefixes);
+        return of(project, own(project));
     }
 
     /**
@@ -159,10 +132,8 @@ public record Project(
         return repository(required(project, "project", FILE), FILE + " project");
     }
 
-    private static Project of(JsonNode project, Repository own, Set<String> ownPrefixes) {
-        final Map<String, Set<String>> repositories = new LinkedHashMap<>();
+    private static Project of(JsonNode project, Repository own) {
         final Map<String, String> centrals = new LinkedHashMap<>();
-        repositories.put(own.name(), ordered(ownPrefixes));
         centrals.put(own.name(), own.central());
         final JsonNode declared = required(project, "repositories", FILE);
         if (!declared.isObject()) {
@@ -173,19 +144,12 @@ public record Project(
             final var entry = entries.next();
             final String where = "project.yml repositories." + Central.shown(entry.getKey());
             final Repository repository = repository(entry.getValue(), where);
-            final String name = repository.name();
-            final Set<String> prefixes =
-                    new LinkedHashSet<>(strings(entry.getValue(), "issues", where));
-            if (prefixes.isEmpty()
-                    || prefixes.stream().anyMatch(prefix -> !prefix.matches("[A-Z]{1,3}"))) {
-                throw new IllegalArgumentException(where + ": issues must name uppercase prefixes");
+            if (centrals.putIfAbsent(repository.name(), repository.central()) != null) {
+                throw new IllegalArgumentException(
+                        where + ": duplicate repository " + repository.name());
             }
-            if (repositories.putIfAbsent(name, ordered(prefixes)) != null) {
-                throw new IllegalArgumentException(where + ": duplicate repository " + name);
-            }
-            centrals.put(name, repository.central());
         }
-        return new Project(own.name(), repositories, centrals);
+        return new Project(own.name(), centrals);
     }
 
     static JsonNode yaml(String text, String file) {
@@ -227,31 +191,6 @@ public record Project(
             throw new IllegalArgumentException(where + ": " + key + " must be a nonblank string");
         }
         return value.textValue();
-    }
-
-    private static JsonNode array(JsonNode data, String key, String where)
-            throws IllegalArgumentException {
-        final JsonNode value = required(data, key, where);
-        if (!value.isArray()) {
-            throw new IllegalArgumentException(where + ": " + key + " must be a list");
-        }
-        return value;
-    }
-
-    private static List<String> strings(JsonNode data, String key, String where)
-            throws IllegalArgumentException {
-        if (!data.has(key)) {
-            return List.of();
-        }
-        final List<String> values = new ArrayList<>();
-        for (final JsonNode value : array(data, key, where)) {
-            if (!value.isTextual() || value.textValue().isBlank()) {
-                throw new IllegalArgumentException(
-                        where + ": " + key + " must contain nonblank strings");
-            }
-            values.add(value.textValue());
-        }
-        return List.copyOf(values);
     }
 
     private static Repository repository(JsonNode data, String where)

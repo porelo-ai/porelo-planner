@@ -159,7 +159,7 @@ final class CallReads {
     /**
      * The read a save is judged by: every item read but those whose version differs from the one
      * the save was judged on, which the save reads itself, so it is refused only for what stands
-     * now.
+     * now, with what the call wrote of each before the save.
      *
      * @param held the snapshot the store holds
      * @param basis the versions the save was judged on
@@ -187,7 +187,16 @@ final class CallReads {
                                 nodes.remove(item.issueId());
                             }
                         });
-        return new BoardWriter.ReadBefore(read, nodes);
+        // Copied now: what this save is about to write is noted after, and is no part of its own.
+        final Map<String, Set<String>> written = new HashMap<>();
+        nodes.forEach(
+                node -> {
+                    final Set<String> parts = own.get(node);
+                    if (parts != null) {
+                        written.put(node, Set.copyOf(parts));
+                    }
+                });
+        return new BoardWriter.ReadBefore(read, nodes, written);
     }
 
     /** Whether an issue's read is young enough to judge a save. */

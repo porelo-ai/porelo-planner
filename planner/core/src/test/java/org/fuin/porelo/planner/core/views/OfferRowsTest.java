@@ -201,7 +201,7 @@ class OfferRowsTest {
                         task.used(),
                         task.result(),
                         task.given(),
-                        task.work(),
+                        task.parameters(),
                         task.lead(),
                         task.again(),
                         task.place());

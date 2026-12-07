@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import org.fuin.porelo.build.api.ForgeIssuesRefused;
+import org.fuin.porelo.issues.api.ForgeIssuesRefused;
 import org.fuin.porelo.planner.store.RepositoryWarning;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TopicLabels;

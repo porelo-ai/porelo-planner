@@ -945,10 +945,10 @@ class WorkRecordTest {
     }
 
     @Test
-    void aTaskRecordedWithoutTheTrackersWorkReadsAsNoneAndAForgedOneIsRefused() throws Exception {
+    void aTaskRecordedWithoutParametersReadsAsNoneAndAForgedOneIsRefused() throws Exception {
         // Harm: an upgrade makes a running story's record unreadable because its tasks were
-        // recorded before a start named the tracker's issue, or an edited record hands Porelo's
-        // Start an issue the task does not work.
+        // recorded before a start named parameters, or an edited record hands Porelo's Start an
+        // issue the task does not work.
         writeTaskRecord("box");
         final Path file = directory.resolve("porelo-planner/project/work.json");
         final JsonMapper json = JsonMapper.builder().build();
@@ -956,27 +956,30 @@ class WorkRecordTest {
         final ObjectNode offer =
                 (ObjectNode) document.path("runs").iterator().next().path("offers").get(0);
         final ObjectNode arguments = (ObjectNode) offer.get("arguments");
-        arguments.remove("work");
+        arguments.remove("parameters");
         arguments.putArray("issues").add("porelo-x#3");
         ((ObjectNode) offer.get("binding")).putArray("issues").add("porelo-x#3");
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            assertThat(work(records)).as("an older record's task names no tracker's work").isNull();
-            arguments
-                    .putObject("work")
-                    .put("issue", "example-org/porelo-x#3")
-                    .put("phase", "build");
+            assertThat(work(records)).as("an older record's task names no parameters").isEmpty();
+            final ObjectNode named = arguments.putObject("parameters");
+            named.putArray("ISSUE").add("example-org/porelo-x#3");
+            named.putArray("PHASE").add("build");
             Files.writeString(file, json.writeValueAsString(document));
             // The record is read once, at open, so it is opened anew to read the change.
             records.forget("project");
             assertThat(work(records))
-                    .as("the tracker's work read back as recorded")
-                    .isEqualTo(new WorkOrder.Tracked("example-org/porelo-x#3", "build"));
-            arguments
-                    .putObject("work")
-                    .put("issue", "example-org/porelo-x#4")
-                    .put("phase", "build");
+                    .as("the parameters read back as recorded")
+                    .isEqualTo(
+                            Map.of(
+                                    "ISSUE",
+                                    List.of("example-org/porelo-x#3"),
+                                    "PHASE",
+                                    List.of("build")));
+            final ObjectNode forged = arguments.putObject("parameters");
+            forged.putArray("ISSUE").add("example-org/porelo-x#4");
+            forged.putArray("PHASE").add("build");
             Files.writeString(file, json.writeValueAsString(document));
             // The record is read once, at open, so it is opened anew to read the change.
             records.forget("project");
@@ -984,7 +987,7 @@ class WorkRecordTest {
                             () ->
                                     records.open("project", "https://example.org/store.git", null)
                                             .locked(session -> session.read()))
-                    .as("work naming an issue the task does not work is refused")
+                    .as("parameters naming an issue the task does not work are refused")
                     .isInstanceOf(WorkRefusal.class);
         }
     }
@@ -1723,13 +1726,13 @@ class WorkRecordTest {
                 .arguments();
     }
 
-    private static WorkOrder.@Nullable Tracked work(final WorkRecord records) {
+    private static java.util.Map<String, List<String>> work(final WorkRecord records) {
         return records.open("project", "https://example.org/store.git", null)
                 .locked(session -> session.read().runs().values().iterator().next())
                 .offers()
                 .getFirst()
                 .arguments()
-                .work();
+                .parameters();
     }
 
     @Test

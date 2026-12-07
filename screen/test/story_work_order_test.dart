@@ -18,6 +18,7 @@ Map<String, dynamic> _discussion() => {
   'rights': ['report'],
   'readLanded': <String>[],
   'projectServices': true,
+  'screenGiven': true,
 };
 
 /// A task of [role] at another task's work, at the pull request it reads, as the planner names it.
@@ -366,28 +367,50 @@ void main() {
   });
 
   // Harm: Start names another tracker issue than the planner's, or a malformed one, or a discussion names one.
-  test('a stage order reads the tracker work it carries and refuses one that is not its shape', () {
-    Map<String, dynamic> stage() => _stage()..['issues'] = ['porelo-x#3'];
-    expect(PlanningTaskOrder.from(stage()).work, isNull, reason: 'an order without work stays as it was');
-    final work = PlanningTaskOrder.from(stage()..['work'] = {'issue': 'porelo-ai/porelo-x#3', 'phase': 'Analysis'})
-        .work;
-    expect(work, const PlanningWork('porelo-ai/porelo-x#3', 'Analysis'));
-    expect(work?.toJson(), {'issue': 'porelo-ai/porelo-x#3', 'phase': 'Analysis'});
+  test('a stage order reads the tracker parameters it carries and refuses one that is not its shape', () {
+    Map<String, dynamic> stage() => _stage()..['issues'] = ['porelo-x#3', 'porelo-x#4'];
+    Map<String, dynamic> params(Object? issue, Object? phase) => {'ISSUE': issue, 'PHASE': phase};
+    expect(PlanningTaskOrder.from(stage()).parameters, isEmpty, reason: 'an order without parameters has none');
+    final read = PlanningTaskOrder.from(
+      stage()..['parameters'] = params(['porelo-ai/porelo-x#3', 'porelo-ai/porelo-x#4'], ['Analysis']),
+    );
+    expect(read.parameters, {
+      'ISSUE': ['porelo-ai/porelo-x#3', 'porelo-ai/porelo-x#4'],
+      'PHASE': ['Analysis'],
+    }, reason: 'both issues and the phase are kept as ordered');
+    expect(read.screenGiven, isTrue, reason: 'the order says so');
     final changes = <String, Map<String, dynamic>>{
-      'work as null': stage()..['work'] = null,
-      'no owner': stage()..['work'] = {'issue': 'porelo-x#3', 'phase': 'Analysis'},
-      'white space': stage()..['work'] = {'issue': 'porelo-ai/porelo-x #3', 'phase': 'Analysis'},
-      'a second item': stage()..['work'] = {'issue': 'porelo-ai/porelo-x#3#4', 'phase': 'Analysis'},
-      'over 200 characters': stage()..['work'] = {'issue': '${'a' * 190}/porelo-x#3', 'phase': 'Analysis'},
-      'a line break in the phase': stage()..['work'] = {'issue': 'porelo-ai/porelo-x#3', 'phase': 'Analysis\nx'},
-      'no phase': stage()..['work'] = {'issue': 'porelo-ai/porelo-x#3'},
-      'another member': stage()..['work'] = {'issue': 'porelo-ai/porelo-x#3', 'phase': 'A', 'more': 1},
-      'a discussion': _discussion()..['work'] = {'issue': 'porelo-ai/porelo-x#3', 'phase': 'Analysis'},
-      'two dots in the owner': stage()..['work'] = {'issue': 'a..b/porelo-x#3', 'phase': 'Analysis'},
-      'two dots ending the owner': stage()..['work'] = {'issue': 'a../porelo-x#3', 'phase': 'Analysis'},
-      'another issue than the task\'s': stage()..['work'] = {'issue': 'porelo-ai/other-repo#99', 'phase': 'Analysis'},
-      'another number than the task\'s': stage()..['work'] = {'issue': 'porelo-ai/porelo-x#4', 'phase': 'Analysis'},
-      'a blank phase': stage()..['work'] = {'issue': 'porelo-ai/porelo-x#3', 'phase': '   '},
+      'parameters as null': stage()..['parameters'] = null,
+      'parameters without a name': stage()..['parameters'] = <String, dynamic>{},
+      'no screening switch': stage()..remove('screenGiven'),
+      'a screening switch that is no flag': stage()..['screenGiven'] = 'true',
+      'no owner': stage()..['parameters'] = params(['porelo-x#3'], ['Analysis']),
+      'white space': stage()..['parameters'] = params(['porelo-ai/porelo-x #3'], ['Analysis']),
+      'a second item in a reference': stage()..['parameters'] = params(['porelo-ai/porelo-x#3#4'], ['Analysis']),
+      'a value that is no list': stage()..['parameters'] = params('porelo-ai/porelo-x#3', ['Analysis']),
+      'a list of something else': stage()..['parameters'] = params([3], ['Analysis']),
+      'no issue': stage()..['parameters'] = params(<String>[], ['Analysis']),
+      'seventeen issues': stage()
+        ..['issues'] = [for (var number = 1; number <= 17; number++) 'porelo-x#$number']
+        ..['parameters'] = params([for (var number = 1; number <= 17; number++) 'porelo-ai/porelo-x#$number'], ['A']),
+      'a line break in the phase': stage()..['parameters'] = params(['porelo-ai/porelo-x#3'], ['Analysis\nx']),
+      'no phase': stage()
+        ..['parameters'] = {
+          'ISSUE': ['porelo-ai/porelo-x#3'],
+        },
+      'two phases': stage()..['parameters'] = params(['porelo-ai/porelo-x#3'], ['A', 'B']),
+      'a phase that is no list': stage()..['parameters'] = params(['porelo-ai/porelo-x#3'], 'Analysis'),
+      'another parameter': stage()
+        ..['parameters'] = {
+          ...params(['porelo-ai/porelo-x#3'], ['A']),
+          'MORE': ['1'],
+        },
+      'a discussion': _discussion()..['parameters'] = params(['porelo-ai/porelo-x#3'], ['Analysis']),
+      'another issue than the task\'s': stage()..['parameters'] = params(['porelo-ai/other-repo#99'], ['Analysis']),
+      'another number than the task\'s': stage()..['parameters'] = params(['porelo-ai/porelo-x#5'], ['Analysis']),
+      'a blank phase': stage()..['parameters'] = params(['porelo-ai/porelo-x#3'], ['   ']),
+      'an issue twice': stage()
+        ..['parameters'] = params(['porelo-ai/porelo-x#3', 'porelo-ai/porelo-x#3'], ['Analysis']),
     };
     for (final MapEntry(key: name, value: map) in changes.entries) {
       expect(() => PlanningTaskOrder.from(map), throwsFormatException, reason: name);
@@ -548,6 +571,7 @@ void main() {
         'rights',
         'readLanded',
         'projectServices',
+        'screenGiven',
       ])
         (answer) => ((answer['tasks'] as List).last as Map).remove(field),
       for (final value in [null, false, 4, ' ', 'other'])

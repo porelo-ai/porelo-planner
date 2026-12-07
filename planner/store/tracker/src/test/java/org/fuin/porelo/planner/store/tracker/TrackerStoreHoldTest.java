@@ -13,7 +13,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
-import org.fuin.porelo.build.api.ForgeIssuesRefused;
+import org.fuin.porelo.issues.api.ForgeIssuesRefused;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.ProjectRepository;

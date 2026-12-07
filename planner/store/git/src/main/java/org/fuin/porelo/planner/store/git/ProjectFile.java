@@ -5,7 +5,6 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TrackedProject;
@@ -92,7 +91,7 @@ public final class ProjectFile {
         final Project project;
         final Map<String, String> folders;
         try {
-            project = Project.read(text, Set.of());
+            project = Project.read(text);
             folders = Project.folders(text);
         } catch (final IllegalArgumentException e) {
             throw new StoreException.Unreadable(name, GitRunner.scrubbed(e.getMessage()));

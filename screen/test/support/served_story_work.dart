@@ -92,6 +92,7 @@ Map<String, dynamic> servedStart(String role, {List<String>? readLanded}) {
     // A role that reads landed work reads the builder's besides, as core names it; no other role names any.
     'readLanded': readLanded ?? (bound['readLanded'] == true ? ['builder-task'] : <String>[]),
     'projectServices': bound['projectServices'],
+    'screenGiven': true,
     ...planningWorkspaceMembers(bound['workspace'] as String),
     if (bound['workspace'] == 'foreign') 'ownTask': true,
   };

@@ -97,6 +97,13 @@ final class PoreloTaskVerifier implements TaskVerifier {
                     refused.parameters().get("detail") instanceof String said ? line(said) : "";
             return new Refused(detail.isEmpty() ? told : told + ": " + detail);
         }
+        if (refused.error().equals("ServiceNotSigned")) {
+            // The project does not let its tasks sign for the planner: no signature of theirs can
+            // hold, which is the task's refusal and not porelod failing.
+            return new Refused(
+                    "Porelo refused the signature (the project does not list the planner among"
+                            + " the services its tasks sign for)");
+        }
         if (refused.error().equals("org.varlink.service.InvalidParameter")) {
             // The planner's own fault, never the task's: said in the log for the person.
             LOG.warn("porelod refused the planner's call of its verifier as malformed");

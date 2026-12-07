@@ -201,7 +201,7 @@ final class Fakes {
                         null,
                         null,
                         List.of(),
-                        null,
+                        Map.of(),
                         true,
                         false,
                         null);

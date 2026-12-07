@@ -27,10 +27,8 @@ class ProjectFileTest {
             repositories:
                 core:
                     central: "git@github.com:porelo-ai/porelo.git"
-                    issues: ["B", "P"]
                 frontend:
                     central: "https://github.com/porelo-ai/porelo-frontend"
-                    issues: ["F"]
             """;
 
     /** Serves the own repository's files at one commit and records what was fetched. */
@@ -243,7 +241,6 @@ class ProjectFileTest {
             repositories:
                 frontend:
                     central: "https://github.com/porelo-ai/porelo-frontend"
-                    issues: ["F"]
             tracker:
                 kind: adapter
                 adapter: github

@@ -5,16 +5,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.build.api.BoardChange;
-import org.fuin.porelo.build.api.BoardField;
-import org.fuin.porelo.build.api.BoardOutcome;
-import org.fuin.porelo.build.api.BoardSide;
 import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.build.api.ForgeIssuesRefused;
-import org.fuin.porelo.build.api.IssueChanges;
-import org.fuin.porelo.build.api.IssuePage;
-import org.fuin.porelo.build.api.NewIssue;
-import org.fuin.porelo.build.api.TrackerIssue;
+import org.fuin.porelo.issues.api.BoardChange;
+import org.fuin.porelo.issues.api.BoardField;
+import org.fuin.porelo.issues.api.BoardOutcome;
+import org.fuin.porelo.issues.api.BoardSide;
+import org.fuin.porelo.issues.api.ForgeIssuesRefused;
+import org.fuin.porelo.issues.api.IssueChanges;
+import org.fuin.porelo.issues.api.IssuePage;
+import org.fuin.porelo.issues.api.NewIssue;
+import org.fuin.porelo.issues.api.TrackerIssue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -371,7 +371,7 @@ class FakeIssuesTest {
 
     @Test
     void labelsAreListedAndAnExistingOneIsNotAddedAgain() {
-        final var label = new org.fuin.porelo.build.api.IssueLabel("bug", "ff0000", null);
+        final var label = new org.fuin.porelo.issues.api.IssueLabel("bug", "ff0000", null);
 
         assertThat(fake.addLabel(access, REPO, label)).isTrue();
         assertThat(fake.addLabel(access, REPO, label)).isFalse();

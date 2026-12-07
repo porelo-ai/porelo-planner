@@ -58,8 +58,9 @@ public record WorkOrder(
      *     null for work that pushes
      * @param given the files the task is given to read, each issue's text as the store holds it;
      *     empty for work that pushes
-     * @param work the tracker's issue and the stage's phase Start is handed, for a planned stage's
-     *     task of a project a tracker keeps; null for any other
+     * @param parameters the values Start is handed by name, ISSUE with every issue the task owns
+     *     and PHASE with the stage's phase, for a planned stage's task of a project a tracker
+     *     keeps; empty for any other
      * @param lead whether it leads its repository's work and may carry helpers
      * @param again whether the planner offers it by itself after the run's start: an author sent
      *     back to its work, or the building work of an issue the start held back
@@ -79,31 +80,46 @@ public record WorkOrder(
             @Nullable String used,
             @Nullable String result,
             List<Given> given,
-            @Nullable Tracked work,
+            Map<String, List<String>> parameters,
             boolean lead,
             boolean again,
             @Nullable RunPlace place) {
         /**
-         * Copies issue identities to preserve the accepted scope, and refuses a tracker's issue the
-         * task does not work.
+         * Copies issue identities to preserve the accepted scope, and refuses parameters Start
+         * would not take or naming an issue the task does not work.
          */
         public Task {
             issues = List.copyOf(issues);
             readLanded = List.copyOf(readLanded);
             given = List.copyOf(given);
-            // Start names the tracker's issue the planner ordered, never one beyond the task's own.
-            if (work != null && !issues.contains(work.reference())) {
-                throw new IllegalArgumentException("A task's work names an issue it does not work");
+            parameters = StartParameters.checked(parameters);
+            // Start names the tracker's issues the planner ordered, never one beyond the task's
+            // own.
+            for (final String issue : parameters.getOrDefault(StartParameters.ISSUE, List.of())) {
+                if (!issues.contains(StartParameters.reference(issue))) {
+                    throw new IllegalArgumentException(
+                            "A task's parameters name an issue it does not work");
+                }
             }
         }
 
         /**
-         * Answers the task handing Start the tracker's issue and phase given.
+         * Whether the message filter screens the files Start gives the task. The planner asks for
+         * it on every start, files or none, and never leaves it to Start's default.
          *
-         * @param tracked the tracker's issue and phase, or null for none
+         * @return true
+         */
+        public boolean screenGiven() {
+            return StageOrder.SCREEN_GIVEN;
+        }
+
+        /**
+         * Answers the task handing Start the parameters given.
+         *
+         * @param named the parameters by name, empty for none
          * @return the task
          */
-        public Task working(final @Nullable Tracked tracked) {
+        public Task working(final Map<String, List<String>> named) {
             return new Task(
                     repository,
                     issues,
@@ -118,7 +134,7 @@ public record WorkOrder(
                     used,
                     result,
                     given,
-                    tracked,
+                    named,
                     lead,
                     again,
                     place);
@@ -144,7 +160,7 @@ public record WorkOrder(
                     used,
                     result,
                     given,
-                    work,
+                    parameters,
                     true,
                     again,
                     place);
@@ -185,7 +201,7 @@ public record WorkOrder(
                     used,
                     result,
                     given,
-                    work,
+                    parameters,
                     leads,
                     offeredAgain,
                     at);
@@ -239,7 +255,7 @@ public record WorkOrder(
                     used,
                     result,
                     given,
-                    work,
+                    parameters,
                     lead,
                     again,
                     at);
@@ -262,7 +278,7 @@ public record WorkOrder(
          * @param used the effort the window said the task starts with, null while nobody said
          * @param result the file a stage's task hands back, or null for work that pushes
          * @param given the files the task is given to read
-         * @param work the tracker's issue and phase Start is handed, or null
+         * @param parameters the parameters Start is handed by name, empty for none
          */
         public Task(
                 final String repository,
@@ -278,7 +294,7 @@ public record WorkOrder(
                 final @Nullable String used,
                 final @Nullable String result,
                 final List<Given> given,
-                final @Nullable Tracked work) {
+                final Map<String, List<String>> parameters) {
             this(
                     repository,
                     issues,
@@ -293,7 +309,7 @@ public record WorkOrder(
                     used,
                     result,
                     given,
-                    work,
+                    parameters,
                     false,
                     false,
                     null);
@@ -326,7 +342,7 @@ public record WorkOrder(
                     used,
                     null,
                     List.of(),
-                    null);
+                    Map.of());
         }
 
         /** A task whose choice's origin is unknown and whose effort nobody confirmed. */
@@ -375,47 +391,6 @@ public record WorkOrder(
      * @param text its text
      */
     public record Given(String name, String text) {}
-
-    /**
-     * The tracker's issue a planned stage's task works and the stage's phase, as Porelo's Start is
-     * handed them.
-     *
-     * @param issue the issue with its owner, {@code <owner>/<repository>#<number>}
-     * @param phase the name of the stage's phase
-     */
-    public record Tracked(String issue, String phase) {
-
-        private static final Pattern ISSUE =
-                Pattern.compile(
-                        "(?![^#]*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]*/[a-z0-9][a-z0-9._-]{0,99}"
-                                + "#[1-9][0-9]{0,8}");
-
-        private static final Pattern UNSOUND =
-                Pattern.compile("[\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029]");
-
-        /** Refuses an issue or a phase Start would not take; neither is repeated, both reach it. */
-        public Tracked {
-            if (issue.length() > 200 || !ISSUE.matcher(issue).matches()) {
-                throw new IllegalArgumentException(
-                        "Not a tracker's issue with its owner, " + issue.length() + " characters");
-            }
-            if (phase.isBlank() || phase.length() > 64 || UNSOUND.matcher(phase).find()) {
-                throw new IllegalArgumentException(
-                        "Not a phase's name of one line and at most 64 characters, "
-                                + phase.length()
-                                + " characters");
-            }
-        }
-
-        /**
-         * Answers the issue's reference within the project, its owner left off.
-         *
-         * @return {@code <repository>#<number>}
-         */
-        public String reference() {
-            return issue.substring(issue.indexOf('/') + 1);
-        }
-    }
 
     /** An issue's chosen reading limit before validation. */
     public record Limit(String issue, Number rounds) {}

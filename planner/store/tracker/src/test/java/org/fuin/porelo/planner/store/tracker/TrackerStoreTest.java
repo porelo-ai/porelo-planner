@@ -12,7 +12,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.build.api.ForgeIssuesRefused;
+import org.fuin.porelo.issues.api.ForgeIssuesRefused;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.NewIdea;

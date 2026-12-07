@@ -41,6 +41,7 @@ void main() {
         'prompt': order.prompt,
         'rights': order.rights,
         'projectServices': order.projectServices,
+        'screenGiven': true,
       });
       expect(order.rights, isNotEmpty, reason: 'the order of a building role names its rights');
       expect(started.container, 'porelo-demo-${order.repository}');
@@ -81,28 +82,44 @@ void main() {
         'given': {'PI68.md': '# PI68\n'},
         'rights': ['report'],
         'projectServices': true,
+        'screenGiven': true,
       });
       expect(settings.plannedOffer('laptop', started.container)!.result, 'analysis.json');
     });
 
-    // Harm: a task of a project kept in a tracker starts without knowing which issue and phase it works on.
-    test('a task that works a tracker issue starts with the issue and phase its order names', () async {
+    // Harm: a task of a project kept in a tracker starts without knowing which issues and phase it works on.
+    test('a task that owns two tracker issues starts with both as ISSUE and the phase its order names', () async {
       final order = PlanningTaskOrder.from(
         workOrder(authorRole, {
           'offer': '00000000-0000-4000-8000-0000000006a1',
           'repository': 'porelo-frontend',
-          'issues': ['porelo-frontend#617'],
+          'issues': ['porelo-frontend#617', 'porelo-frontend#618'],
           'agent': 'claude',
           'model': 'opus',
           'mode': 'AGENT',
-          'prompt': 'Build porelo-frontend#617.',
-          'work': {'issue': 'porelo-ai/porelo-frontend#617', 'phase': 'Implementing'},
+          'prompt': 'Build porelo-frontend#617 and #618.',
+          'parameters': {
+            'ISSUE': ['porelo-ai/porelo-frontend#617', 'porelo-ai/porelo-frontend#618'],
+            'PHASE': ['Implementing'],
+          },
         }),
       );
 
       await starts()(MockPlanningSource('planner'), 'demo', 'porelo-project#370', order);
 
-      expect(machine.asked.single['work'], (issue: 'porelo-ai/porelo-frontend#617', phase: 'Implementing'));
+      expect(machine.asked.single['parameters'], {
+        'ISSUE': ['porelo-ai/porelo-frontend#617', 'porelo-ai/porelo-frontend#618'],
+        'PHASE': ['Implementing'],
+      }, reason: 'both issues and the phase reach Start as the planner ordered them');
+    });
+
+    // Harm: Start is told the screen does not give the files, so the person's task starts without them.
+    test('a task is handed the screening switch as the planner ordered it, true', () async {
+      final order = (await plannedOrders()).first;
+
+      await starts()(MockPlanningSource('planner'), 'demo', 'ST291', order);
+
+      expect(machine.started.single.$2.screenGiven, isTrue, reason: 'the planner sets it true on every order');
     });
 
     // Harm: a task reading another task's work starts at another place than the planner read, or holding the right
@@ -507,6 +524,8 @@ void main() {
 
       expect((asked.single.$1.name, asked.single.$2, asked.single.$3), ('laptop', 'demo', order));
       expect(machine.asked.single, isNot(contains('repository')), reason: 'no repository is started on its own');
+      expect(machine.asked.single, isNot(contains('parameters')), reason: 'a discussion works no issue');
+      expect(machine.started.single.$2.screenGiven, isTrue, reason: 'handed as the planner ordered it');
       final asking = machine.started.single.$2;
       expect(
         (asking.project, asking.agent, asking.model, asking.mode, asking.prompt, asking.callerKey),

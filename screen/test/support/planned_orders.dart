@@ -46,6 +46,7 @@ Map<String, dynamic> workOrder(Map<String, dynamic> role, Map<String, dynamic> m
   'rights': role['rights'],
   'readLanded': <String>[],
   'projectServices': role['projectServices'],
+  'screenGiven': true,
   // As the planner does: a task at another task's work is started under a name of its own.
   if (role['workspace'] == 'foreign') 'ownTask': true,
   // As the planner does: a task at another task's work names that work's place, here one a test may replace.
@@ -65,6 +66,7 @@ Map<String, dynamic> discussionOrderOf(Map<String, dynamic> members) => <String,
   'rights': <String>['report'],
   'readLanded': <String>[],
   'projectServices': true,
+  'screenGiven': true,
   'readOnly': true,
   'allRepositories': true,
   ...members,

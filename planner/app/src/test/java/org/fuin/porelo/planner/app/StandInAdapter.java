@@ -9,22 +9,22 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import org.fuin.porelo.build.api.BoardChange;
-import org.fuin.porelo.build.api.BoardField;
-import org.fuin.porelo.build.api.BoardOutcome;
-import org.fuin.porelo.build.api.BoardSide;
-import org.fuin.porelo.build.api.CommentPage;
 import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.build.api.ForgeIssuesRefused;
-import org.fuin.porelo.build.api.IssueChanges;
-import org.fuin.porelo.build.api.IssueComment;
-import org.fuin.porelo.build.api.IssueLabel;
-import org.fuin.porelo.build.api.IssuePage;
-import org.fuin.porelo.build.api.IssuesReader;
-import org.fuin.porelo.build.api.LabelChanges;
-import org.fuin.porelo.build.api.NewIssue;
 import org.fuin.porelo.build.api.ReviewAccount;
-import org.fuin.porelo.build.api.TrackerIssue;
+import org.fuin.porelo.issues.api.BoardChange;
+import org.fuin.porelo.issues.api.BoardField;
+import org.fuin.porelo.issues.api.BoardOutcome;
+import org.fuin.porelo.issues.api.BoardSide;
+import org.fuin.porelo.issues.api.CommentPage;
+import org.fuin.porelo.issues.api.ForgeIssuesRefused;
+import org.fuin.porelo.issues.api.IssueChanges;
+import org.fuin.porelo.issues.api.IssueComment;
+import org.fuin.porelo.issues.api.IssueLabel;
+import org.fuin.porelo.issues.api.IssuePage;
+import org.fuin.porelo.issues.api.IssuesReader;
+import org.fuin.porelo.issues.api.LabelChanges;
+import org.fuin.porelo.issues.api.NewIssue;
+import org.fuin.porelo.issues.api.TrackerIssue;
 import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.issues.FieldNames;
@@ -460,6 +460,12 @@ final class StandInAdapter implements IssuesReader {
             final @Nullable String cursor,
             final @Nullable String since) {
         return read("board", () -> fake.board(access, scope, which, board, cursor, since));
+    }
+
+    @Override
+    public List<@Nullable TrackerIssue> boardIssues(
+            final ForgeAccess access, final String scope, final List<String> references) {
+        return read("boardIssues", () -> fake.boardIssues(access, scope, references));
     }
 
     @Override

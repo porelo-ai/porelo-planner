@@ -22,13 +22,15 @@ class PoreloContractTest {
                 + " decisionSince points findings held complete reason version",
         "method VerifySignature,service project bytes signature principal task",
         "method Watch,tasks",
-        "type TaskRecord,task project repository work agent model modelFrom effort startedAt"
+        "type TaskRecord,task project repository parameters agent model modelFrom effort startedAt"
                 + " updatedAt callerKey endedAt end totals toolCallsAsked toolCalls toolCallsNext"
                 + " workspace rights readLanded projectServices place held",
-        "type ToolCall,task tool kind start startFrom end endFrom command background issue",
+        "type ToolCall,task tool kind start startFrom end endFrom command background subAgent",
+        "type ParameterValue,values origin",
         "type TaskReport,seq kind text at",
         "type Task,name project landed ended reports held recordUpdatedAt",
         "error SignatureRefused,reason detail",
+        "error ServiceNotSigned,service",
         "error CheckImpossible,detail",
         "error RecordChanged,task",
         "error PlaceUnreadable,reason",

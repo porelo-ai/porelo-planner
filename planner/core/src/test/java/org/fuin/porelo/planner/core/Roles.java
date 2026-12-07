@@ -86,7 +86,7 @@ final class Roles {
                 task.used(),
                 task.result(),
                 task.given(),
-                task.work(),
+                task.parameters(),
                 false,
                 false,
                 place);

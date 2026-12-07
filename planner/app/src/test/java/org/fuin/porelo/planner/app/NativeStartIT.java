@@ -186,7 +186,6 @@ class NativeStartIT {
                         repositories:
                             engine:
                                 central: "https://github.com/porelo-ai/engine"
-                                issues: ["E"]
                         """)) {
             final ProcessBuilder builder =
                     new ProcessBuilder(executable.toString())

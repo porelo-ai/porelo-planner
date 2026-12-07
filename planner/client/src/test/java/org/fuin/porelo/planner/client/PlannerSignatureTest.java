@@ -190,7 +190,8 @@ class PlannerSignatureTest {
                 .hasMessageContaining("no SSHSIG");
 
         final String head =
-                "porelo-planner-task-request-1;t=5;n=" + PlannerSignature.base64(count(0, 16));
+                "porelo-service-planner-task-request-1;t=5;n="
+                        + PlannerSignature.base64(count(0, 16));
         assertThat(
                         PlannerSignature.readTaskHeader(
                                 head + ";s=" + PlannerSignature.base64(new byte[40])))

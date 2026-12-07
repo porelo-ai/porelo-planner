@@ -64,8 +64,10 @@
         <porelo.openapi.templates.version>0.1.0-SNAPSHOT</porelo.openapi.templates.version>
         <!-- porelo's wire records, LimitFactors among them: the four factors every time limit follows. -->
         <porelo.wire.version>0.5.1-SNAPSHOT</porelo.wire.version>
-        <!-- porelo's adapter kit, whose issues service the tracker store reaches its tracker through. -->
+        <!-- porelo's adapter kit: the forge access an adapter is lent and the service it is started as. -->
         <porelo.build-api.version>0.5.1-SNAPSHOT</porelo.build-api.version>
+        <!-- The issues service's kit, whose service the tracker store reaches its tracker through. -->
+        <porelo.issues-api.version>0.5.1-SNAPSHOT</porelo.issues-api.version>
         <!-- Apache Fory, which writes a tracked board's local copy. -->
         <fory.version>1.7.7</fory.version>
     </properties>
@@ -100,6 +102,11 @@
                 <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-build-api</artifactId>
                 <version>${porelo.build-api.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-issues-api</artifactId>
+                <version>${porelo.issues-api.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.fory</groupId>

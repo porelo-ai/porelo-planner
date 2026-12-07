@@ -18,9 +18,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
-import org.fuin.porelo.build.api.BoardField;
 import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.build.api.ForgeIssuesRefused;
+import org.fuin.porelo.issues.api.BoardField;
+import org.fuin.porelo.issues.api.ForgeIssuesRefused;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -691,7 +691,7 @@ class TrackerStoreOverAdapterTest {
         final PlanningStore store = store();
         final Board read = store.board();
         fake.failReadsAfterNextWrite(
-                FakeIssues.Fn.BOARD,
+                FakeIssues.Fn.BOARD_ISSUES,
                 2,
                 new ForgeIssuesRefused(ForgeIssuesRefused.Reason.UNREACHABLE));
 
@@ -972,6 +972,71 @@ class TrackerStoreOverAdapterTest {
     }
 
     @Test
+    void aMoveReadsBackItsIssueByNameAndNeverTheBoardWhole() {
+        // Harm: each move a person makes pages the whole board again, so a board of thousands
+        // holds the save for minutes.
+        board();
+        final PlanningStore store = store();
+        final Board read = store.board();
+        final int pages = fake.calls(FakeIssues.Fn.BOARD);
+
+        final Board saved = store.save(read.revision(), move("Backlog"));
+
+        // The change check that follows a read asks the first page alone, and keeps it for the
+        // whole read it then finds due.
+        assertThat(fake.calls(FakeIssues.Fn.BOARD))
+                .as("no board read whole, at most the change check's first page")
+                .isLessThanOrEqualTo(pages + 1);
+        assertThat(fake.calls(FakeIssues.Fn.BOARD_ISSUES))
+                .as("the issue read back by name")
+                .isPositive();
+        assertThat(state(saved)).as("the board answered shows the move").isEqualTo("Backlog");
+    }
+
+    @Test
+    void theNextPollAfterASaveFindsTheBoardChangedAndReadsItWhole() {
+        // Harm: the read back by name hides the save's write from the change check, so a change
+        // the save made beside its items never shows until a person reloads.
+        board();
+        final PlanningStore store = store();
+        final Board read = store.board();
+        store.save(read.revision(), move("Backlog"));
+        final int pages = fake.calls(FakeIssues.Fn.BOARD);
+
+        final Board polled = store.poll();
+
+        assertThat(fake.calls(FakeIssues.Fn.BOARD))
+                .as("the board read whole after the probe")
+                .isGreaterThan(pages + 1);
+        assertThat(state(polled)).as("the move on the board read").isEqualTo("Backlog");
+    }
+
+    @Test
+    void aPersonsChangeOfAnotherItemShowsAtTheNextPollAfterASaveNotBefore() {
+        // Harm: a person's change of an item the save did not touch is lost from the board, or
+        // the save reads the whole board to show it at once.
+        board();
+        fake.board(BOARD).issue(LIB + "#4").title("Four").field(FieldNames.STATUS, "Idea");
+        final PlanningStore store = store();
+        final Board read = store.board();
+        fake.board(BOARD).issue(LIB + "#4").title("Retitled by a person");
+
+        final Board saved = store.save(read.revision(), move("Backlog"));
+        final Board polled = store.poll();
+
+        assertThat(saved.issue("example-lib#4"))
+                .as("the other item as the board held it before the save")
+                .get()
+                .extracting(Issue::title)
+                .isEqualTo("Four");
+        assertThat(polled.issue("example-lib#4"))
+                .as("the other item as the person left it, after the next poll")
+                .get()
+                .extracting(Issue::title)
+                .isEqualTo("Retitled by a person");
+    }
+
+    @Test
     void aChangeAPersonMadeAfterASaveShowsAtTheNextRead() {
         // Harm: the planner's own save hides what a person changed at the tracker after it.
         board();
@@ -1067,7 +1132,7 @@ class TrackerStoreOverAdapterTest {
         hooked.afterEachPage(
                 side -> {
                     // The first save's read-back has its board page and waits before it holds it.
-                    if (side != org.fuin.porelo.build.api.BoardSide.BOARD
+                    if (side != org.fuin.porelo.issues.api.BoardSide.BOARD
                             || Thread.currentThread() != first.get()
                             || fake.calls(FakeIssues.Fn.BOARD_WRITE) == 0
                             || !once.compareAndSet(true, false)) {

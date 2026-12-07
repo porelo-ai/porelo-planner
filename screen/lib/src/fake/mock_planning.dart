@@ -188,6 +188,7 @@ class MockPlanningSource implements PlanningSource {
       'rights': ['report'],
       'readLanded': <String>[],
       'projectServices': true,
+      'screenGiven': true,
       'prompt': 'Discuss this idea with the person, change nothing, and once they agree report it back.\n\n$idea',
     });
   }

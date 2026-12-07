@@ -488,38 +488,6 @@ List<String> _rights(Object? value) {
   return rights;
 }
 
-/// The tracker's issue a planned stage's task works and the stage's phase, as Start is handed them.
-class PlanningWork {
-  /// The issue [issue], `<owner>/<repository>#<number>`, worked in [phase].
-  const PlanningWork(this.issue, this.phase);
-
-  /// Reads the planner's `work`, refusing anything but its exact shape.
-  factory PlanningWork.fromJson(Object? value) {
-    if (value is! Map<String, dynamic> || value.length != 2) _invalid('The task work is not an issue and a phase.');
-    final issue = _text(value, 'issue', most: 200);
-    // One line without white space, so Start names exactly one tracker issue.
-    if (!_trackedIssue.hasMatch(issue)) _invalid('The task work names no tracker issue.');
-    final phase = _text(value, 'phase', most: 64);
-    if (_unsound.hasMatch(phase)) _invalid('The task work has an invalid phase.');
-    return PlanningWork(issue, phase);
-  }
-
-  /// The tracker's issue with its owner.
-  final String issue;
-
-  /// The name of the stage's phase.
-  final String phase;
-
-  /// The planner's `work` object.
-  Map<String, dynamic> toJson() => {'issue': issue, 'phase': phase};
-
-  @override
-  bool operator ==(Object other) => other is PlanningWork && other.issue == issue && other.phase == phase;
-
-  @override
-  int get hashCode => Object.hash(issue, phase);
-}
-
 /// The planner's exact arguments for one future Start, with no runtime identity inferred.
 class PlanningTaskOrder {
   PlanningTaskOrder._(
@@ -537,7 +505,8 @@ class PlanningTaskOrder {
     this.effort,
     this.chosenBy,
     this.given = const [],
-    this.work,
+    this.parameters = const {},
+    this.screenGiven = true,
     this.place,
     this.readOnly = false,
     this.allRepositories = false,
@@ -577,7 +546,8 @@ class PlanningTaskOrder {
     'rights',
     'readLanded',
     'projectServices',
-    'work',
+    'parameters',
+    'screenGiven',
     'place',
   };
 
@@ -620,13 +590,14 @@ class PlanningTaskOrder {
     // Another task's branches are given read only, and only to a role that reads them besides; a task at another
     // task's work reads that work through its place.
     if (readLanded.isNotEmpty && role?.readLanded != true) _invalid('Only a role that reads landed work names it.');
-    // Only a planned stage names a tracker's issue; a discussion works over no issue.
-    if (map.containsKey('work') && discussion) _invalid('A discussion names no tracker issue.');
-    final work = map.containsKey('work') ? PlanningWork.fromJson(map['work']) : null;
-    // Start names the tracker's issue the planner ordered, never one beyond the task's own issues.
-    if (work != null && !issues.contains(work.issue.substring(work.issue.indexOf('/') + 1))) {
-      _invalid('The task work names an issue the task does not work.');
-    }
+    // Only a planned stage names a tracker's issues; a discussion works over none.
+    if (map.containsKey('parameters') && discussion) _invalid('A discussion names no tracker issue.');
+    final parameters = map.containsKey('parameters')
+        ? _parameters(map['parameters'], issues)
+        : const <String, List<String>>{};
+    // The planner always says whether the screen gives its files; an order that does not is not one it made.
+    final screenGiven = map['screenGiven'];
+    if (screenGiven is! bool) _invalid('The task names no screening switch.');
     final offer = _text(map, 'offer');
     if (!RegExp(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$').hasMatch(offer)) {
       _invalid('The task offer is not a UUID.');
@@ -691,7 +662,8 @@ class PlanningTaskOrder {
       effort: _effort(map),
       chosenBy: _chosenBy(map),
       given: given,
-      work: work,
+      parameters: parameters,
+      screenGiven: screenGiven,
       place: place,
       readOnly: readOnly,
       allRepositories: allRepositories,
@@ -702,6 +674,29 @@ class PlanningTaskOrder {
       task: task,
       ownTask: ownTask,
     );
+  }
+
+  /// Reads the parameters Start is handed: the tracker issues the task works and the phase, each a list of values.
+  static Map<String, List<String>> _parameters(Object? value, List<String> issues) {
+    if (value is! Map<String, dynamic> || value.keys.any((key) => key != 'ISSUE' && key != 'PHASE')) {
+      _invalid('The task parameters are not an issue list and a phase.');
+    }
+    if (value.length != 2) _invalid('The task parameters name the issues without a phase, or the reverse.');
+    final tracked = _strings(value['ISSUE'], pattern: _trackedIssue);
+    // One to sixteen issues, as the planner orders them.
+    if (tracked.isEmpty || tracked.length > 16) _invalid('The task parameters name between 1 and 16 issues.');
+    // Start names the tracker's issues the planner ordered, never one beyond the task's own issues.
+    if (tracked.any((issue) => !issues.contains(issue.substring(issue.indexOf('/') + 1)))) {
+      _invalid('The task parameters name an issue the task does not work.');
+    }
+    final phase = _strings(value['PHASE']);
+    if (phase.length != 1 ||
+        phase.single.trim().isEmpty ||
+        phase.single.runes.length > 64 ||
+        _unsound.hasMatch(phase.single)) {
+      _invalid('The task parameters have an invalid phase.');
+    }
+    return Map.unmodifiable({'ISSUE': tracked, 'PHASE': phase});
   }
 
   /// A member present only as true: absent is false, and any other value refuses the task.
@@ -804,8 +799,12 @@ class PlanningTaskOrder {
   /// The issues' texts a stage's task reads, read only, as the planner holds them now; empty for work that pushes.
   final List<PlanningGivenFile> given;
 
-  /// The tracker's issue and phase Start is handed; null for a project no tracker keeps and for a discussion.
-  final PlanningWork? work;
+  /// The parameters Start is handed: `ISSUE`, the tracker's issues with their owner, and `PHASE`, the stage's phase;
+  /// empty for a project no tracker keeps and for a discussion.
+  final Map<String, List<String>> parameters;
+
+  /// Whether the screen gives the task its files, as the planner says on every order.
+  final bool screenGiven;
 
   /// Where the run works, handed to Start as its `place`; null for a new task's own push. A task sent back to its own
   /// work resumes at its gate push, which names the task it resumes, the name Start is given, or at its task's own

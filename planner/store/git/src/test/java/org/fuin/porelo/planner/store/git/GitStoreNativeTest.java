@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.store.git;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.Set;
 import org.fuin.porelo.planner.store.Work;
 import org.junit.jupiter.api.Test;
 
@@ -24,10 +23,8 @@ class GitStoreNativeTest {
                         repositories:
                           api:
                             central: "https://git.example.org/acme/widget-api.git"
-                            issues: [WA]
-                        """,
-                        Set.of());
-        assertThat(project.repositories().keySet())
+                        """);
+        assertThat(project.centrals().keySet())
                 .as("the own repository and the one the file names")
                 .containsExactly("plans", "widget-api");
     }

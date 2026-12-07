@@ -260,7 +260,7 @@ Every other item a person edited into something the board cannot hold is shown, 
 
 - **Access:** A move, a worker, a priority and a stage's result are written with the person's own access, without a
   commit.
-- **Item check:** Right before it writes, the planner reads the items it writes again and refuses the save, naming the
+- **Item check:** Right before it writes, the planner reads the items it writes again, by name, and refuses the save, naming the
   item, when a person changed one of them since the board was read: a field value, `Status` included, its parent, its
   sub-issues, its blockers, its labels, its open state, its title or its body.
 - **Concurrent change:** GitHub takes no condition on a write, so a change made in the moment between that read and the

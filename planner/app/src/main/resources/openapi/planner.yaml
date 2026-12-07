@@ -25,11 +25,11 @@ info:
     connection error, a timeout, a stream it opens again, a 401 or a change of the address file, a caller asks POST
     /proof that the planner on the port holds the token, and calls nothing when the answer is not the proof.
     A Porelo task calls in the task form instead, which carries no token and no Porelo-Signature:
-    `Porelo-Task-Signature: porelo-planner-task-request-1;t=<time>;n=<nonce>;s=<sshsig>`, the time and the nonce as
+    `Porelo-Task-Signature: porelo-service-planner-task-request-1;t=<time>;n=<nonce>;s=<sshsig>`, the time and the nonce as
     in the window's form, held to the same 60 s and each taken once, and an OpenSSH signature (SSHSIG) in the
-    namespace porelo-planner, made with the task's key and carrying its certificate, in base64url without padding in
+    namespace porelo-service-planner, made with the task's key and carrying its certificate, in base64url without padding in
     its one canonical form. It signs the window's form's bytes under its own label: the ASCII label
-    porelo-planner-task-request-1 and one zero byte, then the same length-prefixed fields - method, raw request
+    porelo-service-planner-task-request-1 and one zero byte, then the same length-prefixed fields - method, raw request
     target, Host, Content-Type, SHA-256 of the body, time and nonce - and last the run field: the SHA-256 of the
     ASCII text porelo-planner-run-1, one zero byte and the UTF-8 bytes of the token's text as the address file
     planner.json gives it, never sent, which binds the signature to this run of the planner, so a signature made
@@ -2683,7 +2683,7 @@ components:
       in: header
       name: Porelo-Task-Signature
       description: >-
-        A Porelo task's OpenSSH signature of the request, made with its certified key in the namespace porelo-planner,
+        A Porelo task's OpenSSH signature of the request, made with its certified key in the namespace porelo-service-planner,
         as the description of the API gives its form, bound to this run of the planner by its token's run digest; no
         token is sent. A missing, malformed, repeated, late or
         replayed signature answers 401 with an empty body, one whose certificate names no one principal of the
@@ -2911,7 +2911,7 @@ components:
             Names the form of signature the planner expects: the window's form, or the task form after NotCertified.
           schema:
             type: string
-            enum: [porelo-planner-request-1, porelo-planner-task-request-1]
+            enum: [porelo-planner-request-1, porelo-service-planner-task-request-1]
       content:
         application/problem+json:
           schema:
@@ -6677,7 +6677,7 @@ components:
     PlanningStartTask:
       type: object
       additionalProperties: false
-      required: [offer, kind, issues, agent, model, mode, prompt, rights, readLanded, projectServices]
+      required: [offer, kind, issues, agent, model, mode, prompt, screenGiven, rights, readLanded, projectServices]
       description: >-
         One task for Porelo's Start. The members `readOnly`, `allRepositories`, `noGate`, `place`, `rights`,
         `readLanded` and `projectServices` are named as Start takes them and are handed to it as given: the window
@@ -6772,6 +6772,12 @@ components:
             16 files, each text at most 65536 UTF-8 bytes, all together at most 1048576.
           items:
             $ref: '#/components/schemas/GivenFile'
+        screenGiven:
+          type: boolean
+          description: >-
+            Start's `screenGiven`, always named and never left to Porelo's default: whether the message filter screens
+            each file of `given` before the task is made. The planner always sets it, with files or without, so a file
+            the filter withholds stops the start.
         readOnly:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: boolean
@@ -6805,13 +6811,14 @@ components:
           description: >-
             Start's `projectServices`, always named: whether the task has the project's services; always false for a
             task at another task's work.
-        work:
+        parameters:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           description: >-
-            What Start is handed to name the tracker's issue the task works and its stage; present only on a planned
-            stage's task of a project a tracker keeps, never on a discussion's, and absent, never null, otherwise.
+            The values Start is handed for the parameters its project file declares, each name with a list of values,
+            a one-value parameter a list of one; present only on a planned stage's task of a project a tracker keeps,
+            never on a discussion's, and absent, never null, otherwise.
           allOf:
-            - $ref: '#/components/schemas/TrackedWork'
+            - $ref: '#/components/schemas/PlanningStartParameters'
         place:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           description: >-
@@ -6859,25 +6866,40 @@ components:
         name:
           $ref: '#/components/schemas/TaskLabel'
 
-    TrackedWork:
+    PlanningStartParameters:
       type: object
       additionalProperties: false
-      required: [issue, phase]
+      required: [ISSUE, PHASE]
+      description: >-
+        The parameters of Start the planner orders; no other name is allowed.
       properties:
-        issue:
-          type: string
-          maxLength: 200
-          pattern: '^(?![^#]*\.\.)[A-Za-z0-9][A-Za-z0-9._-]*/[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8}$'
+        ISSUE:
+          type: array
+          minItems: 1
+          maxItems: 16
+          uniqueItems: true
           description: >-
-            The tracker's issue with its owner, `<owner>/<repository>#<number>`: one line without white space and
-            without `..`, at most 200 characters.
-        phase:
-          type: string
-          minLength: 1
-          maxLength: 64
-          pattern: '^(?=[\s\S]*\S)[^\u0000-\u001F\u007F-\u009F\u2028\u2029]+$'
+            Every issue the task owns, in the order of the task's issues, each once.
+          items:
+            type: string
+            maxLength: 200
+            pattern: '^(?![^#]*\.\.)[A-Za-z0-9][A-Za-z0-9._-]*/[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8}$'
+            description: >-
+              The tracker's issue with its owner, `<owner>/<repository>#<number>`: one line without white space and
+              without `..`, at most 200 characters.
+        PHASE:
+          type: array
+          minItems: 1
+          maxItems: 1
           description: >-
-            The name of the stage's phase the task works, one line that is not blank, at most 64 characters.
+            The name of the stage's phase the task works, as one value.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+            pattern: '^(?=[\s\S]*\S)[^\u0000-\u001F\u007F-\u009F\u2028\u2029]+$'
+            description: >-
+              One line that is not blank, at most 64 characters.
 
     GivenFile:
       type: object

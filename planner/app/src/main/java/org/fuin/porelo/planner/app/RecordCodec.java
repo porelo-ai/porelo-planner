@@ -206,9 +206,11 @@ final class RecordCodec {
                     if (!arguments.has("given")) {
                         arguments.putArray("given");
                     }
-                    // A task recorded before a tracker's work was handed to Start names none.
-                    if (!arguments.has("work")) {
-                        arguments.putNull("work");
+                    // A task recorded before its parameters were handed to Start names none, and
+                    // the work pair it was handed instead is not a parameter.
+                    arguments.remove("work");
+                    if (!arguments.has("parameters")) {
+                        arguments.putObject("parameters");
                     }
                 }
             }

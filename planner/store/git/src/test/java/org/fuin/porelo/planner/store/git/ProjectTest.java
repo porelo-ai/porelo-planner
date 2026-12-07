@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.store.git;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -11,20 +10,29 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /** Guards how a project file names its repositories and refuses what it cannot take. */
 class ProjectTest {
-    // Prevents a new issue from taking another prefix than the first its repository names.
+    // Prevents a project file with or without issue prefixes under a repository from reading
+    // differently, since the planner reads none.
     @Test
-    void aRepositorysIssuePrefixesKeepTheOrderProjectYmlGivesThem() {
-        final Project project =
-                Project.read(
-                        "project:\n  central: git@github.com:porelo-ai/porelo-project.git\n"
-                                + "repositories:\n  other:\n"
-                                + "    central: git@github.com:porelo-ai/porelo-other.git\n"
-                                + "    issues: [ZZ, AA, MM, BB, QQ, CC, YY]\n",
-                        Set.of());
+    void aProjectFileReadsTheSameWithOrWithoutIssuePrefixes() {
+        final String with =
+                "project:\n  central: git@github.com:porelo-ai/porelo-project.git\n"
+                        + "repositories:\n  other:\n"
+                        + "    central: git@github.com:porelo-ai/porelo-other.git\n"
+                        + "    issues: [ZZ, AA]\n  third:\n"
+                        + "    central: git@github.com:porelo-ai/porelo-third.git\n"
+                        + "    issues: [lower, 7, \"\"]\n";
+        final String without =
+                "project:\n  central: git@github.com:porelo-ai/porelo-project.git\n"
+                        + "repositories:\n  other:\n"
+                        + "    central: git@github.com:porelo-ai/porelo-other.git\n  third:\n"
+                        + "    central: git@github.com:porelo-ai/porelo-third.git\n";
 
-        assertThat(project.repositories().get("porelo-other"))
-                .as("the prefixes in the file's order, the first one first")
-                .containsExactly("ZZ", "AA", "MM", "BB", "QQ", "CC", "YY");
+        assertThat(Project.read(with))
+                .as("prefixes, even ill-formed ones, change nothing the planner reads")
+                .isEqualTo(Project.read(without));
+        assertThat(Project.read(without).centrals().keySet())
+                .as("the repositories in the file's order, the own one first")
+                .containsExactly("porelo-project", "porelo-other", "porelo-third");
     }
 
     private static Project readCentral(String central) {
@@ -32,8 +40,7 @@ class ProjectTest {
                 "project:\n  central: git@git.example.org:acme/plans.git\n"
                         + "repositories:\n  other:\n    central: \""
                         + central
-                        + "\"\n    issues: [AB]\n",
-                Set.of());
+                        + "\"\n    issues: [AB]\n");
     }
 
     // Prevents a project whose repositories live on another host and owner from losing its board.
@@ -51,10 +58,9 @@ class ProjectTest {
                   ui:
                     central: "ssh://git@git.example.org:2222/acme/team/widget-ui"
                     issues: [WU]
-                """,
-                        Set.of());
+                """);
 
-        assertThat(project.repositories().keySet())
+        assertThat(project.centrals().keySet())
                 .as("each repository named by its central's last path part, without .git")
                 .containsExactly("plans", "widget-api", "widget-ui");
     }
@@ -73,7 +79,7 @@ class ProjectTest {
     void eachCloneUrlShapeIsReadWithItsName(String central, String name) {
         final Project project = readCentral(central);
 
-        assertThat(project.repositories().keySet())
+        assertThat(project.centrals().keySet())
                 .as("the repository named by the central's last path part")
                 .containsExactly("plans", name);
         assertThat(project.central(name)).as("the central kept as written").isEqualTo(central);
@@ -121,8 +127,7 @@ class ProjectTest {
                                                 + "    issues: [AB]\n"
                                                 + "  two:\n    central:"
                                                 + " https://git.example.org/acme/widget.git\n"
-                                                + "    issues: [CD]\n",
-                                        Set.of()))
+                                                + "    issues: [CD]\n"))
                 .as("the second spelling of one repository")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("duplicate repository widget");
@@ -216,11 +221,7 @@ class ProjectTest {
     // Prevents the own repository's refusal from naming another key than the file says.
     @Test
     void aRefusedOwnCentralIsNamedUnderProjectYmlsProjectKey() {
-        assertThatThrownBy(
-                        () ->
-                                Project.read(
-                                        "project:\n  central: file:///x\nrepositories: {}\n",
-                                        Set.of()))
+        assertThatThrownBy(() -> Project.read("project:\n  central: file:///x\nrepositories: {}\n"))
                 .as("the refusal names the file and the key")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageStartingWith("project.yml project: central file:///x ");

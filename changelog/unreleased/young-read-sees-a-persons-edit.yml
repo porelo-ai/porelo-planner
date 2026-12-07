@@ -1,0 +1,2 @@
+title: A save of a change of several issues is refused as changed when a person edited the issue within the ten seconds the change's read judges it, instead of writing over that edit unseen.
+type: fixed

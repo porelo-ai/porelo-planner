@@ -4,7 +4,7 @@ import java.net.URI;
 import java.util.Collection;
 import java.util.List;
 import org.fuin.porelo.build.api.BuildReaderException;
-import org.fuin.porelo.build.api.ForgeIssuesRefused;
+import org.fuin.porelo.issues.api.ForgeIssuesRefused;
 import org.fuin.porelo.planner.store.ForgeAnswer;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TokenSource;

@@ -331,7 +331,7 @@ final class SerializationCheck {
                                 null,
                                 null,
                                 List.of(),
-                                null)
+                                Map.of())
                         .again(RunPlace.gate(null, "task"));
         return offer(
                 REWORK,
@@ -371,7 +371,7 @@ final class SerializationCheck {
                                 null,
                                 null,
                                 List.of(),
-                                null)
+                                Map.of())
                         .at(RunPlace.gate(null, "task"));
         return offer(
                 REVIEW,

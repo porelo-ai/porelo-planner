@@ -104,9 +104,7 @@ class PoreloTaskRecordsTest {
                                                 Instant.parse("2026-11-02T10:05:00Z"),
                                                 Instant.parse("2026-11-02T10:06:00.5Z")),
                                         new TaskRecord.Call(
-                                                "EX13",
-                                                Instant.parse("2026-11-02T11:00:00Z"),
-                                                null)),
+                                                null, Instant.parse("2026-11-02T11:00:00Z"), null)),
                                 Role.Workspace.OWN,
                                 null,
                                 null));
@@ -257,8 +255,8 @@ class PoreloTaskRecordsTest {
                         List.of(
                                 "task",
                                 "project",
-                                "work[0].issue",
-                                "work[0].phase",
+                                "parameters.ISSUE.values",
+                                "parameters.ISSUE.origin",
                                 "modelFrom",
                                 "startedAt",
                                 "totals",
@@ -295,14 +293,15 @@ class PoreloTaskRecordsTest {
                 Arguments.of("task", NODES.numberNode(7)),
                 Arguments.of("project", NODES.nullNode()),
                 Arguments.of("repository", NODES.numberNode(7)),
-                Arguments.of("work", NODES.textNode("EX12")),
-                Arguments.of("work[0]", NODES.textNode("EX12")),
-                Arguments.of("work[0].issue", NODES.nullNode()),
-                Arguments.of("work[0].issue", NODES.textNode("6\u001b[2J")),
-                Arguments.of("work[0].issue", NODES.textNode("x".repeat(201))),
-                Arguments.of("work[0].phase", NODES.textNode(" ")),
-                Arguments.of("work[0].phase", NODES.textNode("build\nimplement")),
-                Arguments.of("work[0].phase", NODES.textNode("build:" + "x".repeat(59))),
+                Arguments.of("parameters", NODES.textNode("EX12")),
+                Arguments.of("parameters.ISSUE", NODES.textNode("EX12")),
+                Arguments.of("parameters.ISSUE.values", NODES.textNode("EX12")),
+                Arguments.of("parameters.ISSUE.values[0]", NODES.nullNode()),
+                Arguments.of("parameters.ISSUE.values[0]", NODES.textNode("6\u001b[2J")),
+                Arguments.of("parameters.ISSUE.values[0]", NODES.textNode("x".repeat(201))),
+                Arguments.of("parameters.ISSUE.origin", NODES.nullNode()),
+                Arguments.of("parameters.PHASE.values", NODES.objectNode()),
+                Arguments.of("parameters.PHASE.origin", NODES.numberNode(7)),
                 Arguments.of("agent", NODES.booleanNode(true)),
                 Arguments.of("model", NODES.numberNode(7)),
                 Arguments.of("modelFrom", NODES.nullNode()),
@@ -332,8 +331,7 @@ class PoreloTaskRecordsTest {
                 Arguments.of("toolCalls[0].endFrom", NODES.textNode("guess")),
                 Arguments.of("toolCalls[0].command", NODES.numberNode(7)),
                 Arguments.of("toolCalls[0].background", NODES.textNode("true")),
-                Arguments.of("toolCalls[0].issue", NODES.textNode("6\u001b[2J")),
-                Arguments.of("toolCalls[0].issue", NODES.textNode("x".repeat(201))));
+                Arguments.of("toolCalls[0].subAgent", NODES.numberNode(7)));
     }
 
     // Prevents a value of the wrong type or shape from being read as a time, an end or an issue.
@@ -404,10 +402,10 @@ class PoreloTaskRecordsTest {
         assertThat(refusal()).as("the record named").contains("record 0 (task t-1)");
     }
 
-    // Prevents one task started by hand with a work issue that names no issue of a board, such as
+    // Prevents one task started by hand with an issue value that names no issue of a board, such as
     // "6", from making every record unreadable, so that no place of the project is read again.
     @Test
-    void aWorkOrCallIssueThatNamesNoIssueIdIsLeftOutAndTheRecordRead() throws Exception {
+    void anIssueValueThatNamesNoIssueIdIsLeftOutAndTheRecordRead() throws Exception {
         for (final String plain :
                 List.of(
                         "6",
@@ -417,12 +415,10 @@ class PoreloTaskRecordsTest {
                         "a..b/porelo-x#3",
                         "example-org/porelo-x#0")) {
             final ObjectNode record = record();
-            record.putArray("work")
-                    .add(JSON.createObjectNode().put("issue", plain).put("phase", "Build"))
-                    .add(JSON.createObjectNode().put("issue", "EX12").put("phase", "build"));
-            ((ObjectNode) record.get("toolCalls").get(1)).put("issue", plain);
+            issues(record, plain, "EX12");
+            ((ObjectNode) record.get("toolCalls").get(1)).put("subAgent", plain);
             final ObjectNode alone = record();
-            alone.putObject("work").put("issue", plain).put("phase", "Build");
+            issues(alone, plain);
             answer(JSON.createArrayNode().add(record).add(alone));
 
             final List<TaskRecord> read = records().since("porelo-planner", SINCE);
@@ -434,7 +430,7 @@ class PoreloTaskRecordsTest {
                     .as("a task for no issue of a board: " + plain)
                     .isEmpty();
             assertThat(read.get(0).calls())
-                    .as("a call for no issue of a board: " + plain)
+                    .as("a call of a sub-agent named as no issue of a board: " + plain)
                     .extracting(TaskRecord.Call::issue)
                     .containsOnlyNulls();
         }
@@ -443,102 +439,124 @@ class PoreloTaskRecordsTest {
     // Prevents a task started for several issues from being counted for one of them only, or for
     // none when Porelo writes the list a record of this Porelo holds.
     @Test
-    void aTasksWorkIsReadAsItsListOfIssueAndPhasePairsEachIssueOnce() throws Exception {
+    void aTasksIssueParameterIsReadAsItsListOfValuesEachIssueOnce() throws Exception {
         final ObjectNode record = record();
-        record.putArray("work")
-                .add(JSON.createObjectNode().put("issue", "EX12").put("phase", "build"))
-                .add(
-                        JSON.createObjectNode()
-                                .put("issue", "Example-Org/porelo-x#3")
-                                .put("phase", "read"));
+        issues(record, "EX12", "Example-Org/porelo-x#3");
         answer(JSON.createArrayNode().add(record));
 
         assertThat(records().since("porelo-planner", SINCE).getFirst().issues())
-                .as("both issues of the work, in Porelo's order")
+                .as("both issues of the parameter, in Porelo's order")
                 .containsExactly("EX12", "porelo-x#3");
 
         final ObjectNode sixteen = record();
-        final var most = sixteen.putArray("work");
+        final String[] most = new String[16];
         for (int i = 1; i <= 16; i++) {
-            most.add(JSON.createObjectNode().put("issue", "EX" + i).put("phase", "build"));
+            most[i - 1] = "EX" + i;
         }
+        issues(sixteen, most);
         answer(JSON.createArrayNode().add(sixteen));
         assertThat(records().since("porelo-planner", SINCE).getFirst().issues())
-                .as("the most pairs Porelo records")
+                .as("the most values Porelo takes of a list parameter")
                 .hasSize(16);
 
         final ObjectNode owners = record();
-        owners.putArray("work")
-                .add(JSON.createObjectNode().put("issue", "Org-A/porelo-x#3").put("phase", "build"))
-                .add(JSON.createObjectNode().put("issue", "Org-B/porelo-x#3").put("phase", "read"));
+        issues(owners, "Org-A/porelo-x#3", "Org-B/porelo-x#3");
         answer(JSON.createArrayNode().add(owners));
         assertThat(records().since("porelo-planner", SINCE).getFirst().issues())
                 .as("two owners' issues of one name are the board's one issue")
                 .containsExactly("porelo-x#3");
 
         final ObjectNode old = record();
-        old.putNull("work");
+        old.putNull("parameters");
         answer(JSON.createArrayNode().add(old));
         assertThat(records().since("porelo-planner", SINCE).getFirst().issues())
-                .as("an older Porelo's null is a task for no issue")
+                .as("a record that names no parameters is a task for no issue")
+                .isEmpty();
+
+        final ObjectNode absent = record();
+        absent.remove("parameters");
+        answer(JSON.createArrayNode().add(absent));
+        assertThat(records().since("porelo-planner", SINCE).getFirst().issues())
+                .as("a record kept before parameters is a task for no issue")
                 .isEmpty();
 
         final ObjectNode none = record();
-        none.putArray("work");
-        none.putNull("endedAt").putNull("end");
+        none.putObject("parameters");
         answer(JSON.createArrayNode().add(none));
         assertThat(records().since("porelo-planner", SINCE).getFirst().issues())
-                .as("an empty work is a task for no issue")
+                .as("an empty map of parameters is a task for no issue")
+                .isEmpty();
+
+        final ObjectNode other = record();
+        ((ObjectNode) other.get("parameters")).remove("ISSUE");
+        answer(JSON.createArrayNode().add(other));
+        assertThat(records().since("porelo-planner", SINCE).getFirst().issues())
+                .as("only the parameter ISSUE names issues")
                 .isEmpty();
     }
 
-    // Prevents a record naming one issue twice, or more pairs than Porelo records, from being
+    // Prevents a record naming one issue twice, or more values than Porelo takes, from being
     // counted as if it were Porelo's.
     @Test
-    void aWorkNamingAnIssueTwiceOrMoreThanSixteenPairsIsRefused() throws Exception {
+    void anIssueParameterNamingAnIssueTwiceOrMoreThanSixteenValuesIsRefused() throws Exception {
         final ObjectNode twice = record();
-        twice.putArray("work")
-                .add(JSON.createObjectNode().put("issue", "EX12").put("phase", "build"))
-                .add(JSON.createObjectNode().put("issue", "EX12").put("phase", "read"));
+        issues(twice, "EX12", "EX12");
         answer(JSON.createArrayNode().add(twice));
-        assertThat(refusal()).as("an issue twice").contains("field work[1].issue");
+        assertThat(refusal()).as("an issue twice").contains("field parameters.ISSUE.values[1]");
 
         final ObjectNode second = record();
-        second.putArray("work")
-                .add(JSON.createObjectNode().put("issue", "EX12").put("phase", "build"))
-                .add(JSON.createObjectNode().put("issue", "pl61\n").put("phase", "read"));
+        issues(second, "EX12", "pl61\n");
         answer(JSON.createArrayNode().add(second));
         assertThat(refusal())
-                .as("a bad second pair named by its place")
-                .contains("field work[1].issue");
+                .as("a bad second value named by its place")
+                .contains("field parameters.ISSUE.values[1]");
 
         final ObjectNode many = record();
-        final var pairs = many.putArray("work");
+        final String[] values = new String[17];
         for (int i = 1; i <= 17; i++) {
-            pairs.add(JSON.createObjectNode().put("issue", "EX" + i).put("phase", "build"));
+            values[i - 1] = "EX" + i;
         }
+        issues(many, values);
         answer(JSON.createArrayNode().add(many));
-        assertThat(refusal()).as("seventeen pairs").contains("field work").contains("16 pairs");
+        assertThat(refusal())
+                .as("seventeen values")
+                .contains("field parameters.ISSUE.values")
+                .contains("16 values");
     }
 
-    // Prevents a task started for a tracker's issue, which Porelo records with its owner and the
-    // stage's phase, from failing every answer, or from being counted for no issue of the board.
+    // Prevents a task started for a tracker's issue, which Porelo records with its owner, from
+    // failing every answer, or from being counted for no issue of the board; and a call of a
+    // sub-agent named as that issue from being lost, while any other name is no issue's.
     @Test
-    void aTrackersIssueWithItsOwnerAndAPhaseWithoutAColonIsReadAsTheBoardNamesIt()
+    void aTrackersIssueWithItsOwnerIsReadAsTheBoardNamesItAndASubAgentNamedAsItIsItsCall()
             throws Exception {
         final ObjectNode record = record();
-        record.putObject("work").put("issue", "Example-Org/porelo-x#12").put("phase", "build");
-        ((ObjectNode) record.get("toolCalls").get(1)).put("issue", "Example-Org/porelo-x#13");
+        issues(record, "Example-Org/porelo-x#12", "Example-Org/porelo-x#13");
+        ((ObjectNode) record.get("toolCalls").get(1)).put("subAgent", "Example-Org/porelo-x#13");
         answer(JSON.createArrayNode().add(record));
 
         final TaskRecord read = records().since("porelo-planner", SINCE).getFirst();
         assertThat(read.issues())
-                .as("the task's issue as the board names it")
-                .containsExactly("porelo-x#12");
+                .as("the task's issues as the board names them")
+                .containsExactly("porelo-x#12", "porelo-x#13");
         assertThat(read.calls())
-                .as("the sub-agent's issue as the board names it")
+                .as("the sub-agent named as an issue the task owns, as the board names it")
                 .extracting(TaskRecord.Call::issue)
                 .containsExactly(null, "porelo-x#13");
+    }
+
+    // Prevents a sub-agent's name an agent chose from being counted as an issue the task was not
+    // started for.
+    @Test
+    void aSubAgentNamedAsAnIssueTheTaskWasNotStartedForIsNoIssuesCall() throws Exception {
+        final ObjectNode record = record();
+        ((ObjectNode) record.get("toolCalls").get(1)).put("subAgent", "EX13");
+        answer(JSON.createArrayNode().add(record));
+
+        assertThat(records().since("porelo-planner", SINCE).getFirst().calls())
+                .as("EX13 is no issue of this task's parameter")
+                .extracting(TaskRecord.Call::issue)
+                .containsOnlyNulls();
     }
 
     // Prevents Porelo's naming an effort from failing every answer and so the velocity.
@@ -756,7 +774,10 @@ class PoreloTaskRecordsTest {
                           "task": "t-1",
                           "project": "porelo-planner",
                           "repository": "porelo-planner",
-                          "work": [{"issue": "EX12", "phase": "build:implement"}],
+                          "parameters": {
+                            "ISSUE": {"values": ["EX12"], "origin": "form"},
+                            "PHASE": {"values": ["build:implement"], "origin": "form"}
+                          },
                           "agent": "claude",
                           "model": "claude-opus",
                           "modelFrom": "stream",
@@ -782,13 +803,23 @@ class PoreloTaskRecordsTest {
                             {"task": "t-1", "tool": "Bash", "kind": "shell",
                              "start": "2026-11-02T10:05:00Z", "startFrom": "stream",
                              "end": "2026-11-02T10:06:00.5Z", "endFrom": "duration",
-                             "command": "*** masked ***", "background": false, "issue": null},
+                             "command": "*** masked ***", "background": false, "subAgent": null},
                             {"task": "t-1", "tool": "Agent", "kind": "sub-agent",
                              "start": "2026-11-02T11:00:00Z", "startFrom": "arrival",
-                             "end": null, "endFrom": null, "background": true, "issue": "EX13"}
+                             "end": null, "endFrom": null, "background": true, "subAgent": "worker-2"}
                           ]
                         }
                         """);
+    }
+
+    /** Replaces the record's ISSUE parameter by the values given. */
+    private static void issues(final ObjectNode record, final String... values) {
+        final ArrayNode list =
+                ((ObjectNode) record.get("parameters")).putObject("ISSUE").putArray("values");
+        for (final String value : values) {
+            list.add(value);
+        }
+        ((ObjectNode) record.get("parameters").get("ISSUE")).put("origin", "form");
     }
 
     private static JsonNode parent(final ObjectNode record, final String path) {

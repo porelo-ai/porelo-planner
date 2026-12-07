@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -11,23 +12,24 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.build.api.BoardChange;
-import org.fuin.porelo.build.api.BoardField;
-import org.fuin.porelo.build.api.BoardOutcome;
-import org.fuin.porelo.build.api.BoardSide;
-import org.fuin.porelo.build.api.CommentPage;
 import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.build.api.ForgeIssuesRefused;
-import org.fuin.porelo.build.api.IssueChanges;
-import org.fuin.porelo.build.api.IssueComment;
-import org.fuin.porelo.build.api.IssueLabel;
-import org.fuin.porelo.build.api.IssuePage;
-import org.fuin.porelo.build.api.IssuesReader;
-import org.fuin.porelo.build.api.LabelChanges;
-import org.fuin.porelo.build.api.NewIssue;
 import org.fuin.porelo.build.api.ReviewAccount;
-import org.fuin.porelo.build.api.TrackerComment;
-import org.fuin.porelo.build.api.TrackerIssue;
+import org.fuin.porelo.issues.api.BoardChange;
+import org.fuin.porelo.issues.api.BoardField;
+import org.fuin.porelo.issues.api.BoardOutcome;
+import org.fuin.porelo.issues.api.BoardSide;
+import org.fuin.porelo.issues.api.CommentPage;
+import org.fuin.porelo.issues.api.ForgeIssuesRefused;
+import org.fuin.porelo.issues.api.IssueChanges;
+import org.fuin.porelo.issues.api.IssueComment;
+import org.fuin.porelo.issues.api.IssueLabel;
+import org.fuin.porelo.issues.api.IssuePage;
+import org.fuin.porelo.issues.api.IssuesProtocol;
+import org.fuin.porelo.issues.api.IssuesReader;
+import org.fuin.porelo.issues.api.LabelChanges;
+import org.fuin.porelo.issues.api.NewIssue;
+import org.fuin.porelo.issues.api.TrackerComment;
+import org.fuin.porelo.issues.api.TrackerIssue;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -69,6 +71,8 @@ public final class FakeIssues implements IssuesReader {
         COMMENTS(false),
         /** {@code board}. */
         BOARD(false),
+        /** {@code boardIssues}. */
+        BOARD_ISSUES(false),
         /** {@code boardWrite}. */
         BOARD_WRITE(true),
         /** {@code labels}. */
@@ -170,6 +174,7 @@ public final class FakeIssues implements IssuesReader {
     private long versions;
     private long commentIds;
     private int pageSize = IssuePage.MAX_ISSUES;
+    private int boardIssuesAnswered = Integer.MAX_VALUE;
     private int commentPageSize = 100;
     private ReviewAccount account = new ReviewAccount("1", "tester");
     private @Nullable String createFailsAt;
@@ -231,6 +236,21 @@ public final class FakeIssues implements IssuesReader {
             throw new IllegalArgumentException("page size " + size);
         }
         this.pageSize = size;
+        return this;
+    }
+
+    /**
+     * Sets how many issues one read of board issues answers at most, as the service cuts an answer
+     * that would pass its size.
+     *
+     * @param most the most answered, at least one
+     * @return this
+     */
+    public synchronized FakeIssues boardIssuesAnswered(final int most) {
+        if (most < 1) {
+            throw new IllegalArgumentException("at least one is answered");
+        }
+        boardIssuesAnswered = most;
         return this;
     }
 
@@ -613,6 +633,33 @@ public final class FakeIssues implements IssuesReader {
                         : unlistedPage(scope, board, cursor);
         afterwards(failure);
         return answer;
+    }
+
+    @Override
+    public synchronized List<@Nullable TrackerIssue> boardIssues(
+            final ForgeAccess access, final String scope, final List<String> references) {
+        final Failure failure = enter(Fn.BOARD_ISSUES, access, scope);
+        // The service's own check, before any request to the tracker.
+        if (references.isEmpty()
+                || references.size() > IssuesProtocol.MAX_BOARD_ISSUES
+                || new LinkedHashSet<>(references).size() != references.size()) {
+            throw ForgeIssuesRefused.refused("references", null);
+        }
+        final Board board = knownBoard(scope);
+        final List<@Nullable TrackerIssue> answer = new ArrayList<>();
+        for (final String reference : references) {
+            if (answer.size() == boardIssuesAnswered) {
+                break;
+            }
+            final Item item = items.get(reference);
+            // One off the board is answered without the board's values, as a read of it alone.
+            answer.add(
+                    item == null
+                            ? null
+                            : board.members.contains(reference) ? view(item) : withoutBoards(item));
+        }
+        afterwards(failure);
+        return Collections.unmodifiableList(answer);
     }
 
     @Override

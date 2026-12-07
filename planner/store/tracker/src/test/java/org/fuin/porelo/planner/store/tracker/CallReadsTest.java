@@ -92,6 +92,30 @@ class CallReadsTest {
                 .doesNotContain("I_issue");
     }
 
+    @Test
+    void theReadASaveIsJudgedByNamesWhatTheCallWroteBeforeItAndNothingTheSaveWrites() {
+        // Harm: a save judged by the call's read either takes a person's edit for the call's own
+        // and writes over it, or takes the call's own write for a person's and is refused.
+        final AtomicLong nanos = new AtomicLong();
+        final CallReads reads = new CallReads(nanos::get);
+        final Snapshot held = board("M", "Story");
+        final BiFunction<Snapshot, Touched.Ids, Snapshot> tracker = (base, ids) -> base;
+
+        reads.read(held, Set.of("I_issue", "I_story"), tracker);
+        reads.writes(held, "PL2", CallReads.FIELD + "Size");
+        final BoardWriter.ReadBefore before =
+                reads.before(
+                        held,
+                        new Basis(Map.of("PL2", ItemVersions.of(held.items().get("PL2")))),
+                        Set.of("PL2"),
+                        tracker);
+        reads.writes(held, "PL2", CallReads.TITLE);
+
+        assertThat(before.own())
+                .as("the size the call wrote before the save, not the title the save writes")
+                .isEqualTo(Map.of("I_issue", Set.of(CallReads.FIELD + "Size")));
+    }
+
     /** A story and its issue, the issue of the size and title given. */
     private static Snapshot board(final String size, final String issueTitle) {
         final Map<String, ItemView> items = new LinkedHashMap<>();

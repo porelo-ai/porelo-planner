@@ -21,17 +21,19 @@ import org.fuin.porelo.planner.app.answers.PlanWork;
 import org.fuin.porelo.planner.app.answers.PlanWorkIssue;
 import org.fuin.porelo.planner.app.answers.PlanWorkTask;
 import org.fuin.porelo.planner.app.answers.PlanWorker;
+import org.fuin.porelo.planner.app.answers.PlanningStartParameters;
 import org.fuin.porelo.planner.app.answers.PlanningStartTask;
 import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
 import org.fuin.porelo.planner.app.answers.StoryWorkProposal;
 import org.fuin.porelo.planner.app.answers.TaskEnded;
 import org.fuin.porelo.planner.app.answers.TaskRole;
-import org.fuin.porelo.planner.app.answers.TrackedWork;
 import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.OpenWork;
 import org.fuin.porelo.planner.core.RunPlace;
+import org.fuin.porelo.planner.core.StageOrder;
+import org.fuin.porelo.planner.core.StartParameters;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
@@ -77,6 +79,7 @@ public final class WorkAnswers {
                 discussion.prompt(),
                 null,
                 null,
+                StageOrder.SCREEN_GIVEN,
                 true,
                 true,
                 null,
@@ -252,7 +255,7 @@ public final class WorkAnswers {
             throw new IllegalStateException(
                     "The offer " + offer.offer() + " reads another task's work at no place");
         }
-        final WorkOrder.Tracked work = task.work();
+        final Map<String, List<String>> parameters = task.parameters();
         final Role.Workspace workspace = role.workspace();
         return new PlanningStartTask(
                 offer.offer(),
@@ -275,6 +278,7 @@ public final class WorkAnswers {
                         : task.given().stream()
                                 .map(given -> new GivenFile(given.name(), given.text()))
                                 .toList(),
+                task.screenGiven(),
                 workspace == Role.Workspace.READ_ONLY
                                 || workspace == Role.Workspace.ALL_REPOSITORIES
                         ? true
@@ -284,7 +288,14 @@ public final class WorkAnswers {
                 rights(role.rights()),
                 task.readLanded(),
                 role.projectServices(),
-                work == null ? null : new TrackedWork(work.issue(), work.phase()),
+                parameters.isEmpty()
+                        ? null
+                        : new PlanningStartParameters(
+                                // In the task's order: the description holds each issue once.
+                                new java.util.LinkedHashSet<>(
+                                        Objects.requireNonNull(
+                                                parameters.get(StartParameters.ISSUE))),
+                                Objects.requireNonNull(parameters.get(StartParameters.PHASE))),
                 place == null ? null : place(place));
     }
 

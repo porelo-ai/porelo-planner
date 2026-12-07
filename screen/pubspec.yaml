@@ -17,7 +17,7 @@ dependencies:
     porelo_block:
         git:
             url: https://github.com/porelo-ai/porelo-frontend.git
-            ref: f1970155555379be9387a7e997f9401942409c7a
+            ref: a6f3e49a38a4ff53c5af7bdfb2e00c9c2276835d
             path: packages/porelo_block
 
 dev_dependencies:

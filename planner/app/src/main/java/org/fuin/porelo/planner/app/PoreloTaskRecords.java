@@ -50,8 +50,11 @@ public final class PoreloTaskRecords implements TaskRecords {
         return issue.substring(issue.indexOf('/') + 1);
     }
 
-    /** The most issue and phase pairs Porelo records for one task's work. */
-    static final int MOST_PAIRS = 16;
+    /** The most issues Porelo records for one task, as many as a list parameter takes values. */
+    static final int MOST_ISSUES = 16;
+
+    /** The name of the parameter that lists a task's issues, as the project file declares it. */
+    private static final String ISSUE_PARAMETER = "ISSUE";
 
     /** An issue by its old id, or a tracker's issue with its owner, as Start is handed it. */
     private static final Pattern ISSUE =
@@ -255,6 +258,9 @@ public final class PoreloTaskRecords implements TaskRecords {
 
         private @Nullable String task;
 
+        /** The values of the task's ISSUE parameter as recorded, in Porelo's order. */
+        private List<String> named = List.of();
+
         Fields(final int index, final JsonNode record) {
             this.index = index;
             this.record = record;
@@ -270,7 +276,7 @@ public final class PoreloTaskRecords implements TaskRecords {
                 throw refused("project", "names another project than " + project);
             }
             final String repository = textOrNull(record, "repository", "repository");
-            final List<String> issues = work();
+            final List<String> issues = issues();
             textOrNull(record, "agent", "agent");
             textOrNull(record, "model", "model");
             text(record, "modelFrom", "modelFrom");
@@ -315,58 +321,66 @@ public final class PoreloTaskRecords implements TaskRecords {
         }
 
         /**
-         * The issues of the task's work, a list of at most {@link PoreloTaskRecords#MOST_PAIRS}
-         * issue and phase pairs, each issue once; a Porelo that records one pair as an object, or
-         * none as null, is read the same, so the planner reads a record of either; a pair that
-         * names no issue id is left out.
+         * The issues of the task's start, the values of its parameter ISSUE, at most {@link
+         * PoreloTaskRecords#MOST_ISSUES}, each once; a record with no parameters is read as a task
+         * for no issue; a value that names no issue id is left out. Every parameter is checked for
+         * its form, whatever its name.
          */
-        private List<String> work() {
-            final JsonNode work = record.get("work");
-            if (work == null || work.isNull()) {
+        private List<String> issues() {
+            final JsonNode parameters = record.get("parameters");
+            if (parameters == null || parameters.isNull()) {
                 return List.of();
             }
-            if (work.isObject()) {
-                final String issue = pair(work, "work");
-                return issue == null ? List.of() : List.of(withinProject(issue));
+            if (!parameters.isObject()) {
+                throw refused("parameters", "is neither a map of parameters nor null");
             }
-            if (!work.isArray()) {
-                throw refused("work", "is neither a list of issue and phase pairs nor null");
+            List<String> listed = List.of();
+            for (final var each : parameters.properties()) {
+                final String name = each.getKey();
+                final String path = "parameters." + name;
+                final JsonNode value = each.getValue();
+                if (!value.isObject()) {
+                    throw refused(path, "is no object");
+                }
+                text(value, "origin", path + ".origin");
+                final JsonNode values = present(value, "values", path + ".values");
+                if (!values.isArray()) {
+                    throw refused(path + ".values", "is no array");
+                }
+                for (int i = 0; i < values.size(); i++) {
+                    if (!values.get(i).isTextual()) {
+                        throw refused(path + ".values[" + i + "]", "is no string");
+                    }
+                }
+                if (name.equals(ISSUE_PARAMETER)) {
+                    listed = issues(values, path + ".values");
+                }
             }
-            if (work.size() > MOST_PAIRS) {
-                throw refused("work", "holds more than " + MOST_PAIRS + " pairs");
+            return listed;
+        }
+
+        private List<String> issues(final JsonNode values, final String path) {
+            if (values.size() > MOST_ISSUES) {
+                throw refused(path, "holds more than " + MOST_ISSUES + " values");
             }
-            final List<String> named = new ArrayList<>();
+            final List<String> recorded = new ArrayList<>();
             final List<String> issues = new ArrayList<>();
-            for (int i = 0; i < work.size(); i++) {
-                final String issue = pair(work.get(i), "work[" + i + "]");
+            for (int i = 0; i < values.size(); i++) {
+                final String issue = named(values.get(i).textValue(), path + "[" + i + "]");
                 if (issue == null) {
                     continue;
                 }
-                if (named.contains(issue)) {
-                    throw refused("work[" + i + "].issue", "names an issue an earlier pair names");
+                if (recorded.contains(issue)) {
+                    throw refused(path + "[" + i + "]", "names an issue an earlier value names");
                 }
-                named.add(issue);
+                recorded.add(issue);
                 // Two owners' issues of one name are one issue of the board, which names no owner.
                 if (!issues.contains(withinProject(issue))) {
                     issues.add(withinProject(issue));
                 }
             }
+            named = recorded;
             return issues;
-        }
-
-        /** The pair's issue, or null for one that names no issue id. */
-        private @Nullable String pair(final JsonNode pair, final String path) {
-            if (!pair.isObject()) {
-                throw refused(path, "is no object");
-            }
-            final String issue = named(text(pair, "issue", path + ".issue"), path + ".issue");
-            final String phase = text(pair, "phase", path + ".phase");
-            if (phase.isBlank() || phase.length() > 64 || UNSOUND.matcher(phase).find()) {
-                throw refused(
-                        path + ".phase",
-                        "is no phase (one line that is not blank, at most 64 characters)");
-            }
-            return issue;
         }
 
         /**
@@ -500,10 +514,16 @@ public final class PoreloTaskRecords implements TaskRecords {
             if (!present(call, "background", path + ".background").isBoolean()) {
                 throw refused(path + ".background", "is no boolean");
             }
-            final String given = textOrNull(call, "issue", path + ".issue");
-            final String issue = given == null ? null : named(given, path + ".issue");
+            // A sub-agent is named by its agent; one named as the task's parameter names an issue
+            // is that issue's, any other name belongs to no issue.
+            final String subAgent = textOrNull(call, "subAgent", path + ".subAgent");
             try {
-                return new TaskRecord.Call(issue == null ? null : withinProject(issue), start, end);
+                return new TaskRecord.Call(
+                        subAgent != null && named.contains(subAgent)
+                                ? withinProject(subAgent)
+                                : null,
+                        start,
+                        end);
             } catch (final IllegalArgumentException ex) {
                 throw refused(path, "cannot be a call: " + ex.getMessage());
             }

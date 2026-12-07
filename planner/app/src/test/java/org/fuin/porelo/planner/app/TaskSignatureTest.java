@@ -192,7 +192,7 @@ class TaskSignatureTest {
         assertThat(TaskSignature.read(value.replace(";t=1764500000;", ";t=01764500000;")))
                 .as("a leading zero")
                 .isNull();
-        assertThat(TaskSignature.read(value.replace("porelo-planner-task-request-1", "x")))
+        assertThat(TaskSignature.read(value.replace("porelo-service-planner-task-request-1", "x")))
                 .as("another label")
                 .isNull();
         assertThat(

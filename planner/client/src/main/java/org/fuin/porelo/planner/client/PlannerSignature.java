@@ -43,13 +43,13 @@ public final class PlannerSignature {
     public static final String PROOF = "porelo-planner-proof-1";
 
     /** The label of a task's request form, and the first word of its header. */
-    public static final String TASK_REQUEST = "porelo-planner-task-request-1";
+    public static final String TASK_REQUEST = "porelo-service-planner-task-request-1";
 
     /** The label of the digest that names one planner run by its token; it closes a task's form. */
     public static final String RUN = "porelo-planner-run-1";
 
     /** The namespace a task's SSH signature is made in. */
-    public static final String NAMESPACE = "porelo-planner";
+    public static final String NAMESPACE = "porelo-service-planner";
 
     /** The bytes of a nonce. */
     public static final int NONCE = 16;

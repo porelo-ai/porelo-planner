@@ -1,0 +1,2 @@
+title: A save reads the tracker board values of only the items it writes, by name through the adapter, before its write and again after it, and leaves every other change to the next background check.
+type: changed

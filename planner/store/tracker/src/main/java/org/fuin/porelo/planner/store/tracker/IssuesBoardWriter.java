@@ -14,17 +14,15 @@ import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-import org.fuin.porelo.build.api.BoardChange;
-import org.fuin.porelo.build.api.BoardOutcome;
-import org.fuin.porelo.build.api.BoardSide;
-import org.fuin.porelo.build.api.CommentPage;
 import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.build.api.ForgeIssuesRefused;
-import org.fuin.porelo.build.api.IssueChanges;
-import org.fuin.porelo.build.api.IssuePage;
-import org.fuin.porelo.build.api.IssuesReader;
-import org.fuin.porelo.build.api.TrackerComment;
-import org.fuin.porelo.build.api.TrackerIssue;
+import org.fuin.porelo.issues.api.BoardChange;
+import org.fuin.porelo.issues.api.BoardOutcome;
+import org.fuin.porelo.issues.api.CommentPage;
+import org.fuin.porelo.issues.api.ForgeIssuesRefused;
+import org.fuin.porelo.issues.api.IssueChanges;
+import org.fuin.porelo.issues.api.IssuesReader;
+import org.fuin.porelo.issues.api.TrackerComment;
+import org.fuin.porelo.issues.api.TrackerIssue;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Dependencies;
 import org.fuin.porelo.planner.store.Ids;
@@ -73,11 +71,6 @@ import org.jspecify.annotations.Nullable;
  * written are {@link StoreException.PartlySaved}, which the store never sends again blindly.
  */
 public final class IssuesBoardWriter implements BoardWriter {
-
-    /** The refusal of a save whose board read the tracker answered without moving on. */
-    static final String SAME_BOARD =
-            "The tracker named a next page of the board without a new place to read on, so the"
-                    + " board is not known whole";
 
     /**
      * The first words of the refusal of a save whose issue's comments the tracker answered with a
@@ -902,38 +895,22 @@ public final class IssuesBoardWriter implements BoardWriter {
             final String issue,
             final String repository,
             final String reference) {
-        final Set<String> cursors = new HashSet<>();
-        @Nullable String cursor = null;
-        do {
-            final @Nullable String at = cursor;
-            final IssuePage page =
-                    refusals.call(
-                            issue,
-                            repository,
-                            () -> issues.board(access, board, BoardSide.BOARD, null, at, null));
-            if (page.issues().stream().anyMatch(each -> each.reference().equals(reference))) {
-                return true;
-            }
-            cursor = nextPage(page, cursors, issue);
-        } while (cursor != null);
-        return false;
+        return BoardIssueReads.onBoard(
+                BoardIssueReads.read(
+                                List.of(reference),
+                                asked ->
+                                        refusals.call(
+                                                issue,
+                                                repository,
+                                                () -> issues.boardIssues(access, board, asked)),
+                                why -> notKnown(issue, why))
+                        .get(reference));
     }
 
-    /**
-     * The cursor of the board's next page, or null after the last; a page that does not move the
-     * read on, empty while it names a next one or naming a cursor given before, refuses the write,
-     * since the tracker could answer such pages without end while the save holds its lock.
-     */
-    private static @Nullable String nextPage(
-            final IssuePage page, final Set<String> cursors, final String id) {
-        final String cursor = page.cursor();
-        if (cursor == null) {
-            return null;
-        }
-        if (cursor.isBlank() || page.issues().isEmpty() || !cursors.add(cursor)) {
-            throw new StoreException.NotSavable(id, SAME_BOARD);
-        }
-        return cursor;
+    /** The refusal of a write whose items' board values the tracker did not answer in full. */
+    private static StoreException.NotSavable notKnown(final String id, final String why) {
+        return new StoreException.NotSavable(
+                id, "Its board values are not known, as " + why + ", so nothing was written");
     }
 
     /**
@@ -1338,6 +1315,53 @@ public final class IssuesBoardWriter implements BoardWriter {
             return new Seen(
                     Map.of(), parent, children, blockers, labels, type, open, rejected, title,
                     body);
+        }
+
+        /**
+         * The same, without the parts a call wrote itself, as {@link CallReads} names them; the
+         * issue type and whether it is open or rejected are no such part.
+         */
+        Seen without(final Set<String> own) {
+            if (own.isEmpty()) {
+                return this;
+            }
+            final Map<String, String> kept = new LinkedHashMap<>(fields);
+            kept.keySet().removeIf(name -> own.contains(CallReads.FIELD + name));
+            return new Seen(
+                    Map.copyOf(kept),
+                    own.contains(CallReads.PARENT) ? null : parent,
+                    own.contains(CallReads.SUB_ISSUES) ? List.of() : children,
+                    own.contains(CallReads.BLOCKERS) ? Set.of() : blockers,
+                    own.contains(CallReads.LABELS) ? Set.of() : labels,
+                    type,
+                    open,
+                    rejected,
+                    own.contains(CallReads.TITLE) ? "" : title,
+                    own.contains(CallReads.BODY) ? "" : body);
+        }
+
+        /**
+         * Whether an item stands as the view a save is judged by shows it, but for the parts the
+         * call wrote itself: on the board and archived there or not as the view, with the board's
+         * values just read, and as the tracker gives the issue. One issue's read names no board, so
+         * it answers none of the board's values nor whether it is on the board or archived there.
+         */
+        static boolean stands(
+                final ItemView view,
+                final TrackerIssue now,
+                final @Nullable TrackerIssue placed,
+                final Set<String> board,
+                final Set<String> own) {
+            return placed != null
+                    && Boolean.TRUE.equals(placed.archived()) == view.archived()
+                    && of(view, Set.of())
+                            .unboarded()
+                            .without(own)
+                            .equals(of(now, Set.of()).unboarded().without(own))
+                    && of(view, board)
+                            .without(own)
+                            .fields()
+                            .equals(of(placed, board).without(own).fields());
         }
     }
 
@@ -1810,25 +1834,19 @@ public final class IssuesBoardWriter implements BoardWriter {
         }
 
         /**
-         * Reads the board whole for each issue on it, by reference, archived ones among them; one
-         * missing is no longer on the board.
+         * Reads the board values of every item named, by reference, in as few reads as the issues
+         * service allows; an item the tracker holds no more is answered null.
          */
-        private Map<String, TrackerIssue> boardIssues(
+        private Map<String, @Nullable TrackerIssue> boardIssues(
                 final ForgeAccess access, final String id, final ItemView item) {
-            final Map<String, TrackerIssue> onBoard = new LinkedHashMap<>();
-            final Set<String> cursors = new HashSet<>();
-            @Nullable String cursor = null;
-            do {
-                final @Nullable String at = cursor;
-                final IssuePage page =
-                        refusals.call(
-                                id,
-                                item.repository(),
-                                () -> issues.board(access, board, BoardSide.BOARD, null, at, null));
-                page.issues().forEach(issue -> onBoard.put(issue.reference(), issue));
-                cursor = nextPage(page, cursors, id);
-            } while (cursor != null);
-            return onBoard;
+            return BoardIssueReads.read(
+                    items.values().stream().map(ItemView::issueId).toList(),
+                    asked ->
+                            refusals.call(
+                                    id,
+                                    item.repository(),
+                                    () -> issues.boardIssues(access, board, asked)),
+                    why -> notKnown(id, why));
         }
 
         /** The item as the call read it, or null where the call did not read it on the board. */
@@ -1858,11 +1876,10 @@ public final class IssuesBoardWriter implements BoardWriter {
             }
             final Map<String, TrackerIssue> reads = new LinkedHashMap<>();
             final Set<String> changed = new TreeSet<>();
-            // Read even when the call read every item: it keeps the save as long as the adapter's
-            // reads make it, so an item is not judged by a read older than the call allows.
+            // The board values of exactly the items written, read by name, never the board whole.
             final Map.@Nullable Entry<String, ItemView> first =
                     items.isEmpty() ? null : items.entrySet().iterator().next();
-            final Map<String, TrackerIssue> onBoard =
+            final Map<String, @Nullable TrackerIssue> onBoard =
                     first == null
                             ? Map.of()
                             : boardIssues(access, first.getKey(), first.getValue());
@@ -1889,32 +1906,22 @@ public final class IssuesBoardWriter implements BoardWriter {
                     continue;
                 }
                 final @Nullable ItemView judged = judged(id, item);
-                if (judged != null) {
-                    // The call read it young enough, or read it again and found only its own
-                    // writes changed: what it wrote is no person's change.
-                    if (basis != null
-                            && targets.contains(id)
-                            && !Objects.requireNonNull(basis.of(id))
-                                    .equals(ItemVersions.of(judged))) {
-                        changed.add(id);
-                    }
-                    reads.put(id, now);
-                    continue;
-                }
-                // One issue's read names no board, so it answers none of the board's values nor
-                // whether it is on the board or archived there: those come from the board read
-                // just now, the rest from the issue's own read.
-                final @Nullable TrackerIssue placed = onBoard.get(item.issueId());
+                // The call's read judges the save where it is young enough; only what the call
+                // wrote itself before the save may differ from it.
+                final ItemView view = judged == null ? item : judged;
+                final Set<String> own =
+                        judged == null
+                                ? Set.of()
+                                : readBefore.own().getOrDefault(item.issueId(), Set.of());
+                // An issue answered off the board, or not held by the tracker, is no longer on it.
+                final @Nullable TrackerIssue answered = onBoard.get(item.issueId());
                 final boolean same =
-                        placed != null
-                                && Boolean.TRUE.equals(placed.archived()) == item.archived()
-                                && Seen.of(item, Set.of())
-                                        .unboarded()
-                                        .equals(Seen.of(now, Set.of()).unboarded())
-                                && TrackerFieldValues.compared(item.fields(), defined)
-                                        .equals(
-                                                TrackerFieldValues.compared(
-                                                        placed.fields(), defined));
+                        Seen.stands(
+                                view,
+                                now,
+                                BoardIssueReads.onBoard(answered) ? answered : null,
+                                defined,
+                                own);
                 if (basis == null) {
                     if (!same) {
                         throw new StoreException.StaleRevision(
@@ -1922,7 +1929,7 @@ public final class IssuesBoardWriter implements BoardWriter {
                     }
                 } else if (targets.contains(id)) {
                     final Version seen = Objects.requireNonNull(basis.of(id));
-                    if (!same || !seen.equals(ItemVersions.of(item))) {
+                    if (!same || !seen.equals(ItemVersions.of(view))) {
                         changed.add(id);
                     }
                 }
@@ -2420,8 +2427,8 @@ public final class IssuesBoardWriter implements BoardWriter {
                 return finish(access, planned, taken, parent);
             }
             final String scope = scopes.apply(planned.repository());
-            final org.fuin.porelo.build.api.NewIssue asked =
-                    new org.fuin.porelo.build.api.NewIssue(
+            final org.fuin.porelo.issues.api.NewIssue asked =
+                    new org.fuin.porelo.issues.api.NewIssue(
                             planned.title(),
                             planned.body(),
                             planned.story() ? IssueMapping.STORY_TYPE : null,

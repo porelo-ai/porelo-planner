@@ -50,6 +50,10 @@
             <artifactId>porelo-build-api</artifactId>
         </dependency>
         <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-issues-api</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
         </dependency>

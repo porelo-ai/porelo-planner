@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -140,10 +141,10 @@ class WorkOrderTest {
                         });
     }
 
-    // Prevents Porelo's Start from being handed no tracker's issue, or one the task does not own
-    // first, for a stage of a project a tracker keeps, and from being handed one for any other.
+    // Prevents Porelo's Start from being handed no tracker's issues, or only the first of those a
+    // task owns, for a stage of a project a tracker keeps, and from being handed any for another.
     @Test
-    void aStageOfATrackedProjectNamesItsFirstOwnedIssueWithTheOwnerAndTheStagesPhase() {
+    void aStageOfATrackedProjectNamesEveryIssueItOwnsWithTheOwnerAndTheStagesPhase() {
         for (final WorkRule.Result result :
                 java.util.Arrays.asList(null, WorkRule.Result.ANALYSIS)) {
             final List<WorkOrder.Task> tasks =
@@ -159,13 +160,30 @@ class WorkOrderTest {
                                             null))
                             .tasks();
             assertThat(tasks)
-                    .as("the main over three issues and the builder of the sub-issue, " + result)
-                    .extracting(task -> Roles.duty(task) + " " + task.issues() + " " + task.work())
+                    .as(
+                            "the main names the two issues it owns, the sub-issue left to its builder, "
+                                    + result)
+                    .extracting(
+                            task -> String.valueOf(Roles.duty(task)),
+                            WorkOrder.Task::issues,
+                            WorkOrder.Task::parameters)
                     .containsExactly(
-                            "MAIN [alpha#2, alpha#3, alpha#4] "
-                                    + new WorkOrder.Tracked("Example-Org/alpha#2", "build"),
-                            "BUILDER [alpha#3] "
-                                    + new WorkOrder.Tracked("Example-Org/alpha#3", "build"));
+                            tuple(
+                                    "MAIN",
+                                    List.of("alpha#2", "alpha#3", "alpha#4"),
+                                    Map.of(
+                                            "ISSUE",
+                                            List.of("Example-Org/alpha#2", "Example-Org/alpha#4"),
+                                            "PHASE",
+                                            List.of("build"))),
+                            tuple(
+                                    "BUILDER",
+                                    List.of("alpha#3"),
+                                    Map.of(
+                                            "ISSUE",
+                                            List.of("Example-Org/alpha#3"),
+                                            "PHASE",
+                                            List.of("build"))));
         }
         assertThat(
                         WorkOrder.accept(
@@ -180,9 +198,10 @@ class WorkOrderTest {
                                                 null))
                                 .tasks()
                                 .getFirst()
-                                .work())
+                                .parameters()
+                                .get("PHASE"))
                 .as("a state no phase names stands for the phase itself")
-                .isEqualTo(new WorkOrder.Tracked("Example-Org/alpha#2", "Building"));
+                .containsExactly("Building");
         assertThat(
                         WorkOrder.accept(
                                         tracked(null, null, true),
@@ -190,9 +209,162 @@ class WorkOrderTest {
                                         "Building",
                                         decision(tracked(null, null, true), null, null, null, null))
                                 .tasks())
-                .as("a project no tracker keeps names no tracker's work")
-                .extracting(WorkOrder.Task::work)
-                .containsOnlyNulls();
+                .as("a project no tracker keeps names no parameters")
+                .extracting(WorkOrder.Task::parameters)
+                .allSatisfy(
+                        parameters -> assertThat(parameters).as("no parameter at all").isEmpty());
+    }
+
+    // Prevents a task naming fewer issues than it owns, cut silently, so it works issues Start was
+    // never told of.
+    @Test
+    void aTaskOwningMoreIssuesThanStartTakesOfOneParameterIsRefusedNotCut() {
+        final Board board = tracked("Example-Org", null, true);
+        final WorkRule rule = board.work().rules().get("Building");
+        final List<String> owned = new ArrayList<>();
+        for (int i = 1; i <= 17; i++) {
+            owned.add("alpha#" + i);
+        }
+        final WorkOrder.Task task =
+                new WorkOrder.Task(
+                        "alpha", owned, rule.role(), "codex", "model", null, "AGENT", "Build.");
+        assertThatThrownBy(() -> StageOrder.staged(board, rule, "Building", task))
+                .as("refused with its reason")
+                .isInstanceOf(WorkRefusal.class)
+                .hasMessageContaining("17 issues")
+                .hasMessageContaining("16");
+        assertThat(
+                        StageOrder.staged(
+                                        board,
+                                        rule,
+                                        "Building",
+                                        new WorkOrder.Task(
+                                                "alpha",
+                                                owned.subList(0, 16),
+                                                rule.role(),
+                                                "codex",
+                                                "model",
+                                                null,
+                                                "AGENT",
+                                                "Build."))
+                                .parameters()
+                                .get("ISSUE"))
+                .as("sixteen issues are named, every one")
+                .hasSize(16);
+    }
+
+    // Prevents a discussion from being handed parameters Start refuses for a task that works no
+    // issue.
+    @Test
+    void aDiscussionNamesNoParametersEvenOnATrackedProject() {
+        final Board board = tracked("Example-Org", null, true);
+        final WorkRule rule = board.work().rules().get("Building");
+        final WorkOrder.Task discussion =
+                new WorkOrder.Task(
+                        "alpha",
+                        List.of("alpha#2"),
+                        null,
+                        "codex",
+                        "model",
+                        null,
+                        "AGENT",
+                        "Talk.");
+        assertThat(StageOrder.staged(board, rule, "Building", discussion).parameters())
+                .as("a discussion names none")
+                .isEmpty();
+    }
+
+    // Prevents a task from naming Start an issue, or a parameter, it does not work.
+    @Test
+    void parametersNamingAnIssueTheTaskDoesNotOwnOrAnotherNameAreRefused() {
+        final WorkOrder.Task task =
+                new WorkOrder.Task(
+                        "alpha", List.of("alpha#2"), null, "codex", "model", null, "AGENT", "x");
+        assertThatThrownBy(
+                        () ->
+                                task.working(
+                                        Map.of(
+                                                "ISSUE",
+                                                List.of("Example-Org/alpha#3"),
+                                                "PHASE",
+                                                List.of("build"))))
+                .as("an issue beyond the task's own")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(
+                        () ->
+                                task.working(
+                                        Map.of(
+                                                "ISSUE",
+                                                List.of("Example-Org/alpha#2"),
+                                                "PHASE",
+                                                List.of("build"),
+                                                "OTHER",
+                                                List.of("x"))))
+                .as("a name no project file of the planner declares")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(
+                        () ->
+                                task.working(
+                                        Map.of(
+                                                "ISSUE",
+                                                List.of(
+                                                        "Example-Org/alpha#2",
+                                                        "Example-Org/alpha#2"),
+                                                "PHASE",
+                                                List.of("build"))))
+                .as("an issue twice")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(
+                        () ->
+                                task.working(
+                                        Map.of(
+                                                "ISSUE",
+                                                List.of("Example-Org/alpha#2"),
+                                                "PHASE",
+                                                List.of("build\nimplement"))))
+                .as("a phase of two lines")
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // Prevents an order, with files or without, from leaving screening to Start's default.
+    @Test
+    void everyTaskAsksForScreeningWhetherItIsGivenFilesOrNot() {
+        final WorkOrder order =
+                WorkOrder.accept(
+                        analysis(WorkProposalTest.board(WorkRule.Per.REPOSITORY)),
+                        "ST1",
+                        "Building",
+                        decision(
+                                analysis(WorkProposalTest.board(WorkRule.Per.REPOSITORY)),
+                                null,
+                                null,
+                                null,
+                                null));
+        final WorkOrder plain =
+                WorkOrder.accept(
+                        WorkProposalTest.board(WorkRule.Per.REPOSITORY),
+                        "ST1",
+                        "Building",
+                        decision(
+                                WorkProposalTest.board(WorkRule.Per.REPOSITORY),
+                                null,
+                                null,
+                                null,
+                                null));
+        assertThat(order.tasks())
+                .as("a stage given files")
+                .allSatisfy(
+                        task -> {
+                            assertThat(task.given()).as("files given").isNotEmpty();
+                            assertThat(task.screenGiven()).as("screening asked").isTrue();
+                        });
+        assertThat(plain.tasks())
+                .as("work that pushes is given no file")
+                .allSatisfy(
+                        task -> {
+                            assertThat(task.given()).as("no file given").isEmpty();
+                            assertThat(task.screenGiven()).as("screening still asked").isTrue();
+                        });
     }
 
     /** A board a tracker of the owner given keeps, or none when it is null. */

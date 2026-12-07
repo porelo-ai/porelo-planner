@@ -247,6 +247,7 @@ class PlannedTaskStarts {
           prompt: task.prompt,
           parts: parts,
           callerKey: task.offer,
+          screenGiven: task.screenGiven,
           title: 'Discuss an idea in $project',
           pressed: pressed,
         );
@@ -271,11 +272,9 @@ class PlannedTaskStarts {
           result: result,
           // The issues as the planner holds them now, each a name and a text; Start mounts them read only.
           given: {for (final file in task.given) file.name: file.text},
-          // The tracker issue and phase a task of a project kept in a tracker works; absent for one kept in Markdown.
-          work: switch (task.work) {
-            final work? => (issue: work.issue, phase: work.phase),
-            null => null,
-          },
+          // The tracker issues and phase a task of a project kept in a tracker works; empty for one kept in Markdown.
+          parameters: task.parameters,
+          screenGiven: task.screenGiven,
           title: 'Start ${_named(task, story)}',
           pressed: pressed,
         );

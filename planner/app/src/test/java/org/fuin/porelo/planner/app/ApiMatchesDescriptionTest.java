@@ -158,7 +158,9 @@ class ApiMatchesDescriptionTest {
                             "PlanningStartTask",
                             org.fuin.porelo.planner.app.answers.PlanningStartTask.class),
                     Map.entry("GivenFile", org.fuin.porelo.planner.app.answers.GivenFile.class),
-                    Map.entry("TrackedWork", org.fuin.porelo.planner.app.answers.TrackedWork.class),
+                    Map.entry(
+                            "PlanningStartParameters",
+                            org.fuin.porelo.planner.app.answers.PlanningStartParameters.class),
                     Map.entry("RunPlace", org.fuin.porelo.planner.app.answers.RunPlace.class),
                     Map.entry("GatePush", org.fuin.porelo.planner.app.answers.GatePush.class),
                     Map.entry("TaskEnded", org.fuin.porelo.planner.app.answers.TaskEnded.class),
@@ -866,17 +868,37 @@ class ApiMatchesDescriptionTest {
     }
 
     @Test
-    void theTrackedWorkTakesTheShapeTheWindowTakes() {
-        // Harm: the description lets through a work the window refuses, so a Start is refused
-        // where the contract promised it.
-        final JsonNode work = description.at("/components/schemas/TrackedWork");
+    void theStartParametersTakeTheShapeTheWindowTakes() {
+        // Harm: the description lets through parameters the window refuses, so a Start is refused
+        // where the contract promised it, or one the window takes is refused here.
+        final JsonNode parameters = description.at("/components/schemas/PlanningStartParameters");
         final java.util.regex.Pattern issue =
-                java.util.regex.Pattern.compile(work.at("/properties/issue/pattern").asText());
+                java.util.regex.Pattern.compile(
+                        parameters.at("/properties/ISSUE/items/pattern").asText());
         final java.util.regex.Pattern phase =
-                java.util.regex.Pattern.compile(work.at("/properties/phase/pattern").asText());
-        assertThat(work.at("/additionalProperties").asBoolean(true))
-                .as("a work with another member is refused")
+                java.util.regex.Pattern.compile(
+                        parameters.at("/properties/PHASE/items/pattern").asText());
+        assertThat(parameters.at("/additionalProperties").asBoolean(true))
+                .as("a parameter beside ISSUE and PHASE is refused")
                 .isFalse();
+        assertThat(parameters.at("/required").toString())
+                .as("both names are always given")
+                .isEqualTo("[\"ISSUE\",\"PHASE\"]");
+        assertThat(parameters.at("/properties/ISSUE/minItems").asInt())
+                .as("at least one issue")
+                .isEqualTo(1);
+        assertThat(parameters.at("/properties/ISSUE/maxItems").asInt())
+                .as("as many issues as Start takes values of a list")
+                .isEqualTo(org.fuin.porelo.planner.core.StartParameters.MOST_ISSUES);
+        assertThat(parameters.at("/properties/ISSUE/uniqueItems").asBoolean(false))
+                .as("each issue once, as the planner and the window both hold")
+                .isTrue();
+        assertThat(parameters.at("/properties/PHASE/minItems").asInt())
+                .as("exactly one phase")
+                .isEqualTo(1);
+        assertThat(parameters.at("/properties/PHASE/maxItems").asInt())
+                .as("exactly one phase")
+                .isEqualTo(1);
         assertThat(issue.matcher("porelo-ai/porelo-x#3").matches())
                 .as("an owner's reference is taken")
                 .isTrue();
@@ -889,15 +911,34 @@ class ApiMatchesDescriptionTest {
                         "porelo-ai/porelo-x #3",
                         "porelo-ai/porelo-x#3#4")) {
             assertThat(issue.matcher(refused).matches())
-                    .as("the work's issue '%s' is refused", refused)
+                    .as("the issue '%s' is refused", refused)
                     .isFalse();
         }
         assertThat(phase.matcher("Analysis").matches()).as("a phase's name is taken").isTrue();
         for (final String refused : List.of(" ", "   ", "Analysis\nx")) {
             assertThat(phase.matcher(refused).matches())
-                    .as("the work's phase '%s' is refused", refused)
+                    .as("the phase '%s' is refused", refused)
                     .isFalse();
         }
+    }
+
+    @Test
+    void aStartOrderAlwaysNamesTheScreeningSwitchAndHasNoWorkMember() {
+        // Harm: a start without the switch leaves screening to Porelo's default, and a `work`
+        // member the window no longer takes is refused by it.
+        final JsonNode order = description.at("/components/schemas/PlanningStartTask");
+        final Set<String> required = new TreeSet<>();
+        order.path("required").forEach(name -> required.add(name.asText()));
+        assertThat(required).as("the switch is required").contains("screenGiven");
+        assertThat(order.at("/properties/screenGiven/type").asText())
+                .as("a boolean")
+                .isEqualTo("boolean");
+        assertThat(order.path("properties").has("work"))
+                .as("the order names no work member")
+                .isFalse();
+        assertThat(description.at("/components/schemas").has("TrackedWork"))
+                .as("no tracked work is described")
+                .isFalse();
     }
 
     private static boolean takes(final Runnable check) {

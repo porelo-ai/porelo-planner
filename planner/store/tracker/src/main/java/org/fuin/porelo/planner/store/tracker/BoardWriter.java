@@ -256,12 +256,16 @@ public interface BoardWriter {
      *
      * @param snapshot the snapshot with the items read folded in
      * @param issueIds the node ids of the issues read
+     * @param own what the call wrote itself of each issue read before this save, by node id, as
+     *     {@link CallReads} names the parts: only these may differ from the read when the save is
+     *     judged by it
      * @param reasons whether the comment keeping each reason stands, by the item's id, read before
      *     the targets; an item it does not name is read while the save writes
      */
     record ReadBefore(
             Snapshot snapshot,
             java.util.Set<String> issueIds,
+            java.util.Map<String, java.util.Set<String>> own,
             java.util.Map<String, Boolean> reasons) {
 
         /** Nothing read yet. */
@@ -269,14 +273,18 @@ public interface BoardWriter {
             return new ReadBefore(held, java.util.Set.of());
         }
 
-        /** Copies the ids and the reasons read. */
+        /** Copies the ids, the parts written and the reasons read. */
         public ReadBefore {
             issueIds = java.util.Set.copyOf(issueIds);
+            final java.util.Map<String, java.util.Set<String>> parts = new java.util.HashMap<>();
+            own.forEach((node, written) -> parts.put(node, java.util.Set.copyOf(written)));
+            own = java.util.Map.copyOf(parts);
             reasons = java.util.Map.copyOf(reasons);
         }
 
         /**
-         * What a save read of its items, no reason's comment among it.
+         * What a save read of its items, nothing written by a call before it, no reason's comment
+         * among it.
          *
          * @param snapshot the snapshot with the items read folded in
          * @param issueIds the node ids of the issues read
@@ -286,13 +294,27 @@ public interface BoardWriter {
         }
 
         /**
+         * What a call read of a save's items, and what it wrote of them itself before the save.
+         *
+         * @param snapshot the snapshot with the items read folded in
+         * @param issueIds the node ids of the issues read
+         * @param own the parts the call wrote of each issue, by node id
+         */
+        public ReadBefore(
+                final Snapshot snapshot,
+                final java.util.Set<String> issueIds,
+                final java.util.Map<String, java.util.Set<String>> own) {
+            this(snapshot, issueIds, own, java.util.Map.of());
+        }
+
+        /**
          * The same read with whether each reason's comment stands.
          *
          * @param standing whether each reason's comment stands, by the item's id
          * @return the read
          */
         public ReadBefore withReasons(final java.util.Map<String, Boolean> standing) {
-            return new ReadBefore(snapshot, issueIds, standing);
+            return new ReadBefore(snapshot, issueIds, own, standing);
         }
     }
 

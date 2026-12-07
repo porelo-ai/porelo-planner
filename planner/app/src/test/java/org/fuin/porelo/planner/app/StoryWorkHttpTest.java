@@ -181,6 +181,7 @@ class StoryWorkHttpTest {
                         "chosenBy",
                         "mode",
                         "prompt",
+                        "screenGiven",
                         "rights",
                         "readLanded",
                         "projectServices");
@@ -273,6 +274,7 @@ class StoryWorkHttpTest {
                         "chosenBy",
                         "mode",
                         "prompt",
+                        "screenGiven",
                         "readOnly",
                         "allRepositories",
                         "rights",

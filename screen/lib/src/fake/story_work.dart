@@ -113,6 +113,7 @@ class MockStoryWork {
     'rights': role['rights'],
     'readLanded': <String>[],
     'projectServices': role['projectServices'],
+    'screenGiven': true,
     ...planningWorkspaceMembers(role['workspace'] as String),
   };
 
@@ -620,6 +621,7 @@ class MockStoryWork {
       'rights': mockRole('author')['rights'],
       'readLanded': <String>[],
       'projectServices': true,
+      'screenGiven': true,
     };
     final tasks = [
       for (final repo in repos) ...[

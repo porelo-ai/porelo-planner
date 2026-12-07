@@ -70,6 +70,23 @@ class PoreloTaskVerifierTest {
     }
 
     @Test
+    void aProjectThatListsNoSigningForThePlannerRefusesTheSignatureAndIsNotPorelodFailing() {
+        // Harm: a project that lets no task sign for the planner would read as porelod failing,
+        // so the person is told to look for a fault where the project file is what to mend.
+        porelo.refuse("ServiceNotSigned", Map.of("service", "planner"));
+
+        assertThat(judged())
+                .as("a refusal of the signature, never a check that could not be made")
+                .isInstanceOfSatisfying(
+                        TaskVerifier.Refused.class,
+                        refused ->
+                                assertThat(refused.reason())
+                                        .startsWith("Porelo refused the signature")
+                                        .doesNotStartWith(CANNOT)
+                                        .contains("planner"));
+    }
+
+    @Test
     void anAnswerForAnotherProjectOrOfAnotherShapeIsRefused() {
         // Harm: an answer the planner does not check would let a task of one project write the
         // board of another, or name a caller that is no task.

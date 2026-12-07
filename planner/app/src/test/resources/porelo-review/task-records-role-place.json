@@ -3,12 +3,16 @@
     "task": "porelo-shop_cart",
     "project": "shop",
     "repository": "shop",
-    "work": [
-      {
-        "issue": "acme/shop#12",
-        "phase": "Implementing"
+    "parameters": {
+      "ISSUE": {
+        "values": ["acme/shop#12"],
+        "origin": "form"
+      },
+      "PHASE": {
+        "values": ["Implementing"],
+        "origin": "form"
       }
-    ],
+    },
     "agent": "claude",
     "modelFrom": "agent default",
     "startedAt": "2026-11-25T06:55:00Z",

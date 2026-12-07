@@ -77,7 +77,7 @@ class AdapterIssuesTest {
         // Harm: a call the wrapper leaves to the interface's default is refused as not supported
         // in use, though the adapter serves it and every test over the fake passes.
         for (final java.lang.reflect.Method call :
-                org.fuin.porelo.build.api.IssuesReader.class.getMethods()) {
+                org.fuin.porelo.issues.api.IssuesReader.class.getMethods()) {
             if (java.lang.reflect.Modifier.isStatic(call.getModifiers())) {
                 continue;
             }

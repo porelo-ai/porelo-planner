@@ -14,13 +14,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import org.fuin.porelo.build.api.BoardField;
-import org.fuin.porelo.build.api.BoardSide;
 import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.build.api.ForgeIssuesRefused;
-import org.fuin.porelo.build.api.IssuePage;
-import org.fuin.porelo.build.api.IssuesReader;
-import org.fuin.porelo.build.api.TrackerIssue;
+import org.fuin.porelo.issues.api.BoardField;
+import org.fuin.porelo.issues.api.BoardSide;
+import org.fuin.porelo.issues.api.ForgeIssuesRefused;
+import org.fuin.porelo.issues.api.IssuePage;
+import org.fuin.porelo.issues.api.IssuesReader;
+import org.fuin.porelo.issues.api.TrackerIssue;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
@@ -520,6 +520,116 @@ class IssuesBoardReaderTest {
                 .as("the reopened blocker and the one added, each as it stands now")
                 .containsEntry(OTHER + "#5", new Waited(OWNER + "/other", 5, false))
                 .containsEntry(OTHER + "#8", new Waited(OWNER + "/other", 8, false));
+    }
+
+    @Test
+    void aRereadOfIssuesReadsThemByNameAndNeverPagesTheBoard() {
+        // Harm: the read after a save of one item pages a board of thousands again, so a long
+        // call's next step is judged on a read older than the call allows.
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        board.issue(ISSUE).field(FieldNames.STATUS, "Backlog").parent(STORY);
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        final int pages = fake.calls(FakeIssues.Fn.BOARD);
+        board.issue(ISSUE).field(FieldNames.STATUS, "Finished");
+
+        final Snapshot after = reader.reread(CONFIG, held, touched(ISSUE));
+
+        assertThat(fake.calls(FakeIssues.Fn.BOARD)).as("no page read again").isEqualTo(pages);
+        assertThat(fake.calls(FakeIssues.Fn.BOARD_ISSUES))
+                .as("the issues read by name")
+                .isPositive();
+        assertThat(after.items().values())
+                .as("the issue as it stands now")
+                .extracting(ItemView::issueId, item -> item.fields().get(FieldNames.STATUS))
+                .contains(tuple(ISSUE, "Finished"));
+    }
+
+    @Test
+    void aRereadLeavesOutAnIssueAPersonTookOffTheBoard() {
+        // Harm: an issue no longer on the board is shown and written to as if it stood there.
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        board.issue(ISSUE).field(FieldNames.STATUS, "Backlog");
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        board.remove(ISSUE);
+
+        final Snapshot after = reader.reread(CONFIG, held, touched(ISSUE));
+
+        assertThat(after.items().values())
+                .as("the issue off the board is left out, the story kept")
+                .extracting(ItemView::issueId)
+                .containsExactly(STORY);
+    }
+
+    @Test
+    void aFetchOfIssuesReadsThemByNameAndLeavesTheBoardsChangeTokenAsItStood() {
+        // Harm: the read after a save pages the whole board because a person did something, or
+        // takes a token that would hide the save's own write and others from the next probe.
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        board.issue(ISSUE).field(FieldNames.STATUS, "Backlog").parent(STORY);
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        final int pages = fake.calls(FakeIssues.Fn.BOARD);
+        board.issue(ISSUE).field(FieldNames.STATUS, "Finished");
+
+        final Reread delta = reader.fetch(CONFIG, held, touched(ISSUE), Map.of());
+
+        assertThat(fake.calls(FakeIssues.Fn.BOARD)).as("no page read").isEqualTo(pages);
+        assertThat(delta.whole()).as("no whole board answered").isNull();
+        assertThat(reader.probe().unchanged(held))
+                .as("the next probe still finds the board changed")
+                .isFalse();
+        assertThat(reader.apply(held, delta).items().values())
+                .as("the issue as it stands now")
+                .extracting(ItemView::issueId, item -> item.fields().get(FieldNames.STATUS))
+                .contains(tuple(ISSUE, "Finished"));
+    }
+
+    @Test
+    void aFetchLaidOntoANewerWholeReadKeepsWhatThatReadShowsOfOtherItems() {
+        // Harm: a read by name begun before a newer whole read lays the older board under it,
+        // so a person's change the newer read showed is undone until the next read.
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        board.issue(ISSUE).field(FieldNames.STATUS, "Backlog");
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        board.issue(ISSUE).field(FieldNames.STATUS, "Finished");
+        final Reread delta = reader.fetch(CONFIG, held, touched(ISSUE), Map.of());
+        board.issue(STORY).title("Retitled by a person");
+        final Snapshot newest = reader.read(CONFIG);
+
+        final Snapshot after = reader.apply(newest, delta);
+
+        assertThat(titleOf(after, STORY))
+                .as("the newer read's title of the story")
+                .isEqualTo("Retitled by a person");
+        assertThat(after.items().values())
+                .as("the issue read by name")
+                .extracting(ItemView::issueId, item -> item.fields().get(FieldNames.STATUS))
+                .contains(tuple(ISSUE, "Finished"));
+    }
+
+    @Test
+    void aFetchLaysAnIssueAPersonTookOffTheBoardAsOffIt() {
+        // Harm: an issue no longer on the board stays shown, and is written to, after a save.
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        board.issue(ISSUE).field(FieldNames.STATUS, "Backlog");
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        board.remove(ISSUE);
+
+        final Reread delta = reader.fetch(CONFIG, held, touched(ISSUE), Map.of());
+
+        assertThat(reader.apply(held, delta).items().values())
+                .as("the issue off the board is left out, the story kept")
+                .extracting(ItemView::issueId)
+                .containsExactly(STORY);
     }
 
     private static String titleOf(final Snapshot held, final String issue) {

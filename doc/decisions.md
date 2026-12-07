@@ -86,9 +86,9 @@ project's repositories as one tree, since an agent needs one.
 The checks of stories and issues belong to the store that keeps them; a store kept in an outside tool checks as that
 tool does. Recording an issue's stages belongs to the
 store too. The velocity does not: `core` computes it from Porelo's own record of each task over the issues the store
-answers, so every store has it alike. Every repository's issues are checked against the project's one workflow, and
-which issue prefixes a repository owns stays in `project.yml`, since the prefixes mark the project and not only its
-issues.
+answers, so every store has it alike. Every repository's issues are checked against the project's one workflow. The planner reads no issue
+prefixes from `project.yml`: a tracker names an issue by its own reference, and the window hands a task its issues
+and phase as parameters of Start.
 
 ## The planning screen is a building block of the window
 
@@ -221,19 +221,17 @@ copy no person can read, and a build that warns of Fory's use of `sun.misc.Unsaf
 the copy is then dropped and the board read whole, as with any copy the planner cannot read. Fory carries the Janino
 compiler it builds its serializers with inside itself, so its separate jars are not linked.
 
-## A board change reads its items once, so a field edited within ten seconds may be written over
+## A board change reads its items once, and judges each save against that read
 
 A board change reads the items it writes in one request before the first write and once after the last, where each item
-had reads of its own before: four issues cost one read before and one after. GitHub offers no conditional write, so a
-field, a worker or a link that a person edits between that read and the issue's write is written over without a word.
-The bound on that time is one constant, `CallReads.KEPT`, ten seconds: an issue begun later is read again, and an edit
-made meanwhile is refused as changed. An issue written alone is read one request before its write. A title or a text
-keeps its own read right before its write, since a person's words cannot be set again as a field can. An issue the call
-wrote itself keeps the view read before, so its own write refuses nothing; past the bound it is read again too, and one
-in which anything differs but what the call wrote is refused as changed when the change touches a part the save writes;
-a save of another part goes on, merged onto the issue as it stands, and leaves the person's change as it is. The bound
-is counted to the begin of each save: between a save's own read and its write lies the race no conditional write
-closes. The read after the call shows what stands.
+had reads of its own before: four issues cost one read before and one after. Each save of the call is judged against
+that read and against the board values its items hold right before the write, as a save alone is: an item in which
+anything differs from the read but what the call itself wrote before is refused as changed, and the person's value
+stands. The parts the call wrote are known by name, so its own write refuses nothing of its next step. The read is
+kept for one constant, `CallReads.KEPT`, ten seconds, counted to the begin of each save; an issue begun later is read
+again. A title or a text keeps its own read right before its write, since a person's words cannot be set again as a
+field can. GitHub offers no conditional write, so a change made in the moment between a save's own read and its write
+is not caught. The read after the call shows what stands.
 Each story the issues join is written once, after the issues. A story an issue's fields raise is written in that
 issue's own save, so a planner that stops between the two resumes the raise, and an issue that was refused raises
 nothing; an issue that needs no more than an earlier one raised writes none, and one that needs more writes it again. A
@@ -255,3 +253,16 @@ none keeps out every issue that would join, and what may pass, such as a locked 
 time is asked before each issue that has nothing written yet: before its parts, its story, each further try of that
 story, and its state. A group the planner's own judgment refuses as a whole writes none of its parts. A read after
 the call that fails answers the issues as SAVED without a version.
+
+## A save reads its items by name, before and after its write
+
+The planner never reads the whole board right away because the person did something. Right before a write, it asks
+the tracker's adapter for the board values of exactly the items it writes (Issues1 `BoardIssues`, at most 100 a call),
+and after the write it reads back by name only those items, with the stories and issues linked to them, and lays them
+onto the newest board held, so a whole read that ended meanwhile is never written over with older items. An item the
+tracker no longer holds, or holds off the board, leaves the board. The board's change token stays as it stood before
+the save, since `BoardIssues` answers none and a token comes only on the last page of a whole read: the next
+background check finds the board changed, the save's own write included, and reads it whole, so a person's edit of
+another item shows then and not before. The read after a save is a whole read only where a read by name cannot
+answer: when what the save touched is not issues alone, when the board held was not read under the project files read
+now, or before a whole read under them gave the board's fields.

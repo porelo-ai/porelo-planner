@@ -121,7 +121,7 @@ final class Draft {
                                     arguments.used(),
                                     arguments.result(),
                                     List.of(),
-                                    arguments.work(),
+                                    arguments.parameters(),
                                     arguments.lead(),
                                     arguments.again(),
                                     arguments.place()),

@@ -28,10 +28,10 @@ import org.junit.jupiter.api.Test;
 
 class WorkAnswersTest {
 
-    // Harm: the window starts a tracked project's stage without the tracker's issue and phase, so
-    // Porelo's Start records the task for no issue.
+    // Harm: the window starts a tracked project's stage without the tracker's issues and phase, so
+    // Porelo's Start records the task for no issue, or for one of the several it owns.
     @Test
-    void aStartHandsTheWindowTheTrackersIssueAndPhaseItsTaskNames() {
+    void aStartHandsTheWindowEveryIssueTheTaskOwnsAndItsPhaseAsParameters() {
         final org.fuin.porelo.planner.core.WorkOrder.Task task =
                 new org.fuin.porelo.planner.core.WorkOrder.Task(
                                 "alpha",
@@ -43,18 +43,71 @@ class WorkAnswersTest {
                                 "AGENT",
                                 "Build.")
                         .working(
-                                new org.fuin.porelo.planner.core.WorkOrder.Tracked(
-                                        "Example-Org/alpha#2", "build"));
+                                java.util.Map.of(
+                                        "ISSUE",
+                                        List.of("Example-Org/alpha#2", "Example-Org/alpha#4"),
+                                        "PHASE",
+                                        List.of("build")));
         final List<org.fuin.porelo.planner.app.answers.PlanningStartTask> starts =
                 WorkAnswers.starts(
-                        List.of(new Offered("o-1", task), new Offered("o-2", task.working(null))));
+                        List.of(
+                                new Offered("o-1", task),
+                                new Offered("o-2", task.working(java.util.Map.of()))));
         assertThat(starts)
-                .as("the tracker's work, or none")
-                .extracting(org.fuin.porelo.planner.app.answers.PlanningStartTask::work)
+                .as("the tracker's parameters, or none")
+                .extracting(org.fuin.porelo.planner.app.answers.PlanningStartTask::parameters)
                 .containsExactly(
-                        new org.fuin.porelo.planner.app.answers.TrackedWork(
-                                "Example-Org/alpha#2", "build"),
+                        new org.fuin.porelo.planner.app.answers.PlanningStartParameters(
+                                java.util.Set.of("Example-Org/alpha#2", "Example-Org/alpha#4"),
+                                List.of("build")),
                         null);
+        assertThat(java.util.Objects.requireNonNull(starts.getFirst().parameters()).ISSUE())
+                .as("the issues in the task's order, which the set does not compare")
+                .containsExactly("Example-Org/alpha#2", "Example-Org/alpha#4");
+    }
+
+    // Harm: Start leaves screening to its default, or the window learns of the switch only for a
+    // task that has files, so one without files is started on another footing.
+    @Test
+    void everyStartAsksForScreeningWhetherItGivesFilesOrNone() {
+        final org.fuin.porelo.planner.core.WorkOrder.Task plain =
+                new org.fuin.porelo.planner.core.WorkOrder.Task(
+                        "alpha",
+                        List.of("alpha#2"),
+                        Roles.AUTHOR,
+                        "codex",
+                        "model",
+                        null,
+                        "AGENT",
+                        "Build.");
+        final org.fuin.porelo.planner.core.WorkOrder.Task given =
+                new org.fuin.porelo.planner.core.WorkOrder.Task(
+                        "alpha",
+                        List.of("alpha#2"),
+                        Roles.AUTHOR,
+                        "codex",
+                        "model",
+                        null,
+                        "AGENT",
+                        "Build.",
+                        List.of(),
+                        "",
+                        null,
+                        "analysis.json",
+                        List.of(
+                                new org.fuin.porelo.planner.core.WorkOrder.Given(
+                                        "alpha-2.md", "Text.")),
+                        java.util.Map.of());
+        final List<org.fuin.porelo.planner.app.answers.PlanningStartTask> starts =
+                WorkAnswers.starts(List.of(new Offered("o-1", plain), new Offered("o-2", given)));
+        assertThat(starts)
+                .as("an order with no file and one with a file")
+                .extracting(
+                        start -> start.given() == null ? 0 : start.given().size(),
+                        org.fuin.porelo.planner.app.answers.PlanningStartTask::screenGiven)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(0, true),
+                        org.assertj.core.groups.Tuple.tuple(1, true));
     }
 
     // Harm: the window hands Start no place, or one the planner did not offer, so a run works at
@@ -332,6 +385,41 @@ class WorkAnswersTest {
                                         rounds(), List.of(), false, WorkRun.START_REFUSED, "")))
                 .as("none once the issue moved on, or asks for another reason")
                 .allSatisfy(progress -> assertThat(served.apply(progress)).isEqualTo("null"));
+    }
+
+    // Harm: a start the message filter stopped for a given file is shown as started, or with words
+    // the planner made up or a file's text, so the person cannot tell which file to change.
+    @Test
+    void aGivenFileTheFilterRefusedIsServedAsPoreloNamedItAndNothingMore() {
+        final StartRefusal refusal =
+                new StartRefusal(
+                        "GivenFileRefused",
+                        Map.of("file", "issue-AA1.md"),
+                        "The message filter refused the given file issue-AA1.md.");
+
+        final Object served =
+                WorkAnswers.knownWork(
+                                refusedOn(
+                                        new NextStep.Progress(
+                                                rounds(),
+                                                List.of(),
+                                                true,
+                                                WorkRun.START_REFUSED,
+                                                ""),
+                                        refusal),
+                                id -> false)
+                        .issues()
+                        .getFirst()
+                        .startRefusal();
+
+        assertThat(served)
+                .as(
+                        "the refusal reaches the person with Porelo's name, the file and its words only")
+                .extracting("name", "parameters", "detail")
+                .containsExactly(
+                        "GivenFileRefused",
+                        Map.of("file", "issue-AA1.md"),
+                        "The message filter refused the given file issue-AA1.md.");
     }
 
     // Harm: a reviewer's card is shown as an author's, or a task shows the place or the held items
@@ -1013,7 +1101,7 @@ class WorkAnswersTest {
                         null,
                         "analysis.json",
                         List.of(),
-                        null);
+                        java.util.Map.of());
 
         final com.fasterxml.jackson.databind.JsonNode order = served(Map.of(), stage).getFirst();
 
@@ -1032,6 +1120,7 @@ class WorkAnswersTest {
                         "mode",
                         "prompt",
                         "result",
+                        "screenGiven",
                         "readOnly",
                         "rights",
                         "readLanded",

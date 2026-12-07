@@ -38,6 +38,18 @@ class ClientNativeTest {
                 .startsWith(PlannerSignature.REQUEST + ";t=1;");
     }
 
+    // Prevents a native image from signing a task's request in a namespace Porelo no longer judges
+    // in.
+    @Test
+    void namesTheServiceNamespaceOfATasksSignature() {
+        assertThat(PlannerSignature.NAMESPACE)
+                .as("the namespace Porelo builds from the service name")
+                .isEqualTo("porelo-service-planner");
+        assertThat(PlannerSignature.TASK_REQUEST)
+                .as("the form's label starts with the namespace")
+                .startsWith(PlannerSignature.NAMESPACE + "-");
+    }
+
     // Prevents a native caller from failing to find the planner because the owner and mode of the
     // address file's directories cannot be read in the image.
     @Test

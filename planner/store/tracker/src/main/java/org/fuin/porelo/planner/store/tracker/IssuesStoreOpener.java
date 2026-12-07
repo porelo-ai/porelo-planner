@@ -10,7 +10,7 @@ import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.build.api.IssuesReader;
+import org.fuin.porelo.issues.api.IssuesReader;
 import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;

@@ -64,6 +64,8 @@ Map<String, dynamic> _fields(PlanningTaskOrder task) => {
   'rights': task.rights,
   'readLanded': task.readLanded,
   'projectServices': task.projectServices,
+  'screenGiven': task.screenGiven,
+  if (task.parameters.isNotEmpty) 'parameters': task.parameters,
   'offer': task.offer,
   if (task.opensTerminal) 'opensTerminal': true,
   'repository': task.repository,

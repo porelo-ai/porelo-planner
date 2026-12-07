@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -110,12 +111,11 @@ class BoardChangeReadsTest {
     }
 
     @Test
-    void anIssueBegunAfterTheAdaptersWholeReadsIsJudgedByANewReadAndTheAnswerShowsWhatStands()
-            throws Exception {
+    void anIssueEditedSoonAfterTheReadIsJudgedByItAndTheAnswerShowsWhatStands() throws Exception {
         // Harm: the read after the call is left out, so the board shows what no longer stands, or
         // an edit a person made after the call's read is written over.
-        // Over the adapter the first write's whole board reads outlast the call's read, so the next
-        // issue is read again and the person's edit stands.
+        // The next issue is begun within the call's read, which judges it against the issue as the
+        // save's check reads it right before the write, so the person's edit is seen and stands.
         final String edited = WritePathRig.free(1);
         atTheFirst("boardWrite", () -> editedByAPerson(edited));
 
@@ -149,6 +149,78 @@ class BoardChangeReadsTest {
                 .contains("REFUSED")
                 .contains("ItemChanged");
         assertThat(rig.tracker.held(edited).title()).as("the person's title").isEqualTo("Theirs");
+    }
+
+    /**
+     * Runs a change once, at the first read of board issues within the project's lock after the
+     * call's first board write: a save's check reads its items' board values there, after the
+     * call's own read of the save's items and before what it writes.
+     */
+    private void inTheCheckAfterTheFirstWrite(final Runnable then) {
+        final AtomicBoolean wrote = new AtomicBoolean();
+        final AtomicBoolean once = new AtomicBoolean();
+        rig.tracker.gate(
+                request -> {
+                    if (request.kind().equals("boardWrite")) {
+                        wrote.set(true);
+                    } else if (wrote.get()
+                            && request.locked()
+                            && request.kind().equals("boardIssues")
+                            && once.compareAndSet(false, true)) {
+                        then.run();
+                    }
+                });
+    }
+
+    private String sizeOnTheTracker(final String issue) {
+        return String.valueOf(
+                rig.tracker
+                        .fake
+                        .current(rig.tracker.held(issue).reference())
+                        .fields()
+                        .get(FieldNames.SIZE));
+    }
+
+    @Test
+    void anIssueAPersonEditsRightAfterTheCallsYoungReadIsRefusedAsChanged() throws Exception {
+        // Harm: a field a person changes within the ten seconds the call's read judges a save is
+        // taken as unchanged, and the save is written on an issue the person changed unseen.
+        final String edited = WritePathRig.free(1);
+        final String size = sizeOnTheTracker(edited);
+        inTheCheckAfterTheFirstWrite(() -> rig.tracker.personEdits(edited, "priority", ""));
+
+        final JsonNode results = applied(sizes(WritePathRig.free(0), edited));
+
+        saved(results.get(0));
+        assertThat(results.get(1).toString())
+                .as("the issue whose priority a person changed after the call's read")
+                .contains("REFUSED")
+                .contains("ItemChanged");
+        assertThat(rig.tracker.personKept(edited, "priority", ""))
+                .as("the priority the person set stands")
+                .isTrue();
+        assertThat(sizeOnTheTracker(edited)).as("no size written on it").isEqualTo(size);
+    }
+
+    @Test
+    void aPersonsEditOfAFieldTheCallWroteItselfWithinItsYoungReadIsNotTakenForAChange()
+            throws Exception {
+        // Harm: a call's later step on an issue is refused for the call's own write of it.
+        // The call's own parts are left out of the comparison by name, not by value: a person's
+        // edit of the very field the call wrote earlier on the issue, made while the call's read is
+        // young, is taken as the call's own. The later step writes no size, so the person's size
+        // stands; once the read is too old the issue is read again and the edit is seen.
+        final String issue = WritePathRig.free(0);
+        final ObjectNode body = sizes(issue);
+        ((ObjectNode) body.withArray("updates").get(0)).put("story", WritePathRig.story(9));
+        inTheCheckAfterTheFirstWrite(() -> rig.tracker.personEdits(issue, "size", ""));
+
+        applied(body).forEach(BoardChangeReadsTest::saved);
+
+        assertThat(rig.issuesOf(9)).as("the story's issues on GitHub").contains(issue);
+        assertThat(rig.tracker.personKept(issue, "size", ""))
+                .as("the size the person set after the call's own size stands")
+                .isTrue();
     }
 
     @Test
@@ -392,7 +464,7 @@ class BoardChangeReadsTest {
                     if (request.kind().equals("boardWrite")) {
                         joined.set(true);
                     } else if (joined.get()
-                            && request.kind().equals("board")
+                            && request.kind().equals("boardIssues")
                             && failed.compareAndSet(false, true)) {
                         throw new IllegalStateException("GitHub answers nothing");
                     }
@@ -467,7 +539,7 @@ class BoardChangeReadsTest {
         rig.tracker.gate(
                 request -> {
                     if (request.kind().equals("edit")) {
-                        throw org.fuin.porelo.build.api.ForgeIssuesRefused.refused(
+                        throw org.fuin.porelo.issues.api.ForgeIssuesRefused.refused(
                                 "children", null);
                     }
                 });
@@ -486,8 +558,11 @@ class BoardChangeReadsTest {
     void anIssueStillAboveItsStoryIsNotAnsweredAsSaved() throws Exception {
         // Harm: an issue is answered as saved while the story, whose priority a person took away,
         // stays below it.
-        // The person's change lands within the call; the first raise is refused for it, and the
-        // board read again shows it, so the next raise is judged on what the person set.
+        // The person's change lands within the call; the first raise is refused for it, as the
+        // check
+        // before that write reads the story's board values, and the next raise is judged on what
+        // the
+        // person set.
         atTheFirst(
                 "boardWrite",
                 () -> rig.tracker.withoutPriority(rig.tracker.held(WritePathRig.story(9))));
@@ -619,7 +694,7 @@ class BoardChangeReadsTest {
                 request -> {
                     if (request.write()) {
                         written.set(true);
-                    } else if (written.get() && request.kind().equals("board")) {
+                    } else if (written.get() && request.kind().equals("boardIssues")) {
                         tried.set(true);
                         throw new IllegalStateException("GitHub answers nothing");
                     }
@@ -731,7 +806,8 @@ class BoardChangeReadsTest {
         rig.projects.store(WritePathRig.PROJECT).refresh();
         rig.tracker.gate(
                 request -> {
-                    if (request.kind().equals("board")) {
+                    // Each try reads its items' board values; the call's time runs out over them.
+                    if (request.kind().equals("boardIssues")) {
                         rig.clock.pass(Duration.ofSeconds(35));
                     }
                 });

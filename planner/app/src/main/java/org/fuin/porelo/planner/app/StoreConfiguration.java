@@ -11,9 +11,8 @@ import java.util.concurrent.Executors;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
-import org.fuin.porelo.build.api.BuildReaderException;
-import org.fuin.porelo.build.api.InstalledIssuesReader;
-import org.fuin.porelo.build.api.IssuesReader;
+import org.fuin.porelo.issues.api.InstalledIssuesReader;
+import org.fuin.porelo.issues.api.IssuesReader;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.mock.MockStore;
 import org.fuin.porelo.planner.store.CallPhases;
@@ -361,17 +360,9 @@ public class StoreConfiguration {
             final Map<String, String> environment,
             final PrivateFiles files,
             final LimitFactors limits) {
-        final Path executable =
+        final AdapterDirectory catalog =
                 AdapterDirectory.standard(
-                                files.base(PrivateFiles.Kind.DATA, environment)
-                                        .resolve(PORELO_DATA))
-                        .executable(name)
-                        .orElseThrow(
-                                () ->
-                                        new BuildReaderException(
-                                                "No usable adapter named "
-                                                        + name
-                                                        + " is installed for this account"));
+                        files.base(PrivateFiles.Kind.DATA, environment).resolve(PORELO_DATA));
         final List<String> steps = new ArrayList<>(files.steps(PrivateFiles.Kind.RUNTIME));
         steps.add("adapters");
         final Path sockets =
@@ -380,7 +371,7 @@ public class StoreConfiguration {
                         true,
                         PrivateFiles.Kind.RUNTIME,
                         steps);
-        return new InstalledIssuesReader(executable, name, sockets.resolve(name + ".sock"), limits);
+        return new InstalledIssuesReader(name, catalog, sockets.resolve(name + ".sock"), limits);
     }
 
     /**

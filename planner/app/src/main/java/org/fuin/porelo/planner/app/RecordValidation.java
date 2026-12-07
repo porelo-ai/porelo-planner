@@ -143,7 +143,7 @@ final class RecordValidation {
                                         || used != null && !WorkRule.sound(used)
                                         || offer.arguments().basis().length() > 4000
                                         || !givenFits(offer.arguments())
-                                        || offer.arguments().work() != null
+                                        || !offer.arguments().parameters().isEmpty()
                                                 && offer.arguments().discussion()) {
                                     throw new IllegalArgumentException("an offer fails its check");
                                 }
