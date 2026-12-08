@@ -1061,7 +1061,7 @@ class WorkAnswersTest {
 
         assertThat(
                         json.writeValueAsString(
-                                WorkAnswers.proposal(proposal)
+                                WorkAnswers.proposal(proposal, java.util.Set.of())
                                         .repositories()
                                         .getFirst()
                                         .main()
@@ -1247,5 +1247,27 @@ class WorkAnswersTest {
                 .containsExactly("Highest", "High");
         assertThat(WorkAnswers.warnings(warnings, null).getFirst().correction().choices())
                 .containsExactlyElementsOf(org.fuin.porelo.planner.store.Story.PRIORITIES);
+    }
+
+    // Harm: the window asks a model for an agent Porelo refuses every model for, so no start
+    // passes.
+    @Test
+    void theProposalNamesTheAgentsThatTakeNoModelSorted() {
+        final org.fuin.porelo.planner.core.WorkProposal proposal =
+                new org.fuin.porelo.planner.core.WorkProposal(
+                        List.of("AGENT"),
+                        List.of(),
+                        "START",
+                        "",
+                        1,
+                        List.of(),
+                        new Revision("r1"),
+                        List.of());
+        assertThat(WorkAnswers.proposal(proposal, java.util.Set.of("stub", "codex")).noModel())
+                .as("the agents Porelo lists without a model flag, by name")
+                .containsExactly("codex", "stub");
+        assertThat(WorkAnswers.proposal(proposal, java.util.Set.of()).noModel())
+                .as("none where Porelo could not list its agents")
+                .isEmpty();
     }
 }

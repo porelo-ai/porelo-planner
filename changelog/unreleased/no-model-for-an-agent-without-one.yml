@@ -1,0 +1,2 @@
+title: An agent whose definition declares no model flag is started with no model and the work proposal names it, so its starts are no longer refused for a model it cannot take.
+type: fixed

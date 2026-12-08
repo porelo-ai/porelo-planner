@@ -23,11 +23,18 @@ class StartsOverCallsTest {
         final List<Map<String, Object>> asked = new ArrayList<>();
         List<Map<String, Object>> replies = List.of();
         RuntimeException failure;
+        Map<String, Object> agents =
+                Map.of("agents", List.of(Map.of("name", "claude", "modelFlag", "--model")));
+        RuntimeException agentsFailure;
 
         @Override
         public Map<String, Object> call(
                 final String method, final Map<String, Object> parameters, final Duration limit) {
-            throw new UnsupportedOperationException("Start is followed");
+            assertThat(method).as("only the agents are asked besides Start").isEqualTo("Agents");
+            if (agentsFailure != null) {
+                throw agentsFailure;
+            }
+            return agents;
         }
 
         @Override
@@ -360,5 +367,39 @@ class StartsOverCallsTest {
                                         .containsEntry("readOnly", true)
                                         .containsEntry("allRepositories", true)
                                         .containsEntry("rights", List.of("report")));
+    }
+
+    // Harm: an agent that takes no model is ordered one and Porelo refuses every start of it.
+    @Test
+    void anAgentPoreloSaysTakesNoModelStartsWithoutTheOrderedModel() {
+        final Stream calls = new Stream();
+        calls.agents = Map.of("agents", List.of(Map.of("name", "claude", "label", "Claude")));
+        new StartsOverCalls(calls).start(offer(null));
+        assertThat(calls.asked.get(0))
+                .as("an agent whose definition declares no model flag starts with none")
+                .doesNotContainKey("model")
+                .containsEntry("agent", "claude");
+    }
+
+    // Harm: the model the person chose is dropped for an agent that takes one.
+    @Test
+    void anAgentWithAModelFlagStartsWithTheOrderedModel() {
+        final Stream calls = new Stream();
+        new StartsOverCalls(calls).start(offer(null));
+        assertThat(calls.asked.get(0))
+                .as("an agent that takes a model gets the one ordered")
+                .containsEntry("model", "opus");
+    }
+
+    // Harm: a list Porelo could not give drops the model silently; Start then says itself what it
+    // refuses.
+    @Test
+    void agentsPoreloCannotListKeepTheOrderedModel() {
+        final Stream calls = new Stream();
+        calls.agentsFailure = new IllegalStateException("porelod gone");
+        new StartsOverCalls(calls).start(offer(null));
+        assertThat(calls.asked.get(0))
+                .as("without Porelo's list the ordered model goes to Start")
+                .containsEntry("model", "opus");
     }
 }

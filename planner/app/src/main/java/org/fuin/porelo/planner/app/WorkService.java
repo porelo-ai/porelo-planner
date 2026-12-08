@@ -60,6 +60,9 @@ public class WorkService {
     private final StockEnds ends;
     private volatile OfferHandover handover = OfferHandover.NONE;
 
+    /** The agents of this machine that take no model, as Porelo lists them. */
+    private volatile java.util.function.Supplier<java.util.Set<String>> noModel = java.util.Set::of;
+
     private volatile java.util.function.Consumer<String> owing = project -> {};
 
     /** Why each offer whose result waits waits, so a line is logged when it changes. */
@@ -124,6 +127,15 @@ public class WorkService {
      */
     void handingOver(final OfferHandover starter) {
         this.handover = starter;
+    }
+
+    /**
+     * Gives the proposal the agents of this machine that take no model.
+     *
+     * @param agents names them, none where Porelo cannot say
+     */
+    void takingNoModel(final java.util.function.Supplier<java.util.Set<String>> agents) {
+        this.noModel = agents;
     }
 
     /** A checked start body whose repository role names still need the project's definitions. */
@@ -405,7 +417,7 @@ public class WorkService {
     public StoryWorkProposal proposeStoryWork(
             final String project, final String checked, final WorkRequests.Proposal body) {
         return WorkAnswers.proposal(
-                projects.work(project).propose(checked, body.to(), body.issues()));
+                projects.work(project).propose(checked, body.to(), body.issues()), noModel.get());
     }
 
     /** Records a task event and announces its board and report. */

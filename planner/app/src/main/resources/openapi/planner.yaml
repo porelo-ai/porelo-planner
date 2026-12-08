@@ -6280,7 +6280,7 @@ components:
         $ref: '#/components/schemas/IssueId'
     StoryWorkProposal:
       type: object
-      required: [modes, repositories, coordinator, comment, readingRounds, issueReadingRounds, revision, manual, held]
+      required: [modes, repositories, coordinator, comment, readingRounds, issueReadingRounds, revision, manual, held, noModel]
       properties:
         modes:
           type: array
@@ -6323,6 +6323,14 @@ components:
             them. A Start naming one is refused.
           items:
             $ref: '#/components/schemas/HeldIssue'
+        noModel:
+          type: array
+          description: >-
+            The agents of the planner's machine that take no model, by name, sorted: Porelo lists them without a model
+            flag and refuses any model for them. The planner starts them with none, whatever a rule or an order names;
+            the window asks no model for them and sends an empty one. Empty where Porelo could not list its agents.
+          items:
+            type: string
     PlanRepositoryWork:
       type: object
       additionalProperties: false
@@ -6361,7 +6369,7 @@ components:
           minLength: 1
         model:
           type: string
-          minLength: 1
+          description: The model, or empty for an agent the proposal names under `noModel`.
         brief:
           type: string
           maxLength: 4000

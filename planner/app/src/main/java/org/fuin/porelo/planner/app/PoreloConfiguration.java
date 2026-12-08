@@ -9,6 +9,7 @@ import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.app.mock.MockMode;
+import org.fuin.porelo.planner.app.porelo.PoreloAgents;
 import org.fuin.porelo.planner.app.porelo.PoreloKeyStocks;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLook;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLookup;
@@ -195,6 +196,7 @@ public class PoreloConfiguration {
         // Every save that can add offers is announced, a task's event and a freed issue too.
         changes.onAnnounced(starter::changed);
         work.handingOver(starter);
+        work.takingNoModel(new PoreloAgents(calls)::takingNoModelOrNone);
         return starter;
     }
 

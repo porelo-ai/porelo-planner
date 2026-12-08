@@ -117,7 +117,7 @@ public final class WorkAnswers {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
-    static StoryWorkProposal proposal(final WorkProposal proposal) {
+    static StoryWorkProposal proposal(final WorkProposal proposal, final Set<String> noModel) {
         return new StoryWorkProposal(
                 proposal.modes(),
                 proposal.repositories().stream().map(WorkAnswers::repository).toList(),
@@ -134,7 +134,8 @@ public final class WorkAnswers {
                                 held ->
                                         new org.fuin.porelo.planner.app.answers.HeldIssue(
                                                 held.issue(), held.reason()))
-                        .toList());
+                        .toList(),
+                noModel.stream().sorted().toList());
     }
 
     /**

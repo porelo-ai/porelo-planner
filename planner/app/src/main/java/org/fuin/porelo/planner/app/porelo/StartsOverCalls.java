@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.RunPlace;
@@ -14,13 +15,18 @@ import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.store.Role;
+import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Porelo's Start, called once as a stream with its steps and answered as the planner's rules know
  * it. The task's name is the final reply's container; no step's.
  */
 public final class StartsOverCalls implements PoreloStarts {
+
+    private static final Logger LOG = LoggerFactory.getLogger(StartsOverCalls.class);
 
     /** The origin Porelo records for a parameter the planner gave. */
     private static final String ORIGIN = "planner";
@@ -30,6 +36,9 @@ public final class StartsOverCalls implements PoreloStarts {
 
     private final PoreloCalls calls;
 
+    /** Which agents take no model, asked before each start. */
+    private final PoreloAgents agents;
+
     /**
      * Starts over porelod's socket.
      *
@@ -37,11 +46,21 @@ public final class StartsOverCalls implements PoreloStarts {
      */
     public StartsOverCalls(final PoreloCalls calls) {
         this.calls = calls;
+        this.agents = new PoreloAgents(calls);
     }
 
     @Override
     public Outcome start(final Offer offer) {
         final Map<String, Object> parameters = parameters(offer);
+        final Set<String> noModel = agents.takingNoModel();
+        if (noModel != null
+                && noModel.contains(offer.order().agent())
+                && parameters.remove("model") != null) {
+            // Porelo refuses any model for an agent whose definition declares no model flag.
+            LOG.info(
+                    "Agent {} takes no model, so its start names none",
+                    LogText.of(offer.order().agent()));
+        }
         final AtomicReference<String> container = new AtomicReference<>();
         final AtomicReference<Object> exitCode = new AtomicReference<>();
         final AtomicReference<String> reason = new AtomicReference<>();

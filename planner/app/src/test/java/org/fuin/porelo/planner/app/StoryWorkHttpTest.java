@@ -151,7 +151,8 @@ class StoryWorkHttpTest {
                         "issueReadingRounds",
                         "revision",
                         "manual",
-                        "held");
+                        "held",
+                        "noModel");
         assertThat(
                         proposal.get("repositories")
                                 .get(0)
