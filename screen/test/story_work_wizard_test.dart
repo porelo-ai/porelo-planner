@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/planning.dart';
+import 'package:porelo_planning/src/ui/planning_start.dart' show openPlanningStart;
 import 'package:porelo_planning/src/ui/story_work_wizard.dart' show showStoryWork;
 
 import 'support/answering_source.dart';
@@ -201,6 +202,39 @@ bool _canGoOn(WidgetTester tester) =>
     tester.widget<FilledButton>(find.byKey(const Key('story-work-next'))).onPressed != null;
 
 void main() {
+  // Prevents work started from a story card with no keys certified for it, so its agents stop at their first key.
+  testWidgets('Start work from a story card asks for the latest end where the window certifies keys', (tester) async {
+    final (_, board) = await _open(tester);
+    board.keys = PlanKeys(FakeKeyCertifier(), machineOf: (_, _) => 'laptop');
+    final wizards = _Wizards();
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (each) {
+            context = each;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    final shown = openPlanningStart(
+      context,
+      board,
+      board.stories.single,
+      board.states.firstWhere((state) => state.kind == 'WORKING'),
+      press: null,
+      agents: FakeAgents(),
+      wizards: wizards,
+      machines: const {},
+      unavailableMachines: const [],
+    );
+    expect(wizards.steps.map((step) => step.title), contains('Latest end'), reason: 'the keys need an end to hold');
+    wizards.closed.complete(false);
+    await shown;
+    await _answered(tester);
+  });
+
   // Prevents a person from facing a list with one entry, or a step passed over while the proposal is not yet there.
   testWidgets('a single machine, working state and mode show as text and their steps wait for the proposal', (
     tester,

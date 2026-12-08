@@ -28,6 +28,7 @@ Future<void> openPlanningStart(
     story,
     target.name,
     press: press,
+    keys: board.keys,
     agentChoices: agents,
     machines: machines,
     unavailableMachines: unavailableMachines,
