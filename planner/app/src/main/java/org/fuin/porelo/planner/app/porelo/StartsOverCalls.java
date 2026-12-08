@@ -107,11 +107,14 @@ public final class StartsOverCalls implements PoreloStarts {
                     new Refusal.Other(
                             "StartFailed",
                             List.copyOf(named),
-                            "Porelo's Start ended with exit code "
-                                    + code
-                                    + (reason.get() == null ? "" : " (" + reason.get() + ")")
-                                    + " and made no task"
-                                    + (words(failed.get(), last.get()))));
+                            org.fuin.porelo.planner.core.work.StartRefusal.words(
+                                    "Porelo's Start ended with exit code "
+                                            + code
+                                            + (reason.get() == null
+                                                    ? ""
+                                                    : " (" + reason.get() + ")")
+                                            + " and made no task"
+                                            + (words(failed.get(), last.get())))));
         }
         return new Outcome.NoAnswer();
     }
@@ -123,8 +126,8 @@ public final class StartsOverCalls implements PoreloStarts {
     }
 
     /**
-     * What one reply said for a person: a step's text with its cause, or a line; one line, bounded
-     * as a log line is, so a refusal stays a sentence.
+     * What one reply said for a person: a step's text with its cause, or a line; whole, with its
+     * line breaks, as a refusal keeps Porelo's words, so a warning never pushes the reason out.
      */
     private static @Nullable String said(final Map<String, Object> reply) {
         String words = null;
@@ -135,7 +138,9 @@ public final class StartsOverCalls implements PoreloStarts {
         } else if (reply.get("line") instanceof String line) {
             words = line.strip();
         }
-        return words == null || words.isEmpty() ? null : LogText.of(words);
+        return words == null || words.isEmpty()
+                ? null
+                : org.fuin.porelo.planner.core.work.StartRefusal.words(words);
     }
 
     private static Map<String, Object> parameters(final Offer offer) {

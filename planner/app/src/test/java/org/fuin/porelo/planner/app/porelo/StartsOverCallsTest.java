@@ -12,6 +12,7 @@ import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.Role;
 import org.junit.jupiter.api.Test;
 
@@ -248,6 +249,33 @@ class StartsOverCallsTest {
                 .contains("'host' is the project's own repository");
     }
 
+    // Harm: a warning before the host's refusal pushes the refusal out of the words the person
+    // reads, so nobody can tell why the start ended.
+    @Test
+    void aFailedStartKeepsTheRefusalThatFollowsALongWarning() {
+        final Stream calls = new Stream();
+        final String refusal =
+                "porelo-host: the certificate's key id is not 'porelo task ahead-1 by someone'";
+        calls.replies =
+                List.of(
+                        Map.of(
+                                "step",
+                                Map.of(
+                                        "step",
+                                        "SHELL",
+                                        "state",
+                                        "FAILED",
+                                        "text",
+                                        "Starting the shell",
+                                        "cause",
+                                        "warning: " + "w".repeat(300) + "\n" + refusal)),
+                        Map.of("exitCode", 65, "reason", "host_refused"));
+
+        assertThat(refusedBy(calls).detail())
+                .as("the host's refusal after the warning is kept, on its own line")
+                .contains("\n" + refusal);
+    }
+
     // Harm: Porelo's last line is lost where a start streams lines instead of steps.
     @Test
     void aFailedStartWithLinesKeepsItsLastLine() {
@@ -436,9 +464,9 @@ class StartsOverCallsTest {
                 .doesNotContain("Cleaning up");
     }
 
-    // Harm: Porelo's words turn the window's text around or start a line of their own.
+    // Harm: Porelo's words turn the window's text around or pass the bound the contract holds.
     @Test
-    void porelosWordsReachTheRefusalAsOneBoundedLine() {
+    void porelosWordsReachTheRefusalBoundedAndWithoutTurningCharacters() {
         final Stream calls = new Stream();
         calls.replies =
                 List.of(
@@ -448,7 +476,7 @@ class StartsOverCallsTest {
         assertThat(refused.detail())
                 .as("no line or direction character of Porelo's reaches the window")
                 .doesNotContain("\u2028", "\u2029", "\u202E")
-                .hasSizeLessThan(600);
+                .hasSizeLessThanOrEqualTo(StartRefusal.MOST_DETAIL);
         assertThat(refused.parameters())
                 .as("the reason word is cleaned and bounded too")
                 .allSatisfy(
