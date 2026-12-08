@@ -1437,7 +1437,7 @@ extension BoardCommands on PlanningBoard {
       PlanningIssueMove(:final issue) =>
         stories.where((each) => each.issues.any((item) => item.id == issue)).firstOrNull?.id,
     };
-    if (story == null || !_startsOn(backend).containsKey((project, story)) && !runOf(story).starting) return const [];
+    if (story == null || !_startsOn(backend).containsKey((project, story))) return const [];
     if (preview.warnings.any((warning) => warning.kind == PlanningMoveWarning.runningWork && warning.item == story)) {
       return const [];
     }

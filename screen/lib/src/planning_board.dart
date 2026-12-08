@@ -14,6 +14,7 @@ import 'run_attention.dart';
 import 'seconds.dart';
 import 'task_runs.dart';
 import 'story_work.dart';
+import 'story_work_order.dart';
 import 'ui/open_work_figures.dart';
 
 part 'board_commands.dart';
@@ -476,6 +477,7 @@ class PlanningBoard extends ChangeNotifier {
     // A read's refusal holds until a later read starts or a new board arrives.
     if (_actionRefusal) _clearRefusal(action: true);
     actionProblem = null;
+    certifyAgain = null;
     heldSavesProblem = null;
     moveNotice = null;
   }
@@ -507,16 +509,11 @@ class PlanningBoard extends ChangeNotifier {
   /// Invalidates retained actions even if a watch returns to the same source and project.
   int get generation => _generation;
 
-  /// Window hooks retained for follow-up tasks and stopping this board's runs.
-  PlanningStartTask? startTask;
-
+  /// What the window does with this board's tasks: opens them.
   PlanningTaskChanges? taskChanges;
 
   /// Where the keys of this board's plans are certified; null where the window certifies none.
   PlanKeys? keys;
-
-  /// The window's start of the offers the planner made without its asking; none starts them while it is null.
-  PlanningStartTask? startOffered;
 
   /// What a start from a Needs you row of this board asks of the window; null until the window handed it.
   PlanningStartHooks? startHooks;
@@ -738,6 +735,10 @@ class PlanningBoard extends ChangeNotifier {
   /// The last story action’s refusal, when one was reported.
   String? actionProblem;
 
+  /// What Certify again does where the window refused the key of a start the person pressed; null where nothing was
+  /// refused. It stands only while the refusal does.
+  Future<void> Function()? certifyAgain;
+
   /// Why the last Resend or Drop of a held save did not happen, or null; the held saves show it only while it is still
   /// the board's [actionProblem], so another action's words, or a later one's, never stand there.
   String? heldSavesProblem;
@@ -753,7 +754,7 @@ class PlanningBoard extends ChangeNotifier {
   /// Stories whose older daemon cannot supply missing watch fields.
   final Set<String> workUnsupported = {};
 
-  /// Whether a discussion of an idea is being asked for or handed to Start.
+  /// Whether a discussion of an idea is being asked for or handed to the planner.
   bool discussing = false;
 
   // Kept apart from the snapshot: a board read again by its workflow and stories names no repositories.
@@ -966,31 +967,30 @@ class PlanningBoard extends ChangeNotifier {
 
 /// Keeps boards for watched projects and selects an available planning provider.
 class PlanningBoards extends ChangeNotifier {
-  /// Observes the client's providers without opening anything of its own; with [startTask] and [agents] each board
-  /// it makes can start work from its Needs you rows, on every board of the same project, through [wizards] when the
-  /// window has them.
+  /// Observes the client's providers without opening anything of its own; with [agents] each board it makes can order
+  /// work from its Needs you rows, on every board of the same project, through [wizards] when the window has them, and
+  /// [press] does the window's part of a start the person pressed.
   ///
   /// With [seen], the rows the person marked seen leave [needsYou] and each board's cards, following its changes.
-  /// With [taskChanges], each board it makes can stop its running work before any planning screen was shown.
+  /// With [taskChanges], each board it makes can open its tasks before any planning screen was shown.
   ///
   /// Each board it makes follows the limits of its source when that is a [PlanningLimited], 1.0 otherwise, so a
   /// source the window makes after its `Limits()` read reaches every board made from it.
   PlanningBoards(
     this.client, {
-    PlanningStartTask? startTask,
-    PlanningStartTask? planTask,
+    PlanningPress? press,
+    PlanningChooseDiscussion? chooseDiscussion,
     PlanningAgents? agents,
     PlanningWizards? wizards,
     this.keys,
     this.seen,
     this.taskChanges,
-    this.startOffered,
     this.preferencesOf,
   }) {
-    if (startTask != null && agents != null) {
+    if (agents != null) {
       startHooks = PlanningStartHooks(
-        startTask: startTask,
-        planTask: planTask,
+        press: press,
+        chooseDiscussion: chooseDiscussion,
         agents: agents,
         machines: machinesOf,
         unavailableMachines: unavailableMachinesOf,
@@ -1014,12 +1014,8 @@ class PlanningBoards extends ChangeNotifier {
   /// Where the keys of the plans are certified, handed to each board this makes; null without it.
   final PlanKeys? keys;
 
-  /// The window's task changes, which stop a story's work, handed to each board this makes; null without them.
+  /// The window's task changes, which open a story's tasks, handed to each board this makes; null without them.
   final PlanningTaskChanges? taskChanges;
-
-  /// The window's start of the offers the planner made without its asking, an author sent back to the push its work
-  /// waits at; each board it makes starts its runs' `starts` through it, and none without it.
-  final PlanningStartTask? startOffered;
 
   /// Every board of [board]'s project, by its machine.
   Map<PlanningBoard, String> machinesOf(PlanningBoard board) => {
@@ -1042,7 +1038,6 @@ class PlanningBoards extends ChangeNotifier {
 
   void _sync() {
     if (_disposed) return;
-    if (client case final PlanningTaskReports reports) reports.retainPlanningSources();
     final providers = client.providers;
     final wanted = <(String, String), PlanningSource>{
       for (final provider in providers)
@@ -1080,7 +1075,6 @@ class PlanningBoards extends ChangeNotifier {
       );
       board.startHooks = startHooks;
       if (taskChanges case final changes?) board.taskChanges = changes;
-      board.startOffered = startOffered;
       board.keys = keys;
       board.rowSeen = (row) => _seenRow(board, row);
       board.addListener(_changed);

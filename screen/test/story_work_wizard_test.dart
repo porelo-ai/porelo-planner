@@ -7,6 +7,7 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/planning.dart';
 import 'package:porelo_planning/src/ui/story_work_wizard.dart' show showStoryWork;
 
+import 'support/answering_source.dart';
 import 'support/story_work_support.dart';
 
 /// One story with one agent's issue, on a workflow with one working state.
@@ -89,8 +90,12 @@ class _Wizards implements PlanningWizards {
   }
 }
 
-Future<(MockPlanningSource, PlanningBoard)> _open(WidgetTester tester, {List<String>? modes}) async {
-  final source = MockPlanningSource()..boards['demo'] = _board();
+Future<(MockPlanningSource, PlanningBoard)> _open(
+  WidgetTester tester, {
+  List<String>? modes,
+  MockPlanningSource? stand,
+}) async {
+  final source = (stand ?? MockPlanningSource())..boards['demo'] = _board();
   if (modes != null) {
     final proposal = source.work.call('ProposeStoryWork', {'project': 'demo', 'story': 'ST1', 'to': 'Implementing'});
     source.work.proposals['ST1'] = {...proposal, 'modes': modes};
@@ -154,6 +159,21 @@ class _MovedWhileRefused extends MockPlanningSource {
 }
 
 const _stale = 'The board changed or is no longer live. Cancel and open Start work again.';
+
+/// A start that closes only when [gate] completes, so the review that says how each task's start stands can be seen:
+/// the dialog closes at once when the order was taken.
+class _Held extends StoryWork {
+  _Held(super.board, super.story, super.to, this.gate, {required super.agentChoices});
+
+  final Future<void> gate;
+
+  @override
+  Future<bool> start() async {
+    final started = await super.start();
+    await gate;
+    return started;
+  }
+}
 
 StoryWork _work(PlanningBoard board, List<BlockAgent> agents) {
   final work = planningStoryWork(board, board.stories.single, 'Implementing', agents: FakeAgents(agents));
@@ -224,6 +244,60 @@ void main() {
     expect(wizards.steps[1].summary(), ['Unattended'], reason: 'the review names the mode');
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  // Harm: a task is said to be started when the planner has not got it going, or a wait is said as another, so the
+  // person does not do what the planner waits for.
+  for (final (name, answer, words) in <(String, Map<String, dynamic>, String)>[
+    ('started', {'state': 'started', 'container': 'c-1', 'machine': 'laptop'}, 'Started in c-1 on laptop'),
+    ('starting', {'state': 'starting'}, 'Starting'),
+    ('waiting for the vault', {'state': 'waiting', 'waitsOn': 'vaultLocked'}, 'Waiting: the Porelo-Vault is locked'),
+    (
+      'waiting for the hold on starts',
+      {'state': 'waiting', 'waitsOn': 'startsHeld'},
+      'Waiting: Porelo holds the starts on this machine',
+    ),
+    ('waiting for a key', {'state': 'waiting', 'waitsOn': 'noCertifiedKey'}, 'Waiting for your key'),
+  ]) {
+    testWidgets('a start that is $name is said in the words of its state under its task', (tester) async {
+      // Tall enough that the review lists every task, which the list builds only as far as it is shown.
+      tester.view
+        ..physicalSize = const Size(1000, 3000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final (_, board) = await _open(tester, stand: AnsweringSource(answer: (offer, index) => answer));
+      final gate = Completer<void>();
+      final work = _Held(
+        board,
+        board.stories.single,
+        'Implementing',
+        gate.future,
+        agentChoices: FakeAgents(const [BlockAgent('codex', choice: Text('codex'))]),
+      );
+      addTearDown(work.dispose);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
+      await _answered(tester);
+      await nextUntil(tester, find.byKey(const Key('story-work-start')));
+      await tester.tap(find.byKey(const Key('story-work-start')));
+      await _answered(tester);
+
+      expect(work.tasks, isNotEmpty, reason: 'the order was taken');
+      final texts = tester.widgetList<Text>(find.byType(Text)).map((text) => text.data).toList();
+      for (final task in work.tasks) {
+        expect(
+          find.byKey(Key('story-work-task-start ${task.order.offer}')),
+          findsOneWidget,
+          reason: 'the start of ${task.order.offer} stands in the review, which shows $texts',
+        );
+        expect(
+          tester.widget<Text>(find.byKey(Key('story-work-task-start ${task.order.offer}'))).data,
+          words,
+          reason: 'the planner\'s start, in words',
+        );
+      }
+      gate.complete();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   // Harm: a Start refused for its blockers reads as a board that changed, and Retry can never ask again, so the person
   // cannot tell why the work does not start nor start it once the blocker is done.

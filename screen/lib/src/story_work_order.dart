@@ -24,6 +24,8 @@ final _issueName = RegExp(
 const _modes = {'SHELL', 'AGENT', 'UNATTENDED'};
 const _stageResults = {'analysis.json', 'estimate.json', 'readiness.json'};
 
+final _uuid = RegExp(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$');
+
 Never _invalid(String reason) => throw FormatException(reason);
 
 String _text(Map<String, dynamic> map, String key, {bool blank = false, int? most}) {
@@ -109,9 +111,10 @@ void _repository(Map<String, dynamic> repo) {
   }
 }
 
-/// A complete, checked order; accepting it starts no task and records no running work.
+/// A complete, checked order: the planner took it, records the run and starts each task itself, and answers in
+/// [starts] what became of each start.
 class StoryWorkOrder {
-  StoryWorkOrder._(this.revision, this.tasks);
+  StoryWorkOrder._(this.revision, this.tasks, this.starts);
 
   /// Refuses the entire answer unless its scope and workers exactly match the chosen proposal.
   factory StoryWorkOrder.from(
@@ -216,7 +219,12 @@ class StoryWorkOrder {
     }
     if (expected.isNotEmpty) _invalid('The order omits a requested task.');
     if (tasks.where((task) => task.opensTerminal).length > 1) _invalid('The order opens more than one terminal.');
-    return StoryWorkOrder._(revision, List.unmodifiable(tasks));
+    final starts = [for (final start in _records(map['starts'])) PlanningStartedTask.from(start)];
+    if (starts.length != tasks.length) _invalid('The order does not say the start of each task.');
+    for (final (index, start) in starts.indexed) {
+      if (start.offer != tasks[index].offer) _invalid('The order says the start of another offer.');
+    }
+    return StoryWorkOrder._(revision, List.unmodifiable(tasks), List.unmodifiable(starts));
   }
 
   /// Reads the served proposal without dropping malformed repositories, workers or limits.
@@ -257,6 +265,9 @@ class StoryWorkOrder {
 
   /// All checked Start arguments, in the planner's order.
   final List<PlanningTaskOrder> tasks;
+
+  /// What became of each task's start, the planner's own, in the order of [tasks].
+  final List<PlanningStartedTask> starts;
 }
 
 /// One file a task is given to read: an issue's text by its id.
@@ -488,6 +499,154 @@ List<String> _rights(Object? value) {
   return rights;
 }
 
+/// How the planner's start of one offer stands when it answers an order.
+enum PlanningStartState {
+  /// Porelo's Start was asked and has not answered yet; the planner follows it on.
+  starting,
+
+  /// Porelo started the task.
+  started,
+
+  /// Porelo cannot start it now; the planner asks again by itself.
+  waiting,
+
+  /// Porelo refused it; the planner does not ask again.
+  refused,
+}
+
+/// What a start waits for.
+enum PlanningStartWait {
+  /// The Porelo-Vault is locked.
+  vaultLocked,
+
+  /// The account's starts are held in Porelo.
+  startsHeld,
+
+  /// No certified key is left for the start.
+  noCertifiedKey,
+}
+
+/// What became of the planner's start of one offer: started on [machine] in [container], waiting for [waitsOn], or
+/// refused with [refusal].
+class PlanningStartedTask {
+  const PlanningStartedTask({
+    required this.offer,
+    required this.state,
+    this.container,
+    this.machine,
+    this.waitsOn,
+    this.refusal,
+  });
+
+  /// Reads one start of an answer, refusing one that does not carry exactly the members of its state.
+  factory PlanningStartedTask.from(Map<String, dynamic> map) {
+    final state = PlanningStartState.values.where((each) => each.name == map['state']).firstOrNull;
+    if (state == null) _invalid('A start has no known state.');
+    final keys = {
+      'offer',
+      'key',
+      'state',
+      ...switch (state) {
+        PlanningStartState.starting => const <String>{},
+        PlanningStartState.started => const {'container', 'machine'},
+        PlanningStartState.waiting => const {'waitsOn'},
+        PlanningStartState.refused => const {'refusal'},
+      },
+    };
+    if (map.length != keys.length || !map.keys.every(keys.contains)) {
+      _invalid('A start does not carry exactly the members of its state.');
+    }
+    final offer = _text(map, 'offer');
+    if (!_uuid.hasMatch(offer)) _invalid('A start is of an offer that is no UUID.');
+    if (map['key'] != offer) _invalid('A start names a key other than its offer.');
+    final started = state == PlanningStartState.started;
+    return PlanningStartedTask(
+      offer: offer,
+      state: state,
+      container: started ? _label(map, 'container') : null,
+      machine: started ? _label(map, 'machine') : null,
+      waitsOn: state == PlanningStartState.waiting
+          ? PlanningStartWait.values.where((each) => each.name == map['waitsOn']).firstOrNull ??
+                _invalid('A waiting start says not what it waits for.')
+          : null,
+      refusal: state == PlanningStartState.refused ? _startRefusal(map['refusal']) : null,
+    );
+  }
+
+  /// The offer, which is also the key Porelo knows the task by.
+  final String offer;
+
+  /// How the start stands.
+  final PlanningStartState state;
+
+  /// The started task's container, with [PlanningStartState.started].
+  final String? container;
+
+  /// The machine the task runs on, with [PlanningStartState.started].
+  final String? machine;
+
+  /// What a waiting start waits for.
+  final PlanningStartWait? waitsOn;
+
+  /// Porelo's refusal of a refused start.
+  final PlanningStartRefusal? refusal;
+
+  /// Whether the start waits for the key of a start the person presses, which the window certifies.
+  bool get waitsForKey => state == PlanningStartState.waiting && waitsOn == PlanningStartWait.noCertifiedKey;
+}
+
+/// A name the planner shows as given: 1 to 128 code points, with no control character.
+String _label(Map<String, dynamic> map, String key) {
+  final value = _text(map, key, most: 128);
+  if (_unsound.hasMatch(value)) _invalid('The work answer has an unprintable $key.');
+  return value;
+}
+
+/// Porelo's refusal of a start, with exactly the members the planner keeps and within its bounds.
+PlanningStartRefusal _startRefusal(Object? value) {
+  const keys = {'name', 'parameters', 'detail'};
+  if (value is! Map<String, dynamic> || value.length != keys.length || !value.keys.every(keys.contains)) {
+    _invalid('A refused start names no refusal of the planner\'s shape.');
+  }
+  final parameters = value['parameters'];
+  if (value['name'] is! String ||
+      value['detail'] is! String ||
+      parameters is! Map<String, dynamic> ||
+      parameters.values.any((each) => each is! String)) {
+    _invalid('A refusal has a member of the wrong type.');
+  }
+  final refusal = PlanningStartRefusal(
+    name: value['name'] as String,
+    parameters: {for (final entry in parameters.entries) entry.key: entry.value as String},
+    detail: value['detail'] as String,
+  );
+  if (!refusal.fitsPlanner) _invalid('A refusal lies outside the planner\'s bounds.');
+  return refusal;
+}
+
+/// A discussion the planner offered and what became of its start.
+class PlanningDiscussion {
+  const PlanningDiscussion(this.task, this.start);
+
+  /// Reads the planner's answer to a discussion, refusing one that is no discussion or whose start is of another offer.
+  factory PlanningDiscussion.from(Map<String, dynamic> map) {
+    if (map.length != 2 || !map.containsKey('task') || !map.containsKey('start')) {
+      _invalid('The discussion answers exactly a task and its start.');
+    }
+    final task = PlanningTaskOrder.from(_records([map['task']]).single);
+    if (!task.discussion) _invalid('The planner answered a task that is no discussion.');
+    final start = PlanningStartedTask.from(_records([map['start']]).single);
+    if (start.offer != task.offer) _invalid('The discussion says the start of another offer.');
+    return PlanningDiscussion(task, start);
+  }
+
+  /// The discussion's task, as the planner offered it.
+  final PlanningTaskOrder task;
+
+  /// What became of its start.
+  final PlanningStartedTask start;
+}
+
 /// The planner's exact arguments for one future Start, with no runtime identity inferred.
 class PlanningTaskOrder {
   PlanningTaskOrder._(
@@ -599,9 +758,7 @@ class PlanningTaskOrder {
     final screenGiven = map['screenGiven'];
     if (screenGiven is! bool) _invalid('The task names no screening switch.');
     final offer = _text(map, 'offer');
-    if (!RegExp(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$').hasMatch(offer)) {
-      _invalid('The task offer is not a UUID.');
-    }
+    if (!_uuid.hasMatch(offer)) _invalid('The task offer is not a UUID.');
     final place = map.containsKey('place') ? PlanningRunPlace.fromJson(map['place']) : null;
     String? task;
     if (map.containsKey('task')) {

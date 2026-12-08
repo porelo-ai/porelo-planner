@@ -75,7 +75,8 @@ class PlanningScreen extends StatelessWidget {
   const PlanningScreen({
     required this.boards,
     required this.host,
-    required this.startTask,
+    required this.press,
+    this.chooseDiscussion,
     required this.taskChanges,
     required this.agents,
     this.wizards,
@@ -107,8 +108,11 @@ class PlanningScreen extends StatelessWidget {
   /// Where the screen stands, and what the window opens for it.
   final PlanningHost host;
 
-  /// How a start of story work reaches the window.
-  final PlanningStartTask startTask;
+  /// What the window does for a start the person pressed; null for nothing.
+  final PlanningPress? press;
+
+  /// Asks the person which agent and model discuss an idea; null where the planner's work rule chooses.
+  final PlanningChooseDiscussion? chooseDiscussion;
 
   /// What the screen shows of a run, and what the window does with it.
   final PlanningTaskChanges taskChanges;
@@ -124,11 +128,11 @@ class PlanningScreen extends StatelessWidget {
     listenable: Listenable.merge([boards, host]),
     builder: (context, _) {
       for (final board in boards.sources) {
-        board.startTask = startTask;
         board.taskChanges = taskChanges;
         // A window that handed the boards no start hooks still starts from a row once the screen was shown.
         board.startHooks ??= PlanningStartHooks(
-          startTask: startTask,
+          press: press,
+          chooseDiscussion: chooseDiscussion,
           agents: agents,
           wizards: wizards,
           machines: boards.machinesOf,
@@ -195,8 +199,8 @@ class PlanningScreen extends StatelessWidget {
                   select: select,
                   providerProblems: boards.problemsFor(board),
                   onNeedsYou: host.openNeedsYou,
-                  onStarted: taskChanges.started,
-                  startTask: startTask,
+                  press: press,
+                  chooseDiscussion: chooseDiscussion,
                   agents: agents,
                   wizards: wizards,
                   unavailableMachines: boards.unavailableMachinesOf(board),
@@ -215,8 +219,7 @@ class PlanningScreen extends StatelessWidget {
                 host: host,
                 providerProblems: boards.problemsFor(board),
                 onNeedsYou: host.openNeedsYou,
-                onStarted: taskChanges.started,
-                startTask: startTask,
+                press: press,
                 agents: agents,
                 wizards: wizards,
                 unavailableMachines: boards.unavailableMachinesOf(board),
@@ -232,12 +235,11 @@ class PlanningScreen extends StatelessWidget {
               key: ValueKey((detailBoard, place.story, place.issue)),
               pageButton: pageButton,
               pageNote: pageNote,
-              startTask: startTask,
+              press: press,
               agents: agents,
               wizards: wizards,
               machines: boards.machinesOf(detailBoard),
               unavailableMachines: boards.unavailableMachinesOf(detailBoard),
-              onStarted: taskChanges.started,
               board: detailBoard,
               story: place.story!,
               issue: place.issue,

@@ -63,6 +63,7 @@ Map<String, dynamic> servedOrder() => {
       'prompt': 'Build the sub-issue.\n',
     },
   ],
+  'starts': [servedStarted(servedOffer(1)), servedStarted(servedOffer(2))],
 };
 
 /// The complete revision-bound choices corresponding to the served order.
@@ -75,6 +76,30 @@ StoryWorkRequest servedRequest({List<StoryWorkChoice> choices = const [], bool d
   subAgents: choices,
   proposedRepositories: defaults ? const [] : StoryWorkProposal.from(servedProposal()).repositories,
 );
+
+/// The planner's answer of a start of [offer]: started in a container named after it, unless [state] says otherwise.
+Map<String, dynamic> servedStarted(String offer, {String state = 'started'}) => {
+  'offer': offer,
+  'key': offer,
+  'state': state,
+  if (state == 'started') ...{'container': 'container-$offer', 'machine': 'here'},
+  if (state == 'waiting') 'waitsOn': 'noCertifiedKey',
+  if (state == 'refused')
+    'refusal': {
+      'name': 'AgentNotOffered',
+      'parameters': {'agent': 'codex'},
+      'detail': 'No.',
+    },
+};
+
+/// [order] with the planner's answer of each of its tasks' starts, each started unless [states] says otherwise.
+Map<String, dynamic> servedStarts(Map<String, dynamic> order, {List<String> states = const []}) => {
+  ...order,
+  'starts': [
+    for (final (index, task) in (order['tasks'] as List).cast<Map<String, dynamic>>().indexed)
+      servedStarted(task['offer'] as String, state: index < states.length ? states[index] : 'started'),
+  ],
+};
 
 /// Stable UUIDs that distinguish offers without inventing runtime identities.
 String servedOffer(int number) => '00000000-0000-4000-8000-${number.toRadixString(16).padLeft(12, '0')}';

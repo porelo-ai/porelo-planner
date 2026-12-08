@@ -365,26 +365,6 @@ void main() {
       given.dispose();
     });
 
-    // Harm: a task the screen reports through the block's own planner is reported past the offers the block keeps.
-    testWidgets('reports a task through the block\'s kept offers alone', (tester) async {
-      host.running = UserService(UserService.stopped).run;
-      final block = own();
-      await tester.pump(const Duration(seconds: 1));
-      await looked(tester);
-      await expectLater(
-        block.client.taskEvent(
-          'demo',
-          'porelo',
-          PlanningTaskEvent.started,
-          offer: 'o-1',
-          container: 'porelo-demo',
-          machine: 'laptop',
-        ),
-        throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'TaskEventConflict')),
-      );
-      block.dispose();
-    });
-
     // Harm: a project removed on one machine leaves the planning of another, or is planned on though none lists it.
     testWidgets('keeps a project another machine lists, and says where it may still keep one', (tester) async {
       BlockMachine machine(String id, {bool watched = true}) => BlockMachine(

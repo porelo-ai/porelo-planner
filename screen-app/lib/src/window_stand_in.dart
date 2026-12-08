@@ -8,12 +8,12 @@ import 'package:porelo_planning/src/planning.dart';
 
 import 'hook_log.dart';
 
-/// How the window answers the screen's Start.
-enum StartAnswer {
-  /// Porelo started the task and named it and its container.
-  started,
+/// How the window answers a start the person pressed: the planner's start that waits for the person's key.
+enum PressAnswer {
+  /// The window certified the key the start waits for.
+  certified,
 
-  /// The start failed, with the words the form holds.
+  /// The press failed, with the words the form holds.
   refused,
 
   /// No answer ever comes.
@@ -36,23 +36,17 @@ class ProviderEntry {
   final List<String> projects;
 }
 
-/// A task the screen's Start hook named and the window reported started, so events can be fired for it.
+/// A task the mock's planner started itself, so events can be fired for it as Porelo reports them to the planner.
 @immutable
 class StartedTask {
-  /// Takes where it was started, its order and what the Start answered.
-  const StartedTask(this.source, this.project, this.story, this.order, this.started);
+  /// Takes its project, story, offer, task and container.
+  const StartedTask(this.project, this.story, this.offer, this.task, this.container);
 
-  /// The provider it was started on.
-  final PlanningSource source;
-
-  /// Its project and story.
+  /// The project and story it works for.
   final String project, story;
 
-  /// The planner's order.
-  final PlanningTaskOrder order;
-
-  /// The task and container the Start named.
-  final PlanningTaskStarted started;
+  /// Its offer, task and container.
+  final String offer, task, container;
 }
 
 /// Everything the window hands the screen, set by hand, and every call the screen makes toward it, logged.
@@ -62,6 +56,11 @@ class WindowStandIn extends ChangeNotifier {
     : log = HookLog(clock: clock),
       fake = fake ?? MockPlanningSource('fake') {
     _source = this.fake;
+    this.fake.onTaskStarted = (project, story, offer, task, container) {
+      log.add('planner started', {'project': project, 'story': story, 'offer': offer, 'task': task});
+      started.add(StartedTask(project, story, offer, task, container));
+      notifyListeners();
+    };
   }
 
   /// The log of every call between the screen and the window.
@@ -117,25 +116,20 @@ class WindowStandIn extends ChangeNotifier {
   /// The agents a start may choose.
   List<String> agents = const ['an-agent', 'other-agent'];
 
-  /// How the window answers a Start.
-  StartAnswer startAnswer = StartAnswer.started;
+  /// How the window answers a start the person pressed.
+  PressAnswer pressAnswer = PressAnswer.certified;
 
-  /// The words of a refused Start.
-  String startRefusal = 'No machine can take the task now.';
+  /// The words of a refused press.
+  String pressRefusal = 'The key could not be certified.';
+
+  /// Whether the window's discussion form is turned away.
+  bool discussionTurnedAway = false;
 
   /// Why a task cannot be opened, or null when it can.
   String? openUnavailable;
 
-  /// The tasks the window reported started, the newest last.
+  /// The tasks the mock's planner started itself, the newest last.
   final List<StartedTask> started = [];
-
-  int _tasks = 0;
-
-  /// Keeps tasks the window reported started, so events can be fired for them.
-  void addStarted(List<StartedTask> tasks) {
-    started.addAll(tasks);
-    notifyListeners();
-  }
 
   /// Tells the forms that a setting changed.
   void changed() => notifyListeners();
@@ -146,62 +140,60 @@ class WindowStandIn extends ChangeNotifier {
       PlanningProvider(name: entry.name, connected: entry.connected, projects: entry.projects, source: _source),
   ];
 
-  /// The window's Start: logs the call and answers as [startAnswer] says.
-  Future<PlanningTaskStarted> startTask(
-    PlanningSource source,
-    String project,
-    String story,
-    PlanningTaskOrder task,
-  ) async {
-    log.add('startTask', {'source': source.label, 'project': project, 'story': story, ...orderFields(task)});
-    switch (startAnswer) {
-      case StartAnswer.refused:
-        throw PlanningRefusal('NotStartedByWindow', const {}, startRefusal);
-      case StartAnswer.never:
-        return Completer<PlanningTaskStarted>().future;
-      case StartAnswer.started:
-        // The fake binds the task to its story as the planner does once STARTED is reported.
-        if (source case final MockPlanningSource fake) return fake.simulateStart(project, story, task);
-        _tasks++;
-        return PlanningTaskStarted(task: 'app-task-$_tasks', container: 'app-container-$_tasks');
+  /// The window's press of a start that waits for the person's key: logs it and answers as [pressAnswer] says.
+  Future<void> press(PlanningSource source, String project, String story, PlanningTaskOrder task) async {
+    log.add('press', {'source': source.label, 'project': project, 'story': story, ...orderFields(task)});
+    switch (pressAnswer) {
+      case PressAnswer.refused:
+        throw PlanningRefusal('NotCertified', const {}, pressRefusal);
+      case PressAnswer.never:
+        return Completer<void>().future;
+      case PressAnswer.certified:
+        return;
     }
   }
 
-  /// Fires a task's event as the window reports it, through the same client call.
+  /// The window's discussion form: logs it and answers the first agent with the rules' model, or turns it away.
+  Future<PlanningDiscussionChoice?> chooseDiscussion(PlanningSource source, String project) async {
+    log.add('chooseDiscussion', {'source': source.label, 'project': project, 'turnedAway': discussionTurnedAway});
+    if (discussionTurnedAway || agents.isEmpty) return null;
+    return (agent: agents.first, model: null);
+  }
+
+  /// Fires a task's event on the mock's planner, as Porelo reports it to the planner.
   Future<void> fire(
-    PlanningClient client,
     StartedTask task,
     PlanningTaskEvent event, {
     required String machine,
     PlanningTaskEnded? ended,
   }) async {
-    log.add('window.taskEvent', {
+    log.add('planner.taskEvent', {
       'project': task.project,
-      'task': task.started.task,
+      'task': task.task,
       'event': event.name,
-      'offer': task.order.offer,
-      'container': task.started.container,
+      'offer': task.offer,
+      'container': task.container,
       'machine': machine,
       if (ended != null) 'ended': ended.toMap(),
     });
     try {
-      await client.taskEvent(
+      await fake.taskEvent(
         task.project,
-        task.started.task,
+        task.task,
         event,
-        offer: task.order.offer ?? '',
-        container: task.started.container,
+        offer: task.offer,
+        container: task.container,
         machine: machine,
         ended: ended,
       );
     } catch (error) {
-      log.add('window.taskEvent refused', {'error': '$error'});
+      log.add('planner.taskEvent refused', {'error': '$error'});
     }
   }
 }
 
-/// A planner order's fields as Start is handed them, as the log shows them: the members of the order's role, never the
-/// role, which Start is not handed.
+/// A planner order's fields as the window is handed them, as the log shows them: the members of the order's role,
+/// never the role.
 Map<String, Object?> orderFields(PlanningTaskOrder task) => {
   'offer': task.offer,
   'repository': task.repository,
@@ -263,12 +255,12 @@ Map<String, Object?> _placeFields(PlanningPlace place) => {
   'issue': place.issue,
 };
 
-/// What the window does with a run: every call logged, the started tasks kept for events fired by hand.
+/// What the window does with a run's tasks: opening one is logged.
 class RecordingTasks implements PlanningTaskChanges {
   /// Logs into [window]'s log.
   RecordingTasks(this.window);
 
-  /// The window whose log and started tasks this keeps.
+  /// The window whose log this keeps.
   final WindowStandIn window;
 
   // Asked on every frame that shows a task, so it is answered from the form and not logged.
@@ -277,36 +269,6 @@ class RecordingTasks implements PlanningTaskChanges {
 
   @override
   void open(PlanningBoard board, String task) => window.log.add('taskChanges.open', {'task': task});
-
-  @override
-  Future<void> started(
-    PlanningSource source,
-    String project,
-    String story,
-    List<(PlanningTaskOrder, PlanningTaskStarted)> tasks,
-  ) async {
-    window.log.add('taskChanges.started', {
-      'source': source.label,
-      'project': project,
-      'story': story,
-      'tasks': [
-        for (final (order, started) in tasks)
-          {'task': started.task, 'container': started.container, ...orderFields(order)},
-      ],
-    });
-    window.addStarted([for (final (order, started) in tasks) StartedTask(source, project, story, order, started)]);
-  }
-
-  @override
-  Future<void> stop(PlanningSource source, String project, String story, List<PlanningTaskStarted> tasks) async =>
-      window.log.add('taskChanges.stop', {
-        'source': source.label,
-        'project': project,
-        'story': story,
-        'tasks': [
-          for (final task in tasks) {'task': task.task, 'container': task.container},
-        ],
-      });
 }
 
 /// The agents a start may choose, as the form lists them; each ask is logged.

@@ -10,6 +10,9 @@ import 'support/story_work_support.dart';
 /// A right-to-left override and an escape, as a hostile agent or repository would write them.
 const _bad = '\u202e\x1b';
 
+/// What a hostile machine may put in a container's name: the planner refuses a control character there.
+const _badName = '\u202e';
+
 /// Control characters but line breaks and tabs, and bidirectional marks, overrides and isolates.
 final _unsafe = RegExp(r'[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]');
 
@@ -98,6 +101,10 @@ class _Source extends MockPlanningSource {
       task['model'] = '${task['model']}$_bad';
       task['prompt'] = '${task['prompt']}$_bad';
     }
+    // The planner names each task it started by its container, here with what a hostile machine could put in it.
+    for (final start in (order['starts'] as List).cast<Map<String, dynamic>>()) {
+      start['container'] = 'task-${start['offer'] == servedOffer(1) ? 'PR1-PR1.1' : 'PR1.1'}$_badName';
+    }
     return StoryWorkOrder.from(order, request: request, proposal: StoryWorkOrder.readProposal(_proposal()));
   }
 }
@@ -152,13 +159,7 @@ void main() {
     final source = _Source(_hostile(board) as Map<String, dynamic>);
     final planning = PlanningBoard(source, 'demo');
     await tester.runAsync(pumpEventQueue);
-    final work = planningStoryWork(
-      planning,
-      planning.stories.single,
-      'Building$_bad',
-      startTask: (source, project, story, task) async =>
-          PlanningTaskStarted(task: 'task-${task.issues.join('-')}$_bad', container: 'box-${task.offer}$_bad'),
-    );
+    final work = planningStoryWork(planning, planning.stories.single, 'Building$_bad');
     addTearDown(() async {
       work.dispose();
       planning.dispose();
@@ -177,7 +178,7 @@ void main() {
     work.chooseMode('AGENT');
     await tester.runAsync(work.start);
     await settle(tester);
-    expect(work.tasks.map((task) => task.started?.task), ['task-PR1-PR1.1$_bad', 'task-PR1.1$_bad']);
+    expect(work.tasks.map((task) => task.started?.task), ['task-PR1-PR1.1$_badName', 'task-PR1.1$_badName']);
     for (final tile in find.byType(ExpansionTile).evaluate().toList()) {
       await tester.tap(find.byWidget(tile.widget));
       await settle(tester);

@@ -1,20 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:porelo_block/porelo_block.dart';
 
-import '../story_work_order.dart';
+import '../hooks.dart';
 import '../ui/style.dart';
-import 'task_starts.dart';
 
-/// Start's form for a discussion of an idea the planner ordered: the project fixed, every repository of it read only,
-/// the agent and the model the person's to choose, the order's own offered first.
+/// The form for a discussion of an idea, before the planner is asked for it: the project fixed, every repository of it
+/// read only, the agent and the model the person's to choose; a model left empty is the planner's work rule's.
 ///
 /// Closes with the choice, or with null where the person turns it away.
 class DiscussionStartDialog extends StatefulWidget {
-  /// Asks [agents] for what [machine] can start, for [task] of [project].
+  /// Asks [agents] for what [machine] can start, for a discussion in [project].
   const DiscussionStartDialog({
     required this.machine,
     required this.project,
-    required this.task,
     required this.agents,
     required this.whyNot,
     super.key,
@@ -25,9 +23,6 @@ class DiscussionStartDialog extends StatefulWidget {
 
   /// The project whose repositories the agent reads.
   final String project;
-
-  /// The planner's order.
-  final PlanningTaskOrder task;
 
   /// The agents the machine can start.
   final Future<BlockAgents> Function() agents;
@@ -40,7 +35,7 @@ class DiscussionStartDialog extends StatefulWidget {
 }
 
 class _DiscussionStartDialogState extends State<DiscussionStartDialog> {
-  late final _model = TextEditingController(text: widget.task.model)..addListener(() => setState(() {}));
+  late final _model = TextEditingController()..addListener(() => setState(() {}));
   BlockAgents? _listed;
   Object? _problem;
 
@@ -77,8 +72,7 @@ class _DiscussionStartDialogState extends State<DiscussionStartDialog> {
         final names = listed.agents.map((agent) => agent.name);
         setState(() {
           _listed = listed;
-          // The order's agent first where the machine has it.
-          _agent = names.contains(widget.task.agent) ? widget.task.agent : names.firstOrNull;
+          _agent = names.firstOrNull;
         });
       },
       onError: (Object error) {
@@ -126,7 +120,11 @@ class _DiscussionStartDialogState extends State<DiscussionStartDialog> {
             TextField(
               key: const Key('discussion-model'),
               controller: _model,
-              decoration: const InputDecoration(labelText: 'Model', border: OutlineInputBorder()),
+              decoration: const InputDecoration(
+                labelText: 'Model',
+                helperText: "Empty: the model the project's work rules name",
+                border: OutlineInputBorder(),
+              ),
             ),
           ],
         ),
@@ -136,13 +134,13 @@ class _DiscussionStartDialogState extends State<DiscussionStartDialog> {
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
       FilledButton(
         key: const Key('discussion-start'),
-        onPressed: switch ((_asked && _notOffered == null ? _agent : null, _model.text.trim())) {
+        onPressed: switch (_asked && _notOffered == null ? _agent : null) {
           // Read as pressed, so the last letter typed is never lost.
-          (final agent?, final model) when model.isNotEmpty => () => Navigator.pop<DiscussionChoice>(context, (
+          final agent? => () => Navigator.pop<PlanningDiscussionChoice>(context, (
             agent: agent,
-            model: _model.text.trim(),
+            model: _model.text.trim().isEmpty ? null : _model.text.trim(),
           )),
-          _ => null,
+          null => null,
         },
         child: const Text('Start'),
       ),

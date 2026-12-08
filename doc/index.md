@@ -16,7 +16,7 @@ tasks.
 
 For example, a person opens the board in the Porelo window, sees a story waiting in Backlog and asks for its work.
 The planner reads the story's issues from the tracker and proposes, by the project's work rules, which issue is built
-first and by which agent and model; the window starts those tasks in Porelo. As each task ends, the planner moves its
+first and by which agent and model, and starts those tasks in Porelo. As each task ends, the planner moves its
 issue on in the tracker, for example to Review, with the person's own login, so the tracker always shows where the work
 stands.
 
@@ -43,10 +43,10 @@ The window shows the plan in two views:
 
 ## How it works, in short
 
-The planner is one program on the person's own computer, which the window starts and stops. It reads the plan from
+The planner is one program on the person's own computer, run as the user service described above. It reads the plan from
 the project's tracker or from a directory on the person's computer, writes each change straight back, and tells the
 window of every change, its own and other people's. Only the person's own account can reach it. Porelo itself knows no
-stories or issues; it only runs the tasks the window starts.
+stories or issues; it only runs the tasks the planner starts.
 
 - [How the planner works](how-it-works.md): what it reads and writes, its settings, how the window reaches it, time
   limits, where it keeps its files and how it is built.

@@ -2,17 +2,17 @@ import 'package:porelo_block/porelo_block.dart';
 
 import '../plan_keys.dart';
 
-/// [KeyCertifier] over the window's certify: the machine is named as the person knows it, and the window's steps are
+/// [KeyCertifier] over the window's certify: the machine is named by its id in the window, and the window's steps are
 /// followed to the last, which tells how many keys the plan's stock holds.
 class BlockKeyCertifier implements KeyCertifier {
-  /// Certifies through [host]; [machineIdOf] finds the id of the machine listed by a name, or null.
-  BlockKeyCertifier(this.host, this.machineIdOf);
+  /// Certifies through [host]; a window that sends no step for [silence] has not answered.
+  BlockKeyCertifier(this.host, {required this.silence});
 
   /// The window.
   final BlockHost host;
 
-  /// The id of the machine the window lists by [name], or null where it lists none or more than one.
-  final String? Function(String name) machineIdOf;
+  /// How long the window may send no step before the certify counts as unanswered, so the person can try again.
+  final Duration Function() silence;
 
   @override
   Future<KeysCertified> certify({
@@ -23,10 +23,17 @@ class BlockKeyCertifier implements KeyCertifier {
     required DateTime until,
     void Function(int done, int count)? progress,
   }) async {
-    final id = machineIdOf(machine);
-    if (id == null) throw BlockRefusal('NoMachine', 'This window does not know the machine $machine.');
     BlockCertified? done;
-    await for (final event in host.certify(id, project, purpose, count, until)) {
+    final steps = host
+        .certify(machine, project, purpose, count, until)
+        .timeout(
+          silence(),
+          onTimeout: (sink) {
+            sink.addError(const BlockUnanswered('The window did not answer the certify in time.'));
+            sink.close();
+          },
+        );
+    await for (final event in steps) {
       if (event is BlockCertifyProgress) progress?.call(event.done, event.count);
       if (event is BlockCertified) done = event;
     }

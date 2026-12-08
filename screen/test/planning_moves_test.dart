@@ -469,10 +469,8 @@ void main() {
     expect(backend.confirms, [true]);
   });
 
-  // Harm: the move's stop ends a task the person was never shown, or a task the save stopped is left running.
-  test('a confirmed move over running work stops nothing itself and ends exactly the tasks its save names', () async {
-    final ends = _Ends();
-    board.taskChanges = ends;
+  // Harm: the screen stops tasks beside the save, which stops the run itself, or sends a stop of its own first.
+  test('a confirmed move over running work stops nothing itself and leaves the run\'s tasks to its save', () async {
     backend.warnings = [
       {
         'kind': 'RUNNING_WORK',
@@ -505,7 +503,6 @@ void main() {
     await moving;
     expect(backend.calls, hasLength(1), reason: 'the save alone went out; a stop of its own would have failed first');
     expect(backend.confirms, [true], reason: 'the save carries the confirmation that lets it stop the run');
-    expect(ends.stopped, ['StoryTwo build@box'], reason: 'exactly the task the save stopped is ended');
     expect(board.moveProblem, isNull);
   });
 
@@ -1570,27 +1567,4 @@ void main() {
       reason: 'waiting for review until a person closes it',
     );
   });
-}
-
-/// A window that records which tasks it was asked to end.
-class _Ends implements PlanningTaskChanges {
-  final stopped = <String>[];
-
-  @override
-  String? unavailable(PlanningBoard board, String task) => null;
-
-  @override
-  void open(PlanningBoard board, String task) {}
-
-  @override
-  Future<void> stop(PlanningSource source, String project, String story, List<PlanningTaskStarted> tasks) async =>
-      stopped.addAll([for (final task in tasks) '$story ${task.task}@${task.container}']);
-
-  @override
-  Future<void> started(
-    PlanningSource source,
-    String project,
-    String story,
-    List<(PlanningTaskOrder, PlanningTaskStarted)> tasks,
-  ) async {}
 }

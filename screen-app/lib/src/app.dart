@@ -34,7 +34,12 @@ class _PlanningTestAppState extends State<PlanningTestApp> {
     currentProvider: () => window.currentProvider,
     chosenProject: () => window.chosenProject,
   );
-  late final PlanningBoards boards = PlanningBoards(client, startTask: window.startTask, agents: agents);
+  late final PlanningBoards boards = PlanningBoards(
+    client,
+    press: window.press,
+    chooseDiscussion: window.chooseDiscussion,
+    agents: agents,
+  );
   late final RecordingHost host = RecordingHost(window.log);
   late final RecordingTasks tasks = RecordingTasks(window);
   late final RecordingAgents agents = RecordingAgents(window);
@@ -71,7 +76,7 @@ class _PlanningTestAppState extends State<PlanningTestApp> {
                     child: TabBarView(
                       children: [
                         _WindowForm(window: window, host: host),
-                        _EventsForm(window: window, client: client),
+                        _EventsForm(window: window),
                         _LogView(window: window),
                       ],
                     ),
@@ -85,7 +90,8 @@ class _PlanningTestAppState extends State<PlanningTestApp> {
             child: PlanningScreen(
               boards: boards,
               host: host,
-              startTask: window.startTask,
+              press: window.press,
+              chooseDiscussion: window.chooseDiscussion,
               taskChanges: tasks,
               agents: agents,
             ),
@@ -150,7 +156,7 @@ class _WindowFormState extends State<_WindowForm> {
   late final current = TextEditingController(text: window.currentProvider ?? '');
   late final chosen = TextEditingController(text: window.chosenProject ?? '');
   late final agents = TextEditingController(text: window.agents.join(', '));
-  late final refusal = TextEditingController(text: window.startRefusal);
+  late final refusal = TextEditingController(text: window.pressRefusal);
   late final unavailable = TextEditingController(text: window.openUnavailable ?? '');
   final placeProject = TextEditingController();
   final placeSource = TextEditingController();
@@ -182,7 +188,7 @@ class _WindowFormState extends State<_WindowForm> {
   void _apply() {
     window
       ..agents = agents.text.split(',').map((agent) => agent.trim()).where((agent) => agent.isNotEmpty).toList()
-      ..startRefusal = refusal.text
+      ..pressRefusal = refusal.text
       ..openUnavailable = _blank(unavailable.text)
       ..providers = parseProviders(providers.text)
       ..currentProvider = _blank(current.text)
@@ -240,21 +246,31 @@ class _WindowFormState extends State<_WindowForm> {
         _field('app-chosen-project', 'Project chosen elsewhere', chosen),
         _heading('Agents and the window\'s answers'),
         _field('app-agents', 'Agents offered, comma separated', agents),
-        SegmentedButton<StartAnswer>(
-          key: const Key('app-start-answer'),
+        SegmentedButton<PressAnswer>(
+          key: const Key('app-press-answer'),
           segments: const [
-            ButtonSegment(value: StartAnswer.started, label: Text('Started')),
-            ButtonSegment(value: StartAnswer.refused, label: Text('Refused')),
-            ButtonSegment(value: StartAnswer.never, label: Text('No answer')),
+            ButtonSegment(value: PressAnswer.certified, label: Text('Certified')),
+            ButtonSegment(value: PressAnswer.refused, label: Text('Refused')),
+            ButtonSegment(value: PressAnswer.never, label: Text('No answer')),
           ],
-          selected: {window.startAnswer},
+          selected: {window.pressAnswer},
           onSelectionChanged: (choice) {
             window
-              ..startAnswer = choice.single
+              ..pressAnswer = choice.single
               ..changed();
           },
         ),
-        _field('app-start-refusal', 'Words of a refused Start', refusal),
+        _field('app-press-refusal', 'Words of a refused press', refusal),
+        CheckboxListTile(
+          key: const Key('app-discussion-turned-away'),
+          title: const Text('Turn the discussion form away'),
+          value: window.discussionTurnedAway,
+          onChanged: (value) {
+            window
+              ..discussionTurnedAway = value ?? false
+              ..changed();
+          },
+        ),
         _field('app-open-unavailable', 'Why a task cannot be opened (empty: it can)', unavailable),
         FilledButton(key: const Key('app-window-apply'), onPressed: _apply, child: const Text('Apply')),
         _heading('Place'),
@@ -280,10 +296,9 @@ class _WindowFormState extends State<_WindowForm> {
 }
 
 class _EventsForm extends StatefulWidget {
-  const _EventsForm({required this.window, required this.client});
+  const _EventsForm({required this.window});
 
   final WindowStandIn window;
-  final PlanningClient client;
 
   @override
   State<_EventsForm> createState() => _EventsFormState();
@@ -314,7 +329,6 @@ class _EventsFormState extends State<_EventsForm> {
     final task = this.task;
     if (task == null) return;
     window.fire(
-      widget.client,
       task,
       event,
       machine: machine.text,
@@ -358,9 +372,11 @@ class _EventsFormState extends State<_EventsForm> {
     builder: (context, _) => ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        _heading('A task\'s event, as the window reports it'),
-        if (window.started.isEmpty)
-          const Text('No task started yet: start one from the board.', key: Key('app-event-none'))
+        _heading('A task\'s event, as Porelo reports it to the planner'),
+        if (!window.onFake)
+          const Text('Only on the in-package fake: a --mock planner follows its tasks as a planner does.')
+        else if (window.started.isEmpty)
+          const Text('No task started yet: start work from the board.', key: Key('app-event-none'))
         else
           DropdownButton<StartedTask>(
             key: const Key('app-event-task'),
@@ -368,7 +384,7 @@ class _EventsFormState extends State<_EventsForm> {
             value: task,
             items: [
               for (final each in window.started)
-                DropdownMenuItem(value: each, child: Text('${each.story} ${each.started.task}')),
+                DropdownMenuItem(value: each, child: Text('${each.story} ${each.task}')),
             ],
             onChanged: (value) => setState(() => chosen = value),
           ),

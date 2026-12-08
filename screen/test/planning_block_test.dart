@@ -10,9 +10,10 @@ import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/block/block_window.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 
+import 'support/answering_source.dart';
 import 'support/fake_planning.dart';
-import 'support/planned_orders.dart';
 import 'support/planned_window.dart';
+import 'support/story_work_support.dart';
 
 /// A window that knows the block by the contract alone.
 class _Window extends StatelessWidget {
@@ -52,29 +53,6 @@ class _Window extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// A provider that keeps what is reported to it.
-class _Reporting extends FakePlanningSource {
-  _Reporting(super.board);
-
-  final told = <(String, PlanningTaskEvent)>[];
-
-  @override
-  Future<TaskEventResolution> taskEvent(
-    String project,
-    String task,
-    PlanningTaskEvent event, {
-    required String offer,
-    required String container,
-    required String machine,
-    PlanningTaskEnded? ended,
-    List<PlanningLanding> landed = const [],
-    PlanningStartRefusal? refusal,
-  }) async {
-    told.add((task, event));
-    return TaskEventResolution.from(answerOf(const []));
-  }
 }
 
 /// A planner that answered a board and is not reached any more, its board still kept.
@@ -124,6 +102,19 @@ class _RefusingSource extends FakePlanningSource {
     required String digest,
     bool confirm = false,
   }) async => throw mockRefusal('TimedOut');
+}
+
+/// A planner whose discussions are offered with a start that waits for the person's key.
+class _WaitingDiscussion extends MockPlanningSource {
+  @override
+  Future<PlanningDiscussion> discussIdea(String project, String idea, {String? agent, String? model}) async {
+    final offered = await super.discussIdea(project, idea, agent: agent, model: model);
+    final offer = offered.task.offer!;
+    return PlanningDiscussion(
+      offered.task,
+      PlanningStartedTask.from({'offer': offer, 'key': offer, ...waitsForKey(offer, 0)}),
+    );
+  }
 }
 
 /// A board that says what is open, with as many stories waiting for review as [review].
@@ -399,64 +390,228 @@ void main() {
     expect(moves.where((id) => id.contains('/two/')), hasLength(moves.length ~/ 2));
   });
 
-  // Harm: the planner never learns that a task it ordered ended, since nothing looks at the machine's list.
-  test('an end a machine lists is reported to the provider that ordered the task', () async {
+  // Harm: the block starts a task through the window beside the planner's own start, so one offer runs twice; or an
+  // order the planner took reads as failed because the window's Start refused.
+  test('an order through the block asks the window to start nothing, even where its Start would fail', () async {
+    final planned = PlannedWindow()..refusal = refusalOf('Started', words: 'The window was asked to start.');
+    addTearDown(planned.dispose);
+    final source = MockPlanningSource();
+    addTearDown(source.end);
+    final block = _block(planned, FakePlanningClient([provider('laptop', source)]));
+    addTearDown(block.dispose);
+    await pumpEventQueue();
+    final board = block.boards.sources.single;
+    final story = board.stories.firstWhere((each) => each.issues.isNotEmpty && board.workOf(each) == null);
+    final working = board.states.firstWhere((state) => state.kind == 'WORKING');
+    final work = planningStoryWork(board, story, working.name, press: board.startHooks?.press);
+    addTearDown(work.dispose);
+    await work.load();
+    work.chooseMode('AGENT');
+
+    expect(await work.start(), isTrue, reason: 'the order reads as started once the planner took it');
+
+    expect(planned.started, isEmpty, reason: 'the planner starts the tasks; the window is asked for no Start');
+    expect(work.tasks, isNotEmpty);
+    expect(work.tasks.every((task) => task.started != null), isTrue, reason: 'each task the planner started');
+  });
+
+  // Harm: a pressed start is certified under the provider's label, which names no machine of the window, so the person's
+  // key is refused and the planner waits for it for ever.
+  for (final provided in ['laptop', 'planner on the path']) {
+    test(
+      'a start worked With you is certified on the machine that carries the project, for provider $provided',
+      () async {
+        final stock = FakeKeyStock();
+        final planned = PlannedWindow()..certifying = stock.certify;
+        addTearDown(planned.dispose);
+        final source = AnsweringSource();
+        addTearDown(source.end);
+        final block = _block(planned, FakePlanningClient([provider(provided, source)]));
+        addTearDown(block.dispose);
+        await pumpEventQueue();
+        final board = block.boards.sources.single;
+        final story = board.stories.firstWhere((each) => each.issues.isNotEmpty && board.workOf(each) == null);
+        final working = board.states.firstWhere((state) => state.kind == 'WORKING');
+        final work = planningStoryWork(board, story, working.name, press: board.startHooks?.press);
+        addTearDown(work.dispose);
+        await work.load();
+        work.chooseMode('AGENT');
+
+        expect(await work.start(), isTrue, reason: 'the planner took the order');
+
+        expect(source.label, 'mock', reason: 'the source\'s label is no machine of the window');
+        expect(work.tasks, isNotEmpty);
+        for (final task in work.tasks) {
+          expect(
+            stock.held(PlannedWindow.laptop, 'demo', 'planner/press/${task.order.offer}'),
+            1,
+            reason: 'one key certified on laptop for each start that waits for it',
+          );
+        }
+        expect(board.actionProblem, isNull, reason: 'nothing was refused');
+      },
+    );
+  }
+
+  // Harm: the keys of a plan are certified on a machine the window does not know, so every plan waits for ever.
+  for (final provided in ['laptop', 'planner on the path']) {
+    test(
+      'the keys of a plan taken are certified on the machine that carries the project, for provider $provided',
+      () async {
+        final stock = FakeKeyStock();
+        final planned = PlannedWindow()..certifying = stock.certify;
+        addTearDown(planned.dispose);
+        final source = AnsweringSource();
+        addTearDown(source.end);
+        final block = _block(planned, FakePlanningClient([provider(provided, source)]));
+        addTearDown(block.dispose);
+        await pumpEventQueue();
+        final board = block.boards.sources.single;
+        final story = board.stories.firstWhere((each) => each.issues.isNotEmpty && board.workOf(each) == null);
+        final working = board.states.firstWhere((state) => state.kind == 'WORKING');
+        final work = planningStoryWork(board, story, working.name, keys: block.keys);
+        addTearDown(work.dispose);
+        await work.load();
+        work.chooseMode('UNATTENDED');
+        work.setUntil(planEndWords(DateTime.now().add(const Duration(days: 1))));
+
+        expect(await work.start(), isTrue, reason: 'the planner took the order');
+        block.keys.workSeen(source, 'demo', story.id, 'r9');
+        block.keys.keysRead(source, 'demo', const PlanRunKeys(run: 'r9', keysWanted: 2, keysLeft: 0));
+        await pumpEventQueue();
+
+        expect(stock.held(PlannedWindow.laptop, 'demo', 'planner/r9'), 2, reason: 'certified on laptop for the plan');
+        expect(block.keys.planOf(source, 'demo', 'r9')?.refusal, isNull, reason: 'the window was not refused');
+      },
+    );
+  }
+
+  // Harm: a discussion waiting for the person's key is certified on a machine the window does not know.
+  test('a discussion that waits for a key is certified on the machine that carries the project', () async {
+    final stock = FakeKeyStock();
+    final planned = PlannedWindow()..certifying = stock.certify;
+    addTearDown(planned.dispose);
+    final source = _WaitingDiscussion();
+    addTearDown(source.end);
+    final block = _block(planned, FakePlanningClient([provider('planner on the path', source)]));
+    addTearDown(block.dispose);
+    await pumpEventQueue();
+    final board = block.boards.sources.single;
+
+    final started = await board.discussIdea('An idea', press: board.startHooks?.press);
+
+    expect(started?.state, PlanningStartState.waiting, reason: 'the planner waits for the key');
+    expect(stock.held(PlannedWindow.laptop, 'demo', 'planner/press/${started?.offer}'), 1, reason: 'on laptop');
+    expect(board.actionProblem, isNull, reason: 'nothing was refused');
+  });
+
+  // Harm: the person presses Discuss an idea where no machine carries the project, and nothing happens, nothing is
+  // said.
+  test('a discussion for a project no machine carries is refused on the board', () async {
     final planned = PlannedWindow();
     addTearDown(planned.dispose);
-    final reporting = _Reporting(_figures(review: 0, left: 1));
-    final block = _block(planned, FakePlanningClient([provider('planner', reporting)]));
+    final source = MockPlanningSource();
+    addTearDown(source.end);
+    final block = _block(planned, FakePlanningClient([provider('planner on the path', source)]));
     addTearDown(block.dispose);
-    final order = (await plannedOrders()).first;
-    final started = await block.work.starts(reporting, 'demo', 'ST291', order);
-    await block.work.reports.idle;
+    await pumpEventQueue();
+    planned.machines.value = const [];
+    final board = block.boards.sources.single;
 
-    planned.end(started.container, {'at': 'the end', 'finished': true}, declared: {'outcome': 'DONE', 'at': 'the end'});
-    await block.work.reports.idle;
+    final started = await board.discussIdea('An idea', choose: board.startHooks?.chooseDiscussion);
 
-    expect(reporting.told, [(started.task, PlanningTaskEvent.started), (started.task, PlanningTaskEvent.ended)]);
+    expect(started, isNull, reason: 'nothing was ordered');
+    expect(source.ideas, isEmpty, reason: 'the planner was asked nothing');
+    expect(board.actionProblem, contains('no machine'), reason: 'the board says why');
+  });
+
+  // Harm: the form for a discussion names another machine than the one the discussion runs on, or loses the choice.
+  testWidgets('the form for a discussion names the machine of the project and answers the person\'s choice', (
+    tester,
+  ) async {
+    final planned = PlannedWindow()
+      ..listing = (machine) async => const BlockAgents([BlockAgent('claude', choice: Text('claude'))]);
+    addTearDown(planned.dispose);
+    final source = MockPlanningSource();
+    addTearDown(source.end);
+    final block = _block(planned, FakePlanningClient([provider('planner on the path', source)]));
+    addTearDown(block.dispose);
+    await tester.pumpWidget(_Window(block, planned));
+    await tester.pump(const Duration(seconds: 1));
+
+    final chosen = block.boards.sources.single.startHooks!.chooseDiscussion!(source, 'demo');
+    await settle(tester);
+    expect(find.textContaining('On laptop'), findsOneWidget, reason: 'the machine that carries the project');
+    expect(find.textContaining('Discuss an idea in demo'), findsOneWidget, reason: 'the project');
+    await tester.tap(find.byKey(const Key('discussion-start')));
+    await settle(tester);
+
+    expect(await chosen, (agent: 'claude', model: null), reason: 'the first agent, and the work rule\'s model');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  group('the machine a planned task runs on', () {
+    BlockMachine machine(
+      String name, {
+      String kind = 'local',
+      bool current = false,
+      bool watched = true,
+      List<String> projects = const ['demo'],
+    }) => BlockMachine(
+      id: name,
+      name: name,
+      kind: kind,
+      isThisComputer: false,
+      current: current,
+      watched: watched,
+      reached: watched,
+      reach: '',
+      projects: [for (final project in projects) BlockProject(project)],
+    );
+    bool carries(BlockMachine each) => (each.projects ?? const []).any((project) => project.name == 'demo');
+
+    // Harm: a task opens on a machine that does not carry its project, or on a far one where the shown one has it.
+    test('it is the host that carries the project, else the shown machine that does, else another that does', () {
+      final shown = machine('shown', current: true);
+      final other = machine('other');
+      final host = machine('host', kind: 'host');
+      expect(plannedTaskMachine([shown, other, host], carries)?.name, 'host', reason: 'a host that carries it first');
+      expect(plannedTaskMachine([other, shown], carries)?.name, 'shown', reason: 'the shown machine before another');
+      expect(plannedTaskMachine([machine('other')], carries)?.name, 'other', reason: 'the only one that carries it');
+    });
+
+    // Harm: the shown machine is passed over, or a machine nobody watches is taken, where none carries the project.
+    test('it falls back to the shown machine where none carries the project, and to none where it is not watched', () {
+      final shown = machine('shown', current: true, projects: const ['else']);
+      final other = machine('other', projects: const ['else']);
+      expect(plannedTaskMachine([other, shown], carries)?.name, 'shown', reason: 'the shown machine, watched');
+      expect(
+        plannedTaskMachine([machine('shown', current: true, watched: false, projects: const []), other], carries),
+        isNull,
+        reason: 'the shown machine is not watched and no machine carries the project',
+      );
+    });
   });
 
   // Harm: the person is told a task can be opened that the window cannot open, or another machine's task is opened.
-  test('a task is opened on the machine it was started on, and not where the window does not list it', () async {
+  test('a task is opened on the machine that carries the project, and not where the window does not list it', () async {
     final planned = PlannedWindow();
     addTearDown(planned.dispose);
-    final reporting = _Reporting(_figures(review: 0, left: 1));
+    final reporting = FakePlanningSource(_figures(review: 0, left: 1));
     final block = _block(planned, FakePlanningClient([provider('planner', reporting)]));
     addTearDown(block.dispose);
     final board = block.boards.sources.single;
     expect(block.work.unavailable(board, 'porelo'), contains('does not know task porelo on laptop'));
 
-    final started = await block.work.starts(reporting, 'demo', 'ST291', (await plannedOrders()).first);
-    planned.machines.value = [machineOf('server', kind: 'host'), ...planned.machines.value];
-    expect(block.work.unavailable(board, started.task), isNull);
-    block.work.open(board, started.task);
+    planned.list({'project': 'demo', 'name': 'porelo-demo-1', 'task': 'porelo', 'running': true});
+    expect(block.work.unavailable(board, 'porelo'), isNull);
+    block.work.open(board, 'porelo');
     expect(
       planned.openedTasks.single,
-      BlockTask(machine: PlannedWindow.laptop, project: 'demo', name: started.container),
+      BlockTask(machine: PlannedWindow.laptop, project: 'demo', name: 'porelo-demo-1'),
     );
     planned.notOpen[planned.openedTasks.single] = 'It is being removed.';
-    expect(block.work.unavailable(board, started.task), 'It is being removed.');
-  });
-
-  // Harm: a task gone from the machine it ran on is said missing on another machine, or looked for there.
-  test('a task gone from the machine it was started on still names that machine', () async {
-    final planned = PlannedWindow();
-    addTearDown(planned.dispose);
-    final reporting = _Reporting(_figures(review: 0, left: 1));
-    final block = _block(planned, FakePlanningClient([provider('planner', reporting)]));
-    addTearDown(block.dispose);
-    final board = block.boards.sources.single;
-    final started = await block.work.starts(reporting, 'demo', 'ST291', (await plannedOrders()).first);
-    await block.work.reports.idle;
-    // A host now stands for the board's planning, so the window can name the task's machine only by its kept record.
-    planned.machines.value = [machineOf('server', kind: 'host'), ...planned.machines.value];
-    block.work.reports.sweep();
-    await block.work.reports.idle;
-
-    planned.listed = const [];
-    await block.work.reports.idle;
-
-    expect(block.work.unavailable(board, started.task), 'This window does not know task ${started.task} on laptop.');
+    expect(block.work.unavailable(board, 'porelo'), 'It is being removed.');
   });
 
   // Harm: a start on a machine that does not carry the project, or with another machine's agents.

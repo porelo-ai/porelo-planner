@@ -26,13 +26,10 @@ Future<void> openLog(WidgetTester tester) async {
 }
 
 void main() {
-  // Harm: a refused Start the app does not show leaves the screen's refusal path untried, or tried without its
-  // arguments seen.
-  testWidgets('a Start the window refuses is logged with its arguments and the board shows its words', (tester) async {
+  // Harm: a discussion that skips the window's form, or that the window starts beside the planner, leaves the
+  // screen's order of asking untried.
+  testWidgets('a discussion asks the window\'s form first and the window starts nothing', (tester) async {
     final window = await showApp(tester);
-    window
-      ..startAnswer = StartAnswer.refused
-      ..startRefusal = 'No machine can take it.';
     await tester.tap(find.byKey(const Key('planning-board-menu')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('planning-discuss-idea')), warnIfMissed: false);
@@ -42,25 +39,25 @@ void main() {
     await tester.tap(find.byKey(const Key('planning-idea-discuss')));
     await settle(tester);
 
-    final starts = window.log.calls.where((HookCall call) => call.hook == 'startTask').toList();
-    expect(starts, hasLength(1), reason: 'the screen called the Start hook once');
+    final forms = window.log.calls.where((HookCall call) => call.hook == 'chooseDiscussion').toList();
+    expect(forms, hasLength(1), reason: 'the screen asked the window\'s form once');
+    expect(forms.single.arguments['project'], 'demo');
+    expect(window.fake.ideas, [('demo', 'A board that remembers.')], reason: 'the planner was asked after the form');
     expect(
-      [starts.single.arguments['project'], starts.single.arguments['story'], starts.single.arguments['kind']],
-      ['demo', '', 'discussion'],
-      reason: 'the log names the Start\'s project, story and order',
+      window.log.calls.where((HookCall call) => call.hook == 'press'),
+      isEmpty,
+      reason: 'the planner started the discussion itself',
     );
-    expect(
-      tester.widget<Text>(find.byKey(const Key('planning-action-error'))).data,
-      contains('No machine can take it.'),
-      reason: 'the board shows the window\'s words',
-    );
+    expect(find.byKey(const Key('planning-action-error')), findsNothing);
     await openLog(tester);
-    expect(find.textContaining('"kind":"discussion"'), findsOneWidget, reason: 'the log shows the call');
+    expect(find.textContaining('"turnedAway":false'), findsOneWidget, reason: 'the log shows the call');
   });
 
-  // Harm: an end fired by hand that does not reach the board as the window's would leaves the screen's handling of
-  // a failed task untried.
-  testWidgets('an unfinished end fired for a started task raises it, and Needs you is logged', (tester) async {
+  // Harm: an end Porelo reports to the planner that does not reach the board leaves the screen's handling of a
+  // failed task untried.
+  testWidgets('an unfinished end fired for a task the planner started raises it, and Needs you is logged', (
+    tester,
+  ) async {
     final window = await showApp(tester);
     await tester.tap(find.byKey(const Key('planning-menu ST15')));
     await settle(tester);
@@ -72,34 +69,28 @@ void main() {
     }
     await tester.tap(find.byKey(const Key('story-work-start')));
     await settle(tester);
-    expect(window.started, isNotEmpty, reason: 'the window reported a task started');
+    expect(window.started, isNotEmpty, reason: 'the planner started the tasks itself');
     expect(
       window.log.calls.map((HookCall call) => call.hook),
-      containsAllInOrder(['agents.on', 'startTask', 'taskChanges.started']),
-      reason: 'the start went through the window\'s hooks, each logged',
+      containsAllInOrder(['agents.on', 'planner started']),
+      reason: 'the start went through the planner, each step logged',
     );
-    // Harm: the stand-in hands its Start a role, which Porelo's Start is never handed, so a screen that relies on it
-    // passes here and fails at the window's.
-    final starts = window.log.calls.where((HookCall call) => call.hook == 'startTask').toList();
-    expect(starts.map((call) => call.arguments['kind']), everyElement('work'), reason: 'work was started');
     expect(
-      starts.where((call) => call.arguments.containsKey('role')),
+      window.log.calls.where((HookCall call) => call.hook == 'press'),
       isEmpty,
-      reason: 'Start is handed the members of a role, never the role',
+      reason: 'nothing waited for the person\'s key',
     );
 
     await tester.tap(find.byKey(const Key('app-tab-events')));
-    await settle(tester);
-    await tester.tap(find.byKey(const Key('app-event-started')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('app-ended-finished')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('app-event-ended')));
     await settle(tester);
     expect(
-      window.log.calls.where((HookCall call) => call.hook == 'window.taskEvent refused'),
+      window.log.calls.where((HookCall call) => call.hook == 'planner.taskEvent refused'),
       isEmpty,
-      reason: 'the board took both events',
+      reason: 'the planner took the end',
     );
 
     await tester.tap(find.byKey(const Key('planning-warning ST15')));

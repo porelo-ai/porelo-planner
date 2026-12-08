@@ -8,6 +8,7 @@ import '../models.dart';
 import '../plan_keys.dart';
 import '../planning_board.dart';
 import '../story_work.dart';
+import '../story_work_order.dart';
 import 'planning_detail_widgets.dart' show planningKindText, planningRoleText;
 import 'style.dart';
 
@@ -765,15 +766,29 @@ class _StoryWorkWizardState extends State<StoryWorkWizard> {
             ),
             key: Key('story-work-ordered ${task.order.offer}'),
           ),
-          if (task.started case final started?) Text(_said('Started ${started.task} in ${started.container}')),
-          if (task.problem case final problem?) Text(_said(problem, multiline: true)),
-          if (task.started == null && task.problem == null)
-            work.starting ? _waiting('Waiting for Start; the window shows how far it is.') : const Text('Not started'),
+          if (task.problem case final problem?)
+            Text(_said(problem, multiline: true))
+          else
+            Text(_said(_startWords(task.start)), key: Key('story-work-task-start ${task.order.offer}')),
         ],
       ],
     );
   }
 }
+
+/// How the planner's start of a task stands, in words.
+String _startWords(PlanningStartedTask start) => switch (start) {
+  PlanningStartedTask(state: PlanningStartState.started, :final container, :final machine) =>
+    'Started in ${container ?? 'a container'}${machine == null ? '' : ' on $machine'}',
+  PlanningStartedTask(state: PlanningStartState.starting) => 'Starting',
+  PlanningStartedTask(state: PlanningStartState.waiting, :final waitsOn) => switch (waitsOn) {
+    PlanningStartWait.vaultLocked => 'Waiting: the Porelo-Vault is locked',
+    PlanningStartWait.startsHeld => 'Waiting: Porelo holds the starts on this machine',
+    PlanningStartWait.noCertifiedKey => 'Waiting for your key',
+    null => 'Waiting',
+  },
+  PlanningStartedTask(state: PlanningStartState.refused) => 'Not started',
+};
 
 /// The effort a task starts with, typed, for an agent whose efforts the window does not know; empty is none.
 Widget _effortField({

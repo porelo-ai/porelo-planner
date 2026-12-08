@@ -13,12 +13,8 @@ leaves out what needs it and nothing else.
 Given no client, the block makes its own, `LocalPlanner`: this account's planner, found by its address file, with its
 user unit's start and restart and the install line. A test gives the block a client and no process is run.
 
-A window client can mix in `PlanningTaskReports` to route `taskEvent` through the offer's original source, project
-and story. Start returns only `PlanningTaskStarted(task, container)`; the first STARTED report binds the visible
-machine name verbatim. Later reports must agree with that binding. The report keeps Porelo's
-`PlanningTaskEnded(at, finished, why, answer, unpushed, landed, outcome)` unchanged.
-
-`PlanningScreen` retains its `startTask` and `taskChanges` hooks on its boards for follow-up reading work. A window
-using `ReadingDecision` without a screen sets those hooks on the board itself. `PlanningTaskChanges.stop` stops
-the supplied runtime tasks without reporting task events. A late Start after cancellation goes directly to `stop`;
-the planner has voided its offer and refuses reports for it.
+The screen starts no task and reports none: the planner starts the tasks of an order it took and follows them in
+Porelo, and its answer names each start. Where a start waits for the person's key, the screen has the window's
+`certify` make that start's key, on the machine that carries the project, and once the planner took a plan's release it
+has `certify` make the plan's keys the same way; a discussion asks the window's form `chooseDiscussion` for its agent and model
+before the planner is asked. `PlanningTaskChanges` opens a task the window lists and says why one cannot be opened.

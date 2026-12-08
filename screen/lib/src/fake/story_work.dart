@@ -659,7 +659,19 @@ class MockStoryWork {
     return {'revision': board['revision'], 'tasks': tasks};
   }
 
-  /// Runtime activity is published only for the individual task the window actually started.
+  /// What the mock answers of the start of a discussion [offer]: what [startAnswers] holds for it, else started in a
+  /// container of its own on the machine `mock`.
+  Map<String, dynamic> startOf(String offer) =>
+      startAnswers[offer] ??
+      {'offer': offer, 'key': offer, 'state': 'started', 'container': 'mock-discussion-$offer', 'machine': 'mock'};
+
+  /// The starts the mock answers instead of a started one, by offer.
+  final Map<String, Map<String, dynamic>> startAnswers = {};
+
+  /// Whether Porelo holds the host's starts: an order's offers then wait, started by hand with [startTask].
+  bool holdStarts = false;
+
+  /// Runtime activity is published only for the individual task the mock's planner actually started.
   Map<String, dynamic> startTask(String project, String id, PlanningTaskOrder task) {
     final board = jsonDecode(jsonEncode(boardFor(project))) as Map<String, dynamic>;
     final story = (board['stories'] as List).cast<Map<String, dynamic>>().singleWhere((story) => story['id'] == id);

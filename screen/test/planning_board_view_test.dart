@@ -8,7 +8,6 @@ import 'package:porelo_planning/src/planning.dart';
 import 'package:porelo_planning/src/planning_machines.dart';
 
 import 'support/machine_host.dart';
-import 'support/served_story_work.dart';
 import 'support/story_work_support.dart';
 
 Future<(MockPlanningSource, PlanningBoards)> _showBoard(
@@ -596,35 +595,6 @@ void main() {
     ], reason: 'the move the person was shown');
     expect(backend.moveCalls.single['digest'], shown.digest, reason: 'under the digest of the preview shown');
     expect(find.byKey(const Key('planning-move-warning')), findsNothing);
-  });
-
-  // Harm: a reader or reworker the window is starting, which the planner cannot report yet, keeps working on a story
-  // moved unasked.
-  testWidgets('a drop while a follow-up task is being started asks first and saves nothing', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
-    _withIssueOf(backend, 'own');
-    await settle(tester);
-    final board = boards.selected!;
-    final run = board.runOf('StoryOne');
-    final starting = Completer<PlanningTaskStarted>();
-    run.startTask = (source, project, story, order) => starting.future;
-    final following = run.follow([PlanningTaskOrder.from(servedFollowUp(1))], run.epoch);
-    await tester.pump();
-    expect(run.starting, isTrue, reason: 'the start is in flight');
-
-    await _drop(tester, 'StoryOne', 'Done');
-
-    expect(
-      find.byKey(const Key('planning-move-warning-item RUNNING_WORK StoryOne')),
-      findsOneWidget,
-      reason: 'the start the planner does not report yet is named',
-    );
-    expect(backend.moveCalls, isEmpty, reason: 'nothing is saved before Confirm');
-    await tester.tap(find.byKey(const Key('planning-move-cancel')));
-    await settle(tester);
-    starting.completeError(const PlanningRefusal('StartFailed'));
-    await tester.runAsync(() => following.catchError((Object _) {}));
-    expect(run.starting, isFalse, reason: 'a failed start holds nothing');
   });
 
   // Harm: a card dragged while another window finished its story reopens the finished work, previewed against the

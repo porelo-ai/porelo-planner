@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/planning.dart';
 
+import 'support/answering_source.dart';
 import 'support/fake_planning.dart' show FakePlanningClient, provider;
 import 'support/story_work_support.dart';
 
@@ -104,8 +105,8 @@ Map<String, dynamic> _board(
 };
 
 /// The window's start hooks for a board on one machine.
-PlanningStartHooks _hooks() => PlanningStartHooks(
-  startTask: mockStartTask,
+PlanningStartHooks _hooks({PlanningPress? press}) => PlanningStartHooks(
+  press: press,
   agents: FakeAgents(),
   machines: (board) => {board: 'local'},
   unavailableMachines: (_) => const [],
@@ -121,8 +122,9 @@ void main() {
     PlanningStartHooks? hooks,
     PlanningTaskChanges? changes,
     Map<String, dynamic>? served,
+    MockPlanningSource? source,
   }) async {
-    backend = MockPlanningSource()..boards['checkout'] = served ?? _board(reason);
+    backend = (source ?? MockPlanningSource())..boards['checkout'] = served ?? _board(reason);
     board = PlanningBoard(backend, 'checkout')
       ..startHooks = hooks
       ..taskChanges = changes;
@@ -196,6 +198,46 @@ void main() {
       'reason': 'FAILED',
       'run': _run,
     }, reason: 'the Start passes over exactly the failure the row showed');
+  });
+
+  // Harm: a task the person works with, started again from a Needs you row, waits for a key that nothing certifies, so
+  // the planner waits for ever.
+  testWidgets('a failed builder\'s row starts again With you and has the window certify the key its start waits for', (
+    tester,
+  ) async {
+    final pressed = <PlanningTaskOrder>[];
+    final served = _board('FAILED', ended: outOfTime());
+    ((served['work'] as List).first as Map)['modes'] = ['AGENT'];
+    ((served['work'] as List).last as Map)['modes'] = ['AGENT'];
+    await tester.runAsync(
+      () => open(
+        'FAILED',
+        hooks: _hooks(press: (source, project, story, task) async => pressed.add(task)),
+        changes: const NoTasks(),
+        served: served,
+        source: AnsweringSource(),
+      ),
+    );
+    await show(tester);
+
+    await tester.tap(find.byKey(const Key('story-work-start AA1')));
+    await settle(tester);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(tester);
+    for (var step = 0; step < 5 && find.byKey(const Key('story-work-start')).evaluate().isEmpty; step++) {
+      final agent = find.byKey(const Key('story-work-mode AGENT'));
+      if (agent.evaluate().isNotEmpty) await tester.tap(agent);
+      await tester.tap(find.byKey(const Key('story-work-next')));
+      await settle(tester);
+    }
+    await tester.tap(find.byKey(const Key('story-work-start')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(tester);
+
+    final sent = backend.work.calls.where((call) => call.$1 == 'StartStoryWork').map((call) => call.$2).toList();
+    expect(sent.map((call) => call['mode']), ['AGENT'], reason: 'the person works with the task');
+    expect(pressed, hasLength(2), reason: 'each task worked With you, whose start waits for its key, is pressed');
+    expect(pressed.map((task) => task.mode).toSet(), {'AGENT'}, reason: 'the person works with them');
   });
 
   // Harm: a new builder starts beside commits only the failed task can push, and they are lost.
@@ -406,15 +448,6 @@ void main() {
     expect(sent.map((call) => call['run']), [_run], reason: 'the stop names the run shown when it was confirmed');
   });
 
-  // Harm: a stop recorded while the agent goes on running, since nothing could end its task.
-  testWidgets('a row whose board holds no hook that ends tasks offers no Stop and says why', (tester) async {
-    await tester.runAsync(() => open('NEXT_STEP_UNAVAILABLE', hooks: _hooks()));
-    await show(tester);
-
-    expect(button(tester, 'story-work-stop AA1').onPressed, isNull, reason: 'nothing can end the task');
-    expect(find.byKey(const Key('story-work-stop AA1 why')), findsOneWidget, reason: 'the row says why');
-  });
-
   // Harm: a row offers a Start that cannot run, or none without saying why.
   testWidgets('a row whose board holds no start hooks offers no Start and says why', (tester) async {
     await tester.runAsync(() => open('STOPPED', changes: const NoTasks()));
@@ -431,7 +464,7 @@ void main() {
       provider('local', source, project: 'checkout'),
       provider('remote', MockPlanningSource(), project: 'checkout', connected: false),
     ]);
-    final boards = PlanningBoards(client, startTask: mockStartTask, agents: FakeAgents());
+    final boards = PlanningBoards(client, press: null, agents: FakeAgents());
     addTearDown(() async {
       boards.dispose();
       await source.end();
@@ -474,7 +507,7 @@ void main() {
     final source = MockPlanningSource()..boards['checkout'] = _board('NEXT_STEP_UNAVAILABLE');
     final client = FakePlanningClient([provider('local', source, project: 'checkout')]);
     const changes = NoTasks();
-    final boards = PlanningBoards(client, startTask: mockStartTask, agents: FakeAgents(), taskChanges: changes);
+    final boards = PlanningBoards(client, press: null, agents: FakeAgents(), taskChanges: changes);
     addTearDown(() async {
       boards.dispose();
       await source.end();
@@ -489,6 +522,20 @@ void main() {
       isNull,
       reason: 'raised work is offered Stop work without the planning screen',
     );
+  });
+
+  // Harm: a board made without the window's task changes cannot stop a run, though the planner stops its tasks itself.
+  test('a board with no task changes still offers Stop work for raised work', () async {
+    final source = MockPlanningSource()..boards['checkout'] = _board('NEXT_STEP_UNAVAILABLE');
+    final board = PlanningBoard(source, 'checkout');
+    addTearDown(() async {
+      board.dispose();
+      await source.end();
+    });
+    await board.reload();
+
+    expect(board.taskChanges, isNull, reason: 'the board was given none');
+    expect(board.stopUnavailable(board.stories.first), isNull, reason: 'the planner stops the run\'s tasks itself');
   });
 }
 

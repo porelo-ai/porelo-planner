@@ -58,10 +58,13 @@ class _Source extends MockPlanningSource {
   int workReads = 0;
   Object? workError;
   Completer<StoryWorkStatus>? heldWork;
-  Completer<PlanningTaskStarted>? heldStart;
+  Completer<void>? heldOrder;
   @override
-  Future<PlanningTaskStarted> simulateStart(String project, String story, PlanningTaskOrder task) =>
-      heldStart?.future ?? super.simulateStart(project, story, task);
+  Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request) async {
+    if (heldOrder case final held?) await held.future;
+    return super.startStoryWork(request);
+  }
+
   @override
   Future<StoryWorkStatus> getStoryWork(String project, String story) async {
     workReads++;
@@ -119,12 +122,12 @@ void main() {
     await second.end();
   });
 
-  // Harm: a start answer opens its terminal on a machine chosen while that start was pending.
-  test('a submitted start stays bound to its original machine', () async {
+  // Harm: an order's answer is taken for a machine chosen while that order was pending.
+  test('a submitted order stays bound to its original machine', () async {
     final first = _Source()..boards['demo'] = _board('first');
     final second = _Source()..boards['demo'] = _board('second');
     first.work.proposals['story'] = _proposal('model');
-    first.heldStart = Completer<PlanningTaskStarted>();
+    first.heldOrder = Completer<void>();
     final a = PlanningBoard(first, 'demo');
     final b = PlanningBoard(second, 'demo');
     await Future<void>.delayed(Duration.zero);
@@ -135,11 +138,11 @@ void main() {
     expect(work.starting, isTrue);
     work.changeMachine(b);
     expect(identical(work.board, a), isTrue);
-    first.heldStart!.complete(const PlanningTaskStarted(task: 'first-task', container: 'first-container'));
+    first.heldOrder!.complete();
     expect(await pending, isTrue);
-    await work.ended;
     expect(work.starting, isFalse);
-    expect(work.startedTasks.single.$2.task, 'first-task');
+    expect(work.startedTasks.single.$2.container, startsWith('mock-'), reason: 'the first machine started it');
+    expect(second.work.calls.where((call) => call.$1 == 'StartStoryWork'), isEmpty);
     expect(identical(work.backend, first), isTrue);
     work.dispose();
     a.dispose();

@@ -3,11 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../client.dart';
-import '../hooks.dart';
 import '../models.dart';
 import '../project_work.dart';
 import '../story_work_order.dart';
-import '../task_runs.dart';
 import 'planning_data.dart';
 import 'planning_moves.dart';
 import 'refusal.dart';
@@ -81,6 +79,9 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork {
   /// Told each start this provider confirmed, with its project and the work it started.
   void Function(String project, Map<String, dynamic> work)? onStarted;
 
+  /// Told each task the mock's planner started itself: its project, story, offer, task and container.
+  void Function(String project, String story, String offer, String task, String container)? onTaskStarted;
+
   /// The current board of [project], a fresh one on first read.
   Map<String, dynamic> board(String project) {
     if (unsupported) throw const PlanningUnsupported('this backend has no planning');
@@ -119,7 +120,37 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork {
   @override
   Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request) async {
     final proposal = await proposeStoryWork(request.project, request.story, request.to, issues: request.issues);
-    return StoryWorkOrder.from(work.call('StartStoryWork', request.toMap()), request: request, proposal: proposal);
+    final answer = work.call('StartStoryWork', request.toMap());
+    // The mock's planner starts each offer itself, as the planner does, unless the test said otherwise.
+    final starts = <Map<String, dynamic>>[];
+    for (final each in (answer['tasks'] as List).cast<Map<String, dynamic>>()) {
+      final offer = each['offer'] as String;
+      if (work.startAnswers[offer] case final said?) {
+        starts.add(said);
+        continue;
+      }
+      if (work.holdStarts) {
+        starts.add({'offer': offer, 'key': offer, 'state': 'waiting', 'waitsOn': 'startsHeld'});
+        continue;
+      }
+      final result = work.startTask(request.project, request.story, PlanningTaskOrder.from(each));
+      onStarted?.call(request.project, result['work'] as Map<String, dynamic>);
+      onTaskStarted?.call(
+        request.project,
+        request.story,
+        offer,
+        result['task'] as String,
+        result['container'] as String,
+      );
+      starts.add({
+        'offer': offer,
+        'key': offer,
+        'state': 'started',
+        'container': result['container'],
+        'machine': 'mock',
+      });
+    }
+    return StoryWorkOrder.from({...answer, 'starts': starts}, request: request, proposal: proposal);
   }
 
   /// Where a local project's planning goes back to when its directory is chosen as null.
@@ -181,16 +212,24 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork {
   final List<(String, String)> ideas = [];
 
   @override
-  Future<PlanningTaskOrder> discussIdea(String project, String idea) async {
+  Future<PlanningDiscussion> discussIdea(String project, String idea, {String? agent, String? model}) async {
     board(project);
     ideas.add((project, idea));
+    final offer = work.nextOffer();
+    return PlanningDiscussion(
+      _discussion(offer, idea, agent ?? 'codex', model ?? 'mock-model'),
+      PlanningStartedTask.from(work.startOf(offer)),
+    );
+  }
+
+  PlanningTaskOrder _discussion(String offer, String idea, String agent, String model) {
     return PlanningTaskOrder.from({
-      'offer': work.nextOffer(),
+      'offer': offer,
       'kind': 'discussion',
       'opensTerminal': true,
       'issues': <String>[],
-      'agent': 'codex',
-      'model': 'mock-model',
+      'agent': agent,
+      'model': model,
       'mode': 'AGENT',
       // It reads every repository of the project and reports the idea back, with no workspace of its own.
       'readOnly': true,
@@ -201,17 +240,6 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork {
       'screenGiven': true,
       'prompt': 'Discuss this idea with the person, change nothing, and once they agree report it back.\n\n$idea',
     });
-  }
-
-  /// Simulates the window's confirmed starts separately from preparing a planner order.
-  Future<PlanningTaskStarted> simulateStart(String project, String story, PlanningTaskOrder task) async {
-    // A discussion belongs to no story, so no run on the board records it.
-    if (task.discussion) {
-      return PlanningTaskStarted(task: 'discussion-${task.offer}', container: 'mock-discussion-${task.offer}');
-    }
-    final result = work.startTask(project, story, task);
-    onStarted?.call(project, result['work'] as Map<String, dynamic>);
-    return PlanningTaskStarted(task: result['task'] as String, container: result['container'] as String);
   }
 
   /// Previews asked of it, each with its project and moves.
@@ -635,7 +663,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork {
   Future<StoryWorkStatus> stopStoryWork(String project, String story, {String? run}) async =>
       StoryWorkStatus.from(work.call('StopStoryWork', {'project': project, 'story': story, 'run': ?run}));
 
-  @override
+  /// Takes an event of a task as the planner's follow of it would, so a test drives a run through its tasks.
   Future<TaskEventResolution> taskEvent(
     String project,
     String task,
@@ -692,16 +720,8 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork {
   );
 }
 
-/// Keeps mock runtime answers separate from the planner's prepared orders.
-Future<PlanningTaskStarted> mockStartTask(
-  PlanningSource source,
-  String project,
-  String story,
-  PlanningTaskOrder task,
-) => (source as MockPlanningSource).simulateStart(project, story, task);
-
 /// A planning client whose providers a test supplies, recording what the window tells them.
-class MockPlanningClient extends ChangeNotifier with PlanningTaskReports {
+class MockPlanningClient extends ChangeNotifier implements PlanningClient {
   /// Answers [providers] as they are now; [changes] says when they changed, as [notifyListeners] also does.
   MockPlanningClient(
     this._providers, {
@@ -728,20 +748,6 @@ class MockPlanningClient extends ChangeNotifier with PlanningTaskReports {
   /// What else announces a change of the providers, such as the machines they stand for.
   final Listenable? changes;
 
-  /// The task events the window told, in order.
-  final List<
-    (
-      String project,
-      String task,
-      PlanningTaskEvent event,
-      String offer,
-      String container,
-      String machine,
-      PlanningTaskEnded? ended,
-    )
-  >
-  events = [];
-
   @override
   void addListener(VoidCallback listener) {
     super.addListener(listener);
@@ -765,30 +771,4 @@ class MockPlanningClient extends ChangeNotifier with PlanningTaskReports {
 
   @override
   String? get chosenProject => _chosen?.call();
-
-  @override
-  Future<void> taskEvent(
-    String project,
-    String task,
-    PlanningTaskEvent event, {
-    required String offer,
-    required String container,
-    required String machine,
-    PlanningTaskEnded? ended,
-    List<PlanningLanding> landed = const [],
-    PlanningStartRefusal? refusal,
-  }) async {
-    events.add((project, task, event, offer, container, machine, ended));
-    await super.taskEvent(
-      project,
-      task,
-      event,
-      offer: offer,
-      container: container,
-      machine: machine,
-      ended: ended,
-      landed: landed,
-      refusal: refusal,
-    );
-  }
 }

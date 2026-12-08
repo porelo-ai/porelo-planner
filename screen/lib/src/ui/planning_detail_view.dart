@@ -2,12 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../client.dart';
 import '../hooks.dart';
 import '../models.dart';
 import '../planning_board.dart';
 import '../planning_detail.dart';
-import '../story_work_order.dart';
 import 'planning_issue_view.dart';
 import 'planning_start.dart';
 import 'planning_story_view.dart';
@@ -18,12 +16,11 @@ class PlanningDetailView extends StatefulWidget {
   const PlanningDetailView({
     required this.pageButton,
     required this.pageNote,
-    required this.startTask,
+    required this.press,
     required this.agents,
     required this.wizards,
     required this.machines,
     required this.unavailableMachines,
-    required this.onStarted,
     required this.board,
     required this.story,
     required this.issue,
@@ -37,12 +34,11 @@ class PlanningDetailView extends StatefulWidget {
     required this.openLink,
     super.key,
   });
-  final PlanningStartTask startTask;
+  final PlanningPress? press;
   final PlanningAgents agents;
   final PlanningWizards? wizards;
   final Map<PlanningBoard, String> machines;
   final List<String> unavailableMachines;
-  final Future<void> Function(PlanningSource, String, String, List<(PlanningTaskOrder, PlanningTaskStarted)>) onStarted;
   final PlanningBoard board;
   final Future<void> Function(Uri) openLink;
   final String story;
@@ -72,12 +68,11 @@ class _PlanningDetailViewState extends State<PlanningDetailView> {
         widget.board,
         story,
         target,
-        startTask: widget.startTask,
+        press: widget.press,
         agents: widget.agents,
         wizards: widget.wizards,
         machines: widget.machines,
         unavailableMachines: widget.unavailableMachines,
-        onStarted: widget.onStarted,
         issues: [issue],
       ),
     );

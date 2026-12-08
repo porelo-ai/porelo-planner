@@ -5,43 +5,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/planning.dart';
 import 'package:porelo_planning/src/block/discussion_start_dialog.dart';
-import 'package:porelo_planning/src/block/task_starts.dart';
-
-import 'support/planned_orders.dart';
 
 void main() {
-  final order = PlanningTaskOrder.from(
-    discussionOrderOf({
-      'offer': '00000000-0000-4000-8000-00000000d15c',
-      'issues': <String>[],
-      'agent': 'codex',
-      'model': 'gpt-6',
-      'mode': 'AGENT',
-      'prompt': 'Discuss this idea.',
-    }),
-  );
-
   BlockAgent agent(String name) => BlockAgent(name, choice: Text(name, key: ValueKey('start-agent-choice $name')));
 
   Future<BlockAgents> listed({Map<String, String> failures = const {}}) async =>
       BlockAgents([agent('pi'), agent('codex')], failures);
 
-  Future<Future<DiscussionChoice?>> show(
+  Future<Future<PlanningDiscussionChoice?>> show(
     WidgetTester tester,
     Future<BlockAgents> Function() agents, {
     Future<String?> Function()? whyNot,
   }) async {
-    late Future<DiscussionChoice?> chosen;
+    late Future<PlanningDiscussionChoice?> chosen;
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
           builder: (context) => TextButton(
-            onPressed: () => chosen = showDialog<DiscussionChoice>(
+            onPressed: () => chosen = showDialog<PlanningDiscussionChoice>(
               context: context,
               builder: (_) => DiscussionStartDialog(
                 machine: 'laptop',
                 project: 'demo',
-                task: order,
                 agents: agents,
                 whyNot: whyNot ?? () async => null,
               ),
@@ -97,16 +82,17 @@ void main() {
     expect(find.textContaining('idea.json'), findsNothing, reason: 'it hands back no file');
   });
 
-  // Harm: the discussion starts with the planner's agent and model, which the person never saw.
-  testWidgets('the order\'s agent and model are offered and taken as the person leaves them', (tester) async {
+  // Harm: a model left empty is sent as typed, which the planner refuses, instead of leaving it to the work rules.
+  testWidgets('the machine\'s first agent is offered, and an empty model leaves the work rule\'s', (tester) async {
     final chosen = await show(tester, listed);
 
-    expect(find.byKey(const ValueKey('start-agent-choice codex')), findsOneWidget);
-    expect(tester.widget<TextField>(find.byKey(const Key('discussion-model'))).controller?.text, 'gpt-6');
+    expect(find.byKey(const ValueKey('start-agent-choice pi')), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(const Key('discussion-model'))).controller?.text, '');
+    await tester.enterText(find.byKey(const Key('discussion-model')), '  ');
     await tester.tap(find.byKey(const Key('discussion-start')));
     await tester.pumpAndSettle();
 
-    expect(await chosen, (agent: 'codex', model: 'gpt-6'));
+    expect(await chosen, (agent: 'pi', model: null));
   });
 
   // Harm: the person's own choice is replaced by the planner's.
@@ -146,16 +132,6 @@ void main() {
     await show(tester, () async => throw StateError('the machine is gone'));
 
     expect(find.textContaining('the machine is gone'), findsOneWidget);
-    expect(tester.widget<FilledButton>(find.byKey(const Key('discussion-start'))).onPressed, isNull);
-  });
-
-  // Harm: a start with no model is sent, which Start refuses after the person waited for it.
-  testWidgets('without a model nothing can be started', (tester) async {
-    await show(tester, listed);
-
-    await tester.enterText(find.byKey(const Key('discussion-model')), '  ');
-    await tester.pump();
-
     expect(tester.widget<FilledButton>(find.byKey(const Key('discussion-start'))).onPressed, isNull);
   });
 }

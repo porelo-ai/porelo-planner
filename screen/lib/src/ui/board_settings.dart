@@ -1,10 +1,8 @@
 import 'package:flutter/widgets.dart';
 
-import '../client.dart';
 import '../hooks.dart';
 import '../items_directory.dart';
 import '../planning_board.dart';
-import '../story_work_order.dart';
 
 /// What the planning screen hands the board page: the board, where the place stands and what the window gives for
 /// starting work, none of it kept by the page itself.
@@ -21,8 +19,8 @@ class BoardSettings {
     required this.onNeedsYou,
     required this.onStory,
     required this.onIssue,
-    required this.onStarted,
-    required this.startTask,
+    required this.press,
+    this.chooseDiscussion,
     required this.agents,
     required this.wizards,
     required this.machines,
@@ -63,11 +61,11 @@ class BoardSettings {
   /// Opens an issue's page: its story, then the issue.
   final void Function(String, String) onIssue;
 
-  /// Tells the window a task started.
-  final Future<void> Function(PlanningSource, String, String, List<(PlanningTaskOrder, PlanningTaskStarted)>) onStarted;
+  /// What the window does for a start the person pressed; null for nothing.
+  final PlanningPress? press;
 
-  /// How a start of story work reaches the window.
-  final PlanningStartTask startTask;
+  /// Asks the person which agent and model discuss an idea; null where the board's own hooks or the work rule choose.
+  final PlanningChooseDiscussion? chooseDiscussion;
 
   /// The agents a start may choose.
   final PlanningAgents agents;

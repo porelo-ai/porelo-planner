@@ -610,13 +610,18 @@ class HttpPlanningSource extends ChangeNotifier
   }
 
   @override
-  Future<PlanningTaskOrder> discussIdea(String project, String idea) async {
-    // The offer is not bound to the store, so its answer carries no revision.
-    final answer = await _calls.write(project, ['ideas', 'discussion'], {'idea': idea}, revision: false);
+  Future<PlanningDiscussion> discussIdea(String project, String idea, {String? agent, String? model}) async {
+    // The offer is not bound to the store, so its answer carries no revision. A blank agent or model is left out, so
+    // the planner's work rule chooses, as for one never given.
+    String? named(String? value) => value == null || value.trim().isEmpty ? null : value.trim();
+    final answer = await _calls.write(
+      project,
+      ['ideas', 'discussion'],
+      {'idea': idea, 'agent': ?named(agent), 'model': ?named(model)},
+      revision: false,
+    );
     try {
-      final task = PlanningTaskOrder.from(answer);
-      if (!task.discussion) throw const FormatException('The planner answered a task that is no discussion.');
-      return task;
+      return PlanningDiscussion.from(answer);
     } on FormatException catch (error) {
       throw PlanningRefusal('BadAnswer', const {}, error.message);
     }
@@ -673,42 +678,6 @@ class HttpPlanningSource extends ChangeNotifier
     final detail = PlanningIssueDetail.from(answer);
     PlanningJson.workersNamed([detail.issue]);
     return detail;
-  }
-
-  @override
-  Future<TaskEventResolution> taskEvent(
-    String project,
-    String task,
-    PlanningTaskEvent event, {
-    required String offer,
-    required String container,
-    required String machine,
-    PlanningTaskEnded? ended,
-    List<PlanningLanding> landed = const [],
-    PlanningStartRefusal? refusal,
-  }) async {
-    // A task is a URL component; the machine is only a JSON value and is preserved verbatim.
-    if (!validTaskLabel(task)) throw const PlanningRefusal('InvalidName', {}, 'The task name is invalid.');
-    checkLanded(event, landed);
-    checkRefused(event, container, refusal);
-    final answer = await _calls.write(
-      project,
-      ['tasks', task, 'events'],
-      {
-        'offer': offer,
-        'event': event.name.toUpperCase(),
-        if (event != PlanningTaskEvent.refused) 'container': container,
-        'machine': machine,
-        if (ended != null) 'ended': ended.toMap(),
-        if (event == PlanningTaskEvent.landed) 'landed': [for (final landing in landed) landing.toMap()],
-        if (refusal != null) 'refusal': refusal.toMap(),
-      },
-    );
-    try {
-      return TaskEventResolution.from(answer);
-    } on FormatException catch (error) {
-      throw PlanningRefusal('BadAnswer', const {}, error.message);
-    }
   }
 
   @override

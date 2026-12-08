@@ -375,21 +375,21 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
           ? 'an ended task left $left unpushed commit${left == 1 ? '' : 's'}, which only it can push'
           : board.startUnavailable(story, passOver: passOver),
       run: () async {
+        final given = hooks!;
         final work = StoryWork(
           board,
           story!,
           target!.name,
-          startTask: hooks!.planStart,
+          press: given.press,
           keys: board.keys,
-          agentChoices: hooks.agents,
-          machines: hooks.machines(board),
-          unavailableMachines: hooks.unavailableMachines(board),
-          onStarted: (widget.taskChanges ?? board.taskChanges)?.started,
+          agentChoices: given.agents,
+          machines: given.machines(board),
+          unavailableMachines: given.unavailableMachines(board),
           issues: [issue.parent ?? issue.id],
           passOver: passOver,
         );
         try {
-          await showStoryWork(context, work, wizards: hooks.wizards);
+          await showStoryWork(context, work, wizards: given.wizards);
         } finally {
           work.dispose();
         }

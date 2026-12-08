@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Key, Text, Widget;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/planning.dart';
 
 /// The agents a test's machine offers a start, and what it could not read.
@@ -38,12 +37,14 @@ StoryWork planningStoryWork(
   Map<PlanningBoard, String>? machines,
   List<String> unavailableMachines = const [],
   PlanningAgents? agents,
-  PlanningStartTask? startTask,
+  PlanningPress? press,
+  PlanKeys? keys,
 }) => StoryWork(
   board,
   story,
   to,
-  startTask: startTask ?? mockStartTask,
+  press: press,
+  keys: keys,
   agentChoices: agents ?? FakeAgents(),
   machines: machines,
   unavailableMachines: unavailableMachines,
@@ -104,17 +105,6 @@ class NoTasks implements PlanningTaskChanges {
 
   @override
   void open(PlanningBoard board, String task) {}
-
-  @override
-  Future<void> stop(PlanningSource source, String project, String story, List<PlanningTaskStarted> tasks) async {}
-
-  @override
-  Future<void> started(
-    PlanningSource source,
-    String project,
-    String story,
-    List<(PlanningTaskOrder, PlanningTaskStarted)> tasks,
-  ) async {}
 }
 
 /// The planning screen over [boards], starting on the stand-in and choosing from [agents].
@@ -127,7 +117,7 @@ PlanningScreen planningView({
 }) => PlanningScreen(
   boards: boards,
   host: host ?? TestHost(),
-  startTask: mockStartTask,
+  press: null,
   taskChanges: const NoTasks(),
   agents: agents ?? FakeAgents(),
   pageButton: pageButton,

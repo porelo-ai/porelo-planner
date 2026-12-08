@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 460" width="1040" height="460" role="img" aria-labelledby="t d">
   <title id="t">The planner between the issue tracker and Porelo's tasks</title>
-  <desc id="d">On the left the issue tracker, GitHub Issues with a GitHub project, keeps the stories and issues. In the middle the planner reads them and plans which issue is worked next, in which order and by which agent. On the right Porelo runs each task in a sealed container of its own. The planner offers each planned task and the Porelo window starts it; the planner takes back what each task did, and writes the new state of each issue back to the tracker.</desc>
+  <desc id="d">On the left the issue tracker, GitHub Issues with a GitHub project, keeps the stories and issues. In the middle the planner reads them and plans which issue is worked next, in which order and by which agent. On the right Porelo runs each task in a sealed container of its own. The planner offers each planned task and starts it through Porelo; the planner takes back what each task did, and writes the new state of each issue back to the tracker.</desc>
   <defs>
     <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
       <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#1e293b" flood-opacity="0.12"/>
@@ -176,7 +176,7 @@
   <path d="M658,170 C688,160 720,160 750,178" fill="none" stroke="url(#gFlowR2)" stroke-width="3" stroke-linecap="round" marker-end="url(#tipViolet)"/>
   <rect x="654" y="120" width="100" height="40" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
   <text class="flow" x="704" y="138" text-anchor="middle">offers</text>
-  <text class="m" x="704" y="153" text-anchor="middle" style="font-size:10px">the window starts</text>
+  <text class="m" x="704" y="153" text-anchor="middle" style="font-size:10px">the planner starts</text>
 
   <path d="M750,290 C720,304 688,304 660,292" fill="none" stroke="url(#gFlowL2)" stroke-width="3" stroke-linecap="round" marker-end="url(#tipTeal)"/>
   <rect x="666" y="312" width="76" height="22" rx="11" fill="#ffffff" stroke="#e2e8f0"/>

@@ -6,6 +6,7 @@ import '../client.dart';
 import '../hooks.dart';
 import '../models.dart';
 import '../planning_board.dart';
+import '../story_work_order.dart';
 import 'actions.dart';
 import 'board_filter_state.dart';
 import 'board_marks.dart';
@@ -73,6 +74,9 @@ class BoardViewModel {
 
   /// What the last new issue was given, shown until the next one.
   String? added;
+
+  /// Why the last discussion waits for something the person does in Porelo, shown until the next one.
+  String? discussionWaits;
 
   /// The key of the warnings panel of a move asked, which is brought into view.
   final panel = GlobalKey();
@@ -173,19 +177,33 @@ class BoardViewModel {
       board,
       story,
       target,
-      startTask: settings.startTask,
+      press: settings.press,
       agents: settings.agents,
       wizards: settings.wizards,
       machines: settings.machines,
       unavailableMachines: settings.unavailableMachines,
-      onStarted: settings.onStarted,
     );
   }
 
   Future<void> discuss() async {
     final idea = await showDialog<String>(context: context(), builder: (_) => const PlanningIdeaDialog());
     if (!mounted() || idea == null) return;
-    await board.discussIdea(idea, settings.startTask);
+    rebuild(() => discussionWaits = null);
+    final started = await board.discussIdea(
+      idea,
+      choose: settings.chooseDiscussion ?? board.startHooks?.chooseDiscussion,
+      press: settings.press,
+    );
+    if (!mounted()) return;
+    // A wait for the person's key is pressed by the window; these two only the person can lift, in Porelo.
+    final words = switch (started?.waitsOn) {
+      PlanningStartWait.vaultLocked when started?.state == PlanningStartState.waiting =>
+        'The discussion is offered and waits: the Porelo-Vault is locked. Unlock it in Porelo.',
+      PlanningStartWait.startsHeld when started?.state == PlanningStartState.waiting =>
+        'The discussion is offered and waits: Porelo holds the starts on this machine. Lift the hold in Porelo.',
+      _ => null,
+    };
+    if (words != null) rebuild(() => discussionWaits = words);
   }
 
   Future<void> newIssue() async {

@@ -8,10 +8,8 @@ import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/src/planning.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
-import 'package:porelo_planning/src/block/report_at_planner.dart';
 
 import 'support/own_planner.dart';
-import 'support/planned_orders.dart';
 
 void main() {
   late Directory runtime;
@@ -356,54 +354,5 @@ void main() {
     await local.reach();
     final limits = (local.providers.single.source as PlanningLimited).limits;
     expect((limits.services, limits.retries), (2, 3));
-  });
-
-  // Harm: a refused start sent through the screen's own run is reported twice, or as the screen's, not the window's.
-  test('a refused start is never reported through the screen\'s run', () async {
-    await expectLater(
-      client().taskEvent(
-        'demo',
-        'porelo',
-        PlanningTaskEvent.refused,
-        offer: 'o-1',
-        container: '',
-        machine: 'laptop',
-        refusal: const PlanningStartRefusal(name: 'UnknownForge'),
-      ),
-      throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'TaskEventConflict')),
-    );
-  });
-
-  // Harm: a run's own acknowledgements stay open, or a report the planner took is sent it once more, since the block
-  // does not learn what became of a report sent through the planner's source.
-  test('a report sent through the planner\'s source is told asked and, once the planner took it, answered', () async {
-    var events = (HttpStatus.serviceUnavailable, jsonEncode({'title': 'StoreUnavailable', 'detail': 'not now'}));
-    final running = await OwnPlanner.start((method, path, _) => method == 'POST' ? events : (HttpStatus.noContent, ''));
-    planners.add(running);
-    here.serve(running);
-    final local = client();
-    await local.reach();
-    final source = local.providers.single.source;
-    expect(source, isA<TellsTaskReports>());
-    Future<TaskEventResolution> send() => source.taskEvent(
-      'demo',
-      'porelo',
-      PlanningTaskEvent.started,
-      offer: 'o-1',
-      container: 'porelo-demo-main',
-      machine: 'laptop',
-    );
-
-    final refused = ReportAtPlanner('o-1');
-    await expectLater(refused.watch(send), throwsA(isA<PlanningRefusal>()));
-    expect((refused.asked, refused.answered), (true, false));
-
-    events = (HttpStatus.ok, jsonEncode(answerOf(const [])));
-    final taken = ReportAtPlanner('o-1');
-    final other = ReportAtPlanner('o-2');
-    await taken.watch(send);
-    await other.watch(send);
-    expect((taken.asked, taken.answered), (true, true));
-    expect((other.asked, other.answered), (false, false), reason: 'another offer\'s report is not its own');
   });
 }

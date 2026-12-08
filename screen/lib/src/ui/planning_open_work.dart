@@ -9,8 +9,6 @@ import '../models.dart';
 import '../open_work_filter.dart';
 import '../planning_board.dart';
 import '../planning_limits.dart';
-import '../story_work_order.dart';
-import '../client.dart';
 import 'open_work_figures.dart';
 import 'open_work_rows.dart';
 import 'style.dart';
@@ -26,8 +24,7 @@ class PlanningOpenWorkView extends StatefulWidget {
     required this.onNeedsYou,
     required this.onStory,
     required this.onIssue,
-    required this.onStarted,
-    required this.startTask,
+    required this.press,
     required this.agents,
     required this.wizards,
     required this.machines,
@@ -69,11 +66,8 @@ class PlanningOpenWorkView extends StatefulWidget {
   /// Opens an issue of a story, keeping this view for the way back.
   final void Function(String story, String issue) onIssue;
 
-  /// Tells the window of tasks a start began.
-  final Future<void> Function(PlanningSource, String, String, List<(PlanningTaskOrder, PlanningTaskStarted)>) onStarted;
-
-  /// How a start of story work reaches the window.
-  final PlanningStartTask startTask;
+  /// What the window does for a start the person pressed; null for nothing.
+  final PlanningPress? press;
 
   /// The agents a start may choose.
   final PlanningAgents agents;

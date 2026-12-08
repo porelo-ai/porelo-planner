@@ -31,17 +31,6 @@ class _Tasks implements PlanningTaskChanges {
 
   @override
   void open(PlanningBoard board, String task) {}
-
-  @override
-  Future<void> stop(PlanningSource source, String project, String story, List<PlanningTaskStarted> tasks) async {}
-
-  @override
-  Future<void> started(
-    PlanningSource source,
-    String project,
-    String story,
-    List<(PlanningTaskOrder, PlanningTaskStarted)> tasks,
-  ) async {}
 }
 
 class _Agents implements PlanningAgents {
@@ -63,14 +52,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PlanningScreen(
-            boards: boards,
-            host: host,
-            startTask: (source, project, story, task) async =>
-                const PlanningTaskStarted(task: 'task', container: 'container'),
-            taskChanges: _Tasks(),
-            agents: _Agents(),
-          ),
+          body: PlanningScreen(boards: boards, host: host, press: null, taskChanges: _Tasks(), agents: _Agents()),
         ),
       ),
     );

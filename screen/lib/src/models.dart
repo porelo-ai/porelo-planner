@@ -373,51 +373,7 @@ class PlanWork {
       comment = _planText(map, 'comment'),
       readingRounds = map['readingRounds'] is int ? map['readingRounds'] as int : null,
       issueReadingRounds = _planList(map['issueReadingRounds'], PlanIssueReadingRounds.from),
-      issues = _planList(map['issues'], PlanWorkIssue.from),
-      starts = _starts(map['starts'], _planList(map['repositories'], PlanRepositoryWork.from));
-
-  /// Reads the offers the window starts without asking, each once by its offer; one that cannot be read, or that is
-  /// neither work pushed again nor a reading of the work at its place, for one issue the run works in its repository,
-  /// is left out and never started.
-  static List<PlanningTaskOrder> _starts(Object? value, List<PlanRepositoryWork> repositories) {
-    if (value is! List) return const [];
-    final starts = <PlanningTaskOrder>[];
-    final offers = <String>{};
-    for (final entry in value.whereType<Map<String, dynamic>>()) {
-      try {
-        final order = PlanningTaskOrder.from(entry);
-        final repository = repositories.where((repo) => repo.repository == order.repository).firstOrNull;
-        // Only a task that pushes work, sent back to a place it resumes, its gate push or its task's own pull request,
-        // or building an issue its run held back, at no place, or a task that reads the work at its place, starts
-        // without the person, each for one issue of the run's.
-        final role = order.role;
-        final resumes = order.place?.gatePush != null || order.place?.ownPullRequest == true;
-        final pushes = role != null && role.pushesWork && (resumes || order.place == null);
-        // A reading is never at its own task's work.
-        final reads = role != null && role.readsWork && order.place != null && !order.place!.ownPullRequest;
-        if ((pushes || reads) &&
-            order.result == null &&
-            order.issues.length == 1 &&
-            repository != null &&
-            order.issues.every(repository.issues.contains) &&
-            offers.add(order.offer!)) {
-          starts.add(order);
-        }
-      } on FormatException {
-        continue;
-      }
-    }
-    // The planner marks at most one task of an answer to open the window's terminal; with more, which one the person
-    // works with cannot be told, so none of them starts without the person.
-    if (starts.where((order) => order.opensTerminal).length > 1) return const [];
-    return List.unmodifiable(starts);
-  }
-
-  /// The run's offers made without a request of the window's, which the window starts through the hook it gives for
-  /// them: work sent back to the push it waits at, started under that push's name, or to its task's own pull request,
-  /// the building of an issue its run held back once nothing holds it, or a task that reads the work at its place, the
-  /// last two started under a task name of their own.
-  final List<PlanningTaskOrder> starts;
+      issues = _planList(map['issues'], PlanWorkIssue.from);
 
   /// The run the planner drew when the work started, compared only for equality; null from a planner without it.
   final String? run;
@@ -2914,7 +2870,7 @@ class PlanningLanding {
   Map<String, dynamic> toMap() => {'branch': branch, 'ref': ref, 'remote': remote, 'commit': commit};
 }
 
-/// What Porelo refused a Start with, as the window reports it: Porelo's name for the refusal, its parameters and its
+/// What Porelo refused a Start with, as the planner reports it: Porelo's name for the refusal, its parameters and its
 /// words. The planner keeps any well-shaped name as given and judges none.
 class PlanningStartRefusal {
   const PlanningStartRefusal({required this.name, this.parameters = const {}, this.detail = ''});

@@ -11,7 +11,7 @@ import '../planning_board.dart';
 class PlanKeysNotice extends StatelessWidget {
   /// Shows the keys of [run] in [board]'s project; [minutes] are the story's minutes left, from which an end is
   /// proposed.
-  const PlanKeysNotice({required this.board, required this.run, required this.minutes, this.machine, super.key});
+  const PlanKeysNotice({required this.board, required this.run, required this.minutes, super.key});
 
   /// The board whose project the run belongs to.
   final PlanningBoard board;
@@ -22,9 +22,6 @@ class PlanKeysNotice extends StatelessWidget {
   /// The story's minutes left, or null where unknown.
   final double? minutes;
 
-  /// The machine the keys are certified on; the board's own where null.
-  final String? machine;
-
   @override
   Widget build(BuildContext context) {
     final keys = board.keys;
@@ -32,10 +29,10 @@ class PlanKeysNotice extends StatelessWidget {
     return ListenableBuilder(
       listenable: keys,
       builder: (context, _) {
-        final project = board.project;
-        final read = keys.keysOf(project, run);
-        final plan = keys.planOf(project, run);
-        final waiting = keys.waiting(project, run);
+        final (source, project) = (board.backend, board.project);
+        final read = keys.keysOf(source, project, run);
+        final plan = keys.planOf(source, project, run);
+        final waiting = keys.waiting(source, project, run);
         final certified = plan?.certified;
         if (!waiting && plan?.refusal == null && plan?.certifying != true && certified == null) {
           return const SizedBox.shrink();
@@ -45,7 +42,7 @@ class PlanKeysNotice extends StatelessWidget {
           children: [
             if (plan?.certifying == true)
               Text(switch (plan?.progress) {
-                (final done, final count) => 'Certified $done of $count keys',
+                (final done, final count) => 'Made $done of $count keys',
                 null => 'Certifying keys…',
               }, key: const Key('plan-keys-certifying'))
             else if (plan?.refusal case final refusal?)
@@ -56,14 +53,16 @@ class PlanKeysNotice extends StatelessWidget {
               )
             else if (certified != null)
               Text(
-                'Certified ${certified.made} keys, ${certified.count} in stock',
+                'Made ${certified.made} key${certified.made == 1 ? '' : 's'}; the stock held ${certified.count} then',
                 key: const Key('plan-keys-certified'),
               ),
-            if (waiting) ...[
+            if (waiting)
               Text(
                 'The plan waits: more keys wanted than certified (${read!.keysLeft} left of ${read.keysWanted} wanted).',
                 key: const Key('plan-keys-waiting'),
               ),
+            // A refused or unanswered certify is tried again from here, as a plan that waits is.
+            if (waiting || plan?.refusal != null && read != null) ...[
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
@@ -80,13 +79,12 @@ class PlanKeysNotice extends StatelessWidget {
   }
 
   Future<void> _more(BuildContext context, PlanKeys keys) async {
-    final project = board.project;
-    final name = machine ?? board.backend.label;
+    final (source, project) = (board.backend, board.project);
     // The end the plan was released with stands while it lies ahead; after a restart or past it, the person sets it.
-    var end = keys.endOf(project, run);
+    var end = keys.endOf(source, project, run);
     end ??= await _ask(context, keys);
     if (end == null) return;
-    await keys.certifyMore(machine: name, project: project, run: run, until: end);
+    await keys.certifyMore(source: source, project: project, run: run, until: end);
   }
 
   Future<DateTime?> _ask(BuildContext context, PlanKeys keys) {

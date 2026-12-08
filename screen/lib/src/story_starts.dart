@@ -35,13 +35,10 @@ extension StoryStarts on PlanningBoard {
     return rows.isNotEmpty && rows.every(seen);
   }
 
-  /// All forms and task reports share the same origin and stop epoch.
+  /// All forms share the same origin and stop epoch.
   PlanningRun runOf(String story) {
     final run = PlanningRun.on(backend, project, story);
-    if (startTask != null) run.startTask = startTask;
-    if (taskChanges != null) run.changes = taskChanges;
     if (keys != null) run.keys = keys;
-    if (startOffered != null) run.startOffered = startOffered;
     return run;
   }
 
@@ -152,8 +149,6 @@ extension StoryStarts on PlanningBoard {
         work.atWork == true ||
         work.issues.any((issue) => planReasonNeedsAttention(issue.reason) && issue.reason != 'STOPPED');
     if (!open) return 'no running or raised work was reported';
-    // Recording a stop while the agent goes on running is worse than offering none.
-    if (taskChanges == null) return 'the window has not handed the planning screen the hook that stops tasks';
     return null;
   }
 
@@ -207,19 +202,32 @@ extension StoryStarts on PlanningBoard {
   }
 
   /// Reports an action error and redraws every consumer of this board.
-  void reportActionProblem(Object error) {
+  void reportActionProblem(Object error, {Future<void> Function()? again}) {
     if (_disposed) return;
     _keepRefusal(error, action: true);
     actionProblem = planningFailureWords(error);
+    certifyAgain = again;
     _changed();
   }
 
-  /// Says why [story]'s start, which goes on after its form closed, was refused or failed; the person's own cancel of
-  /// a start in the window is no fault, as for an idea's discussion.
-  void reportStartProblem(String story, Object error) {
-    if (_disposed || planningRefused(error, 'NotStarted')) return;
+  /// Asks the window once more for the key it refused, as the person asked by Certify again.
+  Future<void> retryCertify() async {
+    final again = certifyAgain;
+    if (_disposed || again == null) return;
+    certifyAgain = null;
+    actionProblem = null;
+    _changed();
+    await again();
+  }
+
+  /// Says why [story]'s start, which goes on after its form closed, was refused or failed.
+  ///
+  /// With [again], the board offers Certify again for a key the window refused, which runs it once more.
+  void reportStartProblem(String story, Object error, {Future<void> Function()? again}) {
+    if (_disposed) return;
     _keepRefusal(error, action: true);
     actionProblem = 'Start work on ${planningShown(story, multiline: false)}: ${planningFailureWords(error)}';
+    certifyAgain = again;
     _changed();
   }
 
@@ -282,37 +290,64 @@ extension StoryStarts on PlanningBoard {
       final read = await reader.readProjectWork(project);
       if (!current()) return;
       for (final each in read.keys) {
-        keys.keysRead(project, each);
+        keys.keysRead(source, project, each);
       }
     } catch (_) {
       // The keys are not said this time; a run's plan then shows no wait, and the next read asks again.
     }
   }
 
-  /// Asks the planner for a discussion of [idea] and hands its order to [start] with an empty story.
+  /// Asks the person through [choose] which agent and model discuss [idea], then the planner for the discussion, which
+  /// it starts itself; [press] then does the window's part for a start the person pressed. Answers the planner's
+  /// start, or null where the person turned the form away or the planner did not take it.
   ///
-  /// The task belongs to no story: no run is started or told of it, and no task event is reported for it.
-  Future<void> discussIdea(String idea, PlanningStartTask start) async {
-    if (_disposed || discussing) return;
+  /// The task belongs to no story: no run is started or told of it.
+  Future<PlanningStartedTask?> discussIdea(
+    String idea, {
+    PlanningChooseDiscussion? choose,
+    PlanningPress? press,
+  }) async {
+    if (_disposed || discussing) return null;
     final source = backend;
     final name = project;
     discussing = true;
     _beginAction();
     _changed();
     try {
-      final task = await source.discussIdea(name, idea);
-      // A board closed or switched meanwhile starts nothing the person no longer sees.
-      if (!_sameBoard(source, name)) return;
-      await start(source, name, '', task);
+      final PlanningDiscussionChoice? chosen;
+      if (choose != null) {
+        chosen = await choose(source, name);
+        // The person turned the form away: their own choice, and nothing is asked of the planner.
+        if (chosen == null || !_sameBoard(source, name)) return null;
+      } else {
+        chosen = null;
+      }
+      final discussion = await source.discussIdea(name, idea, agent: chosen?.agent, model: chosen?.model);
+      // A board that moved to another project meanwhile asks nothing more of the person for this discussion.
+      if (!_sameBoard(source, name)) return discussion.start;
+      if (discussion.start.refusal case final refusal?) {
+        throw PlanningRefusal(refusal.name, refusal.parameters, refusal.detail);
+      }
+      if (press != null && discussion.start.waitsForKey) {
+        Future<void> certify() async {
+          try {
+            await press(source, name, '', discussion.task);
+          } catch (error) {
+            if (_sameBoard(source, name)) reportActionProblem(error, again: certify);
+          }
+        }
+
+        await certify();
+      }
+      return discussion.start;
     } catch (error) {
-      // The person cancelled the Start: their own choice, no fault, and the discussion stays offered.
-      if (planningRefused(error, 'NotStarted')) return;
       if (_sameBoard(source, name)) {
         reportActionProblem(error);
         if (planningUnsupported(error) || planningRefused(error, 'NotYetBuilt')) {
           unavailableActions['DiscussIdea'] = planningFailureWords(error);
         }
       }
+      return null;
     } finally {
       // A watch that failed or opened anew meanwhile leaves the board the discussion was asked on.
       if (_sameBoard(source, name)) {
@@ -349,11 +384,8 @@ extension StoryStarts on PlanningBoard {
     try {
       final answer = await source.stopStoryWork(name, story, run: run);
       tasks.observe(answer.work);
+      // The planner stops the run's tasks itself.
       if (_sameBoard(source, name)) applyWork(story, answer);
-      await tasks.changes?.stop(source, name, story, [
-        for (final task in answer.work?.tasks ?? <PlanWorkTask>[])
-          if (task.atWork == true) PlanningTaskStarted(task: task.task, container: task.containerId),
-      ]);
       // The stop changes the work at the revision the board stands at, so any board since it began ends its wait.
       _awaitShown(write);
     } catch (error) {
@@ -382,13 +414,10 @@ extension StoryStarts on PlanningBoard {
     _changed();
   }
 
-  /// Ends the tasks of each run a confirmed save stopped, as the story's Stop ends them.
+  /// Marks each run a confirmed save stopped as cut, as the story's Stop does; the planner stops their tasks itself.
   Future<void> _endStopped(PlanningSource source, String name, List<PlanningStoppedRun> stopped) async {
     for (final each in stopped) {
-      final run = runOf(each.story)..cancel();
-      await run.changes?.stop(source, name, each.story, [
-        for (final task in each.tasks) PlanningTaskStarted(task: task.task, container: task.container),
-      ]);
+      runOf(each.story).cancel();
     }
   }
 }

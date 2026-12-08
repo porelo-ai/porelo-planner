@@ -11,7 +11,6 @@ import '../plan_keys.dart';
 import '../project_work.dart';
 import '../planning_board.dart';
 import '../models.dart';
-import '../story_work_order.dart';
 import '../ui/actions.dart';
 import '../ui/open_work_figures.dart';
 import '../ui/planning_screen.dart';
@@ -21,14 +20,12 @@ import 'block_window.dart';
 import 'block_work.dart';
 import 'discussion_start_dialog.dart';
 import 'kept_preferences.dart';
-import 'kept_starts.dart';
 import 'needs_you.dart';
 import 'seen_marks.dart';
 import 'task_role_field.dart';
 import 'local_planner.dart';
 import 'planner_service.dart';
 import 'planner_service_page.dart';
-import 'task_starts.dart';
 
 /// The planning screen as one building block of the window: its pages, its entry at the rail's top with its counts,
 /// the count of reviews on its own row, its place and its commands. It asks the window through [BlockHost] alone.
@@ -46,14 +43,10 @@ class PlanningBlock implements Block {
 
   PlanningBlock._(this.host, this.client, {required this._own, required String? planner})
     : _planning = BlockPlanningHost(host, planner: planner) {
-    if (client case final LocalPlanner local) local.reports = work.reports.report;
-    work.starts.chooseDiscussion = _chooseDiscussion;
-    work.reports.onProblem = _reportProblem;
     boards.addListener(_changed);
     boards.review.addListener(_changed);
     boards.open.addListener(_changed);
     host.addListener(_changed);
-    work.starts.kept.changes.addListener(_tasksChanged);
     host.machines.addListener(_tasksChanged);
     _needsYou;
     client.addListener(_changed);
@@ -109,7 +102,7 @@ class PlanningBlock implements Block {
   /// The providers of planning.
   final PlanningClient client;
 
-  /// The planned work, its tasks started, followed, stopped and reported through the window.
+  /// Opens the tasks the planner started through the window.
   late final work = BlockWork(host, client);
 
   /// What the person marked seen in Needs you.
@@ -127,18 +120,26 @@ class PlanningBlock implements Block {
   late final _wizards = BlockPlanningWizards(host);
 
   /// The keys of the plans and presses, certified through the window.
-  late final keys = PlanKeys(BlockKeyCertifier(host, (name) => work.starts.machineNamed(name)?.id));
+  late final keys = PlanKeys(
+    BlockKeyCertifier(
+      host,
+      silence: () => limitsOf(
+        host,
+        host.machines.value.where((machine) => machine.isThisComputer).firstOrNull,
+      ).machinesOf(const Duration(minutes: 10)),
+    ),
+    machineOf: (source, project) => planningMachineOf(host.machines.value, client, source, project: project)?.id,
+  );
 
-  /// Starts a task for a press of the person's, its key certified first; a plan's order starts through [work] alone.
-  late final PlanningStartTask _press = keys.pressing(work.starts.pressed, runLength: (_) => pressRunLength);
+  /// Certifies the key of a start the person pressed once the planner's answer names it; the planner starts it.
+  late final PlanningPress _press = keys.pressing(runLength: (_) => pressRunLength);
 
   /// The boards, kept while the page is not shown.
   late final boards = PlanningBoards(
     client,
-    startTask: _press,
-    planTask: work.starts.pressed,
+    press: _press,
+    chooseDiscussion: _chooseDiscussion,
     keys: keys,
-    startOffered: work.starts.call,
     agents: _agents,
     wizards: _wizards,
     seen: seen,
@@ -276,7 +277,8 @@ class PlanningBlock implements Block {
         Widget screen() => PlanningScreen(
           boards: boards,
           host: _planning,
-          startTask: _press,
+          press: _press,
+          chooseDiscussion: _chooseDiscussion,
           taskChanges: work,
           agents: _agents,
           wizards: _wizards,
@@ -298,32 +300,25 @@ class PlanningBlock implements Block {
     );
   }
 
-  /// The form for a discussion the planner ordered, shown over the page it was asked for on; without one the person
-  /// is not asked, so nothing is started.
-  Future<DiscussionChoice?> _chooseDiscussion(BlockMachine machine, String project, PlanningTaskOrder task) async {
+  /// The form for a discussion, shown over the page it was asked for on before the planner is asked; without a page or
+  /// a machine the person is not asked, so nothing is ordered.
+  Future<PlanningDiscussionChoice?> _chooseDiscussion(PlanningSource source, String project) async {
     final page = _page;
+    final machine = planningMachineOf(host.machines.value, client, source, project: project);
+    // Said on the board, never a silent turn-away, which only the person's own cancel of the form is.
+    if (machine == null) {
+      throw PlanningRefusal('NoMachine', const {}, 'This window knows no machine that carries $project.');
+    }
     if (page == null || !page.mounted) return null;
-    return showDialog<DiscussionChoice>(
+    return showDialog<PlanningDiscussionChoice>(
       context: page,
       builder: (_) => DiscussionStartDialog(
         machine: machine.name,
         project: project,
-        task: task,
         agents: () => host.agents(machine.id),
         whyNot: () => host.whyNotStart(machine.id, discussion: true),
       ),
     );
-  }
-
-  /// A refused report of a planned task, or a refused follow-up start: on its project's board where there is one, else
-  /// on the window's status line.
-  void _reportProblem(String? provider, String? project, Object error) {
-    if (_disposed) return;
-    if (boards.at(provider, project) case final board?) {
-      board.reportActionProblem(error);
-    } else {
-      host.say(planningFailureWords(error));
-    }
   }
 
   Future<String?> _chooseDirectory(String? initial) async {
@@ -408,22 +403,9 @@ class PlanningBlock implements Block {
     };
   }
 
-  /// What is kept of [task], found by its own machine and container alone.
-  PlannedOffer? _offerOf(BlockTask task) {
-    final machine = host.machines.value.where((each) => each.id == task.machine).firstOrNull;
-    final offer = machine == null ? null : work.starts.kept.offerOf(machine.name, task.name);
-    // Another run of the container is another task, before the kept offer is let go.
-    final run = host.tasks(task.machine).value?.where((row) => row.task == task).firstOrNull?.run;
-    if (run != null && offer?.run != null && run != offer!.run) return null;
-    // A container's name is taken again by another project's task only after this offer's own was removed.
-    return offer?.project == null || offer!.project == task.project ? offer : null;
-  }
-
+  /// Nothing beyond what the machine lists: the planner, not the block, knows what its tasks may do.
   @override
-  BlockTaskFacts? taskFacts(BlockTask task) => switch (_offerOf(task)) {
-    null => null,
-    final offer => BlockTaskFacts(mayPush: offer.writesCode),
-  };
+  BlockTaskFacts? taskFacts(BlockTask task) => null;
 
   @override
   Set<BlockReported> reports(BlockTask task) => const {};
@@ -494,7 +476,6 @@ class PlanningBlock implements Block {
     _preferences.keep();
     host.removeListener(_changed);
     host.machines.removeListener(_tasksChanged);
-    work.starts.kept.changes.removeListener(_tasksChanged);
     _needsYou.dispose();
     client.removeListener(_changed);
     boards.removeListener(_changed);
@@ -502,10 +483,7 @@ class PlanningBlock implements Block {
     keys.dispose();
     seen.dispose();
     work.dispose();
-    if (client case final LocalPlanner planner) {
-      planner.reports = null;
-      if (_own) planner.dispose();
-    }
+    if (client case final LocalPlanner planner when _own) planner.dispose();
     for (final work in _works.values) {
       work.dispose();
     }

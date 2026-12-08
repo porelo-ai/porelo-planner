@@ -603,49 +603,6 @@ void main() {
     expect(env.block.decorate(on('builder')), isEmpty, reason: 'unknown work names no task');
   });
 
-  // Harm: a task takes another's rights, or one on another machine or project takes its rights.
-  test('a task\'s rights come from its kept offer, on its own machine and in its own project alone', () async {
-    final env = _Environment(_Planning(_snapshot('initial')));
-    addTearDown(env.close);
-    env.window.machines.value = [machineOf('builder'), machineOf('laptop')];
-    var told = 0;
-    env.block.tasks.addListener(() => told++);
-    await env.block.work.starts.kept.rememberPlanningOffer(
-      machine: 'builder',
-      container: 'porelo-demo-repo',
-      offer: 'offer-1',
-      provider: 'builder',
-      project: 'demo',
-      story: 'story',
-      task: 'repo',
-      role: 'Reader',
-      endKind: 'REPORTS_FINDINGS',
-      issues: const ['item'],
-      run: 'run-1',
-    );
-    expect(told, greaterThan(0), reason: 'the window asks again');
-    BlockTask on(String machine, {String project = 'demo', String name = 'porelo-demo-repo'}) =>
-        BlockTask(machine: '/run/$machine.sock', project: project, name: name);
-    expect(env.block.taskFacts(on('builder'))?.mayPush, isFalse);
-    for (final other in [on('laptop'), on('builder', project: 'other'), on('builder', name: 'porelo-demo-x')]) {
-      expect(env.block.taskFacts(other), isNull);
-      expect(env.block.reports(other), isEmpty);
-    }
-    expect(env.block.reports(on('builder')), isEmpty);
-
-    // Another run of the container is another task, whatever was kept of the one before.
-    env.window.tasks('/run/builder.sock').value = [
-      rowOf({
-        'name': 'porelo-demo-repo',
-        'task': 'repo',
-        'project': 'demo',
-        'running': true,
-        'run': 'run-2',
-      }, on: '/run/builder.sock'),
-    ];
-    expect(env.block.taskFacts(on('builder')), isNull);
-  });
-
   // Harm: the limit and folds a person chose are gone at every start.
   test("a board's view choices stay past a restart, its search does not", () async {
     final env = _Environment(_Planning(_snapshot('initial')));

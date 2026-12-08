@@ -433,7 +433,8 @@ class FakePlanningSource implements PlanningSource {
   Future<String?> refreshProject(String project) async => board['revision'] as String;
 
   @override
-  Future<PlanningTaskOrder> discussIdea(String project, String idea) async => _notServed('DiscussIdea');
+  Future<PlanningDiscussion> discussIdea(String project, String idea, {String? agent, String? model}) async =>
+      _notServed('DiscussIdea');
 
   @override
   Future<StoryWorkStatus> getStoryWork(String project, String story) async => _notServed('GetStoryWork');
@@ -441,19 +442,6 @@ class FakePlanningSource implements PlanningSource {
   @override
   Future<StoryWorkStatus> stopStoryWork(String project, String story, {String? run}) async =>
       _notServed('StopStoryWork');
-
-  @override
-  Future<TaskEventResolution> taskEvent(
-    String project,
-    String task,
-    PlanningTaskEvent event, {
-    required String offer,
-    required String container,
-    required String machine,
-    PlanningTaskEnded? ended,
-    List<PlanningLanding> landed = const [],
-    PlanningStartRefusal? refusal,
-  }) async => _notServed('TaskEvent');
 
   @override
   Future<PlanningIssueDetail> getPlanningIssue(String project, String issue) async => _notServed('GetIssue');
@@ -472,14 +460,11 @@ class FakePlanningSource implements PlanningSource {
 }
 
 /// A client with the providers a test gives it, telling its boards when they change.
-class FakePlanningClient extends ChangeNotifier with PlanningTaskReports {
+class FakePlanningClient extends ChangeNotifier implements PlanningClient {
   /// Starts with [providers], the first one current.
   FakePlanningClient(this._providers) : currentProvider = _providers.firstOrNull?.name;
 
   List<PlanningProvider> _providers;
-
-  /// Every task change the window reported.
-  final List<(String, String, PlanningTaskEvent, String, String, String, PlanningTaskEnded?)> events = [];
 
   @override
   List<PlanningProvider> get providers => _providers;
@@ -495,32 +480,6 @@ class FakePlanningClient extends ChangeNotifier with PlanningTaskReports {
 
   @override
   String? chosenProject;
-
-  @override
-  Future<void> taskEvent(
-    String project,
-    String task,
-    PlanningTaskEvent event, {
-    required String offer,
-    required String container,
-    required String machine,
-    PlanningTaskEnded? ended,
-    List<PlanningLanding> landed = const [],
-    PlanningStartRefusal? refusal,
-  }) async {
-    events.add((project, task, event, offer, container, machine, ended));
-    await super.taskEvent(
-      project,
-      task,
-      event,
-      offer: offer,
-      container: container,
-      machine: machine,
-      ended: ended,
-      landed: landed,
-      refusal: refusal,
-    );
-  }
 }
 
 /// One connected provider named [name] serving [source] for [project].

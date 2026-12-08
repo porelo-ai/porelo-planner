@@ -120,21 +120,6 @@ abstract interface class PlanningClient implements Listenable {
 
   /// The project the window has chosen elsewhere, preferred when no project was chosen here.
   String? get chosenProject;
-
-  /// Reports a change of a task the window started for [project], or, with [PlanningTaskEvent.refused] and a
-  /// [refusal], that Porelo refused the Start of [offer]: then [task] is the task as the order handed it to Start and
-  /// [container] is empty.
-  Future<void> taskEvent(
-    String project,
-    String task,
-    PlanningTaskEvent event, {
-    required String offer,
-    required String container,
-    required String machine,
-    PlanningTaskEnded? ended,
-    List<PlanningLanding> landed = const [],
-    PlanningStartRefusal? refusal,
-  });
 }
 
 /// Optional watch status for sources that reconnect without ending their board stream.
@@ -390,35 +375,22 @@ abstract interface class PlanningSource {
   /// alone.
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues});
 
-  /// Prepares a checked order without starting tasks or recording running work.
+  /// Hands the checked order to the planner, which records the run, starts the tasks itself and answers each start in
+  /// the order's `starts`.
   Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request);
 
   /// Offers one task of the kind discussion, with no role, over [project]'s repositories for [idea], the person's first words.
   ///
-  /// The offer belongs to no story: the planner records no run for it and takes no task events for it. The window
-  /// starts it with the offer as Start's caller key; the planner reads the reports of the task Porelo recorded with
-  /// that key and saves the idea it reports, which the changes stream then shows like any save.
-  Future<PlanningTaskOrder> discussIdea(String project, String idea);
+  /// The offer belongs to no story: the planner records no run for it. The planner starts it with [agent] and [model],
+  /// or its work rule's where null, answers what became of the start, reads the reports of the task and saves the idea
+  /// it reports, which the changes stream then shows like any save.
+  Future<PlanningDiscussion> discussIdea(String project, String idea, {String? agent, String? model});
 
   /// Reads current work and any ended outcome for a story.
   Future<StoryWorkStatus> getStoryWork(String project, String story);
 
   /// Stops the story's work without changing its planning state; with [run], only while that run stands.
   Future<StoryWorkStatus> stopStoryWork(String project, String story, {String? run});
-
-  /// Reports a bound task and returns checked follow-up offers without starting them; a refused Start is reported
-  /// with its [refusal] and no [container].
-  Future<TaskEventResolution> taskEvent(
-    String project,
-    String task,
-    PlanningTaskEvent event, {
-    required String offer,
-    required String container,
-    required String machine,
-    PlanningTaskEnded? ended,
-    List<PlanningLanding> landed = const [],
-    PlanningStartRefusal? refusal,
-  });
 
   /// Reads the issue's last findings.
   Future<PlanningIssueDetail> getPlanningIssue(String project, String issue);

@@ -9,14 +9,34 @@ import 'models.dart';
 import 'plan_keys.dart';
 import 'planning_board.dart';
 import 'story_work_order.dart';
+import 'task_runs.dart';
 
-/// A partial Start must retain confirmed tasks alongside the task that refused.
+/// The planner's answer of the starts of an order keeps the tasks it started alongside the one Porelo refused.
 class StoryWorkTask {
-  StoryWorkTask(this.order);
+  /// The task of [order] whose start the planner answered with [start].
+  StoryWorkTask(this.order, this.start)
+    : error = switch (start.refusal) {
+        final refusal? => PlanningRefusal(refusal.name, refusal.parameters, refusal.detail),
+        null => null,
+      };
 
+  /// The task as the planner offered it.
   final PlanningTaskOrder order;
-  PlanningTaskStarted? started;
-  Object? error;
+
+  /// What became of the planner's start of it.
+  final PlanningStartedTask start;
+
+  /// Porelo's refusal of its start, or null.
+  final Object? error;
+
+  /// The task started, named by its container, or null while it is not started.
+  PlanningTaskStarted? get started => switch (start) {
+    PlanningStartedTask(state: PlanningStartState.started, container: final container?) => PlanningTaskStarted(
+      task: container,
+      container: container,
+    ),
+    _ => null,
+  };
 
   PlanningRefusal? get refusal => error is PlanningRefusal ? error as PlanningRefusal : null;
   String? get problem => error == null ? null : planningFailureWords(error!);
@@ -29,11 +49,10 @@ class StoryWork extends ChangeNotifier {
     this.board,
     this.story,
     this.to, {
-    required this.startTask,
+    this.press,
     required this.agentChoices,
     Map<PlanningBoard, String>? machines,
     this.unavailableMachines = const [],
-    this.onStarted,
     this.issues,
     this.passOver,
     this.keys,
@@ -77,8 +96,8 @@ class StoryWork extends ChangeNotifier {
   /// Watched machines that have not supplied this project's planning.
   final List<String> unavailableMachines;
 
-  /// How the start reaches the window.
-  final PlanningStartTask startTask;
+  /// What the window does for a task the person works with, once the planner's answer names it; null for nothing.
+  final PlanningPress? press;
 
   /// Where the agents a start may choose come from.
   final PlanningAgents agentChoices;
@@ -130,11 +149,6 @@ class StoryWork extends ChangeNotifier {
 
   /// Keeps the checked arguments even when only part of the order starts.
   List<StoryWorkTask> tasks = const [];
-
-  /// The window receives only identities actually confirmed by Start.
-  /// Told of the tasks that reached Start once the order ends, even when a later one was refused.
-  final Future<void> Function(PlanningSource, String, String, List<(PlanningTaskOrder, PlanningTaskStarted)>)?
-  onStarted;
 
   List<(PlanningTaskOrder, PlanningTaskStarted)> get startedTasks => List.unmodifiable([
     for (final task in tasks)
@@ -588,7 +602,8 @@ class StoryWork extends ChangeNotifier {
     _changed();
   }
 
-  /// A checked order authorizes Start only while its original binding still holds.
+  /// Hands the checked order to the planner while its original binding holds; once the planner took it, it stands as
+  /// taken until the run is stopped or the board leaves its source and project.
   Future<bool> start() async {
     if (!canStart) return false;
     final origin = board;
@@ -617,8 +632,7 @@ class StoryWork extends ChangeNotifier {
       passOver: passOver,
     );
     Object? token;
-    final run = origin.runOf(id)..startTask = startTask;
-    run.onStarted = onStarted;
+    final run = origin.runOf(id);
     final epoch = run.epoch;
     bool owned() =>
         run.epoch == epoch &&
@@ -641,46 +655,42 @@ class StoryWork extends ChangeNotifier {
     starting = true;
     _changed();
     var handed = false;
+    // The planner took the order and starts its tasks itself, so the order stands as taken wherever this form's board
+    // still stands on its source and project and the run was not stopped; what the board showed meanwhile, such as
+    // the run the planner's own start made, changes nothing of that.
+    bool taken() =>
+        run.epoch == epoch &&
+        !origin.isDisposed &&
+        identical(origin.backend, source) &&
+        origin.project == name &&
+        identical(board, origin) &&
+        story.id == id;
     try {
       final order = await source.startStoryWork(request);
       // An order for a board that moved on is not shown, so the form stays open to choose again.
-      if (!valid()) return false;
+      if (!taken()) return false;
+      handed = true;
+      origin.endStoryStart(source, name, id, token, accepted: true);
+      // The keys are certified for the plan the planner took, whether the form closed meanwhile or not.
       if (until case final end? when keys != null) {
         keys!.released(
-          machine: machines[origin] ?? source.label,
+          source: source,
           project: name,
           story: id,
           until: end,
           reserve: reserve!,
+          replaces: request.replaces,
         );
       }
-      tasks = List.unmodifiable(order.tasks.map(StoryWorkTask.new));
-      _changed();
-      // Once the planner took the order, its tasks' starts belong to the run: a closed form no longer cuts them.
-      final shown = tasks;
-      final handover = run.startOrder(
-        order.tasks,
-        startTask,
-        epoch,
-        ended: ({required accepted}) => origin.endStoryStart(source, name, id, token!, accepted: accepted),
-        onTask: (index, started, error) {
-          shown[index]
-            ..started = started
-            ..error = error;
-          _changed();
-        },
-        onProblem: (error) => origin.reportStartProblem(id, error),
-        onStarted: onStarted,
-      );
-      handed = true;
-      _ended = handover.done.whenComplete(() {
-        if (!_disposed && generation == _generation) {
-          starting = false;
-          busy = false;
-          _changed();
-        }
-      });
-      return await handover.asked;
+      final started = List<StoryWorkTask>.unmodifiable([
+        for (final (index, task) in order.tasks.indexed) StoryWorkTask(task, order.starts[index]),
+      ]);
+      if (!_disposed && generation == _generation) {
+        tasks = started;
+        _changed();
+      }
+      await _pressWaiting(origin, source, name, id, run, epoch, started);
+      return true;
     } catch (error) {
       if (valid()) {
         problem = planningFailureWords(error);
@@ -693,22 +703,45 @@ class StoryWork extends ChangeNotifier {
       }
       return false;
     } finally {
-      if (!handed) {
-        origin.endStoryStart(source, name, id, token, accepted: false);
-        if (!_disposed && generation == _generation) {
-          starting = false;
-          busy = false;
-          _changed();
-        }
+      if (!handed) origin.endStoryStart(source, name, id, token, accepted: false);
+      if (!_disposed && generation == _generation) {
+        starting = false;
+        busy = false;
+        _changed();
       }
     }
   }
 
-  Future<void>? _ended;
+  /// Hands each task the person works with whose start waits for their key to [press], which certifies that key; a
+  /// press the window refuses is said on the board. A board that moved on, or a run that was stopped, since the order
+  /// was taken is asked for no key and told of no problem.
+  Future<void> _pressWaiting(
+    PlanningBoard origin,
+    PlanningSource source,
+    String name,
+    String id,
+    PlanningRun run,
+    int epoch,
+    List<StoryWorkTask> tasks,
+  ) async {
+    final press = this.press;
+    if (press == null) return;
+    bool standing() =>
+        !origin.isDisposed && run.epoch == epoch && identical(origin.backend, source) && origin.project == name;
+    for (final task in tasks) {
+      if (task.order.mode != 'AGENT' || !task.start.waitsForKey) continue;
+      if (!standing()) return;
+      Future<void> certify() async {
+        try {
+          await press(source, name, id, task.order);
+        } catch (error) {
+          if (standing()) origin.reportStartProblem(id, error, again: certify);
+        }
+      }
 
-  /// Completes once a handed-over start's tasks started, failed or were cut, and their confirmation ended; at once
-  /// where nothing was handed over.
-  Future<void> get ended => _ended ?? Future.value();
+      await certify();
+    }
+  }
 
   void _changed() {
     if (!_disposed) notifyListeners();
@@ -1081,7 +1114,6 @@ class ReadingDecision extends ChangeNotifier {
     _changed();
     _resolving = true;
     final run = row.board.runOf(row.story.id);
-    final epoch = run.epoch;
     try {
       final answer = await backend.resolveIssueReading(
         project,
@@ -1094,8 +1126,8 @@ class ReadingDecision extends ChangeNotifier {
         rework: rework,
       );
       answer.checkDecision(row.issue!.id, choice);
+      // The planner starts the tasks the decision offers itself.
       run.observe(answer.work);
-      await run.follow(answer.tasks, epoch);
       if (!_shared.gone) {
         submitted = true;
         await row.board.reload();

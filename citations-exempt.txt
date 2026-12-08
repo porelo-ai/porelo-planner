@@ -4,8 +4,6 @@
 screen/lib/src/fake/planning_data.dart
 screen/test/served/mock_board.json
 screen/test/mock_planning_test.dart
-screen/test/planned_task_reports_test.dart
-screen/test/planned_task_starts_test.dart
 screen/test/planner_source_test.dart
 screen/test/planning_board_test.dart
 screen/test/planning_board_view_test.dart

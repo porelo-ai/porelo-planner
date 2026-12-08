@@ -11,7 +11,6 @@ import '../planning_limits.dart';
 import 'planner_build.dart';
 import 'planner_log_level.dart';
 import 'planner_service.dart';
-import 'report_at_planner.dart';
 
 /// What the planning place says where this computer has no planner service.
 const plannerNotInstalled =
@@ -65,39 +64,6 @@ typedef OpenPlanner = HttpPlanningSource Function(PlannerProjects projects, {req
 /// Holds the window's way to this computer's planner, such as [BlockHost.connect] to its socket: throws a
 /// [BlockRefusal] where the window does not connect.
 typedef ConnectPlanner = Future<BlockConnection> Function();
-
-/// The planner this account runs, telling each task report it sends of what came of it, so a report sent through the
-/// planning screen's run is known taken or not.
-class OwnPlannerSource extends HttpPlanningSource implements TellsTaskReports {
-  /// Calls the planner over the sockets [open] gives, as [HttpPlanningSource] does.
-  OwnPlannerSource(super.open, super.projects, {super.label, super.limits});
-
-  @override
-  Future<TaskEventResolution> taskEvent(
-    String project,
-    String task,
-    PlanningTaskEvent event, {
-    required String offer,
-    required String container,
-    required String machine,
-    PlanningTaskEnded? ended,
-    List<PlanningLanding> landed = const [],
-    PlanningStartRefusal? refusal,
-  }) => ReportAtPlanner.told(
-    offer,
-    () => super.taskEvent(
-      project,
-      task,
-      event,
-      offer: offer,
-      container: container,
-      machine: machine,
-      ended: ended,
-      landed: landed,
-      refusal: refusal,
-    ),
-  );
-}
 
 /// A planning client that may not have reached its planning yet, and says why.
 abstract interface class PlanningReach implements Listenable {
@@ -607,7 +573,7 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
 
   HttpPlanningSource _open(PlannerOpen open) => switch (_given) {
     final given? => given(_repositories, open: open),
-    null => OwnPlannerSource(open, _repositories, limits: _limits()),
+    null => HttpPlanningSource(open, _repositories, limits: _limits()),
   };
 
   void _say(String words) {
@@ -650,44 +616,6 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
 
   @override
   String? get chosenProject => _chosen?.call();
-
-  /// How the window reports a task it started.
-  PlanningReport? reports;
-
-  /// Reports a task the window started through the offer it keeps for it, to the provider kept with that offer, and
-  /// starts what the planner answers: the window's reports, which go through the provider's source since only its
-  /// answer carries the follow-up orders. Refused where the window does not report its tasks.
-  @override
-  Future<void> taskEvent(
-    String project,
-    String task,
-    PlanningTaskEvent event, {
-    required String offer,
-    required String container,
-    required String machine,
-    PlanningTaskEnded? ended,
-    List<PlanningLanding> landed = const [],
-    PlanningStartRefusal? refusal,
-  }) async {
-    // A refused start is reported by the window itself, never through the screen's run.
-    if (refusal != null) {
-      throw const PlanningRefusal('TaskEventConflict', {}, 'The window reports a refused start itself.');
-    }
-    final report = reports;
-    if (report == null) {
-      throw const PlanningRefusal('NotReporting', {}, 'This window does not report the tasks it starts.');
-    }
-    await report(
-      project,
-      task,
-      event,
-      offer: offer,
-      container: container,
-      machine: machine,
-      ended: ended,
-      landed: landed,
-    );
-  }
 
   @override
   void dispose() {

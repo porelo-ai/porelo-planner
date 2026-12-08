@@ -471,6 +471,7 @@ void main() {
       {
         'revision': 'r1',
         'tasks': [task(1, 'PR1'), task(2, 'PR2')],
+        'starts': [servedStarted(servedOffer(1)), servedStarted(servedOffer(2))],
       },
       request: request,
       proposal: proposal,
@@ -668,7 +669,10 @@ void main() {
       if (choice == 'CHANGE') {
         ((answer['tasks'] as List).last as Map).addAll(<String, Object>{'agent': 'other', 'model': 'chosen'});
       }
-      if (choice == 'DROP') (answer['tasks'] as List).removeLast();
+      if (choice == 'DROP') {
+        (answer['tasks'] as List).removeLast();
+        (answer['starts'] as List).removeLast();
+      }
       expect(
         StoryWorkOrder.from(answer, request: request, proposal: proposal).tasks,
         hasLength(choice == 'DROP' ? 1 : 2),
@@ -778,6 +782,205 @@ void main() {
         () => StoryWorkOrder.from(answer(main, builder), request: request, proposal: proposal),
         throwsFormatException,
         reason: 'main $main, builder $builder',
+      );
+    }
+  });
+
+  group('the planner\'s answer of each start', () {
+    final offer = servedOffer(1);
+    Map<String, dynamic> start(String state, [Map<String, dynamic> more = const {}]) => {
+      'offer': offer,
+      'key': offer,
+      'state': state,
+      ...more,
+    };
+    final refusal = {
+      'name': 'AgentNotOffered',
+      'parameters': {'agent': 'codex'},
+      'detail': 'No.',
+    };
+    final valid = <String, Map<String, dynamic>>{
+      'starting': start('starting'),
+      'started': start('started', {'container': 'c-1', 'machine': 'laptop'}),
+      'waiting for the vault': start('waiting', {'waitsOn': 'vaultLocked'}),
+      'waiting for the hold on starts': start('waiting', {'waitsOn': 'startsHeld'}),
+      'waiting for a key': start('waiting', {'waitsOn': 'noCertifiedKey'}),
+      'refused': start('refused', {'refusal': refusal}),
+      'refused with no words': start('refused', {
+        'refusal': {'name': 'No', 'parameters': <String, dynamic>{}, 'detail': ''},
+      }),
+    };
+
+    // Harm: a start of another shape than the planner's, or one that says what its state cannot, is taken for the
+    // planner's word and the person is told something it never said.
+    for (final entry in valid.entries) {
+      test('a start that is ${entry.key} is read as it says', () {
+        final read = PlanningStartedTask.from(entry.value);
+        expect(read.offer, offer, reason: 'the start is of its offer');
+        expect(read.state.name, entry.value['state'], reason: 'the state it names');
+        expect(read.container, entry.value['container'], reason: 'the container only a started one names');
+        expect(read.machine, entry.value['machine'], reason: 'the machine only a started one names');
+        expect(read.waitsOn?.name, entry.value['waitsOn'], reason: 'what only a waiting one waits for');
+        expect(read.refusal?.name, (entry.value['refusal'] as Map?)?['name'], reason: 'Porelo\'s name for a refusal');
+      });
+    }
+
+    for (final (name, answer) in <(String, Map<String, dynamic>)>[
+      ('a starting start with a container', start('starting', {'container': 'c-1'})),
+      ('a starting start with a machine', start('starting', {'machine': 'laptop'})),
+      ('a starting start with what it waits for', start('starting', {'waitsOn': 'startsHeld'})),
+      ('a starting start with a refusal', start('starting', {'refusal': refusal})),
+      ('a started start with what it waits for', start('started', {...valid['started']!, 'waitsOn': 'startsHeld'})),
+      ('a started start with a refusal', start('started', {...valid['started']!, 'refusal': refusal})),
+      ('a waiting start with a container', start('waiting', {'waitsOn': 'startsHeld', 'container': 'c-1'})),
+      ('a waiting start with a refusal', start('waiting', {'waitsOn': 'startsHeld', 'refusal': refusal})),
+      ('a waiting start that says not what for', start('waiting')),
+      ('a waiting start for a thing unknown', start('waiting', {'waitsOn': 'weather'})),
+      ('a refused start with a container', start('refused', {'refusal': refusal, 'container': 'c-1'})),
+      ('a refused start with no refusal', start('refused')),
+      ('a start with a member of no state', {...valid['starting']!, 'extra': 1}),
+      ('a start that carries a type', {...valid['starting']!, 'type': 'x'}),
+      ('a start of an offer that is no UUID', {'offer': 'o-1', 'key': 'o-1', 'state': 'starting'}),
+      ('a start under another key', {...valid['starting']!, 'key': servedOffer(2)}),
+      ('a start of an unknown state', start('stopped')),
+      ('a started start with an empty container', start('started', {'container': '', 'machine': 'laptop'})),
+      (
+        'a started start with a container of 129 characters',
+        start('started', {'container': 'c' * 129, 'machine': 'x'}),
+      ),
+      ('a started start with a container over two lines', start('started', {'container': 'a\nb', 'machine': 'x'})),
+      ('a started start with an empty machine', start('started', {'container': 'c', 'machine': ''})),
+      ('a started start with a machine of 129 characters', start('started', {'container': 'c', 'machine': 'm' * 129})),
+      (
+        'a started start with a machine that holds a control',
+        start('started', {'container': 'c', 'machine': 'a\u0007'}),
+      ),
+      ('a started start with no machine', start('started', {'container': 'c'})),
+      ('a refusal with no members', start('refused', {'refusal': <String, dynamic>{}})),
+      (
+        'a refusal with no words',
+        start('refused', {
+          'refusal': {'name': 'No', 'parameters': <String, dynamic>{}},
+        }),
+      ),
+      (
+        'a refusal named by a number',
+        start('refused', {
+          'refusal': {'name': 123, 'parameters': <String, dynamic>{}, 'detail': ''},
+        }),
+      ),
+      (
+        'a refusal named beyond letters and digits',
+        start('refused', {
+          'refusal': {'name': 'no good', 'parameters': <String, dynamic>{}, 'detail': ''},
+        }),
+      ),
+      (
+        'a refusal with a parameter that is no text',
+        start('refused', {
+          'refusal': {
+            'name': 'No',
+            'parameters': {'agent': 1},
+            'detail': '',
+          },
+        }),
+      ),
+      (
+        'a refusal whose parameters are no map',
+        start('refused', {
+          'refusal': {'name': 'No', 'parameters': 'bad', 'detail': ''},
+        }),
+      ),
+      (
+        'a refusal with a member besides its three',
+        start('refused', {
+          'refusal': {...refusal, 'extra': 1},
+        }),
+      ),
+      (
+        'a refusal whose words hold a control',
+        start('refused', {
+          'refusal': {...refusal, 'detail': 'a\u0007b'},
+        }),
+      ),
+    ]) {
+      test('$name is refused as no start of the planner\'s', () {
+        expect(() => PlanningStartedTask.from(answer), throwsFormatException, reason: name);
+      });
+    }
+
+    // Harm: an order whose starts do not match its tasks shows one task started by another's answer.
+    test('an order whose starts are missing, fewer, of other offers or in another order is refused', () {
+      final proposal = StoryWorkOrder.readProposal(servedProposal());
+      final request = servedRequest();
+      expect(
+        StoryWorkOrder.from(servedOrder(), request: request, proposal: proposal).starts.map((each) => each.offer),
+        [servedOffer(1), servedOffer(2)],
+        reason: 'one start for each task, in the order of the tasks',
+      );
+      for (final (name, change) in <(String, void Function(Map<String, dynamic>))>[
+        ('no starts', (order) => order.remove('starts')),
+        ('fewer starts', (order) => (order['starts'] as List).removeLast()),
+        ('more starts', (order) => (order['starts'] as List).add(servedStarted(servedOffer(3)))),
+        (
+          'starts of other offers',
+          (order) => order['starts'] = [servedStarted(servedOffer(3)), servedStarted(servedOffer(4))],
+        ),
+        (
+          'starts in another order',
+          (order) => order['starts'] = [servedStarted(servedOffer(2)), servedStarted(servedOffer(1))],
+        ),
+        ('a start that is no record', (order) => order['starts'] = [1, 2]),
+      ]) {
+        final order = servedOrder();
+        change(order);
+        expect(
+          () => StoryWorkOrder.from(order, request: request, proposal: proposal),
+          throwsFormatException,
+          reason: name,
+        );
+      }
+    });
+  });
+
+  group('the planner\'s answer to a discussion', () {
+    Map<String, dynamic> answer() => {'task': _discussion(), 'start': servedStarted(servedOffer(7))};
+
+    // Harm: a discussion is shown as started by an answer that is none: another offer's start, a task of a story, or
+    // one that says more than the planner does.
+    test('it reads a discussion with the start of its offer', () {
+      final read = PlanningDiscussion.from(answer());
+      expect(read.task.offer, servedOffer(7), reason: 'the offered discussion');
+      expect(read.start.state, PlanningStartState.started, reason: 'what became of its start');
+    });
+
+    for (final (name, change) in <(String, void Function(Map<String, dynamic>))>[
+      ('a member besides the task and the start', (map) => map['extra'] = 1),
+      ('a type', (map) => map['type'] = 'x'),
+      ('an error', (map) => map['error'] = 'x'),
+      ('no task', (map) => map.remove('task')),
+      ('no start', (map) => map.remove('start')),
+      ('a task that is no record', (map) => map['task'] = 'x'),
+      ('a start that is no record', (map) => map['start'] = 'x'),
+      ('the start of another offer', (map) => map['start'] = servedStarted(servedOffer(8))),
+      ('a task of a story', (map) => map['task'] = servedFollowUp(7, role: 'author')),
+    ]) {
+      test('it refuses an answer with $name', () {
+        final map = answer();
+        change(map);
+        expect(() => PlanningDiscussion.from(map), throwsFormatException, reason: name);
+      });
+    }
+  });
+
+  // Harm: a role named with a character that turns the text around it hides which role a task runs as.
+  test('a role named with a character of format is refused, and a plain name is read', () {
+    expect(PlanningTaskRole.fromJson(mockRole('author')).name, 'author', reason: 'a plain name');
+    for (final name in ['au\u202ethor', 'au\u200bthor', '\u2066author', 'author\ufeff']) {
+      expect(
+        () => PlanningTaskRole.fromJson({...mockRole('author'), 'name': name}),
+        throwsFormatException,
+        reason: 'a name with a format character',
       );
     }
   });

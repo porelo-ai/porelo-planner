@@ -23,9 +23,17 @@ class _Source extends MockPlanningSource {
   }
 
   Completer<void>? orderGate;
+  Object? refusal;
   int orders = 0;
-  String offerPrefix = 'offer';
-  late StoryWorkOrder order;
+
+  /// How the planner answers each task's start, in order; started where it says nothing.
+  List<String> states = const [];
+
+  /// The members of each task's start besides its offer and key, in order, where a test names them whole.
+  List<Map<String, dynamic>> answers = const [];
+
+  /// The mode its tasks are ordered in.
+  String orderMode = 'AGENT';
 
   @override
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) async =>
@@ -34,78 +42,40 @@ class _Source extends MockPlanningSource {
   @override
   Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request) async {
     orders++;
-    final answer = servedOrder();
-    for (final (index, task) in (answer['tasks'] as List).indexed) {
-      (task as Map<String, dynamic>)['offer'] = servedOffer(
-        offerPrefix.codeUnits.fold<int>(0, (sum, unit) => sum + unit) * 10 + index,
-      );
-    }
-    order = StoryWorkOrder.from(answer, request: request, proposal: StoryWorkOrder.readProposal(servedProposal()));
     if (orderGate case final gate?) await gate.future;
-    return order;
+    if (refusal case final refusal?) throw refusal;
+    final order = servedOrder()..remove('starts');
+    final tasks = (order['tasks'] as List).cast<Map<String, dynamic>>();
+    for (final task in tasks) {
+      task['mode'] = orderMode;
+    }
+    final served = answers.isEmpty
+        ? servedStarts(order, states: states)
+        : {
+            ...order,
+            'starts': [
+              for (final (index, task) in tasks.indexed)
+                {'offer': task['offer'], 'key': task['offer'], ...answers[index]},
+            ],
+          };
+    return StoryWorkOrder.from(served, request: request, proposal: StoryWorkOrder.readProposal(servedProposal()));
   }
 }
 
-/// A window that records the tasks it is told to stop.
-class _Stops extends NoTasks {
-  _Stops();
-
-  final stopped = <PlanningTaskStarted>[];
-
-  @override
-  Future<void> stop(PlanningSource source, String project, String story, List<PlanningTaskStarted> tasks) async =>
-      stopped.addAll(tasks);
-}
-
-/// Every member of [task] the hook hands on, as the planner's order names them.
-Map<String, dynamic> _fields(PlanningTaskOrder task) => {
-  'kind': task.kind,
-  'role': task.role?.toJson(),
-  'rights': task.rights,
-  'readLanded': task.readLanded,
-  'projectServices': task.projectServices,
-  'screenGiven': task.screenGiven,
-  if (task.parameters.isNotEmpty) 'parameters': task.parameters,
-  'offer': task.offer,
-  if (task.opensTerminal) 'opensTerminal': true,
-  'repository': task.repository,
-  'issues': task.issues,
-  'agent': task.agent,
-  'model': task.model,
-  'mode': task.mode,
-  'prompt': task.prompt,
-};
+final _now = DateTime(2030, 1, 15, 9, 7);
+const _waitsForKey = {'state': 'waiting', 'waitsOn': 'noCertifiedKey'};
 
 void main() {
   late _Source source;
   late PlanningBoard board;
   final forms = <StoryWork>[];
-  Future<StoryWork> form(PlanningStartTask start) async {
-    final work = StoryWork(board, board.stories.single, 'Building', startTask: start, agentChoices: FakeAgents());
+  Future<StoryWork> form({PlanningPress? press, String mode = 'AGENT', PlanKeys? keys}) async {
+    final work = planningStoryWork(board, board.stories.single, 'Building', press: press, keys: keys);
     forms.add(work);
     await work.load();
-    work.chooseMode('AGENT');
+    work.chooseMode(mode);
+    if (keys != null) work.setUntil('2030-01-15 18:30');
     return work;
-  }
-
-  Future<void> reportWork(bool running) async {
-    source.push('demo', {
-      ...source.boards['demo']!,
-      'stories': [
-        {
-          'id': 'ST1',
-          'state': 'Backlog',
-          'issues': <Map<String, dynamic>>[],
-          'work': {
-            'atWork': running,
-            'tasks': [
-              {'task': 'actual-task', 'atWork': running, 'role': mockRole('author'), 'readLanded': <String>[]},
-            ],
-          },
-        },
-      ],
-    });
-    await pumpEventQueue();
   }
 
   setUp(() async {
@@ -122,22 +92,17 @@ void main() {
     await source.end();
   });
 
-  // Harm: a late order starts tasks for a board, provider, project or story that is no longer selected.
-  test('a late order reaches no Start after its binding changes', () async {
-    for (final change in ['revision', 'source', 'project', 'story', 'board', 'generation', 'disposed']) {
+  // Harm: a late order is shown, and a key certified, for a board, provider, project or story no longer selected.
+  test('a late order is not shown after its binding changes, and nothing is pressed for it', () async {
+    for (final change in ['source', 'project', 'story', 'board']) {
       final next = _Source();
       addTearDown(next.end);
-      final calls = <PlanningTaskOrder>[];
-      final work = await form((source, project, story, task) async {
-        calls.add(task);
-        return const PlanningTaskStarted(task: 'task', container: 'container');
-      });
+      final pressed = <PlanningTaskOrder>[];
+      source.states = ['waiting'];
+      final work = await form(press: (source, project, story, task) async => pressed.add(task));
       source.orderGate = Completer<void>();
       final pending = work.start();
       switch (change) {
-        case 'revision':
-          source.push('demo', {...source.boards['demo']!, 'revision': 'r2'});
-          await pumpEventQueue();
         case 'source':
           await board.changeProject(next, 'demo');
         case 'project':
@@ -147,15 +112,11 @@ void main() {
         case 'board':
           work.board = PlanningBoard(source, 'demo');
           addTearDown(work.board.dispose);
-        case 'generation':
-          await board.retry();
-        case 'disposed':
-          work.dispose();
-          forms.remove(work);
       }
       source.orderGate!.complete();
+      source.orderGate = null;
       expect(await pending, isFalse, reason: change);
-      expect(calls, isEmpty, reason: change);
+      expect(pressed, isEmpty, reason: change);
       if (forms.remove(work)) work.dispose();
       await board.changeProject(source, 'demo');
       source.push('demo', {...source.boards['demo']!, 'revision': 'r1'});
@@ -163,275 +124,102 @@ void main() {
     }
   });
 
-  /// Starts [work] without awaiting it, answering whether it answered and with what once asked.
-  (bool? Function(), Future<bool>) begin(StoryWork work) {
-    bool? answer;
-    final pending = work.start()..then((value) => answer = value);
-    return (() => answer, pending);
+  // Harm: an order the planner took reads as failed because the board changed meanwhile, so the person orders again
+  // beside running tasks and the start that waits for their key is never pressed.
+  for (final change in ['revision', 'generation', 'run']) {
+    test('an order the planner answered stands as taken though the board changed by $change meanwhile', () async {
+      final pressed = <PlanningTaskOrder>[];
+      source.states = ['waiting'];
+      final work = await form(press: (source, project, story, task) async => pressed.add(task));
+      source.orderGate = Completer<void>();
+      final pending = work.start();
+      switch (change) {
+        case 'revision':
+          source.push('demo', {...source.boards['demo']!, 'revision': 'r2'});
+        case 'generation':
+          await board.retry();
+        case 'run':
+          source.push('demo', {
+            ...source.boards['demo']!,
+            'stories': [
+              {
+                'id': 'ST1',
+                'state': 'Backlog',
+                'issues': <Map<String, dynamic>>[],
+                'work': {
+                  'atWork': true,
+                  'tasks': [
+                    {'task': 'main', 'atWork': true, 'role': mockRole('author'), 'readLanded': <String>[]},
+                  ],
+                },
+              },
+            ],
+          });
+      }
+      await pumpEventQueue();
+      source.orderGate!.complete();
+      source.orderGate = null;
+
+      expect(await pending, isTrue, reason: 'the planner took the order');
+      expect(work.tasks, hasLength(2), reason: 'the order is shown as taken');
+      expect(pressed, hasLength(1), reason: 'the one start that waits for the person\'s key is pressed');
+    });
   }
 
-  // Prevents a dialog held open through every task's image build, which the person cannot close or see go on.
-  test('a start answers once the order is taken and the first task\'s start is asked', () async {
-    final gate = Completer<PlanningTaskStarted>();
-    final calls = <PlanningTaskOrder>[];
-    final work = await form((source, project, story, task) {
-      calls.add(task);
-      return gate.future;
-    });
-    final (answer, _) = begin(work);
-    await pumpEventQueue();
-    expect(calls, [source.order.tasks.first], reason: 'the first task\'s start was asked');
-    expect(answer(), isTrue, reason: 'the start answers before the window\'s Start does');
-    gate.complete(const PlanningTaskStarted(task: 'main-task', container: 'main-container'));
-    await pumpEventQueue();
+  // Harm: a stop of the run while its order was out leaves a key certified, or a start pressed, for tasks the person
+  // ended.
+  test('an order whose run was stopped while it was out is not shown and nothing is pressed', () async {
+    final pressed = <PlanningTaskOrder>[];
+    source.states = ['waiting'];
+    final work = await form(press: (source, project, story, task) async => pressed.add(task));
+    source.orderGate = Completer<void>();
+    final pending = work.start();
+    board.runOf('ST1').cancel();
+    source.orderGate!.complete();
+    source.orderGate = null;
+
+    expect(await pending, isFalse, reason: 'the run was stopped');
+    expect(work.tasks, isEmpty);
+    expect(pressed, isEmpty);
   });
 
-  // Prevents a start cut short by the dialog closing: a story half started that the person never stopped.
-  test('a closed form\'s start still starts the later task and tells the window', () async {
-    final gates = [Completer<PlanningTaskStarted>(), Completer<PlanningTaskStarted>()];
-    final calls = <PlanningTaskOrder>[];
-    final told = <(PlanningTaskOrder, PlanningTaskStarted)>[];
-    final work = StoryWork(
-      board,
-      board.stories.single,
-      'Building',
-      startTask: (source, project, story, task) {
-        calls.add(task);
-        return gates[calls.length - 1].future;
-      },
-      agentChoices: FakeAgents(),
-      onStarted: (source, project, story, tasks) async => told.addAll(tasks),
-    );
-    await work.load();
-    work.chooseMode('AGENT');
-    final (answer, _) = begin(work);
-    await pumpEventQueue();
-    work.dispose();
-    gates.first.complete(const PlanningTaskStarted(task: 'main-task', container: 'main-container'));
-    await pumpEventQueue();
-    expect(calls, source.order.tasks, reason: 'the second task starts after the form closed');
-    gates.last.complete(const PlanningTaskStarted(task: 'builder-task', container: 'builder-container'));
-    await pumpEventQueue();
-    expect(told.map((each) => each.$2.task), ['main-task', 'builder-task'], reason: 'the window is told of both');
-    expect(answer(), isTrue, reason: 'the closed form had answered that the start goes on');
-  });
-
-  // Prevents a refusal lost with the closed dialog, so the person never learns the later task did not start.
-  test('a refusal of a later start is said on the board after the form closed', () async {
-    final refusal = mockRefusal('StartRefused', {'detail': 'The selected agent cannot start.'});
-    final gate = Completer<PlanningTaskStarted>();
-    var calls = 0;
-    final work = await form((source, project, story, task) {
-      if (++calls == 2) throw refusal;
-      return gate.future;
-    });
-    begin(work);
-    await pumpEventQueue();
+  // Harm: an order the planner took while the form was closing reads as failed, so the board offers a second start
+  // beside running tasks, or a start that waits for the person's key is never pressed.
+  test('an order taken after the form closed stands as taken and its waiting start is pressed', () async {
+    final pressed = <PlanningTaskOrder>[];
+    source.states = ['waiting'];
+    final work = await form(press: (source, project, story, task) async => pressed.add(task));
+    source.orderGate = Completer<void>();
+    final pending = work.start();
     work.dispose();
     forms.remove(work);
-    gate.complete(const PlanningTaskStarted(task: 'main-task', container: 'main-container'));
-    await pumpEventQueue();
-    expect(calls, 2, reason: 'the second start was asked');
-    expect(
-      board.actionProblem,
-      allOf(contains('ST1'), contains(planningFailureWords(refusal))),
-      reason: 'the board says which story\'s start was refused and why',
-    );
+    source.orderGate!.complete();
+    source.orderGate = null;
+    expect(await pending, isTrue, reason: 'the planner took the order');
+    expect(pressed, hasLength(1), reason: 'the start that waits for the person\'s key is pressed');
+    expect(board.startUnavailable(board.stories.single), isNotNull, reason: 'the taken order holds the story');
   });
 
-  // Prevents a task started after the person pressed Stop.
-  test('a Stop between two starts prevents the second and stops the first', () async {
-    final stops = _Stops();
-    board.taskChanges = stops;
-    final gate = Completer<PlanningTaskStarted>();
-    final calls = <PlanningTaskOrder>[];
-    final work = await form((source, project, story, task) {
-      calls.add(task);
-      return gate.future;
-    });
-    begin(work);
-    await pumpEventQueue();
-    board.runOf('ST1').cancel();
-    gate.complete(const PlanningTaskStarted(task: 'main-task', container: 'main-container'));
-    await pumpEventQueue();
-    expect(calls, [source.order.tasks.first], reason: 'nothing starts after the Stop');
-    expect(stops.stopped.map((task) => task.task), ['main-task'], reason: 'the task started before it is stopped');
-  });
-
-  // Harm: a refused Start launches later tasks or hides tasks that have already started.
-  test('a refused Start stops the order and marks only the refused task', () async {
-    final calls = <PlanningTaskOrder>[];
-    final refusal = mockRefusal('StartRefused', {'detail': 'The selected agent cannot start.'});
-    final work = await form((source, project, story, task) async {
-      calls.add(task);
-      if (calls.length == 2) throw refusal;
-      return const PlanningTaskStarted(task: 'actual-task', container: 'actual-container');
-    });
-    expect(await work.start(), isTrue, reason: 'the first start was asked');
-    await work.ended;
-    expect(calls, source.order.tasks);
-    expect(work.problem, isNull);
-    expect(work.tasks.first.started?.task, 'actual-task');
-    expect(work.tasks.first.started?.container, 'actual-container');
-    expect(work.tasks.first.problem, isNull);
-    expect(work.tasks.last.started, isNull);
-    expect(work.tasks.last.refusal, same(refusal));
-    expect(work.tasks.last.problem, planningFailureWords(refusal));
-    expect(work.startedTasks, [(source.order.tasks.first, work.tasks.first.started!)]);
-    source.offerPrefix = 'fresh-offer';
-    final fresh = await form((source, project, story, task) async {
-      fail('A confirmed task must prevent a second order with fresh offers.');
-    });
-    expect(await fresh.start(), isFalse);
-    expect(source.orders, 1);
-    await reportWork(true);
-    expect(fresh.canStart, isFalse);
-    await reportWork(false);
-    expect(fresh.canStart, isTrue);
-    source.offerPrefix = 'offer';
-    final retry = await form((source, project, story, task) async {
-      fail('An offer already handed to Start must never be handed again.');
-    });
-    expect(await retry.start(), isFalse);
-    expect(source.orders, 2);
-
-    final next = _Source();
-    addTearDown(next.end);
-    final nextBoard = PlanningBoard(next, 'demo');
-    addTearDown(nextBoard.dispose);
-    await pumpEventQueue();
-    final stopped = StoryWork(
-      nextBoard,
-      nextBoard.stories.single,
-      'Building',
-      startTask: (source, project, story, task) async {
-        calls.add(task);
-        throw refusal;
-      },
-      agentChoices: FakeAgents(),
-    );
-    forms.add(stopped);
-    await stopped.load();
-    stopped.chooseMode('AGENT');
-    calls.clear();
-    expect(await stopped.start(), isTrue, reason: 'the first start was asked');
-    await stopped.ended;
-    expect(calls, [next.order.tasks.first]);
-    expect(stopped.tasks.first.refusal, same(refusal));
-    expect(stopped.tasks.last.refusal, isNull);
-    expect(stopped.tasks.last.started, isNull);
-  });
-
-  // Harm: the window never follows a task that runs because a later task of its order was refused.
-  test('the tasks started before a refusal are told to the window when the order ends', () async {
-    final told = <(PlanningTaskOrder, PlanningTaskStarted)>[];
-    var calls = 0;
-    final work = StoryWork(
-      board,
-      board.stories.single,
-      'Building',
-      startTask: (source, project, story, task) async {
-        if (++calls == 2) throw mockRefusal('StartRefused', {'detail': 'No.'});
-        return const PlanningTaskStarted(task: 'actual-task', container: 'actual-container');
-      },
-      agentChoices: FakeAgents(),
-      onStarted: (source, project, story, tasks) async => told.addAll(tasks),
-    );
-    forms.add(work);
-    await work.load();
-    work.chooseMode('AGENT');
-    expect(await work.start(), isTrue, reason: 'the first start was asked');
-    await work.ended;
-    expect(told, [(source.order.tasks.first, work.tasks.first.started!)]);
-  });
-
-  // Harm: duplicate or rewritten Start arguments launch the wrong work or repeat a side effect.
-  test('each task reaches the hook once in order with every field unchanged', () async {
-    final calls = <(PlanningSource, String, String, PlanningTaskOrder)>[];
-    final first = Completer<PlanningTaskStarted>();
-    final work = await form((source, project, story, task) async {
-      calls.add((source, project, story, task));
-      return calls.length == 1
-          ? first.future
-          : const PlanningTaskStarted(task: 'builder-task', container: 'builder-container');
-    });
-    final pending = work.start();
-    await pumpEventQueue();
-    expect(calls, [(source, 'demo', 'ST1', source.order.tasks.first)]);
-    first.complete(const PlanningTaskStarted(task: 'main-task', container: 'main-container'));
-    expect(await pending, isTrue);
-    await work.ended;
-    expect(calls.map((call) => call.$4), source.order.tasks);
-    expect(calls.map((call) => (call.$1, call.$2, call.$3)), [(source, 'demo', 'ST1'), (source, 'demo', 'ST1')]);
-    expect(calls.map((call) => _fields(call.$4)), [
-      for (final (index, task) in (servedOrder()['tasks'] as List).indexed)
-        {
-          ...task as Map<String, dynamic>,
-          'offer': servedOffer('offer'.codeUnits.fold<int>(0, (sum, unit) => sum + unit) * 10 + index),
-        },
-    ]);
-    expect(work.startedTasks.map((task) => (task.$2.task, task.$2.container)), [
-      ('main-task', 'main-container'),
-      ('builder-task', 'builder-container'),
-    ]);
-    expect(await work.start(), isFalse);
-    expect(source.orders, 1);
-    expect(calls, hasLength(2));
-  });
-
-  // Harm: an order of two repositories never ends, so the form stays open and its second builder is never reported.
-  test("a board moved by the order's own first start does not stop its later tasks", () async {
-    final calls = <PlanningTaskOrder>[];
-    final work = await form((_, _, _, task) async {
-      calls.add(task);
-      if (calls.length == 1) {
-        // The first builder's STARTED moves its issue, so the board's revision moves before the next task starts.
-        source.push('demo', {...source.boards['demo']!, 'revision': 'r2'});
-        await pumpEventQueue();
-      }
-      return PlanningTaskStarted(task: 'task-${calls.length}', container: 'container-${calls.length}');
-    });
-    expect(await work.start(), isTrue, reason: 'the order was taken and its first start asked');
-    await work.ended;
-    expect(calls, source.order.tasks, reason: 'the second task starts after the board moved');
-  });
-
-  // Harm: a second form or repeated click starts the same story while its first order is still pending.
-  test('a second start is unavailable until the first order fails', () async {
-    final gate = Completer<PlanningTaskStarted>();
-    final first = await form((source, project, story, task) => gate.future);
-    final second = await form((source, project, story, task) async {
-      fail('A pending order must prevent a second Start.');
-    });
+  // Harm: a second order of the same story goes out while the first is still with the planner.
+  test('a second start is unavailable until the first order is refused', () async {
+    final first = await form();
+    final second = await form();
     source.orderGate = Completer<void>();
+    source.refusal = mockRefusal('WorkConflict', {'detail': 'Taken.'});
     final pending = first.start();
     expect(second.canStart, isFalse);
-    expect(await first.start(), isFalse);
     expect(await second.start(), isFalse);
     expect(source.orders, 1);
     source.orderGate!.complete();
-    await pumpEventQueue();
-    expect(second.canStart, isFalse);
-    expect(await second.start(), isFalse);
-    gate.completeError(mockRefusal('StartRefused', {'detail': 'No capacity.'}));
-    expect(await pending, isTrue, reason: 'the first start had been asked');
-    await first.ended;
+    expect(await pending, isFalse, reason: 'the planner refused the order');
     expect(second.canStart, isTrue);
   });
 
-  // Harm: a successful but unreported order allows duplicate starts before the board confirms its run.
-  test('a successful order blocks another start until its reported work ends', () async {
-    final first = await form(
-      (source, project, story, task) async => PlanningTaskStarted(
-        task: '${task.role!.name}-${task.issues.join('-')}',
-        container: 'container-${task.offer}',
-      ),
-    );
-    final second = await form((source, project, story, task) async {
-      fail('An unconfirmed or running order must prevent another Start.');
-    });
+  // Harm: a successful but unreported order allows a duplicate order before the board shows its run.
+  test('a taken order blocks another start until its reported work ends', () async {
+    final first = await form();
+    final second = await form();
     expect(await first.start(), isTrue);
-    await first.ended;
     expect(second.canStart, isFalse);
     expect(await second.start(), isFalse);
     expect(source.orders, 1);
@@ -457,80 +245,170 @@ void main() {
     }
   });
 
-  // Harm: a story started once can never be started again while its machine records no run.
-  test('a successful order releases the story on the next board that shows no run', () async {
-    final first = await form(
-      (source, project, story, task) async => PlanningTaskStarted(
-        task: '${task.role!.name}-${task.issues.join('-')}',
-        container: 'container-${task.offer}',
-      ),
-    );
+  // Harm: a story ordered once can never be ordered again while its machine records no run.
+  test('a taken order releases the story on the next board that shows no run', () async {
+    final first = await form();
     expect(await first.start(), isTrue);
-    await first.ended;
-    final second = await form((source, project, story, task) async => throw StateError('not started here'));
+    final second = await form();
     expect(second.canStart, isFalse, reason: 'held until a board answers');
     source.push('demo', {...source.boards['demo']!, 'revision': 'r1'});
     await pumpEventQueue();
     expect(board.startUnavailable(board.stories.single), isNull);
   });
 
-  // Harm: a closed form or a reloaded board cuts a start the planner took, leaving a story half started.
-  test('a closed form or a reloaded board does not cut a start the planner took', () async {
-    for (final disposed in [false, true]) {
-      source.offerPrefix = disposed ? 'disposed' : 'replaced';
-      final gate = Completer<PlanningTaskStarted>();
-      final calls = <PlanningTaskOrder>[];
-      final work = await form((source, project, story, task) {
-        calls.add(task);
-        return gate.future;
-      });
-      final pending = work.start();
-      await pumpEventQueue();
-      if (disposed) {
-        work.dispose();
-        forms.remove(work);
-      } else {
-        await board.retry();
-      }
-      gate.complete(const PlanningTaskStarted(task: 'actual-task', container: 'actual-container'));
-      expect(await pending, isTrue, reason: 'the first start had been asked');
-      await work.ended;
-      expect(calls, source.order.tasks, reason: 'every task of the taken order starts');
-      expect(work.startedTasks, hasLength(2), reason: 'both tasks started');
-      final orders = source.orders;
-      final next = await form((source, project, story, task) async {
-        fail('A late confirmed Start must prevent another order.');
-      });
-      expect(next.canStart, isFalse);
-      expect(await next.start(), isFalse);
-      expect(source.orders, orders);
-      await reportWork(true);
-      await reportWork(false);
-    }
+  // Harm: the screen starts a task through the window, so an order the planner took reads as failed because the window
+  // could not start it, or a start that waits for a key reads as a failure.
+  test('an order reads as started once the planner took it, and a start waiting for a key is no failure', () async {
+    source.states = ['started', 'waiting'];
+    final work = await form();
+
+    expect(await work.start(), isTrue, reason: 'the order reads as started once the planner took it');
+
+    expect(work.tasks.first.started?.container, 'container-${servedOffer(1)}');
+    expect(work.tasks.first.problem, isNull);
+    expect(work.tasks.last.started, isNull);
+    expect(work.tasks.last.problem, isNull, reason: 'a start waiting for a key is no failure');
   });
 
-  // Harm: replacing a board forgets consumed offers and launches the same task again.
-  test('a consumed offer is never handed to Start again after its board is replaced', () async {
-    var calls = 0;
-    Future<PlanningTaskStarted> start(
-      PlanningSource source,
-      String project,
-      String story,
-      PlanningTaskOrder task,
-    ) async {
-      calls++;
-      throw const PlanningRefusal('StartRefused');
-    }
+  // Harm: a start Porelo refused reads as started, or its refusal hides the task the planner did start.
+  test('a refused start is said on its task with Porelo\'s words, and the order still reads as taken', () async {
+    source.states = ['started', 'refused'];
+    final work = await form();
 
-    final first = await form(start);
-    expect(await first.start(), isTrue, reason: 'the first start was asked');
-    await first.ended;
-    board.dispose();
-    board = PlanningBoard(source, 'demo');
+    expect(await work.start(), isTrue);
+
+    expect(work.tasks.first.started?.container, 'container-${servedOffer(1)}');
+    expect(work.tasks.last.started, isNull);
+    expect(work.tasks.last.refusal?.name, 'AgentNotOffered');
+    expect(work.tasks.last.problem, contains('No.'));
+  });
+
+  // Harm: the key of a task the person works with is never certified, so the planner waits for it for ever; or one is
+  // certified for a task already started, or for one of the plan, whose plan holds its keys.
+  test('only a task worked with the person that waits for its key is pressed, once', () async {
+    source.states = ['waiting', 'waiting'];
+    final pressed = <PlanningTaskOrder>[];
+    final work = await form(press: (source, project, story, task) async => pressed.add(task));
+
+    expect(await work.start(), isTrue);
+
+    expect([for (final task in pressed) task.offer], [servedOffer(1), servedOffer(2)]);
+    source.states = ['started', 'waiting'];
+    pressed.clear();
+    source.push('demo', {...source.boards['demo']!, 'revision': 'r1'});
     await pumpEventQueue();
-    final second = await form(start);
-    expect(await second.start(), isFalse);
-    expect(source.orders, 2);
-    expect(calls, 1);
+    final again = await form(press: (source, project, story, task) async => pressed.add(task));
+    expect(await again.start(), isTrue);
+    expect([for (final task in pressed) task.offer], [servedOffer(2)]);
+  });
+
+  // Harm: a refused press, as a key the window could not certify, is lost and the person never learns why.
+  test('a press the window refuses is said on the board, and the order stays taken', () async {
+    source.states = ['waiting'];
+    final work = await form(
+      press: (source, project, story, task) async => throw const PlanningRefusal('NotCertified', {}, 'No agent.'),
+    );
+
+    expect(await work.start(), isTrue);
+
+    expect(board.actionProblem, contains('No agent.'));
+  });
+
+  // Harm: a key is certified for a start nobody waits on the person for: a plan's task, whose plan holds its keys, or
+  // one Porelo holds for another reason, which a key does not lift.
+  for (final (name, mode, answer) in [
+    ('a plan\'s task that waits for a key', 'UNATTENDED', _waitsForKey),
+    ('a start that waits for the vault', 'AGENT', {'state': 'waiting', 'waitsOn': 'vaultLocked'}),
+    ('a start that waits for the hold on starts to lift', 'AGENT', {'state': 'waiting', 'waitsOn': 'startsHeld'}),
+    ('a start still going on', 'AGENT', {'state': 'starting'}),
+    ('a start that is started', 'AGENT', {'state': 'started', 'container': 'c', 'machine': 'here'}),
+    (
+      'a start Porelo refused',
+      'AGENT',
+      {
+        'state': 'refused',
+        'refusal': {'name': 'No', 'parameters': <String, dynamic>{}, 'detail': ''},
+      },
+    ),
+  ]) {
+    test('$name is pressed for no key', () async {
+      final pressed = <PlanningTaskOrder>[];
+      source
+        ..orderMode = mode
+        ..answers = [answer, answer];
+      final keys = PlanKeys(FakeKeyCertifier(), machineOf: (_, _) => 'laptop', now: () => _now);
+      final work = await form(
+        press: (source, project, story, task) async => pressed.add(task),
+        mode: mode,
+        keys: mode == 'UNATTENDED' ? keys : null,
+      );
+
+      expect(await work.start(), isTrue, reason: 'the planner took the order');
+
+      expect(pressed, isEmpty, reason: name);
+    });
+  }
+
+  // Harm: the plan's keys are never certified for an order taken while the form closed, so every task of the plan
+  // waits for ever.
+  for (final closed in [false, true]) {
+    test(
+      'the keys of a plan are released once its order is taken, ${closed ? 'the form closed' : 'the form open'}',
+      () async {
+        source
+          ..orderMode = 'UNATTENDED'
+          ..answers = [_waitsForKey, _waitsForKey];
+        final certifier = FakeKeyCertifier();
+        final keys = PlanKeys(certifier, machineOf: (_, _) => 'laptop', now: () => _now);
+        final work = await form(mode: 'UNATTENDED', keys: keys);
+        source.orderGate = Completer<void>();
+        final pending = work.start();
+        if (closed) {
+          work.dispose();
+          forms.remove(work);
+        }
+        source.orderGate!.complete();
+        source.orderGate = null;
+        expect(await pending, isTrue, reason: 'the planner took the order');
+
+        keys.workSeen(source, 'demo', 'ST1', 'r9');
+        keys.keysRead(source, 'demo', const PlanRunKeys(run: 'r9', keysWanted: 2, keysLeft: 0));
+        await pumpEventQueue();
+
+        expect(certifier.calls, hasLength(1), reason: 'one certify for the plan taken');
+        expect(certifier.calls.single.purpose, 'planner/r9', reason: 'the plan\'s own stock');
+      },
+    );
+  }
+
+  // Harm: a start the person works with is pressed on a board they left, so its key is certified for another project.
+  test('a board that moved on after the first press has no later start pressed', () async {
+    final pressed = <String>[];
+    source.states = ['waiting', 'waiting'];
+    final work = await form(
+      press: (source, project, story, task) async {
+        pressed.add(task.offer!);
+        await board.changeProject(source, 'other');
+      },
+    );
+
+    expect(await work.start(), isTrue, reason: 'the planner took the order');
+
+    expect(pressed, [servedOffer(1)], reason: 'the second start belongs to the project the person left');
+  });
+
+  // Harm: a refusal of a press on a board the person left is written on the board they moved to.
+  test('a press refused after the board moved on is said on no board', () async {
+    source.states = ['waiting'];
+    final work = await form(
+      press: (source, project, story, task) async {
+        await board.changeProject(source, 'other');
+        throw const PlanningRefusal('NotCertified', {}, 'Not certified here.');
+      },
+    );
+
+    expect(await work.start(), isTrue, reason: 'the planner took the order');
+
+    expect(board.actionProblem, isNull, reason: 'the board shows another project now');
   });
 }

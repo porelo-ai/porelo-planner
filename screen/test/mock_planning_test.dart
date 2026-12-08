@@ -171,9 +171,9 @@ void main() {
     expect((await source.getIssue('demo', added.id)).whatMustBeTrue, ['It works.']);
   });
 
-  // Harm: preparing a mock order reports running work or mutates a board before Start confirms anything.
-  test('a mock order starts nothing and changes no planning state or revision', () async {
-    final source = MockPlanningSource();
+  // Harm: an order whose starts Porelo holds reports running work or changes the board before a task starts.
+  test('a mock order whose starts are held starts nothing and changes no planning state or revision', () async {
+    final source = MockPlanningSource()..work.holdStarts = true;
     addTearDown(source.end);
     final before = jsonEncode(source.board('demo'));
     final starts = <String>[];
@@ -372,8 +372,8 @@ void main() {
     expect(planningUnsupported(const PlanningUnsupported('this backend has no planning')), isTrue);
   });
 
-  // Harm: a confirmed start never reaches the window, so its run is not shown where runs are shown.
-  test('a confirmed start tells who listens what started', () async {
+  // Harm: the mock's planner answers an order it did not start, so the window's tests see a start no run shows.
+  test('an order the mock takes starts its tasks itself and tells who listens each one', () async {
     final source = MockPlanningSource();
     final board = source.board('demo');
     final told = <(String, Map<String, dynamic>)>[];
@@ -395,14 +395,16 @@ void main() {
         subAgents: const [],
       ),
     );
-    final started = await mockStartTask(source, 'demo', story['id'] as String, order.tasks.first);
 
-    expect(told.single.$1, 'demo');
-    expect(told.single.$2['atWork'], isTrue);
-    final task = (told.single.$2['tasks'] as List).single as Map;
-    expect(started.task, task['task']);
-    expect(started.container, task['containerId']);
-    expect(told.single.$2['tasks'], hasLength(1));
+    expect(order.starts, hasLength(order.tasks.length));
+    expect(told, hasLength(order.tasks.length));
+    expect(told.last.$1, 'demo');
+    expect(told.last.$2['atWork'], isTrue);
+    final containers = [
+      for (final task in (told.last.$2['tasks'] as List).cast<Map<String, dynamic>>()) task['containerId'],
+    ];
+    expect([for (final start in order.starts) start.container], containers);
+    expect(order.starts.every((start) => start.state == PlanningStartState.started), isTrue);
     expect(source.work.calls.where((call) => call.$1 == 'StartStoryWork'), hasLength(1));
   });
 
@@ -418,7 +420,7 @@ void main() {
     })
   >
   ordered() async {
-    final source = MockPlanningSource();
+    final source = MockPlanningSource()..work.holdStarts = true;
     final board = source.board('demo');
     final story = (board['stories'] as List).cast<Map<String, dynamic>>().firstWhere(
       (story) =>
@@ -599,7 +601,7 @@ void main() {
         reason: 'no refusal is served where another reason stands',
       );
 
-      await mockStartTask(source, 'demo', story['id'] as String, offer);
+      source.work.startTask('demo', story['id'] as String, offer);
 
       final after = (source.board('demo')['stories'] as List).cast<Map<String, dynamic>>().singleWhere(
         (each) => each['id'] == story['id'],
@@ -713,7 +715,7 @@ void main() {
   // Harm: the stand-in answers a refused Start otherwise than the planner, so the window's planning tests rehearse a
   // refusal the real planner never shows.
   test('a refused Start stands on its issues as the planner shows it, and a later Start clears it', () async {
-    final source = MockPlanningSource();
+    final source = MockPlanningSource()..work.holdStarts = true;
     final board = source.board('demo');
     final story = (board['stories'] as List).cast<Map<String, dynamic>>().firstWhere(
       (story) => (story['issues'] as List? ?? const []).isNotEmpty && story['work'] == null,
@@ -763,7 +765,7 @@ void main() {
       reason: 'a resend is answered with what stands',
     );
 
-    await mockStartTask(source, 'demo', story['id'] as String, offer);
+    source.work.startTask('demo', story['id'] as String, offer);
 
     final after = (source.board('demo')['stories'] as List).cast<Map<String, dynamic>>().firstWhere(
       (each) => each['id'] == story['id'],

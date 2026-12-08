@@ -5,15 +5,22 @@ import 'client.dart';
 import 'planning_board.dart';
 import 'story_work_order.dart';
 
-/// Keeps Start on the provider and story that supplied these checked arguments.
-typedef PlanningStartTask = Future<PlanningTaskStarted> Function(
+/// What the window does for a start the person pressed, once the planner's answer names its offer: it certifies the
+/// key the planner draws for that start. The planner, not the window, starts the task.
+typedef PlanningPress = Future<void> Function(
   PlanningSource source,
   String project,
   String story,
   PlanningTaskOrder task,
 );
 
-/// Runtime identities come from Porelo's Start, never from a prepared order.
+/// The agent and model a person chose for a discussion of an idea; a model of null is the planner's work rule's.
+typedef PlanningDiscussionChoice = ({String agent, String? model});
+
+/// Asks the person which agent and model discuss an idea in [project] of [source]; null where they turned it away.
+typedef PlanningChooseDiscussion = Future<PlanningDiscussionChoice?> Function(PlanningSource source, String project);
+
+/// A task the planner started, named by its container; never inferred from a prepared order.
 class PlanningTaskStarted {
   const PlanningTaskStarted({required this.task, required this.container});
 
@@ -28,20 +35,6 @@ abstract interface class PlanningTaskChanges {
 
   /// Opens [task] of [board]'s project in the window.
   void open(PlanningBoard board, String task);
-
-  /// Keeps confirmed starts attached to their originating provider, including partial orders.
-  Future<void> started(
-    PlanningSource source,
-    String project,
-    String story,
-    List<(PlanningTaskOrder, PlanningTaskStarted)> tasks,
-  );
-
-  /// Stops these runtime tasks on their originating source without reporting task events.
-  ///
-  /// Completion means the window has requested each stop. A task may arrive after cancellation when its Start
-  /// was already in flight; the planner voided its offer, so it cannot accept any report for that task.
-  Future<void> stop(PlanningSource source, String project, String story, List<PlanningTaskStarted> tasks);
 }
 
 /// How the window shows a wizard of the screen's steps with its own wizard frame.
@@ -68,26 +61,22 @@ abstract interface class PlanningAgents {
 
 /// What a start from a Needs you row asks of the window, held by the row's board before the screen was ever shown.
 class PlanningStartHooks {
-  /// Takes how a start reaches the window, the agents it may choose, the machines it may run on and, when the window
-  /// has one, the wizard that shows its steps.
+  /// Takes what the window does for a pressed start, the agents it may choose, the machines it may run on and, when the
+  /// window has one, the wizard that shows its steps.
   const PlanningStartHooks({
-    required this.startTask,
-    this.planTask,
+    this.press,
+    this.chooseDiscussion,
     required this.agents,
     required this.machines,
     required this.unavailableMachines,
     this.wizards,
   });
 
-  /// How a start of story work reaches the window.
-  final PlanningStartTask startTask;
+  /// What the window does for a start the person pressed; null where it does nothing.
+  final PlanningPress? press;
 
-  /// How the tasks of a plan's order start: [startTask] without the certify of a press, since the plan's own keys
-  /// serve them; null where [startTask] does both.
-  final PlanningStartTask? planTask;
-
-  /// The start of a plan's order's tasks.
-  PlanningStartTask get planStart => planTask ?? startTask;
+  /// Asks the person which agent and model discuss an idea; null where the planner's work rule chooses.
+  final PlanningChooseDiscussion? chooseDiscussion;
 
   /// The agents a start may choose.
   final PlanningAgents agents;

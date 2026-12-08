@@ -9,7 +9,7 @@ import 'support/story_work_support.dart';
 class _Delayed extends MockPlanningSource {
   _Delayed();
   final proposal = Completer<StoryWorkProposal>();
-  final started = Completer<PlanningTaskStarted>();
+  final ordered = Completer<void>();
   var findings = Completer<PlanningIssueDetail>();
   bool delayProposal = true;
   int storyStarts = 0;
@@ -17,9 +17,10 @@ class _Delayed extends MockPlanningSource {
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) =>
       delayProposal ? proposal.future : super.proposeStoryWork(project, story, to, issues: issues);
   @override
-  Future<PlanningTaskStarted> simulateStart(String project, String story, PlanningTaskOrder task) {
+  Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request) async {
     storyStarts++;
-    return started.future;
+    await ordered.future;
+    return super.startStoryWork(request);
   }
 
   @override
@@ -66,7 +67,7 @@ void main() {
     expect(backend.storyStarts, 1);
     final before = notifications;
     work.dispose();
-    backend.started.complete(const PlanningTaskStarted(task: 'late-task', container: 'late-container'));
+    backend.ordered.complete();
     expect(await starting, isTrue, reason: 'the first start had been asked before the form closed');
     expect(notifications, before);
     board.dispose();

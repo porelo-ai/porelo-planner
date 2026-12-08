@@ -2,7 +2,8 @@
 
 A test app for the planning [screen](../screen/README.md): the screen alone, without the window, against a mock.
 What the window hands the screen is entered by hand, every call the screen makes toward the window is logged with its
-time and arguments, and the window's events back - a task started, ended or stopped - are fired by hand. It is run
+time and arguments, and a task's events as Porelo reports them to the planner - started, ended or stopped - are fired
+by hand on the in-package fake. It is run
 only from the source; no build builds, packages or publishes it, and Maven runs only its analysis and widget tests,
 under the root's profile `all`.
 

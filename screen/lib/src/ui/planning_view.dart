@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -98,6 +99,8 @@ class _BoardViewState extends State<BoardView> {
                       PlanningRepositoryWarnings(board: board),
                       BoardToolbar(model: model),
                       if (model.added case final added?) Text(added, key: const Key('planning-new-issue-added')),
+                      if (model.discussionWaits case final waits?)
+                        Text(waits, key: const Key('planning-discussion-waits')),
                       if (model.filter.offered) ...[BoardSummary(model: model), ...filterNotes(model)],
                       if (!model.filter.offered && board.rules.isNotEmpty) NotesMarker(model: model),
                       if (model.rulesOpen && board.rules.isNotEmpty) PlanningNotes(model: model),
@@ -111,6 +114,15 @@ class _BoardViewState extends State<BoardView> {
                         ),
                       if (board.actionProblem case final problem?)
                         FailureLine(problem, textKey: const Key('planning-action-error')),
+                      if (board.certifyAgain != null)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            key: const Key('planning-certify-again'),
+                            onPressed: () => unawaited(board.retryCertify()),
+                            child: const Text('Certify again'),
+                          ),
+                        ),
                       for (final entry in board.workProblems.entries)
                         FailureLine(planningLine('${entry.key}: ${entry.value}')),
                       for (final story in board.workUnsupported)

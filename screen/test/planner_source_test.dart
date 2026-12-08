@@ -641,7 +641,7 @@ void main() {
       reason: 'the project is told again after its removal',
     );
     planner.routes['DELETE /projects/demo'] = () =>
-        _Reply.problem('NoSuchProject', {'project': 'demo'}, 'The planner was not given project demo', 404);
+        _Reply.problem('NoSuchProject', {'project': 'demo'}, 'The planner does not plan project demo', 404);
     await source.deleteProject('demo');
     planner.routes['DELETE /projects/demo'] = () =>
         _Reply.problem('WorkRecordUnavailable', {'project': 'demo'}, 'A save of demo did not end in time.', 503);
@@ -785,12 +785,19 @@ void main() {
       'projectServices': true,
       'screenGiven': true,
     };
-    planner.routes['POST /projects/demo/ideas/discussion'] = () => _Reply(200, served);
-    final task = await source.discussIdea('demo', 'A board that\nremembers.');
+    Map<String, dynamic> started(Map<String, dynamic> task) => {
+      'task': task,
+      'start': {'offer': task['offer'], 'key': task['offer'], 'state': 'started', 'container': 'c', 'machine': 'here'},
+    };
+    planner.routes['POST /projects/demo/ideas/discussion'] = () => _Reply(200, started(served));
+    final discussion = await source.discussIdea('demo', 'A board that\nremembers.');
+    final task = discussion.task;
+    expect(discussion.start.container, 'c', reason: 'the planner names the container it started');
     expect(planner.targets.last, 'POST /projects/demo/ideas/discussion', reason: 'the contract names this call');
     expect(jsonDecode(planner.calls.last.body), {'idea': 'A board that\nremembers.'}, reason: 'the idea goes as typed');
     expect([task.kind, task.role, task.repository, task.result], ['discussion', null, null, null], reason: 'as served');
-    planner.routes['POST /projects/demo/ideas/discussion'] = () => _Reply(200, servedFollowUp(1, role: 'author'));
+    planner.routes['POST /projects/demo/ideas/discussion'] = () =>
+        _Reply(200, started(servedFollowUp(1, role: 'author')));
     expect(
       (await _refusal(source.discussIdea('demo', 'An idea'))).name,
       'BadAnswer',
@@ -800,6 +807,44 @@ void main() {
         _Reply.problem('NoDiscussion', {}, 'The project has no sound work rule.', 400);
     final refusal = await _refusal(source.discussIdea('demo', 'An idea'));
     expect([refusal.name, refusal.description], ['NoDiscussion', 'The project has no sound work rule.']);
+  });
+
+  // Harm: the agent the person chose for a discussion is not sent, or a blank one is, so the planner refuses the
+  // request or discusses with an agent nobody chose.
+  test('a discussion sends the agent and model the person chose, trimmed, and leaves a blank one out', () async {
+    final (planner, source) = await _started();
+    final offer = servedOffer(9);
+    planner.routes['POST /projects/demo/ideas/discussion'] = () => _Reply(200, {
+      'task': {
+        'offer': offer,
+        'kind': 'discussion',
+        'opensTerminal': true,
+        'issues': <String>[],
+        'agent': 'codex',
+        'model': 'idea-model',
+        'mode': 'AGENT',
+        'prompt': 'Discuss the idea.\n',
+        'readOnly': true,
+        'allRepositories': true,
+        'rights': ['report'],
+        'readLanded': <String>[],
+        'projectServices': true,
+        'screenGiven': true,
+      },
+      'start': {'offer': offer, 'key': offer, 'state': 'starting'},
+    });
+    for (final (agent, model, sent) in <(String?, String?, Map<String, Object>)>[
+      (null, null, {'idea': 'An idea'}),
+      ('claude', null, {'idea': 'An idea', 'agent': 'claude'}),
+      ('claude', 'a-model', {'idea': 'An idea', 'agent': 'claude', 'model': 'a-model'}),
+      (' claude ', ' a-model ', {'idea': 'An idea', 'agent': 'claude', 'model': 'a-model'}),
+      ('claude', '', {'idea': 'An idea', 'agent': 'claude'}),
+      ('claude', '  ', {'idea': 'An idea', 'agent': 'claude'}),
+      ('  ', null, {'idea': 'An idea'}),
+    ]) {
+      await source.discussIdea('demo', 'An idea', agent: agent, model: model);
+      expect(jsonDecode(planner.calls.last.body), sent, reason: 'agent $agent, model $model');
+    }
   });
 
   // Harm: default choices accept tasks that differ from the proposal the person reviewed.
@@ -3495,153 +3540,6 @@ void main() {
     }
   });
 
-  // Harm: task reports lose Porelo's original end record or use the visible machine name as a URL component.
-  test('task events send exact names and the unmapped end record', () async {
-    final (planner, source) = await _started();
-    final machine = '  Machine / 🚀 ${'🌍' * 110}  ';
-    const ended = PlanningTaskEnded(
-      at: '2026-01-01T00:00:00Z',
-      finished: true,
-      why: '  Raw why.\n',
-      answer: 'é\n{answer}',
-      unpushed: 3,
-      landed: [_landing],
-    );
-    planner.routes['POST /projects/demo/tasks/main-task/events'] = () => _Reply(200, {
-      'revision': 'r1',
-      'work': servedContinuationWork(),
-      'tasks': [servedFollowUp(10)],
-    });
-    for (final event in PlanningTaskEvent.values.where((event) => event != PlanningTaskEvent.refused)) {
-      final answer = await source.taskEvent(
-        'demo',
-        'main-task',
-        event,
-        offer: servedOffer(1),
-        container: 'container-main-task',
-        machine: machine,
-        ended: event == PlanningTaskEvent.ended ? ended : null,
-        landed: event == PlanningTaskEvent.landed ? const [_landing] : const [],
-      );
-      expect(jsonDecode(planner.calls.last.body), {
-        'offer': servedOffer(1),
-        'event': event.name.toUpperCase(),
-        'container': 'container-main-task',
-        'machine': machine,
-        if (event == PlanningTaskEvent.ended)
-          'ended': {
-            ...ended.toMap(),
-            'landed': [_landingMap],
-          },
-        if (event == PlanningTaskEvent.landed) 'landed': [_landingMap],
-      }, reason: 'Porelo\'s landing reaches the planner unchanged, or the reader is never offered');
-      expect(planner.calls.last.target, '/projects/demo/tasks/main-task/events');
-      expect(answer.tasks.map((task) => task.offer), [servedOffer(10)]);
-    }
-  });
-
-  // Harm: a refused Start reported with a container, or without Porelo's name and words, or a refusal riding on
-  // another event, reaches the planner as a shape fault or is read as a started task.
-  test('a refused Start travels with Porelo\'s refusal and no container, and no other event carries one', () async {
-    final (planner, source) = await _started();
-    planner.routes['POST /projects/demo/tasks/main-task/events'] = () =>
-        _Reply(200, {'revision': 'r1', 'work': servedContinuationWork(), 'tasks': <dynamic>[]});
-    const refusal = PlanningStartRefusal(
-      name: 'AdapterNotInstalled',
-      parameters: {'adapter': 'maven'},
-      detail: 'Install it.\nThen retry.',
-    );
-
-    await source.taskEvent(
-      'demo',
-      'main-task',
-      PlanningTaskEvent.refused,
-      offer: servedOffer(1),
-      container: '',
-      machine: 'Machine',
-      refusal: refusal,
-    );
-
-    expect(jsonDecode(planner.calls.last.body), {
-      'offer': servedOffer(1),
-      'event': 'REFUSED',
-      'machine': 'Machine',
-      'refusal': {
-        'name': 'AdapterNotInstalled',
-        'parameters': {'adapter': 'maven'},
-        'detail': 'Install it.\nThen retry.',
-      },
-    }, reason: 'no container, since Porelo started none');
-    final calls = planner.calls.length;
-    for (final (event, container, given) in [
-      (PlanningTaskEvent.refused, '', null),
-      (PlanningTaskEvent.refused, 'container-main-task', refusal),
-      (PlanningTaskEvent.started, 'container-main-task', refusal),
-      (PlanningTaskEvent.ended, 'container-main-task', refusal),
-      (PlanningTaskEvent.stopped, '', null),
-    ]) {
-      await expectLater(
-        source.taskEvent(
-          'demo',
-          'main-task',
-          event,
-          offer: servedOffer(1),
-          container: container,
-          machine: 'Machine',
-          refusal: given,
-        ),
-        throwsArgumentError,
-        reason: '$event with container "$container" and ${given == null ? 'no refusal' : 'a refusal'}',
-      );
-    }
-    expect(planner.calls.length, calls, reason: 'a refused report reaches no planner');
-  });
-
-  // Harm: a refusal the planner refuses by its bounds is sent anyway, so every report of the offer answers 400 and the
-  // issue never says why nothing ran.
-  test('a refusal beyond the planner\'s bounds is refused before it is sent, and one within them travels', () async {
-    final (planner, source) = await _started();
-    planner.routes['POST /projects/demo/tasks/main-task/events'] = () =>
-        _Reply(200, {'revision': 'r1', 'work': servedContinuationWork(), 'tasks': <dynamic>[]});
-    Future<void> report(PlanningStartRefusal refusal) => source.taskEvent(
-      'demo',
-      'main-task',
-      PlanningTaskEvent.refused,
-      offer: servedOffer(1),
-      container: '',
-      machine: 'Machine',
-      refusal: refusal,
-    );
-    const astral = '\u{1F600}';
-    final refused = <String, PlanningStartRefusal>{
-      'a name with a dash': const PlanningStartRefusal(name: 'a-b'),
-      'an empty name': const PlanningStartRefusal(name: ''),
-      '17 parameters': PlanningStartRefusal(name: 'Refused', parameters: {for (var i = 0; i < 17; i++) 'k$i': 'v'}),
-      'an empty key': const PlanningStartRefusal(name: 'Refused', parameters: {'': 'v'}),
-      'a 501-rune value': PlanningStartRefusal(name: 'Refused', parameters: {'k': astral * 501}),
-      'a 1001-rune detail': PlanningStartRefusal(name: 'Refused', detail: 'x' * 1001),
-      'a control character': const PlanningStartRefusal(name: 'Refused', detail: 'a\u0007b'),
-      'a line break in a value': const PlanningStartRefusal(name: 'Refused', parameters: {'k': 'a\nb'}),
-      'a paragraph separator': const PlanningStartRefusal(name: 'Refused', detail: 'a\u2029b'),
-    };
-    final calls = planner.calls.length;
-    for (final MapEntry(:key, :value) in refused.entries) {
-      await expectLater(
-        report(value),
-        throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'InvalidSettings')),
-        reason: '$key, refused as the planner answers it',
-      );
-    }
-    expect(planner.calls.length, calls, reason: 'none reaches the planner');
-
-    await report(PlanningStartRefusal(name: 'Refused', parameters: {'k': astral * 500}, detail: 'Line one.\r\nTwo.'));
-    expect(
-      planner.calls.skip(calls).map((call) => call.target),
-      contains('/projects/demo/tasks/main-task/events'),
-      reason: '500 code points and a line break in the detail travel',
-    );
-  });
-
   // Harm: a refusal at the planner's own bounds is refused here and never reported, or one past them is sent and every
   // report of the offer answers 400.
   test('a start refusal is taken up to the planner\'s own bounds and refused one past them', () {
@@ -3695,81 +3593,8 @@ void main() {
     expect(PlanWorkIssue.from({'issue': 'PR1', 'reason': 'NONE'}).startRefusal, isNull);
   });
 
-  // Harm: a landing sent without its event, or a landed report naming none, offers a reader on nothing.
-  test('a landing travels only with a landed report that names one', () async {
-    final (planner, source) = await _started();
-    final calls = planner.calls.length;
-    for (final (event, landed) in [
-      (PlanningTaskEvent.landed, const <PlanningLanding>[]),
-      (PlanningTaskEvent.started, const [_landing]),
-      (PlanningTaskEvent.ended, const [_landing]),
-      (PlanningTaskEvent.stopped, const [_landing]),
-    ]) {
-      await expectLater(
-        source.taskEvent(
-          'demo',
-          'main-task',
-          event,
-          offer: servedOffer(1),
-          container: 'container-main-task',
-          machine: 'Machine',
-          landed: landed,
-        ),
-        throwsArgumentError,
-        reason: '$event with ${landed.length} landing(s)',
-      );
-    }
-    expect(planner.calls.length, calls, reason: 'a refused report reaches no planner');
-  });
-
-  // Harm: a damaged report answer or an oversized raw answer is retained as permission to start more work.
-  test('task event answers reject incomplete envelopes invalid offers and excessive bytes', () async {
-    final (planner, source) = await _started(maxBody: 128 * 1024);
-    Future<TaskEventResolution> report() => source.taskEvent(
-      'demo',
-      'main-task',
-      PlanningTaskEvent.started,
-      offer: servedOffer(1),
-      container: 'container-main-task',
-      machine: 'Machine',
-    );
-    for (final change in <void Function(Map<String, dynamic>)>[
-      for (final field in ['revision', 'work', 'tasks']) (answer) => answer.remove(field),
-      (answer) => answer['tasks'] = [false],
-      (answer) => ((answer['tasks'] as List).last as Map)['offer'] = '',
-      (answer) => ((answer['tasks'] as List).last as Map)['issues'] = ['PR9'],
-      (answer) => answer['error'] = 'refused',
-    ]) {
-      final answer = {
-        'revision': 'r1',
-        'work': servedContinuationWork(),
-        'tasks': [
-          servedFollowUp(10),
-          servedFollowUp(11)..['issues'] = ['PR1.1'],
-        ],
-      };
-      change(answer);
-      planner.routes['POST /projects/demo/tasks/main-task/events'] = () => _Reply(200, answer);
-      expect((await _refusal(report())).name, 'BadAnswer');
-    }
-    planner.routes['POST /projects/demo/tasks/main-task/events'] = () => _Reply(200, {
-      'revision': 'r1',
-      'work': servedWork(atWork: false)
-        ..['tasks'] = [
-          for (var number = 0; number < 3; number++)
-            servedRunTask(
-              task: 'reader-$number',
-              active: false,
-              ended: {'at': '', 'finished': true, 'why': '', 'answer': 'é' * 32768, 'unpushed': 0},
-            ),
-        ],
-      'tasks': <dynamic>[],
-    });
-    expect((await _refusal(report())).name, 'AnswerTooLarge');
-  });
-
   // Harm: a committed task report is refused because its valid run and follow-up exceed 64 KiB together.
-  test('task reports and reading decisions accept work answers over 64 KiB', () async {
+  test('reading decisions accept work answers over 64 KiB', () async {
     final (planner, source) = await _started();
     final work = servedContinuationWork();
     final rawAnswer = '${'é' * 32762}\nFindings:\n';
@@ -3783,27 +3608,14 @@ void main() {
     };
     expect(utf8.encode(jsonEncode(answer)).length, greaterThan(65536));
     planner.routes['GET /projects/demo/stories/ST1/work'] = () => _Reply(200, {'work': work});
-    planner.routes['POST /projects/demo/tasks/main-task/events'] = () => _Reply(200, answer);
     planner.routes['POST /projects/demo/issues/PR1/reading'] = () => _Reply(200, answer);
     final read = await source.getStoryWork('demo', 'ST1');
-    final report = await source.taskEvent(
-      'demo',
-      'main-task',
-      PlanningTaskEvent.ended,
-      offer: servedOffer(1),
-      container: 'container-main-task',
-      machine: 'Machine 🚀',
-      ended: PlanningTaskEnded(at: '', finished: true, why: '', answer: rawAnswer, unpushed: 0),
-    );
     final decision = await source.resolveIssueReading('demo', 'ST1', 'PR1', 2, 'ONE_MORE_ROUND', _seen);
-    for (final result in [report.work, decision.work!]) {
-      expect(result.tasks.single.ended!.answer, read.work!.tasks.single.ended!.answer);
-    }
-    expect(report.tasks.single.prompt, followUp['prompt']);
+    expect(decision.work!.tasks.single.ended!.answer, read.work!.tasks.single.ended!.answer);
     expect(decision.tasks.single.prompt, followUp['prompt']);
   });
 
-  // Harm: a planner refusal on a read, stop, report or decision is taken as successful work.
+  // Harm: a planner refusal on a read, stop or decision is taken as successful work.
   test('every run call preserves served refusal names and details', () async {
     final (planner, source) = await _started();
     final cases = <(String, Future<Object?> Function())>[
@@ -3813,17 +3625,6 @@ void main() {
       (
         'POST /projects/demo/issues/PR1/reading',
         () => source.resolveIssueReading('demo', 'ST1', 'PR1', 2, 'ONE_MORE_ROUND', _seen),
-      ),
-      (
-        'POST /projects/demo/tasks/main-task/events',
-        () => source.taskEvent(
-          'demo',
-          'main-task',
-          PlanningTaskEvent.started,
-          offer: servedOffer(1),
-          container: 'container-main-task',
-          machine: 'Machine',
-        ),
       ),
     ];
     for (final (route, call) in cases) {
@@ -3859,14 +3660,6 @@ void main() {
       () => source.getPlanningIssue('demo', 'PR1'),
       () => source.stopStoryWork('demo', 'ST1'),
       () => source.resolveIssueReading('demo', 'ST1', 'PR1', 2, 'ONE_MORE_ROUND', _seen),
-      () => source.taskEvent(
-        'demo',
-        'main-task',
-        PlanningTaskEvent.started,
-        offer: servedOffer(1),
-        container: 'c',
-        machine: 'Machine',
-      ),
     ]) {
       expect((await _refusal(call())).name, 'ProjectChanged');
     }
@@ -4333,17 +4126,3 @@ void main() {
     });
   });
 }
-
-const _landing = PlanningLanding(
-  branch: 'foo-1',
-  ref: 'refs/porelo/landed/porelo-foo-project_foo-1/foo-1',
-  remote: 'origin/landed/porelo-foo-project_foo-1/foo-1',
-  commit: '0123456789abcdef0123456789abcdef01234567',
-);
-
-const _landingMap = {
-  'branch': 'foo-1',
-  'ref': 'refs/porelo/landed/porelo-foo-project_foo-1/foo-1',
-  'remote': 'origin/landed/porelo-foo-project_foo-1/foo-1',
-  'commit': '0123456789abcdef0123456789abcdef01234567',
-};
