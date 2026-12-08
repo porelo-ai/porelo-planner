@@ -1,0 +1,2 @@
+title: A start Porelo ended without a task keeps Porelo's reason and its last words, so the window says why the start failed instead of its exit code alone.
+type: fixed

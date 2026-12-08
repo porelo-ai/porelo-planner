@@ -25,6 +25,9 @@ public final class StartsOverCalls implements PoreloStarts {
     /** The origin Porelo records for a parameter the planner gave. */
     private static final String ORIGIN = "planner";
 
+    /** The most characters of Porelo's last words a refusal keeps. */
+    private static final int MOST_SAID = 400;
+
     private final PoreloCalls calls;
 
     /**
@@ -41,6 +44,8 @@ public final class StartsOverCalls implements PoreloStarts {
         final Map<String, Object> parameters = parameters(offer);
         final AtomicReference<String> container = new AtomicReference<>();
         final AtomicReference<Object> exitCode = new AtomicReference<>();
+        final AtomicReference<String> reason = new AtomicReference<>();
+        final AtomicReference<String> last = new AtomicReference<>();
         try {
             calls.follow(
                     "Start",
@@ -51,6 +56,13 @@ public final class StartsOverCalls implements PoreloStarts {
                         }
                         if (reply.get("exitCode") != null) {
                             exitCode.set(reply.get("exitCode"));
+                        }
+                        if (reply.get("reason") instanceof String word && !word.isBlank()) {
+                            reason.set(word);
+                        }
+                        final String said = said(reply);
+                        if (said != null) {
+                            last.set(said);
                         }
                         return true;
                     });
@@ -64,13 +76,42 @@ public final class StartsOverCalls implements PoreloStarts {
             return new Outcome.Started(container.get());
         }
         if (exitCode.get() instanceof Number code && code.intValue() != 0) {
+            final List<Parameter> named = new ArrayList<>();
+            named.add(new Parameter("exitCode", String.valueOf(code)));
+            if (reason.get() != null) {
+                named.add(new Parameter("reason", reason.get()));
+            }
             return new Outcome.Refused(
                     new Refusal.Other(
                             "StartFailed",
-                            List.of(new Parameter("exitCode", String.valueOf(code))),
-                            "Porelo's Start ended with exit code " + code + " and made no task."));
+                            List.copyOf(named),
+                            "Porelo's Start ended with exit code "
+                                    + code
+                                    + (reason.get() == null ? "" : " (" + reason.get() + ")")
+                                    + " and made no task"
+                                    + (last.get() == null ? "." : ": " + last.get())));
         }
         return new Outcome.NoAnswer();
+    }
+
+    /**
+     * What one reply said for a person: a step's text with its cause, or a line; one line, at most
+     * {@value #MOST_SAID} characters, so a refusal stays a sentence.
+     */
+    private static @Nullable String said(final Map<String, Object> reply) {
+        String words = null;
+        if (reply.get("step") instanceof Map<?, ?> step) {
+            final String text = step.get("text") instanceof String t ? t.strip() : "";
+            final String cause = step.get("cause") instanceof String c ? c.strip() : "";
+            words = cause.isEmpty() ? text : text.isEmpty() ? cause : text + ": " + cause;
+        } else if (reply.get("line") instanceof String line) {
+            words = line.strip();
+        }
+        if (words == null || words.isEmpty()) {
+            return null;
+        }
+        final String oneLine = words.replaceAll("\\p{Cntrl}+", " ");
+        return oneLine.length() > MOST_SAID ? oneLine.substring(0, MOST_SAID) + "…" : oneLine;
     }
 
     private static Map<String, Object> parameters(final Offer offer) {

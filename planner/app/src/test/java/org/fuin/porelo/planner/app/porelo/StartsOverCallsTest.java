@@ -203,6 +203,66 @@ class StartsOverCallsTest {
                 .contains(new PoreloStarts.Parameter("agent", "claude"));
     }
 
+    // Harm: a start that ended without a task says only its exit code, so nobody can tell why
+    // Porelo refused it.
+    @Test
+    void aFailedStartKeepsPorelosReasonAndItsLastWords() {
+        final Stream calls = new Stream();
+        calls.replies =
+                List.of(
+                        Map.of(
+                                "step",
+                                Map.of(
+                                        "step",
+                                        "CHECKS",
+                                        "state",
+                                        "FAILED",
+                                        "text",
+                                        "Checking the project",
+                                        "cause",
+                                        "'host' is the project's own repository")),
+                        Map.of("exitCode", 2, "reason", "project_refused"));
+
+        final PoreloStarts.Refusal.Other refused =
+                (PoreloStarts.Refusal.Other)
+                        ((PoreloStarts.Outcome.Refused)
+                                        new StartsOverCalls(calls).start(offer(null)))
+                                .refusal();
+
+        assertThat(refused.parameters())
+                .as("the reason word is a parameter beside the exit code")
+                .contains(
+                        new PoreloStarts.Parameter("exitCode", "2"),
+                        new PoreloStarts.Parameter("reason", "project_refused"));
+        assertThat(refused.detail())
+                .as("the person reads Porelo's own words for the failed step")
+                .contains("project_refused")
+                .contains("Checking the project")
+                .contains("'host' is the project's own repository");
+    }
+
+    // Harm: Porelo's last line is lost where a start streams lines instead of steps.
+    @Test
+    void aFailedStartWithLinesKeepsItsLastLine() {
+        final Stream calls = new Stream();
+        calls.replies =
+                List.of(
+                        Map.of("line", "Checking the project"),
+                        Map.of("line", "The agent stub cannot run here"),
+                        Map.of("exitCode", 2, "reason", "agent_refused"));
+
+        final PoreloStarts.Refusal.Other refused =
+                (PoreloStarts.Refusal.Other)
+                        ((PoreloStarts.Outcome.Refused)
+                                        new StartsOverCalls(calls).start(offer(null)))
+                                .refusal();
+
+        assertThat(refused.detail())
+                .as("the last line Porelo wrote before it ended")
+                .contains("The agent stub cannot run here")
+                .doesNotContain("Checking the project");
+    }
+
     // Harm: a connection that broke taken as a refusal, so a started task is started again.
     @Test
     void aBrokenConnectionIsNoAnswer() {
