@@ -589,6 +589,36 @@ class EditsEndpointTest {
     }
 
     @Test
+    void aWholeNumberWrittenWithAZeroFractionIsTakenAndOneWithAFractionIsRefused()
+            throws Exception {
+        // Harm: a field update the contract's integer allows refused, or a fraction written.
+        for (final String bad : List.of("\"estimateMinutes\": 1.5", "\"rank\": 2.5")) {
+            send("PUT", "/issues/AB1/fields", "{" + bad + ", \"seen\": " + Seens.of(current) + "}")
+                    .andExpect(status().isUnprocessableContent())
+                    .andExpect(jsonPath("$.title").value("EditNotAllowed"));
+        }
+        assertThat(written).as("nothing written for a fraction").isEmpty();
+
+        send(
+                        "PUT",
+                        "/issues/AB1/fields",
+                        "{\"estimateMinutes\": 90.0, \"rank\": 3.0, \"seen\": "
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isOk());
+
+        assertThat(written)
+                .as("90.0 and 3.0 written as the whole numbers 90 and 3")
+                .containsExactly(
+                        new Fields(
+                                java.util.Set.of(Fields.Field.ESTIMATE, Fields.Field.RANK),
+                                null,
+                                90,
+                                null,
+                                3));
+    }
+
+    @Test
     void aStorysListIsAnsweredWithTheNewRevision() throws Exception {
         // A list the store saved answered as refused or without its revision leaves the window
         // offering the edit again.

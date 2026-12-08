@@ -7,6 +7,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Set;
 import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.NewIdeas;
@@ -765,11 +766,12 @@ final class EditRequests {
         if (value.isNull()) {
             return null;
         }
-        if (!value.isIntegralNumber() || !value.canConvertToInt()) {
+        final OptionalInt number = WholeNumbers.intValue(value);
+        if (number.isEmpty()) {
             throw Edits.refused(
                     item, name, "The member " + name + " must be a whole number or null.");
         }
-        return value.asInt();
+        return number.getAsInt();
     }
 
     private static List<String> ids(

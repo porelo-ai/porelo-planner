@@ -1035,6 +1035,28 @@ class BoardChangeEndpointTest {
     }
 
     @Test
+    void anEstimateWrittenWithAZeroFractionIsTakenAsItsWholeNumberInACreateAndAnUpdate()
+            throws Exception {
+        // Harm: a board change the contract's integer allows refused whole, so nothing is made.
+        change(
+                        "{\"creates\": [{\"key\": \"first\", \"repository\": \"porelo-store\","
+                                + " \"title\": \"T\", \"size\": \"S\", \"estimateMinutes\": 90.0,"
+                                + " \"parts\": {\"whatMustBeTrue\": \"X.\"}}],"
+                                + " \"updates\": [{\"issue\": \"AB1\", \"estimateMinutes\": 45.0}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"));
+
+        assertThat(made)
+                .as("the new issue made with 90 minutes")
+                .extracting(NewIssue::estimateMinutes)
+                .containsExactly(90);
+        assertThat(fieldsWritten.get("AB1").estimateMinutes())
+                .as("the update written with 45 minutes")
+                .isEqualTo(45);
+    }
+
+    @Test
     void aNewIssueWithoutAnEstimateIsMadeAsBefore() throws Exception {
         // Harm: an estimate invented for an issue that names none.
         change("{\"creates\": [" + create("first", "") + "]}")

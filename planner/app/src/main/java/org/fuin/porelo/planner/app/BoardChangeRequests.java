@@ -8,6 +8,7 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -333,17 +334,17 @@ final class BoardChangeRequests {
         if (value.isNull()) {
             return new Estimate(null);
         }
-        if (!value.isIntegralNumber()
-                || !value.canConvertToInt()
-                || value.asInt() < 1
-                || value.asInt() > Fields.MOST_ESTIMATE) {
+        final OptionalInt minutes = WholeNumbers.intValue(value);
+        if (minutes.isEmpty()
+                || minutes.getAsInt() < 1
+                || minutes.getAsInt() > Fields.MOST_ESTIMATE) {
             throw refused(
                     "estimateMinutes",
                     "The estimate must be a whole number of 1 to "
                             + Fields.MOST_ESTIMATE
                             + " minutes, or null.");
         }
-        return new Estimate(value.asInt());
+        return new Estimate(minutes.getAsInt());
     }
 
     private static void parts(

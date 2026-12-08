@@ -380,7 +380,11 @@ class IssuesEndpointTest {
         assertThat(added).as("nothing made for an estimate out of bounds").isEmpty();
 
         for (final String given :
-                List.of(",\"estimateMinutes\": 90", ",\"estimateMinutes\": null", "")) {
+                List.of(
+                        ",\"estimateMinutes\": 90",
+                        ",\"estimateMinutes\": 90.0",
+                        ",\"estimateMinutes\": null",
+                        "")) {
             mvc.perform(
                             post("/projects/alpha/issues")
                                     .contentType(MediaType.APPLICATION_JSON)
@@ -388,9 +392,9 @@ class IssuesEndpointTest {
                     .andExpect(status().isCreated());
         }
         assertThat(added)
-                .as("the estimate handed to the store, none when null or left out")
+                .as("the estimate handed to the store, 90.0 as 90, none when null or left out")
                 .extracting(NewIssue::estimateMinutes)
-                .containsExactly(90, null, null);
+                .containsExactly(90, 90, null, null);
     }
 
     @Test

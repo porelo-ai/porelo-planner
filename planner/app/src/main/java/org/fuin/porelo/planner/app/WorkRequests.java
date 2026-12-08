@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Set;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.Moves;
@@ -486,11 +487,7 @@ public final class WorkRequests {
                 anyText(item, "plan"),
                 anyText(item, "size"),
                 anyText(item, "sizeWhy"),
-                minutes == null
-                        ? null
-                        : minutes.canConvertToLong() && minutes.isIntegralNumber()
-                                ? minutes.asLong()
-                                : 0L,
+                minutes == null ? null : (long) WholeNumbers.intValue(minutes).orElse(0),
                 lines(item, "toBeChecked", at, shape),
                 lines(item, "findings", at, shape),
                 ready == null ? null : ready.isBoolean() ? ready.asBoolean() : Boolean.FALSE,
@@ -687,17 +684,17 @@ public final class WorkRequests {
         if (value == null || value.isNull()) {
             return null;
         }
-        if (!value.isIntegralNumber()
-                || !value.canConvertToInt()
-                || value.asInt() < 1
-                || value.asInt() > Fields.MOST_ESTIMATE) {
+        final OptionalInt minutes = WholeNumbers.intValue(value);
+        if (minutes.isEmpty()
+                || minutes.getAsInt() < 1
+                || minutes.getAsInt() > Fields.MOST_ESTIMATE) {
             throw NewIssues.refused(
                     "estimateMinutes",
                     "The estimate must be a whole number of 1 to "
                             + Fields.MOST_ESTIMATE
                             + " minutes, or null.");
         }
-        return value.asInt();
+        return minutes.getAsInt();
     }
 
     /**
@@ -957,15 +954,11 @@ public final class WorkRequests {
     }
 
     private static int integer(final JsonNode body, final String name) {
-        final JsonNode number = body.path(name);
-        if (!number.isIntegralNumber()
-                || number.bigIntegerValue().signum() < 0
-                || number.bigIntegerValue()
-                                .compareTo(java.math.BigInteger.valueOf(Integer.MAX_VALUE))
-                        > 0) {
+        final OptionalInt number = WholeNumbers.intValue(body.path(name));
+        if (number.isEmpty() || number.getAsInt() < 0) {
             throw WorkRefusal.invalidSettings();
         }
-        return number.intValue();
+        return number.getAsInt();
     }
 
     static Proposal proposal(final JsonNode body) {
