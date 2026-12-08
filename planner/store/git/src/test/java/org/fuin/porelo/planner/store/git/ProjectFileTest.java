@@ -112,6 +112,32 @@ class ProjectFileTest {
                 .containsExactly(Map.entry("porelo-project", OWN.value() + "@main"));
     }
 
+    // Harm: a project file whose repositories key is empty or null refused as an error, or read as
+    // one repository, so a project of one repository cannot be planned.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "absent|",
+                "empty|repositories:",
+                "null|repositories: null",
+            })
+    void aProjectFileWithoutRepositoriesHasOnlyItsOwn(
+            final String kind, final @Nullable String key) {
+        final String text =
+                """
+                project:
+                    name: "porelo"
+                    central: "git@github.com:porelo-ai/porelo-project.git"
+                """
+                        + (key == null ? "" : key + "\n");
+        final List<Repository> repositories = ProjectFile.repositories(with(text), OWN, "main", 10);
+
+        assertThat(repositories)
+                .as("a file with %s repositories names its own repository alone", kind)
+                .containsExactly(new Repository("porelo-project", OWN, "main", "porelo"));
+    }
+
     @ParameterizedTest
     @CsvSource(
             delimiter = '|',
