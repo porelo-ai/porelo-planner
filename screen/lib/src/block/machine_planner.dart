@@ -32,6 +32,7 @@ LocalPlanner plannerOfMachine(BlockHost host, {String? machine}) {
             ));
   return LocalPlanner(
     changes: Listenable.merge([host.machines, host.chosenProject]),
+    reached: () => listed()?.reached ?? false,
     chosen: () => host.chosenProject.value,
     service: PlannerService(run: (argv) async => host.run(id(), argv)),
     connect: () async => host.connect(id(), plannerService),

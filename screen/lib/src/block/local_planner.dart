@@ -116,10 +116,11 @@ abstract interface class OffersThePlannerService implements PlanningReach {
 class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningReach, OffersThePlannerService {
   /// Takes the window's changes in [changes]; [connect] holds the window's way to the planner's
   /// socket. [limits] are this computer's factors as they stand, [logLevel] is the level the window logs at, and [log]
-  /// writes into its log.
+  /// writes into its log. [reached] tells whether the window reaches the planner's machine, read on each change.
   LocalPlanner({
     required this._service,
     this._changes,
+    this._reached,
     this._chosen,
     required this._connect,
     OpenPlanner? open,
@@ -141,13 +142,32 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
        _write = log ?? _writesNothing,
        _machineName = machineName ?? _thisComputer,
        _given = open {
+    _wasReached = _reached?.call() ?? false;
     _changes?.addListener(notifyListeners);
+    _changes?.addListener(_reachedChanged);
     // The boards open and close with the planner's own list.
     projectList.addListener(notifyListeners);
   }
 
   /// The provider's name, shown beside its answers.
   static const name = 'porelo-planner';
+
+  final bool Function()? _reached;
+
+  /// Whether the window reached the planner's machine at the last change.
+  bool _wasReached = false;
+
+  /// A machine the window has just reached is looked at again at once, not after the wait the looks that found no
+  /// planner have grown to.
+  void _reachedChanged() {
+    final now = _reached?.call() ?? false;
+    final turned = now && !_wasReached;
+    _wasReached = now;
+    if (!turned || _disposed || _source != null) return;
+    _missed = 0;
+    _lookAfter = null;
+    unawaited(_follow());
+  }
 
   /// How long the block waits for a planner whose service it started to answer.
   final Duration wait;
@@ -715,6 +735,7 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     _following?.cancel();
     _lostTimer?.cancel();
     _changes?.removeListener(notifyListeners);
+    _changes?.removeListener(_reachedChanged);
     _letGo();
     projectList.removeListener(notifyListeners);
     projectList.dispose();

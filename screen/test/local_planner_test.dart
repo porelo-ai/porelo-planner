@@ -75,12 +75,15 @@ void main() {
     String machine = 'this computer',
     TellPlannerLevel? tell,
     ValueListenable<BlockLogLevel>? logLevel,
+    ValueNotifier<bool>? reached,
   }) {
     final service = UserService(shown);
     services.add(service);
     final made = LocalPlanner(
       service: PlannerService(run: service.run, osRelease: () async => null),
       packagesChangedAt: () async => null,
+      changes: reached,
+      reached: reached == null ? null : () => reached.value,
       connect: here.connect,
       open: open,
       limits: () => limits,
@@ -192,6 +195,31 @@ void main() {
   });
 
   // Harm: a planner installed or answering after the first try is never reached until the window is restarted.
+  // Harm: a machine's Planning page opened before the window reached the machine says not connected for minutes
+  // after it is reached, and the person takes the planner for broken.
+  test('a planner not found is looked for at once when the window reaches its machine', () async {
+    final reached = ValueNotifier(false);
+    addTearDown(reached.dispose);
+    final local = client(
+      follow: const Duration(milliseconds: 20),
+      listPeriod: const Duration(minutes: 1),
+      reached: reached,
+    );
+    await local.reach();
+    expect(local.notReached, isNotNull, reason: 'no planner answers yet');
+    // Each look that finds none waits twice as long as the one before: the reach and the follows near 0.02, 0.06,
+    // 0.14, 0.3, 0.62 and 1.26 s make seven connects; the next look waits about 1.3 s more.
+    while (here.connects < 7) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+
+    here.serve(await planner());
+    reached.value = true;
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+
+    expect(local.notReached, isNull, reason: 'the look came with the machine reached, not with the grown wait');
+  });
+
   test('a failed reach is tried again, and finds a planner whose service runs since', () async {
     final started = await planner();
     final local = client(shown: UserService.missing);
