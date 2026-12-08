@@ -13,8 +13,11 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -34,10 +37,19 @@ class PlannerClientTest {
 
     private final AtomicReference<String> request = new AtomicReference<>("");
 
+    /** Lets a server that holds its connection open end it, once the test is done. */
+    private final CountDownLatch release = new CountDownLatch(1);
+
+    private final List<CompletableFuture<Void>> served = new ArrayList<>();
+
     @AfterEach
-    void close() throws IOException {
+    void close() throws Exception {
+        release.countDown();
         if (server != null) {
             server.close();
+        }
+        for (final CompletableFuture<Void> each : served) {
+            each.get(10, TimeUnit.SECONDS);
         }
     }
 
@@ -163,11 +175,7 @@ class PlannerClientTest {
                 serve(
                         channel -> {
                             readRequest(channel);
-                            try {
-                                Thread.sleep(3000);
-                            } catch (final InterruptedException e) {
-                                Thread.currentThread().interrupt();
-                            }
+                            held();
                         });
 
         final long start = System.nanoTime();
@@ -270,6 +278,173 @@ class PlannerClientTest {
                 .isEqualTo(PlannerClient.NoAnswer.Reason.MALFORMED);
     }
 
+    // Harm: an answer cut short taken as whole, so the caller acts on part of a board.
+    @Test
+    void anAnswerCutBeforeItsLengthOrItsLastChunkIsNoAnswer() throws Exception {
+        assertThat(failure(answer("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nab")))
+                .as("a body short of its length")
+                .isEqualTo(PlannerClient.NoAnswer.Reason.CLOSED);
+        assertThat(
+                        failure(
+                                answer(
+                                        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                                                + "2\r\nok\r\n0\r\n")))
+                .as("a last chunk without the line that ends the answer")
+                .isEqualTo(PlannerClient.NoAnswer.Reason.CLOSED);
+        assertThat(
+                        failure(
+                                answer(
+                                        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                                                + "5\r\nok")))
+                .as("a chunk cut short")
+                .isEqualTo(PlannerClient.NoAnswer.Reason.CLOSED);
+    }
+
+    // Harm: a chunked answer whose server keeps the connection held until the deadline.
+    @Test
+    void aChunkedAnswerEndsAtItsLastChunkAndTrailersWithTheConnectionStillOpen() throws Exception {
+        final Path socket =
+                serve(
+                        answerHeld(
+                                "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                                        + "2;x=y\r\nok\r\n1\r\n!\r\n0\r\nTrailer: t\r\n\r\n"));
+        final PlannerClient.Answer answer = client(socket).call(get("/x"));
+        assertThat(new String(answer.body(), StandardCharsets.UTF_8))
+                .as("the chunks joined, the trailer passed over")
+                .isEqualTo("ok!");
+    }
+
+    // Harm: a malformed or huge size read as a number, so a caller reads past its bound or fails
+    // with an unchecked exception.
+    @Test
+    void aChunkOrLengthNoHttpNumberOrPastTheBoundIsRefused() throws Exception {
+        final String chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+        assertThat(failure(answer(chunked + "7fffffff\r\nab")))
+                .as("a chunk past the bound")
+                .isEqualTo(PlannerClient.NoAnswer.Reason.TOO_LARGE);
+        assertThat(failure(answer(chunked + "+5\r\nab")))
+                .as("a signed chunk size")
+                .isEqualTo(PlannerClient.NoAnswer.Reason.MALFORMED);
+        assertThat(failure(answer(chunked + "1ffffffff\r\nab")))
+                .as("a chunk size of nine digits")
+                .isEqualTo(PlannerClient.NoAnswer.Reason.MALFORMED);
+        assertThat(failure(answer("HTTP/1.1 200 OK\r\nContent-Length: +5\r\n\r\nabcde")))
+                .as("a signed length")
+                .isEqualTo(PlannerClient.NoAnswer.Reason.MALFORMED);
+        assertThat(failure(answerHeld("HTTP/1.1 200 OK\r\nContent-Length: 9999999999\r\n\r\n")))
+                .as("a length past the bound, refused before its body is waited for")
+                .isEqualTo(PlannerClient.NoAnswer.Reason.TOO_LARGE);
+        assertThat(
+                        failure(
+                                answer(
+                                        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n"
+                                                + "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n")))
+                .as("two Transfer-Encoding lines")
+                .isEqualTo(PlannerClient.NoAnswer.Reason.MALFORMED);
+        assertThat(failure(answer("HTTP/1.1 200 OK\r\nX: a\u000bb\r\nContent-Length: 0\r\n\r\n")))
+                .as("a control character in a header's value")
+                .isEqualTo(PlannerClient.NoAnswer.Reason.MALFORMED);
+    }
+
+    // Harm: an interim answer taken as the planner's, or a bodiless one waited on to the deadline.
+    @Test
+    void anInterimHeadIsPassedOverAndABodilessAnswerEndsAtItsHead() throws Exception {
+        Path socket =
+                serve(
+                        answer(
+                                "HTTP/1.1 100 Continue\r\n\r\n"
+                                        + "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"));
+        final PlannerClient.Answer interim = client(socket).call(get("/x"));
+        assertThat(interim.status()).as("the final status").isEqualTo(200);
+        assertThat(interim.body())
+                .as("the final body")
+                .isEqualTo("ok".getBytes(StandardCharsets.US_ASCII));
+        server.close();
+
+        socket = serve(answerHeld("HTTP/1.1 304 Not Modified\r\nContent-Length: 10\r\n\r\n"));
+        assertThat(client(socket).call(get("/x")).body()).as("a 304's body").isEmpty();
+        server.close();
+
+        socket = serve(answerHeld("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n"));
+        assertThat(
+                        client(socket)
+                                .call(
+                                        new PlannerClient.Call(
+                                                "HEAD", "/x", List.of(), null, new byte[0]))
+                                .body())
+                .as("a HEAD's body")
+                .isEmpty();
+    }
+
+    // Harm: a caller's header or value that splits the request or overrides the client's framing.
+    @Test
+    void aHeaderOrPartThatWouldSplitTheRequestIsRefusedBeforeConnecting() {
+        final Path socket = parent.resolve("none.sock");
+        for (final String own :
+                List.of(
+                        "Host",
+                        "connection",
+                        "Content-Length",
+                        "Content-Type",
+                        "Transfer-Encoding",
+                        "Expect")) {
+            assertThat(
+                            catchThrowableOfType(
+                                    IllegalArgumentException.class,
+                                    () ->
+                                            client(socket)
+                                                    .call(
+                                                            new PlannerClient.Call(
+                                                                    "GET",
+                                                                    "/x",
+                                                                    List.of(
+                                                                            new PlannerClient
+                                                                                    .Header(
+                                                                                    own, "v")),
+                                                                    null,
+                                                                    new byte[0]))))
+                    .as("the client's own header %s", own)
+                    .isNotNull();
+        }
+        for (final PlannerClient.Call split :
+                List.of(
+                        new PlannerClient.Call("GET\r\nX: y", "/x", List.of(), null, new byte[0]),
+                        new PlannerClient.Call("GET", "/x\r\nX: y", List.of(), null, new byte[0]),
+                        new PlannerClient.Call("GET", "/x", List.of(), "a\r\nX: y", new byte[0]),
+                        new PlannerClient.Call(
+                                "GET",
+                                "/x",
+                                List.of(new PlannerClient.Header("Accept", "a\nX: y")),
+                                null,
+                                new byte[0]))) {
+            assertThat(
+                            catchThrowableOfType(
+                                    IllegalArgumentException.class,
+                                    () -> client(socket).call(split)))
+                    .as("a line break in %s", split)
+                    .isNotNull();
+        }
+        assertThat(
+                        catchThrowableOfType(
+                                IllegalArgumentException.class,
+                                () -> new PlannerClient(socket, Duration.ZERO)))
+                .as("a deadline of nothing")
+                .isNotNull();
+    }
+
+    // Harm: a task signing over the body of an error, taken as the run's bytes.
+    @Test
+    void aRunOfAnotherStatusIsMalformedEvenWithThirtyTwoBytes() throws Exception {
+        final Path socket =
+                serve(
+                        answer(
+                                "HTTP/1.1 404 Not Found\r\nContent-Length: 32\r\n\r\n"
+                                        + "x".repeat(32)));
+        assertThat(catchThrowableOfType(PlannerClient.NoAnswer.class, client(socket)::run).reason())
+                .as("a 404 of 32 bytes")
+                .isEqualTo(PlannerClient.NoAnswer.Reason.MALFORMED);
+    }
+
     private interface Serve {
         void on(SocketChannel channel) throws IOException;
     }
@@ -280,14 +455,16 @@ class PlannerClientTest {
                 ServerSocketChannel.open(StandardProtocolFamily.UNIX)
                         .bind(UnixDomainSocketAddress.of(socket));
         final ServerSocketChannel listening = server;
-        CompletableFuture.runAsync(
-                () -> {
-                    try (SocketChannel channel = listening.accept()) {
-                        serve.on(channel);
-                    } catch (final IOException closed) {
-                        // The test ended.
-                    }
-                });
+        served.add(
+                CompletableFuture.runAsync(
+                        () -> {
+                            try (SocketChannel channel = listening.accept()) {
+                                serve.on(channel);
+                            } catch (final IOException closed) {
+                                // The test ended.
+                            }
+                        },
+                        command -> Thread.ofVirtual().start(command)));
         return socket;
     }
 
@@ -303,6 +480,37 @@ class PlannerClientTest {
                 channel.write(out);
             }
         };
+    }
+
+    /** Answers and holds the connection open until the test ends, as a server that keeps it. */
+    private Serve answerHeld(final String text) {
+        final Serve answer = answer(text);
+        return channel -> {
+            answer.on(channel);
+            held();
+        };
+    }
+
+    private void held() {
+        try {
+            release.await(30, TimeUnit.SECONDS);
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private PlannerClient.NoAnswer.Reason failure(final Serve serve) throws Exception {
+        return failure(serve, get("/x"));
+    }
+
+    private PlannerClient.NoAnswer.Reason failure(final Serve serve, final PlannerClient.Call call)
+            throws Exception {
+        final Path socket = serve(serve);
+        final PlannerClient.NoAnswer refused =
+                catchThrowableOfType(PlannerClient.NoAnswer.class, () -> client(socket).call(call));
+        server.close();
+        assertThat(refused).as("no answer").isNotNull();
+        return refused.reason();
     }
 
     /** Reads a request's head and the body its Content-Length names. */

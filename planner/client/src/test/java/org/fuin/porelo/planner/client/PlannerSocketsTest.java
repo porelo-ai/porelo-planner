@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
 import java.nio.channels.ServerSocketChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -195,6 +196,72 @@ class PlannerSocketsTest {
         assertThat(refused.getMessage())
                 .as("the message names the path")
                 .contains(tooLong.toString());
+    }
+
+    // Harm: a runtime directory or planner folder swapped for a link sends the person's calls to
+    // sockets someone else placed.
+    @Test
+    void aRuntimeDirectoryOrPlannerFolderThatIsALinkIsRefused() throws Exception {
+        listen(PlannerSockets.PLANNER);
+        listen(PlannerSockets.TASKS);
+        final Path linkedRuntime = Files.createSymbolicLink(parent.resolve("linked-run"), runtime);
+        assertThat(
+                        catchThrowableOfType(
+                                PlannerSockets.Unreachable.class,
+                                () -> PlannerSockets.find(linkedRuntime, own)))
+                .as("a runtime directory that is a link")
+                .extracting(PlannerSockets.Unreachable::reason)
+                .isEqualTo(refused());
+
+        final Path other = owned(Files.createDirectory(parent.resolve("other")));
+        final Path moved = Files.move(directory, other.resolve(PlannerSockets.DIRECTORY));
+        Files.createSymbolicLink(directory, moved);
+        assertThat(reason()).as("a planner folder that is a link").isEqualTo(refused());
+    }
+
+    // Harm: a bound counted in characters instead of bytes lets a path the kernel cuts through,
+    // or refuses one it takes.
+    @Test
+    void theBoundIsOneHundredSevenBytesOfUtf8() throws Exception {
+        final int base =
+                (runtime + "/" + PlannerSockets.DIRECTORY + "/" + PlannerSockets.PLANNER)
+                        .getBytes(StandardCharsets.UTF_8)
+                        .length;
+        // One more folder of two-byte letters and ASCII, its name with its '/' filling the rest.
+        for (final int total : List.of(PlannerSockets.MOST_PATH, PlannerSockets.MOST_PATH + 1)) {
+            final int name = total - base - 1;
+            final String folder = "é".repeat(name / 2) + "a".repeat(name % 2);
+            final Path deep = owned(Files.createDirectory(runtime.resolve(folder)));
+            final Path planner =
+                    owned(Files.createDirectory(deep.resolve(PlannerSockets.DIRECTORY)))
+                            .resolve(PlannerSockets.PLANNER);
+            assertThat(planner.toString().getBytes(StandardCharsets.UTF_8))
+                    .as("the path's bytes")
+                    .hasSize(total);
+            assertThat(planner.toString().length()).as("its characters").isLessThan(total);
+            if (total == PlannerSockets.MOST_PATH) {
+                bind(planner);
+                bind(planner.resolveSibling(PlannerSockets.TASKS));
+                assertThat(PlannerSockets.find(deep, own).planner())
+                        .as("a path of exactly the bound")
+                        .isEqualTo(planner);
+            } else {
+                assertThat(
+                                catchThrowableOfType(
+                                                PlannerSockets.Unreachable.class,
+                                                () -> PlannerSockets.find(deep, own))
+                                        .reason())
+                        .as("a path one byte past the bound")
+                        .isEqualTo(PlannerSockets.Reason.TOO_LONG);
+            }
+        }
+    }
+
+    private void bind(final Path socket) throws Exception {
+        listening.add(
+                ServerSocketChannel.open(StandardProtocolFamily.UNIX)
+                        .bind(UnixDomainSocketAddress.of(socket)));
+        owned(socket);
     }
 
     // Harm: the client looking in another place than the planner listens in.

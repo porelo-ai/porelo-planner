@@ -40,7 +40,13 @@ public final class PlannerClient {
 
     /** The headers the client writes itself, in lower case. */
     private static final Set<String> OWN_HEADERS =
-            Set.of("host", "connection", "content-length", "content-type", "transfer-encoding");
+            Set.of(
+                    "host",
+                    "connection",
+                    "content-length",
+                    "content-type",
+                    "transfer-encoding",
+                    "expect");
 
     private static final Pattern TOKEN = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
 
@@ -64,6 +70,9 @@ public final class PlannerClient {
      * @param deadline The time one call may take, from connecting to the answer's last byte.
      */
     public PlannerClient(final Path socket, final Duration deadline) {
+        if (deadline.isNegative() || deadline.isZero()) {
+            throw new IllegalArgumentException("a call's deadline is longer than nothing");
+        }
         this.socket = socket;
         this.deadline = deadline;
     }
@@ -79,31 +88,28 @@ public final class PlannerClient {
     public Answer call(final Call call) throws NotConnected, NoAnswer {
         final ByteBuffer request = ByteBuffer.wrap(request(call));
         final long end = System.nanoTime() + deadline.toNanos();
-        try (SocketChannel channel = SocketChannel.open(StandardProtocolFamily.UNIX);
-                Selector selector = Selector.open()) {
-            connect(channel, selector, end);
-            boolean written = false;
-            try {
-                while (request.hasRemaining()) {
-                    if (channel.write(request) > 0) {
-                        written = true;
-                    } else {
-                        await(channel, selector, SelectionKey.OP_WRITE, end, written);
-                    }
-                }
-            } catch (final IOException failed) {
-                if (!written) {
-                    throw new NotConnected(
-                            "the planner closed " + socket + " before the call", failed);
-                }
-                throw new NoAnswer(
-                        NoAnswer.Reason.CLOSED,
-                        "the planner closed " + socket + " during the call",
-                        failed);
-            }
-            return read(channel, selector, end);
+        final SocketChannel channel;
+        final Selector selector;
+        try {
+            channel = SocketChannel.open(StandardProtocolFamily.UNIX);
         } catch (final IOException failed) {
-            throw new NotConnected("the planner's socket " + socket + " cannot be opened", failed);
+            throw new NotConnected("no socket can be opened for " + socket, failed);
+        }
+        try {
+            try {
+                selector = Selector.open();
+            } catch (final IOException failed) {
+                throw new NotConnected("no selector can be opened for " + socket, failed);
+            }
+            try {
+                connect(channel, selector, end);
+                write(channel, selector, request, end);
+                return read(channel, selector, end, "HEAD".equals(call.method()));
+            } finally {
+                closeQuietly(selector);
+            }
+        } finally {
+            closeQuietly(channel);
         }
     }
 
@@ -179,15 +185,49 @@ public final class PlannerClient {
             throws NotConnected {
         try {
             channel.configureBlocking(false);
+            if (System.nanoTime() >= end) {
+                throw new NotConnected("the call's deadline passed before it was sent", null);
+            }
             if (!channel.connect(UnixDomainSocketAddress.of(socket))) {
-                await(channel, selector, SelectionKey.OP_CONNECT, end, false);
-                channel.finishConnect();
+                while (!channel.finishConnect()) {
+                    await(channel, selector, SelectionKey.OP_CONNECT, end, false);
+                }
             }
         } catch (final NoAnswer timedOut) {
             throw new NotConnected(
                     "the planner's socket " + socket + " did not take the call in time", timedOut);
         } catch (final IOException failed) {
             throw new NotConnected("no planner listens on " + socket, failed);
+        }
+    }
+
+    private void write(
+            final SocketChannel channel,
+            final Selector selector,
+            final ByteBuffer request,
+            final long end)
+            throws NotConnected, NoAnswer {
+        boolean written = false;
+        try {
+            while (request.hasRemaining()) {
+                if (channel.write(request) > 0) {
+                    written = true;
+                } else {
+                    await(channel, selector, SelectionKey.OP_WRITE, end, written);
+                }
+                if (request.hasRemaining() && System.nanoTime() >= end) {
+                    // Fails: the deadline passed while the planner kept taking bytes.
+                    await(channel, selector, SelectionKey.OP_WRITE, end, written);
+                }
+            }
+        } catch (final IOException failed) {
+            if (!written) {
+                throw new NotConnected("the planner closed " + socket + " before the call", failed);
+            }
+            throw new NoAnswer(
+                    NoAnswer.Reason.CLOSED,
+                    "the planner closed " + socket + " during the call",
+                    failed);
         }
     }
 
@@ -216,102 +256,225 @@ public final class PlannerClient {
         key.interestOps(0);
     }
 
-    /** Reads the answer to the socket's close or to the end its length names. */
-    private Answer read(final SocketChannel channel, final Selector selector, final long end)
-            throws IOException, NotConnected, NoAnswer {
-        final ByteArrayOutputStream read = new ByteArrayOutputStream();
+    /**
+     * Reads the answer to the end its length or its last chunk names, or to the socket's close;
+     * interim 1xx heads are passed over. Every failure here comes after the call was written.
+     */
+    private Answer read(
+            final SocketChannel channel,
+            final Selector selector,
+            final long end,
+            final boolean head)
+            throws NoAnswer {
+        final Received received = new Received();
         final ByteBuffer in = ByteBuffer.allocate(64 * 1024);
-        int headEnd = -1;
-        long complete = -1;
-        while (complete < 0 || read.size() < complete) {
-            in.clear();
-            final int count;
-            try {
-                count = channel.read(in);
-            } catch (final IOException failed) {
-                throw new NoAnswer(
-                        NoAnswer.Reason.CLOSED,
-                        "the planner closed " + socket + " during its answer",
-                        failed);
+        try {
+            while (true) {
+                if (received.complete()) {
+                    return received.answer();
+                }
+                if (System.nanoTime() >= end) {
+                    throw new NoAnswer(
+                            NoAnswer.Reason.TIMED_OUT,
+                            "the planner did not answer within " + deadline,
+                            null);
+                }
+                in.clear();
+                final int count = channel.read(in);
+                if (count < 0) {
+                    return received.closed();
+                }
+                if (count == 0) {
+                    await(channel, selector, SelectionKey.OP_READ, end, true);
+                    continue;
+                }
+                received.add(in.array(), count, head);
             }
-            if (count < 0) {
-                break;
-            }
-            if (count == 0) {
-                await(channel, selector, SelectionKey.OP_READ, end, true);
-                continue;
-            }
-            if (read.size() + count > MOST_ANSWER) {
+        } catch (final NoAnswer failed) {
+            throw failed;
+        } catch (final IOException | NotConnected failed) {
+            throw new NoAnswer(
+                    NoAnswer.Reason.CLOSED,
+                    "the planner closed " + socket + " during its answer",
+                    failed);
+        }
+    }
+
+    /** What came of an answer so far, read once, in a buffer that grows by doubling. */
+    private static final class Received {
+
+        private byte[] bytes = new byte[64 * 1024];
+
+        private int size;
+
+        /** Where the final head starts: after any interim 1xx heads. */
+        private int start;
+
+        private int headEnd = -1;
+
+        private @Nullable Head head;
+
+        /** Where the answer ends, once known; -1 while it ends with the socket. */
+        private long complete = -1;
+
+        /** For a chunked body: the next chunk's size line, and the body joined so far. */
+        private int chunkAt;
+
+        private final ByteArrayOutputStream chunks = new ByteArrayOutputStream();
+
+        private boolean lastChunk;
+
+        void add(final byte[] from, final int count, final boolean headRequest) throws NoAnswer {
+            if ((long) size + count > MOST_ANSWER) {
                 throw new NoAnswer(
                         NoAnswer.Reason.TOO_LARGE,
                         "the planner's answer passed " + MOST_ANSWER + " bytes",
                         null);
             }
-            read.write(in.array(), 0, count);
-            if (headEnd < 0) {
-                headEnd = indexOf(read.toByteArray(), HEAD_END);
-                if (headEnd >= 0) {
-                    complete = completeAt(read.toByteArray(), headEnd);
+            if (size + count > bytes.length) {
+                bytes = Arrays.copyOf(bytes, Math.max(size + count, bytes.length * 2));
+            }
+            System.arraycopy(from, 0, bytes, size, count);
+            final int searchFrom = Math.max(start, size - (HEAD_END.length - 1));
+            size += count;
+            while (headEnd < 0) {
+                final int found = indexOf(bytes, size, HEAD_END, Math.max(start, searchFrom));
+                if (found < 0) {
+                    return;
                 }
+                final Head read = head(bytes, start, found, headRequest);
+                if (read.status() / 100 == 1) {
+                    if (read.status() == 101) {
+                        throw malformed("a switch of protocols");
+                    }
+                    start = found + HEAD_END.length;
+                    continue;
+                }
+                headEnd = found;
+                head = read;
+                chunkAt = found + HEAD_END.length;
+                complete = completeAt(read, found);
+            }
+            if (head != null && head.chunked() && complete < 0) {
+                scanChunks();
             }
         }
-        final byte[] bytes = read.toByteArray();
-        if (headEnd < 0) {
-            throw new NoAnswer(
-                    NoAnswer.Reason.CLOSED,
-                    "the planner closed " + socket + " before its answer's head",
-                    null);
-        }
-        return answer(bytes, headEnd);
-    }
 
-    /**
-     * Where an answer of a known length ends, or -1 when it ends with the socket: a chunked one is
-     * read to the close {@code Connection: close} asks for.
-     */
-    private static long completeAt(final byte[] bytes, final int headEnd) throws NoAnswer {
-        final Head head = head(bytes, headEnd);
-        if (head.bodiless()) {
-            return headEnd + 4L;
+        boolean complete() {
+            return complete >= 0 && size >= complete;
         }
-        if (head.chunked()) {
-            return -1;
-        }
-        return head.length() < 0 ? -1 : headEnd + 4L + head.length();
-    }
 
-    private static Answer answer(final byte[] bytes, final int headEnd) throws NoAnswer {
-        final Head head = head(bytes, headEnd);
-        final byte[] rest = Arrays.copyOfRange(bytes, headEnd + 4, bytes.length);
-        final byte[] body;
-        if (head.bodiless()) {
-            body = new byte[0];
-        } else if (head.chunked()) {
-            body = unchunked(rest);
-        } else if (head.length() >= 0) {
-            if (rest.length < head.length()) {
+        Answer answer() throws NoAnswer {
+            final Head read = Objects.requireNonNull(head);
+            final int bodyAt = headEnd + HEAD_END.length;
+            final byte[] body;
+            if (read.bodiless()) {
+                body = new byte[0];
+            } else if (read.chunked()) {
+                body = chunks.toByteArray();
+            } else {
+                body = Arrays.copyOfRange(bytes, bodyAt, (int) complete);
+            }
+            return new Answer(read.status(), read.headers(), body);
+        }
+
+        /** The answer at the socket's close: whole only when its end is the close. */
+        Answer closed() throws NoAnswer {
+            if (head == null) {
                 throw new NoAnswer(
                         NoAnswer.Reason.CLOSED,
-                        "the planner closed its answer before its length",
+                        "the planner closed its socket before its answer's head",
                         null);
             }
-            body = Arrays.copyOf(rest, (int) head.length());
-        } else {
-            body = rest;
+            if (complete()) {
+                return answer();
+            }
+            if (head.chunked() || head.length() >= 0) {
+                throw new NoAnswer(
+                        NoAnswer.Reason.CLOSED,
+                        "the planner closed its answer before its end",
+                        null);
+            }
+            complete = size;
+            return answer();
         }
-        return new Answer(head.status(), head.headers(), body);
+
+        /** Reads each whole chunk that came, and the end once the last chunk and trailers did. */
+        private void scanChunks() throws NoAnswer {
+            while (true) {
+                final int lineEnd = indexOf(bytes, size, CRLF, chunkAt);
+                if (lineEnd < 0) {
+                    return;
+                }
+                if (lastChunk) {
+                    // The empty line ends the answer; any other is a trailer, passed over.
+                    final boolean empty = lineEnd == chunkAt;
+                    chunkAt = lineEnd + CRLF.length;
+                    if (empty) {
+                        complete = chunkAt;
+                        return;
+                    }
+                    continue;
+                }
+                final long length = chunkSize(bytes, chunkAt, lineEnd);
+                final int dataAt = lineEnd + CRLF.length;
+                if (length == 0) {
+                    lastChunk = true;
+                    chunkAt = dataAt;
+                    continue;
+                }
+                if (size - (long) dataAt < length + CRLF.length) {
+                    return;
+                }
+                final int dataEnd = (int) (dataAt + length);
+                if (bytes[dataEnd] != '\r' || bytes[dataEnd + 1] != '\n') {
+                    throw malformed("a chunk's end");
+                }
+                chunks.write(bytes, dataAt, (int) length);
+                chunkAt = dataEnd + CRLF.length;
+            }
+        }
+    }
+
+    private static final byte[] CRLF = {'\r', '\n'};
+
+    private static final Pattern DIGITS = Pattern.compile("[0-9]{1,10}");
+
+    private static final Pattern HEX_DIGITS = Pattern.compile("[0-9A-Fa-f]{1,8}");
+
+    /**
+     * Where an answer of a known length ends, or -1 when it ends with the socket or its last chunk.
+     */
+    private static long completeAt(final Head head, final int headEnd) throws NoAnswer {
+        final long bodyAt = headEnd + (long) HEAD_END.length;
+        if (head.bodiless()) {
+            return bodyAt;
+        }
+        if (head.chunked() || head.length() < 0) {
+            return -1;
+        }
+        if (head.length() > MOST_ANSWER - bodyAt) {
+            throw new NoAnswer(
+                    NoAnswer.Reason.TOO_LARGE,
+                    "the planner's answer names a length past " + MOST_ANSWER + " bytes",
+                    null);
+        }
+        return bodyAt + head.length();
     }
 
     /** An answer's head as read. */
-    private record Head(int status, List<Header> headers, long length, boolean chunked) {
+    private record Head(
+            int status, List<Header> headers, long length, boolean chunked, boolean headRequest) {
 
         boolean bodiless() {
-            return status / 100 == 1 || status == 204 || status == 304;
+            return headRequest || status == 204 || status == 304;
         }
     }
 
-    private static Head head(final byte[] bytes, final int headEnd) throws NoAnswer {
-        final String text = new String(bytes, 0, headEnd, StandardCharsets.ISO_8859_1);
+    private static Head head(
+            final byte[] bytes, final int from, final int headEnd, final boolean headRequest)
+            throws NoAnswer {
+        final String text = new String(bytes, from, headEnd - from, StandardCharsets.ISO_8859_1);
         final String[] lines = text.split("\r\n", -1);
         final var status = STATUS_LINE.matcher(lines[0]);
         if (!status.matches()) {
@@ -326,21 +489,22 @@ public final class PlannerClient {
                 throw malformed("a header line");
             }
             final String name = lines[i].substring(0, colon);
-            final String value = lines[i].substring(colon + 1).strip();
+            final String value = whitespaceStripped(lines[i].substring(colon + 1));
+            if (!FIELD_VALUE.matcher(value).matches()) {
+                throw malformed("a header's value");
+            }
             headers.add(new Header(name, value));
             if (name.equalsIgnoreCase("Content-Length")) {
-                final long given;
-                try {
-                    given = Long.parseLong(value);
-                } catch (final NumberFormatException e) {
+                if (!DIGITS.matcher(value).matches()) {
                     throw malformed("its Content-Length");
                 }
-                if (given < 0 || length >= 0 && length != given) {
+                final long given = Long.parseLong(value);
+                if (length >= 0 && length != given) {
                     throw malformed("its Content-Length");
                 }
                 length = given;
             } else if (name.equalsIgnoreCase("Transfer-Encoding")) {
-                if (!value.equalsIgnoreCase("chunked")) {
+                if (chunked || !value.equalsIgnoreCase("chunked")) {
                     throw malformed("its Transfer-Encoding");
                 }
                 chunked = true;
@@ -349,61 +513,55 @@ public final class PlannerClient {
         if (chunked && length >= 0) {
             throw malformed("both a length and chunks");
         }
-        return new Head(Integer.parseInt(status.group(1)), headers, length, chunked);
+        return new Head(Integer.parseInt(status.group(1)), headers, length, chunked, headRequest);
     }
 
-    /** A chunked body joined; trailers are passed over. */
-    private static byte[] unchunked(final byte[] rest) throws NoAnswer {
-        final ByteArrayOutputStream body = new ByteArrayOutputStream();
-        int at = 0;
-        while (true) {
-            final int lineEnd = indexOf(rest, new byte[] {'\r', '\n'}, at);
-            if (lineEnd < 0) {
-                throw new NoAnswer(
-                        NoAnswer.Reason.CLOSED,
-                        "the planner closed its answer within a chunk",
-                        null);
-            }
-            String size = new String(rest, at, lineEnd - at, StandardCharsets.ISO_8859_1);
-            final int extension = size.indexOf(';');
-            if (extension >= 0) {
-                size = size.substring(0, extension);
-            }
-            final int length;
-            try {
-                length = Integer.parseInt(size.strip(), 16);
-            } catch (final NumberFormatException e) {
-                throw malformed("a chunk's size");
-            }
-            if (length < 0) {
-                throw malformed("a chunk's size");
-            }
-            at = lineEnd + 2;
-            if (length == 0) {
-                return body.toByteArray();
-            }
-            if (rest.length - at < length + 2) {
-                throw new NoAnswer(
-                        NoAnswer.Reason.CLOSED,
-                        "the planner closed its answer within a chunk",
-                        null);
-            }
-            body.write(rest, at, length);
-            at += length;
-            if (rest[at] != '\r' || rest[at + 1] != '\n') {
-                throw malformed("a chunk's end");
-            }
-            at += 2;
+    /** A value without the spaces and tabs around it, and nothing else taken off. */
+    private static String whitespaceStripped(final String value) {
+        int first = 0;
+        int last = value.length();
+        while (first < last && (value.charAt(first) == ' ' || value.charAt(first) == '\t')) {
+            first++;
+        }
+        while (last > first && (value.charAt(last - 1) == ' ' || value.charAt(last - 1) == '\t')) {
+            last--;
+        }
+        return value.substring(first, last);
+    }
+
+    /** A chunk's size from its line, its extensions passed over. */
+    private static long chunkSize(final byte[] bytes, final int from, final int lineEnd)
+            throws NoAnswer {
+        String size = new String(bytes, from, lineEnd - from, StandardCharsets.ISO_8859_1);
+        final int extension = size.indexOf(';');
+        if (extension >= 0) {
+            size = whitespaceStripped(size.substring(0, extension));
+        }
+        if (!HEX_DIGITS.matcher(size).matches()) {
+            throw malformed("a chunk's size");
+        }
+        final long length = Long.parseLong(size, 16);
+        if (length > MOST_ANSWER) {
+            throw new NoAnswer(
+                    NoAnswer.Reason.TOO_LARGE,
+                    "the planner's answer names a chunk past " + MOST_ANSWER + " bytes",
+                    null);
+        }
+        return length;
+    }
+
+    private static void closeQuietly(final java.io.Closeable closeable) {
+        try {
+            closeable.close();
+        } catch (final IOException ignored) {
+            // The answer is whole or its failure is told; a failing close changes neither.
         }
     }
 
-    private static int indexOf(final byte[] bytes, final byte[] part) {
-        return indexOf(bytes, part, 0);
-    }
-
-    private static int indexOf(final byte[] bytes, final byte[] part, final int from) {
+    private static int indexOf(
+            final byte[] bytes, final int size, final byte[] part, final int from) {
         outer:
-        for (int i = from; i <= bytes.length - part.length; i++) {
+        for (int i = Math.max(0, from); i <= size - part.length; i++) {
             for (int j = 0; j < part.length; j++) {
                 if (bytes[i + j] != part[j]) {
                     continue outer;
@@ -430,8 +588,9 @@ public final class PlannerClient {
     public record Header(String name, String value) {}
 
     /**
-     * A call. {@code Host}, {@code Connection} and {@code Content-Length} are the client's own and
-     * refused in {@code headers}.
+     * A call. {@code Host}, {@code Connection}, {@code Content-Length}, {@code Content-Type} and
+     * {@code Transfer-Encoding} are the client's own and refused in {@code headers}, as is {@code
+     * Expect}.
      *
      * @param method The method.
      * @param target The raw request target: the path, and {@code ?} and the raw query.

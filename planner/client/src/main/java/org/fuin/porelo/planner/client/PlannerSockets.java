@@ -37,10 +37,10 @@ public record PlannerSockets(Path planner, Path tasks) {
     public static final String TASKS = "tasks.sock";
 
     /**
-     * The most bytes a socket's path may take: Linux's {@code sun_path} holds 108 bytes with the
-     * closing zero.
+     * The most bytes a socket's path may take, in UTF-8: Linux's {@code sun_path} holds 108 bytes,
+     * and the JDK, which binds the planner's sockets, refuses a path of 107 bytes or more.
      */
-    public static final int MOST_PATH = 107;
+    public static final int MOST_PATH = 106;
 
     private static final Path RUN_USER = Path.of("/run/user");
 
