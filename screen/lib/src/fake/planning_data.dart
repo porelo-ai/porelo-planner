@@ -182,7 +182,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
       "issues": [
         {
           "id": "PJ74",
-          "repository": "porelo-project",
+          "repository": "porelo",
           "state": "Backlog",
           "blockedBy": [],
           "waitsOn": [],
@@ -434,7 +434,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
       "issues": [
         {
           "id": "PJ58",
-          "repository": "porelo-project",
+          "repository": "porelo",
           "state": "Analyzed",
           "blockedBy": [],
           "waitsOn": [],
@@ -1780,7 +1780,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
       "issues": [
         {
           "id": "PJ106",
-          "repository": "porelo-project",
+          "repository": "porelo",
           "state": "Implementing",
           "blockedBy": [],
           "waitsOn": [],

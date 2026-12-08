@@ -311,6 +311,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork {
     mockCheckSeen(current, seen, const []);
     if (moveFailure case final failure?) throw failure;
     final numbers = <String, int>{};
+    final counts = <String, int>{};
     final issues = [
       for (final story in (current['stories'] as List).cast<Map<String, dynamic>>())
         ...(story['issues'] as List? ?? const []).cast<Map<String, dynamic>>(),
@@ -322,9 +323,11 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork {
       if (match == null) continue;
       final number = int.parse(match.group(2)!);
       if (number > (numbers[match.group(1)!] ?? 0)) numbers[match.group(1)!] = number;
+      counts.update(match.group(1)!, (count) => count + 1, ifAbsent: () => 1);
     }
     if (numbers.isEmpty) throw mockRefusal('IssueNotAllowed', {'field': '', 'reason': 'no prefix for $repository'});
-    final prefix = numbers.keys.first;
+    // An issue moved in from another repository keeps its prefix, so the repository's own is the one most carry.
+    final prefix = counts.entries.reduce((most, each) => each.value > most.value ? each : most).key;
     final id = '$prefix${(numbers[prefix]! + 1).toString().padLeft(2, '0')}';
     final next = '${current['revision']}:added';
     push(project, {
