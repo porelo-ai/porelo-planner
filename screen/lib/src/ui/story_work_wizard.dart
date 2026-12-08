@@ -304,12 +304,12 @@ class _StoryWorkSteps {
     return [
       for (final repo in proposal.repositories) ...[
         if (work.repositories[repo.repository] case final main?)
-          '${_said(repo.repository)}: ${_said(main.agent)} · ${_said(main.model)} · ${_effortSaid(main.effort)}',
+          '${_said(repo.repository)}: ${_said(main.agent)} · ${_modelSaid(main.agent, main.model)} · ${_effortSaid(main.effort)}',
         for (final sub in repo.subAgents)
           if (work.choices[(repo.repository, sub.id)] case final chosen?)
             '${_said(repo.repository)} ${_said(sub.name)}: ${switch (chosen.choice) {
-              'KEEP' => 'keep ${_said(sub.agent)} · ${_said(sub.model)} · ${_effortSaid(sub.effort)}',
-              'CHANGE' => 'change to ${_said(chosen.agent ?? '')} · ${_said(chosen.model ?? '')} · '
+              'KEEP' => 'keep ${_said(sub.agent)} · ${_modelSaid(sub.agent, sub.model)} · ${_effortSaid(sub.effort)}',
+              'CHANGE' => 'change to ${_said(chosen.agent ?? '')} · ${_modelSaid(chosen.agent, chosen.model ?? '')} · '
                   '${_effortSaid(chosen.effort)}',
               _ => 'drop',
             }}',
@@ -377,6 +377,9 @@ class _StoryWorkSteps {
     ],
   );
 
+  /// The model said for [agent]: none where it takes no model.
+  String _modelSaid(String? agent, String model) => work.takesNoModel(agent) ? 'no model' : _said(model);
+
   /// The agent, model and effort of one task or changed sub-agent, keyed by [keys] and [what].
   List<Widget> _assignment({
     required String what,
@@ -400,17 +403,24 @@ class _StoryWorkSteps {
         enabled: enabled,
         choose: (value) => choose(agent: value),
       ),
-      PlanningModelField(
-        fieldKey: Key('${keys.$2} $what'),
-        listKey: Key('${keys.$3} $what'),
-        initialValue: model,
-        models: listed?.models ?? const [],
-        proposed: ownProposal ? proposed.model : null,
-        help: _modelHelp(help, listed?.modelsWhy),
-        hint: 'Choose a model',
-        enabled: enabled,
-        onChanged: (value) => choose(model: value),
-      ),
+      if (work.takesNoModel(agent))
+        Padding(
+          key: Key('${keys.$2} $what'),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text('${planningShown(agent)} takes no model.'),
+        )
+      else
+        PlanningModelField(
+          fieldKey: Key('${keys.$2} $what'),
+          listKey: Key('${keys.$3} $what'),
+          initialValue: model,
+          models: listed?.models ?? const [],
+          proposed: ownProposal ? proposed.model : null,
+          help: _modelHelp(help, listed?.modelsWhy),
+          hint: 'Choose a model',
+          enabled: enabled,
+          onChanged: (value) => choose(model: value),
+        ),
       KeyedSubtree(
         // Another agent starts its effort again from the proposal, so the field is drawn anew.
         key: ValueKey(('effort', what, agent)),
@@ -486,7 +496,9 @@ class _StoryWorkSteps {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('${_said(sub.name)} · ${planningKindText(sub.kind)} · ${_said(sub.agent)} · ${_said(sub.model)}'),
+          Text(
+            '${_said(sub.name)} · ${planningKindText(sub.kind)} · ${_said(sub.agent)} · ${_modelSaid(sub.agent, sub.model)}',
+          ),
           if (sub.brief.isNotEmpty) Text(_said(sub.brief, multiline: true)),
           Wrap(
             spacing: Space.small,

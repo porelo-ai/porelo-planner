@@ -279,14 +279,19 @@ class StoryWork extends ChangeNotifier {
     return proposed == null || efforts == null || efforts.contains(proposed) ? proposed : null;
   }
 
+  /// Whether [agent] takes no model, as the planner's machine lists it.
+  bool takesNoModel(String? agent) => agent != null && (proposal?.noModel.contains(agent) ?? false);
+
   /// Why [what]'s agent, model or effort cannot start, or null when they can.
   String? _assignmentProblem(String what, String? agent, String? model, String? effort) {
     if (agent == null || agent.isEmpty) return 'Choose an agent for $what.';
     if (unreadyWhy(agent) case final unready?) {
       return '${planningShown(agent)} cannot work there: ${planningShown(unready)}';
     }
-    if (model == null || model.trim().isEmpty) return 'Choose a model for $what.';
-    if (model.contains(RegExp(r'[\r\n\u2028\u2029]'))) return 'The model for $what must be one line.';
+    if (!takesNoModel(agent)) {
+      if (model == null || model.trim().isEmpty) return 'Choose a model for $what.';
+      if (model.contains(RegExp(r'[\r\n\u2028\u2029]'))) return 'The model for $what must be one line.';
+    }
     if (!_soundEffort(effort)) return 'The effort for $what must be one line of at most 128 characters.';
     return null;
   }
@@ -310,7 +315,9 @@ class StoryWork extends ChangeNotifier {
         final what = '${planningShown(sub.name)} in $name';
         switch (chosen?.choice) {
           case 'KEEP':
-            if (!sub.isHelper || sub.agent.isEmpty || sub.model.isEmpty) return 'Change or drop $what.';
+            if (!sub.isHelper || sub.agent.isEmpty || sub.model.isEmpty && !takesNoModel(sub.agent)) {
+              return 'Change or drop $what.';
+            }
             if (_assignmentProblem(what, sub.agent, sub.model, sub.effort) case final problem?) return problem;
           case 'DROP':
             break;
@@ -618,8 +625,26 @@ class StoryWork extends ChangeNotifier {
       to: to,
       mode: mode!,
       seen: origin.seenOfStory(id, [for (final repository in proposal!.repositories) ...repository.issues]),
-      subAgents: choices.values.toList(),
-      repositories: repositories.values.toList(),
+      // An agent that takes no model is sent none, whatever was proposed or typed for it.
+      subAgents: [
+        for (final each in choices.values)
+          takesNoModel(each.agent)
+              ? StoryWorkChoice(
+                  repository: each.repository,
+                  name: each.name,
+                  choice: each.choice,
+                  agent: each.agent,
+                  model: '',
+                  effort: each.effort,
+                )
+              : each,
+      ],
+      repositories: [
+        for (final each in repositories.values)
+          takesNoModel(each.agent)
+              ? StoryWorkMainAgent(repository: each.repository, agent: each.agent, model: '', effort: each.effort)
+              : each,
+      ],
       proposedRepositories: proposal!.repositories,
       comment: comment.isEmpty ? null : comment,
       readingRounds: _rounds(rounds),

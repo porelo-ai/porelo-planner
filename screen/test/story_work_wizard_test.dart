@@ -820,6 +820,38 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  // Prevents a start Porelo refuses: an agent that takes no model is never asked or sent one.
+  testWidgets('an agent the planner names as taking no model is asked none and started with none', (tester) async {
+    final (source, board) = await _open(tester);
+    final proposal = source.work.call('ProposeStoryWork', {'project': 'demo', 'story': 'ST1', 'to': 'Implementing'});
+    source.work.proposals['ST1'] = {
+      ...proposal,
+      'noModel': ['codex'],
+    };
+    final work = _work(board, const [BlockAgent('codex', choice: Text('codex'))]);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
+    await _answered(tester);
+    await _next(tester);
+    expect(_title(tester), 'Start work — Who');
+    expect(find.text('codex takes no model.'), findsWidgets, reason: 'the step says it takes none');
+    expect(
+      find.descendant(of: find.byKey(const Key('story-work-main-model repo')), matching: find.byType(EditableText)),
+      findsNothing,
+      reason: 'no model is asked',
+    );
+    expect(work.whoProblem, isNull, reason: 'no model is no problem for it');
+    await _next(tester);
+    await _next(tester);
+    expect(find.text('repo: codex · no model · effort high'), findsOneWidget, reason: 'the review says none');
+    await tester.tap(find.byKey(const Key('story-work-start')));
+    await _answered(tester);
+
+    final sent = source.work.calls.where((call) => call.$1 == 'StartStoryWork').single.$2;
+    final main = ((sent['repositories'] as List).single as Map)['main'] as Map;
+    expect(main['model'], '', reason: 'the proposed model does not reach the start');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   // Prevents a task from starting with no model, or on an agent that cannot work on that machine.
   testWidgets('the Who step refuses an empty model and an agent that cannot work there', (tester) async {
     final (_, board) = await _open(tester);

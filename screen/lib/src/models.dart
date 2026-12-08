@@ -2498,7 +2498,8 @@ class StoryWorkProposal {
       issueReadingRounds = _planList(map['issueReadingRounds'], PlanIssueReadingRounds.from),
       revision = _planText(map, 'revision'),
       manual = _planStrings(map['manual']),
-      held = _heldOnce(_planList(map['held'], StoryWorkHeld.from));
+      held = _heldOnce(_planList(map['held'], StoryWorkHeld.from)),
+      noModel = _planStrings(map['noModel']);
 
   /// The modes reported by the daemon.
   final List<String> modes;
@@ -2521,6 +2522,9 @@ class StoryWorkProposal {
   /// The story's open issues the board holds back, such as by a blocker not done, each with why; no task of the
   /// proposal names them.
   final List<StoryWorkHeld> held;
+
+  /// The agents of the planner's machine that take no model: Porelo refuses any model for them.
+  final List<String> noModel;
 
   /// The proposed issue identities grouped by repository.
   List<StoryWorkIssue> get issues => [
