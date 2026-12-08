@@ -509,7 +509,13 @@ public final class HandedResults {
             return;
         }
         for (int i = 0; i < items.size(); i++) {
-            line(items.get(i), at + "[" + i + "]", "an item", MOST_ITEM, faults);
+            final String item = items.get(i);
+            line(item, at + "[" + i + "]", "an item", MOST_ITEM, faults);
+            // The store refuses such an item as a heading; named here at its field, beside the
+            // rest.
+            if (item.startsWith("#")) {
+                faults.add(at + "[" + i + "]: An item must not start with #.");
+            }
         }
     }
 

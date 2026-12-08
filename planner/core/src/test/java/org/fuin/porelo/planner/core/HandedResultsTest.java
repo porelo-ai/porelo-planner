@@ -423,6 +423,19 @@ class HandedResultsTest {
                                                 List.of("x".repeat(400) + " " + "y".repeat(200))))),
                         "issues[0].findings[0]: "),
                 Arguments.of(
+                        "a finding starting with # beside another fault",
+                        hand(
+                                file(
+                                        new HandedResults.Entry(
+                                                "AA1",
+                                                "Plan.",
+                                                "XXL",
+                                                "Why.",
+                                                null,
+                                                null,
+                                                List.of("#12 is blocked.")))),
+                        "issues[0].findings[0]: "),
+                Arguments.of(
                         "a split past the most items",
                         hand(
                                 file(
