@@ -76,8 +76,8 @@ public class BoardChangeService {
     }
 
     /**
-     * Applies a board change: the new issues first, in the order sent, then their blockers, then
-     * the changes of existing issues.
+     * Applies a board change: the new issues first, each after the new issues it waits on and
+     * otherwise in the order sent, then their blockers, then the changes of existing issues.
      *
      * <p>A task's item into a closed state is refused as PersonOnly before it is judged, and the
      * others go on. Once the call's time is spent no further item starts, and each item not started
@@ -240,7 +240,9 @@ public class BoardChangeService {
 
         final Map<String, String> made = new HashMap<>();
         final Set<String> refused = new java.util.HashSet<>();
-        for (int index = 0; index < creates.size(); index++) {
+        // Each new issue is made after the new issues it waits on, so one the store refuses at
+        // its write leaves none of those that wait on it made; the answers keep the order sent.
+        for (final int index : dependencyOrder(change.creates())) {
             final BoardChangeRequests.NewItem item = change.creates().get(index);
             final Outcome outcome = creates.get(index);
             notStarted(outcome, "", started);
@@ -731,6 +733,49 @@ public class BoardChangeService {
         }
         final @Nullable Integer minutes = asked.minutes();
         return minutes == null ? held == null : held != null && held == minutes.doubleValue();
+    }
+
+    /**
+     * The places of the new issues in the order they are made: each after the new issues its
+     * blockers name by key, otherwise in the order sent. A story never names a new issue, so it
+     * orders nothing; a circle of keys, which the judge refuses, is broken where it is met.
+     *
+     * @param creates the new issues in the order sent
+     * @return their places, each once
+     */
+    private static List<Integer> dependencyOrder(final List<BoardChangeRequests.NewItem> creates) {
+        final Map<String, Integer> places = new HashMap<>();
+        for (int index = 0; index < creates.size(); index++) {
+            places.putIfAbsent(creates.get(index).key(), index);
+        }
+        final List<Integer> order = new ArrayList<>();
+        final Set<Integer> placed = new java.util.HashSet<>();
+        for (int index = 0; index < creates.size(); index++) {
+            place(index, creates, places, placed, order);
+        }
+        return order;
+    }
+
+    /** Places a new issue after the new issues it waits on, each once. */
+    private static void place(
+            final int index,
+            final List<BoardChangeRequests.NewItem> creates,
+            final Map<String, Integer> places,
+            final Set<Integer> placed,
+            final List<Integer> order) {
+        if (!placed.add(index)) {
+            return;
+        }
+        final List<String> blockers = creates.get(index).blockedBy();
+        if (blockers != null) {
+            for (final String blocker : blockers) {
+                final Integer first = places.get(blocker);
+                if (first != null) {
+                    place(first, creates, places, placed, order);
+                }
+            }
+        }
+        order.add(index);
     }
 
     /** Refuses a new issue before it is made when a blocker's new issue was refused already. */

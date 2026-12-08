@@ -51,6 +51,9 @@ class BoardChangeEndpointTest {
 
     private final Map<String, RuntimeException> blockersFailures = new LinkedHashMap<>();
 
+    /** What the store throws for the making of a new issue, by the new issue's title. */
+    private final Map<String, RuntimeException> createFailures = new LinkedHashMap<>();
+
     /** The fields each issue's last field write named, by the issue's id. */
     private final Map<String, Fields> fieldsWritten = new LinkedHashMap<>();
 
@@ -179,6 +182,9 @@ class BoardChangeEndpointTest {
 
                     @Override
                     public NewIssue.Added createIssue(final Revision seen, final NewIssue issue) {
+                        if (createFailures.containsKey(issue.title())) {
+                            throw createFailures.get(issue.title());
+                        }
                         made.add(issue);
                         final String id = "AB" + (issues.size() + 1);
                         final Issue kept = stored(id, issue.title(), issue.size(), List.of());
@@ -465,6 +471,49 @@ class BoardChangeEndpointTest {
                 .as("the blocker named by key, written as the id made for it")
                 .containsExactly("AB2");
         assertThat(issues.get("AB1").size()).as("the existing issue's new size").isEqualTo("M");
+    }
+
+    @Test
+    void aNewIssueNamingALaterNewIssueTheStoreRefusesIsNotMadeAndAnswersKeyRefused()
+            throws Exception {
+        // Harm: a new issue made without the blocker the agent planned, because the new issue it
+        // names by a forward key was refused by the store only after it was made.
+        createFailures.put("Title first", new StoreException.Unreadable("porelo-store", "gone"));
+
+        change("{\"creates\": [" + create("second", "\"first\"") + "," + create("first", "") + "]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results.length()").value(2))
+                .andExpect(jsonPath("$.results[0].key").value("second"))
+                .andExpect(jsonPath("$.results[0].item").doesNotExist())
+                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[0].refusal.title").value("KeyRefused"))
+                .andExpect(jsonPath("$.results[0].refusal.parameters.key").value("first"))
+                .andExpect(jsonPath("$.results[1].key").value("first"))
+                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[1].refusal.title").value("Unreadable"));
+
+        assertThat(made).as("no new issue made").isEmpty();
+        assertThat(issues.keySet()).as("the board's issues").containsExactly("AB1");
+    }
+
+    @Test
+    void aNewIssueNamingALaterNewIssueThatStandsIsMadeAfterItWithItsBlocker() throws Exception {
+        // Harm: a new issue made before the new issue it waits on, so a refusal of that one at
+        // write time would leave it standing without its blocker.
+        change("{\"creates\": [" + create("second", "\"first\"") + "," + create("first", "") + "]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].key").value("second"))
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[1].key").value("first"))
+                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"));
+
+        assertThat(made)
+                .as("the new issues, each made after the new issue it waits on")
+                .extracting(NewIssue::title)
+                .containsExactly("Title first", "Title second");
+        assertThat(issues.get("AB3").blockedBy())
+                .as("the blocker named by a forward key, written as the id made for it")
+                .containsExactly("AB2");
     }
 
     @Test
