@@ -847,8 +847,17 @@ void main() {
     await _answered(tester);
 
     final sent = source.work.calls.where((call) => call.$1 == 'StartStoryWork').single.$2;
-    final main = ((sent['repositories'] as List).single as Map)['main'] as Map;
-    expect(main['model'], '', reason: 'the proposed model does not reach the start');
+    final repo = (sent['repositories'] as List).single as Map;
+    expect(
+      (repo['main'] as Map)['model'],
+      'proposed-model',
+      reason: 'the rule\'s model is sent, so the planner\'s check of the order holds; its Start drops it',
+    );
+    expect(
+      ((repo['subAgents'] as List).single as Map)['model'],
+      'proposed-model',
+      reason: 'a kept helper keeps the model proposed, or the planner refuses it as changed',
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

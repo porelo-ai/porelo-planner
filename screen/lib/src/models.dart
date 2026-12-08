@@ -2523,7 +2523,7 @@ class StoryWorkProposal {
   /// proposal names them.
   final List<StoryWorkHeld> held;
 
-  /// The agents of the planner's machine that take no model: Porelo refuses any model for them.
+  /// The agents of the planner's machine that take no model: Porelo refuses any model for them, so none is asked.
   final List<String> noModel;
 
   /// The proposed issue identities grouped by repository.

@@ -266,6 +266,10 @@ class StoryWork extends ChangeNotifier {
         'No agent the rule offers can work there, so none is preselected: ${passed.join('; ')}.';
   }
 
+  /// The proposal's work in [repository], or null when it names none.
+  PlanRepositoryWork? _proposed(String repository) =>
+      proposal?.repositories.where((each) => each.repository == repository).firstOrNull;
+
   /// The model the proposal offers [agent] in [repo], or empty when it offers none.
   static String _offeredModel(PlanRepositoryWork? repo, String agent) {
     if (repo == null) return '';
@@ -315,9 +319,7 @@ class StoryWork extends ChangeNotifier {
         final what = '${planningShown(sub.name)} in $name';
         switch (chosen?.choice) {
           case 'KEEP':
-            if (!sub.isHelper || sub.agent.isEmpty || sub.model.isEmpty && !takesNoModel(sub.agent)) {
-              return 'Change or drop $what.';
-            }
+            if (!sub.isHelper || sub.agent.isEmpty || sub.model.isEmpty) return 'Change or drop $what.';
             if (_assignmentProblem(what, sub.agent, sub.model, sub.effort) case final problem?) return problem;
           case 'DROP':
             break;
@@ -625,16 +627,16 @@ class StoryWork extends ChangeNotifier {
       to: to,
       mode: mode!,
       seen: origin.seenOfStory(id, [for (final repository in proposal!.repositories) ...repository.issues]),
-      // An agent that takes no model is sent none, whatever was proposed or typed for it.
+      // An agent that takes no model is sent the one its rule offers, which the order's checks hold to and Start drops.
       subAgents: [
         for (final each in choices.values)
-          takesNoModel(each.agent)
+          each.choice == 'CHANGE' && takesNoModel(each.agent)
               ? StoryWorkChoice(
                   repository: each.repository,
                   name: each.name,
                   choice: each.choice,
                   agent: each.agent,
-                  model: '',
+                  model: _offeredModel(_proposed(each.repository), each.agent!),
                   effort: each.effort,
                 )
               : each,
@@ -642,7 +644,12 @@ class StoryWork extends ChangeNotifier {
       repositories: [
         for (final each in repositories.values)
           takesNoModel(each.agent)
-              ? StoryWorkMainAgent(repository: each.repository, agent: each.agent, model: '', effort: each.effort)
+              ? StoryWorkMainAgent(
+                  repository: each.repository,
+                  agent: each.agent,
+                  model: _offeredModel(_proposed(each.repository), each.agent),
+                  effort: each.effort,
+                )
               : each,
       ],
       proposedRepositories: proposal!.repositories,
