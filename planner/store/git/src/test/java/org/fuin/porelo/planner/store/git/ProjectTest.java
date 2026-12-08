@@ -43,6 +43,23 @@ class ProjectTest {
                         + "\"\n    issues: [AB]\n");
     }
 
+    // Harm: a project Porelo takes, whose file names no other repository, is refused, and its board
+    // never opens.
+    @Test
+    void aProjectFileWithoutRepositoriesHasItsOwnRepositoryAlone() {
+        final String text =
+                """
+                project:
+                  name: "plans"
+                  central: "https://git.example.org/acme/plans.git"
+                image:
+                  from: "ubuntu:24.04"
+                """;
+
+        assertThat(Project.read(text).centrals().keySet()).containsExactly("plans");
+        assertThat(Project.folders(text)).containsExactly(java.util.Map.entry("plans", "plans"));
+    }
+
     // Prevents a project whose repositories live on another host and owner from losing its board.
     @Test
     void aProjectWhoseCentralsLiveOnAnotherHostAndOwnerIsReadWithTheirNames() {

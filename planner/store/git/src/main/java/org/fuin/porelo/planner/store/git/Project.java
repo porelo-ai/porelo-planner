@@ -99,7 +99,7 @@ public record Project(String own, Map<String, String> centrals) {
                         FILE + " project name");
         final Map<String, String> folders = new LinkedHashMap<>();
         folders.put(own(project).name(), name);
-        final JsonNode declared = required(project, "repositories", FILE);
+        final JsonNode declared = declared(project);
         if (!declared.isObject()) {
             throw new IllegalArgumentException("project.yml repositories: expected a mapping");
         }
@@ -135,7 +135,7 @@ public record Project(String own, Map<String, String> centrals) {
     private static Project of(JsonNode project, Repository own) {
         final Map<String, String> centrals = new LinkedHashMap<>();
         centrals.put(own.name(), own.central());
-        final JsonNode declared = required(project, "repositories", FILE);
+        final JsonNode declared = declared(project);
         if (!declared.isObject()) {
             throw new IllegalArgumentException("project.yml repositories: expected a mapping");
         }
@@ -174,6 +174,17 @@ public record Project(String own, Map<String, String> centrals) {
             throw new IllegalArgumentException(
                     file + ": invalid YAML: " + ex.getOriginalMessage(), ex);
         }
+    }
+
+    /**
+     * The repositories the file names besides the project's own; none when it names none, since
+     * Porelo takes a project file without them, whose own repository is the project itself.
+     */
+    private static JsonNode declared(JsonNode project) {
+        final JsonNode value = project.get("repositories");
+        return value == null || value.isNull()
+                ? com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                : value;
     }
 
     private static JsonNode required(JsonNode data, String key, String where)
