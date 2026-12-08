@@ -5,15 +5,18 @@ import 'package:flutter/services.dart';
 
 import '../hooks.dart';
 import '../planning_board.dart';
+import '../planning_machines.dart';
 import 'actions.dart';
 import 'board_filter_menu.dart';
 import 'board_filter_state.dart';
 import 'board_view_model.dart';
+import 'planner_header.dart';
 import 'planning_screen.dart';
 import 'style.dart';
 
-/// The board's one toolbar row: the window's page button, or the board's own info where no window gives one, the state
-/// filters scrolling sideways, then the project and priority choices, search, reload and the board's menu. Below
+/// The machine header where the window gives its machines, and the board's one toolbar row: the window's page button,
+/// or the board's own info where no window gives one, the state filters scrolling sideways, then the priority choice,
+/// search, reload and the board's menu. Below
 /// [PlanningStyle.toolbarRow] the buttons stay in the first row, the choices and an open search share a row of their
 /// own and the filters scroll in a third, so every control stays reachable down to phone width.
 class BoardToolbar extends StatelessWidget {
@@ -44,29 +47,6 @@ class BoardToolbar extends StatelessWidget {
       border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(Space.wide))),
     );
     final choices = <Widget>[
-      if (model.settings.projects.length > 1)
-        sized(
-          key: const Key('planning-project'),
-          DropdownButtonFormField<String>(
-            key: model.projectKey,
-            initialValue: board.project,
-            decoration: dense.copyWith(labelText: 'Project'),
-            isExpanded: true,
-            items: [for (final name in model.settings.projects) DropdownMenuItem(value: name, child: Text(name))],
-            onChanged: board.saving
-                ? null
-                : (name) async {
-                    if (name != null &&
-                        name != board.project &&
-                        await confirmPlanningLeave(context, [board]) &&
-                        model.mounted()) {
-                      model.settings.select(name);
-                    } else if (model.mounted()) {
-                      model.rebuild(() => model.projectKey = UniqueKey());
-                    }
-                  },
-          ),
-        ),
       sized(
         whole: true,
         Semantics(
@@ -159,7 +139,37 @@ class BoardToolbar extends StatelessWidget {
   /// buttons stay in the first row, the choices and an open search share a row of their own and the filters scroll in
   /// a third, so every control stays reachable down to phone width.
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) {
+    final bar = _bar();
+    if (model.settings.host is! PlanningMachineProjects) return bar;
+    final machines = model.settings.host as PlanningMachineProjects;
+    return ListenableBuilder(
+      listenable: machines,
+      builder: (context, _) {
+        final machine = machines.machine;
+        if (machine == null) return bar;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PlannerHeader(
+              view: machines,
+              machine: machine,
+              project: board.project,
+              choose: (name) => unawaited(_choose(context, name)),
+            ),
+            bar,
+          ],
+        );
+      },
+    );
+  }
+
+  /// Shows [name]'s board once nothing is left unsaved here, or after the person chose to leave it.
+  Future<void> _choose(BuildContext context, String name) async {
+    if (await confirmPlanningLeave(context, [board]) && model.mounted()) model.settings.select(name);
+  }
+
+  Widget _bar() => LayoutBuilder(
     builder: (context, room) {
       final narrow = room.maxWidth < PlanningStyle.toolbarRow;
       // One info icon: the window's page button explains the page, and the board's own words then stand on its first

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:porelo_block/porelo_block.dart';
 
@@ -5,6 +6,7 @@ import '../client.dart';
 import '../hooks.dart';
 import '../http/planner_source.dart' show PlannerProject;
 import '../planning_limits.dart';
+import '../planning_machines.dart';
 import 'block_place.dart';
 
 /// The machine a task the planner orders for a project runs on: one of [machines] that carries the project, its host
@@ -96,9 +98,13 @@ Exception planningRefusalOf(BlockRefusal refused) => refused.notOffered
 
 /// The window, as the screen asks it: the block's place, and the window's base functions for the planner on this
 /// computer, whose vault is the only one a planner the block reaches uses.
-class BlockPlanningHost implements PlanningHost, PlanningForgeAccess, PlanningVaultUnlock {
+class BlockPlanningHost implements PlanningHost, PlanningForgeAccess, PlanningVaultUnlock, PlanningMachineProjects {
   /// Asks [window]; [planner] is the provider's name of this computer's planner, null for none.
-  BlockPlanningHost(this.window, {required this.planner});
+  BlockPlanningHost(this.window, {required this.planner, ValueListenable<List<PlanningProjectEntry>?>? listed})
+    : _listed = listed ?? ValueNotifier(null);
+
+  /// What this computer's planner lists, null while it does not answer.
+  final ValueListenable<List<PlanningProjectEntry>?> _listed;
 
   /// The window.
   final BlockHost window;
@@ -113,10 +119,35 @@ class BlockPlanningHost implements PlanningHost, PlanningForgeAccess, PlanningVa
   ((String, String), Future<bool>)? _handingOn;
 
   @override
-  void addListener(VoidCallback listener) => window.addListener(listener);
+  void addListener(VoidCallback listener) {
+    window.addListener(listener);
+    window.machines.addListener(listener);
+    _listed.addListener(listener);
+  }
 
   @override
-  void removeListener(VoidCallback listener) => window.removeListener(listener);
+  void removeListener(VoidCallback listener) {
+    window.removeListener(listener);
+    window.machines.removeListener(listener);
+    _listed.removeListener(listener);
+  }
+
+  @override
+  BlockMachine? get machine => window.machines.value.where((each) => each.isThisComputer).firstOrNull;
+
+  @override
+  List<BlockMachine> get machines => window.machines.value;
+
+  @override
+  List<PlanningProjectEntry>? get projects => _listed.value;
+
+  @override
+  void goTo(BlockMachine machine, String project) => window.go(
+    BlockPlace(
+      place: planningPlaceWritten(PlanningPlace(project: project)),
+      machine: machine.id,
+    ),
+  );
 
   @override
   PlanningPlace get place => planningPlaceOf((window.place ?? drawn)?.place);

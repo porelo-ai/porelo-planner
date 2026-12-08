@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/planning.dart';
+import 'package:porelo_planning/src/planning_machines.dart';
 
+import 'support/machine_host.dart';
 import 'support/served_story_work.dart';
 import 'support/story_work_support.dart';
 
@@ -52,6 +54,14 @@ Future<(MockPlanningSource, PlanningBoards)> _showBoard(
     PlanningProvider(name: 'local', connected: true, projects: ['checkout', if (twoProjects) 'other'], source: backend),
   ]);
   final boards = PlanningBoards(client);
+  final host = MachineHost(
+    machine: machineOf('m1', 'Laptop', host: 'laptop'),
+    machines: [machineOf('m1', 'Laptop', host: 'laptop')],
+    projects: [
+      for (final name in ['checkout', if (twoProjects) 'other'])
+        PlanningProjectEntry(name: name, state: PlanningProjectState.open, needsYou: 0),
+    ],
+  );
   addTearDown(() async {
     boards.dispose();
     client.dispose();
@@ -66,10 +76,10 @@ Future<(MockPlanningSource, PlanningBoards)> _showBoard(
             SizedBox(height: above),
             Expanded(
               child: primary == null
-                  ? planningView(boards: boards)
+                  ? planningView(boards: boards, host: host)
                   : PrimaryScrollController(
                       controller: primary,
-                      child: planningView(boards: boards),
+                      child: planningView(boards: boards, host: host),
                     ),
             ),
           ],
@@ -772,7 +782,7 @@ void main() {
     Future<void> select(String name) async {
       await tester.tap(selector);
       await settle(tester);
-      await tester.tap(find.text(name).last);
+      await tester.tap(find.byKey(Key('planning-project-item $name')));
       await settle(tester);
     }
 

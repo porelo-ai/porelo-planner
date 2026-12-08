@@ -22,8 +22,6 @@ class PlanningOpenWorkView extends StatefulWidget {
   const PlanningOpenWorkView({
     required this.board,
     required this.host,
-    required this.projects,
-    required this.select,
     required this.providerProblems,
     required this.onNeedsYou,
     required this.onStory,
@@ -58,12 +56,6 @@ class PlanningOpenWorkView extends StatefulWidget {
 
   /// Where the screen stands, and what the window opens for it.
   final PlanningHost host;
-
-  /// The projects to choose from.
-  final List<String> projects;
-
-  /// Chooses another project.
-  final ValueChanged<String> select;
 
   /// What the providers could not supply.
   final List<String> providerProblems;

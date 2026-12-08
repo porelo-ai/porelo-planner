@@ -16,7 +16,6 @@ class BoardSettings {
     required this.board,
     required this.host,
     required this.filter,
-    required this.projects,
     required this.select,
     required this.providerProblems,
     required this.onNeedsYou,
@@ -48,9 +47,6 @@ class BoardSettings {
 
   /// The filter the place asks for, or null for every story.
   final PlanningFilter? filter;
-
-  /// The projects to choose from.
-  final List<String> projects;
 
   /// Shows another project's board.
   final ValueChanged<String> select;
