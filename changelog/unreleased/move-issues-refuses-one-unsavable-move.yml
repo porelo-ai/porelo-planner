@@ -1,0 +1,2 @@
+title: A move of many issues answers an issue the store cannot write as that issue's MoveNotAllowed refusal and saves the others, instead of failing the whole call.
+type: fixed

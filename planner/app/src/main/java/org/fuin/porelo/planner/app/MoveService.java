@@ -336,18 +336,14 @@ public class MoveService {
             throw e;
         } catch (final StoreException.NotSavable e) {
             final String item = e.subject();
-            throw WorkRefusal.moveNotAllowed(
-                    item,
-                    board.issue(item)
-                            .map(Issue::state)
-                            .or(() -> board.story(item).map(Story::state))
-                            .orElse(""),
+            throw unsavable(
+                    board,
+                    e,
                     moves.stream()
                             .filter(move -> move.id().equals(item))
                             .map(Moves.Move::to)
                             .findFirst()
-                            .orElse(""),
-                    String.valueOf(e.getMessage()));
+                            .orElse(""));
         } catch (final UnsupportedOperationException e) {
             throw movesNotOffered(name);
         }
@@ -718,6 +714,96 @@ public class MoveService {
         return movedIssues(name, store, asks, running, runs, null, false);
     }
 
+    /** Refuses the move of the item the store cannot write, naming it as it stands. */
+    private static WorkRefusal unsavable(
+            final Board board, final StoreException.NotSavable e, final String to) {
+        final String item = e.subject();
+        return WorkRefusal.moveNotAllowed(
+                item,
+                board.issue(item)
+                        .map(Issue::state)
+                        .or(() -> board.story(item).map(Story::state))
+                        .orElse(""),
+                to,
+                String.valueOf(e.getMessage()));
+    }
+
+    /**
+     * Judges and saves a batch as {@link #judgedAndSaved} does, refusing alone a move the store
+     * cannot write: the item it names is answered MoveNotAllowed and the rest are judged again and
+     * saved without it. A store that names no move of the batch fails the whole call.
+     */
+    private SavedMoves movedIssues(
+            final String name,
+            final PlanningStore store,
+            final List<MoveIssues.Ask> asks,
+            final MovePreview.Running running,
+            final Moves.Runs runs,
+            final @Nullable Board held,
+            final boolean step) {
+        final Map<Integer, ItemResult> unsaved = new java.util.HashMap<>();
+        final List<Integer> left = new ArrayList<>();
+        for (int at = 0; at < asks.size(); at++) {
+            left.add(at);
+        }
+        while (true) {
+            final SavedMoves saved;
+            try {
+                saved =
+                        left.isEmpty()
+                                ? nothingLeft(held == null ? store.board() : held)
+                                : judgedAndSaved(
+                                        name,
+                                        store,
+                                        left.stream().map(asks::get).toList(),
+                                        running,
+                                        runs,
+                                        held,
+                                        step);
+            } catch (final StoreException.NotSavable e) {
+                final int at = askOf(asks, left, e.subject());
+                if (at < 0) {
+                    throw e;
+                }
+                final MoveIssues.Ask ask = asks.get(at);
+                // The store refused before writing, so the board it was judged on still holds.
+                final Board board = held == null ? store.board() : held;
+                unsaved.put(at, refused(ask.issue(), items.refused(unsavable(board, e, ask.to()))));
+                left.remove(Integer.valueOf(at));
+                continue;
+            }
+            return unsaved.isEmpty() ? saved : merged(saved, asks.size(), left, unsaved);
+        }
+    }
+
+    /** The position of the ask that moves the item, among those still left, or -1 for none. */
+    private static int askOf(
+            final List<MoveIssues.Ask> asks, final List<Integer> left, final String item) {
+        return left.stream().filter(at -> asks.get(at).issue().equals(item)).findFirst().orElse(-1);
+    }
+
+    /** The answer of a batch every move of which the store refused alone: nothing was written. */
+    private static SavedMoves nothingLeft(final Board board) {
+        return new SavedMoves(board, new BatchSaved(board.revision().value(), List.of(), Map.of()));
+    }
+
+    /** The answer of the moves left, with each move the store refused alone at its place. */
+    private static SavedMoves merged(
+            final SavedMoves saved,
+            final int size,
+            final List<Integer> left,
+            final Map<Integer, ItemResult> unsaved) {
+        final List<ItemResult> results = new ArrayList<>();
+        for (int at = 0; at < size; at++) {
+            final @Nullable ItemResult refused = unsaved.get(at);
+            results.add(refused != null ? refused : saved.answer().results().get(left.indexOf(at)));
+        }
+        return new SavedMoves(
+                saved.board(),
+                new BatchSaved(
+                        saved.board().revision().value(), results, saved.answer().versions()));
+    }
+
     /**
      * Judges and saves a batch as {@link #movedIssues(String, PlanningStore, List,
      * MovePreview.Running, Moves.Runs)} does, or a step of staged moves: that is written against
@@ -727,7 +813,7 @@ public class MoveService {
      * stands. A stage of staged moves is judged again too when a part of it stood before an item
      * changed since was refused, so only the changed item can fail.
      */
-    private SavedMoves movedIssues(
+    private SavedMoves judgedAndSaved(
             final String name,
             final PlanningStore store,
             final List<MoveIssues.Ask> asks,

@@ -77,6 +77,11 @@ class MoveIssuesEndpointTest {
      */
     private String heldBack = "";
 
+    /**
+     * The issue whose state the store cannot hold, refused whenever a save writes it; empty: none.
+     */
+    private String unsavable = "";
+
     /** The issue another client rejects right after the first save stood; empty: none. */
     private String rejectedAfterFirstSave = "";
 
@@ -186,6 +191,11 @@ class MoveIssuesEndpointTest {
                             edits++;
                             current = MoveIssuesEndpointTest.this.board("r1");
                             throw new StoreException.Changed(List.of("AB1"));
+                        }
+                        if (!unsavable.isEmpty() && writes.issues().containsKey(unsavable)) {
+                            throw new StoreException.NotSavable(
+                                    unsavable,
+                                    unsavable + " cannot take the move: its record is not valid");
                         }
                         final String moved = underneath;
                         if (!moved.isEmpty() && writes.issues().containsKey(moved)) {
@@ -404,6 +414,39 @@ class MoveIssuesEndpointTest {
                 .andExpect(jsonPath("$.results[0].refusal").doesNotExist());
 
         assertThat(saveCalls).as("the store is not asked").isZero();
+    }
+
+    @Test
+    void anIssueTheStoreCannotSaveIsRefusedAloneAndTheOthersAreSaved() throws Exception {
+        // Harm: one issue the store cannot hold fails the whole batch, so the moves the rules allow
+        // are lost and the caller never learns which issue held them back.
+        unsavable = "AB4";
+
+        moveIssues(
+                        "{\"moves\": ["
+                                + "{\"issue\": \"AB1\", \"to\": \"Review\"},"
+                                + "{\"issue\": \"AB4\", \"to\": \"Review\"}"
+                                + "]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].item").value("AB1"))
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[0].version").exists())
+                .andExpect(jsonPath("$.results[1].item").value("AB4"))
+                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[1].version").doesNotExist())
+                .andExpect(
+                        jsonPath("$.results[1].refusal.type")
+                                .value("urn:porelo-planner:MoveNotAllowed"))
+                .andExpect(jsonPath("$.results[1].refusal.parameters.item").value("AB4"))
+                .andExpect(jsonPath("$.results[1].refusal.parameters.from").value("Backlog"))
+                .andExpect(jsonPath("$.results[1].refusal.parameters.to").value("Review"))
+                .andExpect(jsonPath("$.versions.AB4").doesNotExist());
+
+        final Map<String, String> written = new LinkedHashMap<>();
+        saved.forEach(writes -> written.putAll(writes.issues()));
+        assertThat(written)
+                .as("the move the store can hold is saved, the other is not")
+                .containsOnly(Map.entry("AB1", "Review"));
     }
 
     @Test
@@ -640,6 +683,41 @@ class MoveIssuesEndpointTest {
         assertThat(((ProjectQueue) projects.queue("alpha", projects.store("alpha"))).pending())
                 .as("nothing kept for the owner account")
                 .isEmpty();
+    }
+
+    @Test
+    void anIssueTheStoreCannotSaveInAStepTakenTogetherIsRefusedAloneAndTheOthersReachTheirTargets()
+            throws Exception {
+        // Harm: one issue the store cannot hold stops every issue that takes the same step, so
+        // moves the store can hold are left in their first state.
+        unsavable = "AB4";
+
+        moveIssues(
+                        "{\"moves\": ["
+                                + "{\"issue\": \"AB1\", \"to\": \"Rejected\","
+                                + " \"through\": [\"Review\"]},"
+                                + "{\"issue\": \"AB4\", \"to\": \"Rejected\","
+                                + " \"through\": [\"Review\"]},"
+                                + "{\"issue\": \"AB5\", \"to\": \"Rejected\","
+                                + " \"through\": [\"Review\"]}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[0].state").value("Rejected"))
+                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(
+                        jsonPath("$.results[1].refusal.type")
+                                .value("urn:porelo-planner:MoveNotAllowed"))
+                .andExpect(jsonPath("$.results[1].refusal.parameters.item").value("AB4"))
+                .andExpect(jsonPath("$.results[2].outcome").value("SAVED"))
+                .andExpect(jsonPath("$.results[2].state").value("Rejected"));
+
+        assertThat(savedStatesOf("AB1"))
+                .as("its stage and its target")
+                .containsExactly("Review", "Rejected");
+        assertThat(savedStatesOf("AB4")).as("nothing of the issue the store cannot hold").isEmpty();
+        assertThat(savedStatesOf("AB5"))
+                .as("its stage and its target")
+                .containsExactly("Review", "Rejected");
     }
 
     @Test
