@@ -278,4 +278,32 @@ void main() {
       expect(planning.boardsOfMachine('b-id'), isNull, reason: 'the boards go when the page does');
     },
   );
+
+  // Harm: a window started again on a kept place of another machine's planning shows that machine's first project, and
+  // what the person does there lands on a project they did not choose.
+  test('opens the project a kept place of another machine names once that machine\'s projects are read', () async {
+    final remote = await serving([
+      {'name': 'mcp-one', 'state': 'open', 'needsYou': 0},
+      {'name': 'walk-host', 'state': 'open', 'needsYou': 0},
+    ]);
+    host.runningOn = (machine, argv) async => const BlockRun(1, '', 'no');
+    host.connecting = (machine, service) async => machine == 'b-id'
+        ? PlannerWay(remote)
+        : throw const BlockConnectRefused(BlockConnectFailure.refused, 'refused', 'No.');
+    host.go(const BlockPlace(machine: 'b-id', place: '1?project=walk-host&view=board'));
+    host.machines.value = [_machine('laptop', here: true), _machine('b-id')];
+    final planning = block();
+    planning.page(
+      const BlockPlace(machine: 'b-id', place: '1?project=walk-host&view=board'),
+      const BlockPageFrame(note: SizedBox(), help: SizedBox()),
+    );
+
+    await _until(() => planning.boardsOfMachine('b-id')?.projects.length == 2, 'the other machine\'s projects');
+
+    expect(
+      planning.boardsOfMachine('b-id')!.selected?.project,
+      'walk-host',
+      reason: 'the kept place names walk-host on the build box',
+    );
+  });
 }

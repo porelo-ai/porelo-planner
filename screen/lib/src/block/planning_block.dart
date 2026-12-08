@@ -175,12 +175,6 @@ class PlanningBlock implements Block {
     }
     final place = planningPlaceOf((host.place ?? _planning.drawn)?.place);
     final project = place.project;
-    // The board shows the selected project, so a saved place or the count of reviews must select the one it names.
-    final at = host.place?.place;
-    if (at != _selectedAt) {
-      _selectedAt = at;
-      if (project != null && place.story == null && boards.selected?.project != project) boards.select(project);
-    }
     _followWorks();
     final machines = host.machines.value;
     // A machine the window no longer lists or watches has no planner to ask, unless its page is open; each other watched machine's planner is
@@ -196,6 +190,7 @@ class PlanningBlock implements Block {
         _others.putIfAbsent(machine.id, () => _MachineBoards(this, machine.id));
       }
     }
+    _selectKept(project, place);
     for (final machine in machines) {
       final shown = machine.watched ? _entriesOf(machine, place, project) : const <BlockEntry>[];
       final notifier = _byMachine.putIfAbsent(machine.id, () => ValueNotifier(const []));
@@ -205,6 +200,19 @@ class PlanningBlock implements Block {
     for (final (id, notifier) in [for (final each in _byMachine.entries) (each.key, each.value)]) {
       if (machines.every((machine) => machine.id != id) && notifier.value.isNotEmpty) notifier.value = const [];
     }
+  }
+
+  /// The board shows the selected project, so a saved place or the count of reviews selects the one it names, once
+  /// per place, on the boards of the machine the place names: another machine's once its boards are made.
+  void _selectKept(String? project, PlanningPlace place) {
+    final at = host.place;
+    final key = at == null ? null : '${at.machine}\u0000${at.place}';
+    if (key == _selectedAt) return;
+    final other = at?.machine;
+    final shown = other == null || other == listedMachine(host, null)?.id ? boards : _others[other]?.boards;
+    if (shown == null) return;
+    _selectedAt = key;
+    if (project != null && place.story == null && shown.selected?.project != project) shown.select(project);
   }
 
   static bool _watched(List<BlockMachine> machines, String id) =>
