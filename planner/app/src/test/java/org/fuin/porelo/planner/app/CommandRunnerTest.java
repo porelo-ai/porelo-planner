@@ -742,6 +742,56 @@ class CommandRunnerTest {
     }
 
     @Test
+    void aDrainEndsTheWaitOfAResumedGroupForItsLockAtOnceAndTheGroupStaysWaiting()
+            throws Exception {
+        // Harm: a reopen or shutdown held for the drain's whole bound by a resumed group waiting
+        // on a staged move's lock, then failing as the record unavailable.
+        final Fake store = new Fake();
+        final CommandOutbox first = outbox();
+        first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        first.close();
+        final CommandOutbox again = outbox();
+        final CommandRunner runner = new CommandRunner(again, store);
+        final CountDownLatch waiting = new CountDownLatch(1);
+        final CompletableFuture<Boolean> resumed = new CompletableFuture<>();
+        Thread.ofPlatform()
+                .daemon(true)
+                .start(
+                        () ->
+                                resumed.complete(
+                                        runner.resume(
+                                                again.waiting(),
+                                                (items, write) -> {
+                                                    waiting.countDown();
+                                                    try {
+                                                        // The lock a staged move holds, as the
+                                                        // record's wait meets it: ended only by an
+                                                        // interrupt.
+                                                        new CountDownLatch(1)
+                                                                .await(30, TimeUnit.SECONDS);
+                                                    } catch (final InterruptedException e) {
+                                                        Thread.currentThread().interrupt();
+                                                        throw new IllegalStateException(
+                                                                "The wait was stopped.");
+                                                    }
+                                                    write.run();
+                                                })));
+        assertThat(waiting.await(5, TimeUnit.SECONDS)).as("the resume waits").isTrue();
+
+        final long start = System.nanoTime();
+        final boolean drained = runner.drain(Duration.ofSeconds(4));
+        final long took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+
+        assertThat(drained).as("drained in time").isTrue();
+        assertThat(took).as("the drain did not wait out its bound").isLessThan(2_000);
+        assertThat(resumed.get(5, TimeUnit.SECONDS)).as("not every group run").isFalse();
+        assertThat(store.calls).as("nothing of the group written").isEmpty();
+        assertThat(state(outbox(), "g1", "c1"))
+                .as("the group waits for the next open")
+                .isEqualTo(State.QUEUED);
+    }
+
+    @Test
     void groupsLeftWaitingAtOpenAreRunByResume() {
         // Harm: a save queued before a restart never sent.
         final Fake store = new Fake();

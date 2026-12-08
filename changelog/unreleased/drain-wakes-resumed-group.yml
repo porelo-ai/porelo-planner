@@ -1,0 +1,2 @@
+title: A project's queue drained at a reopen or shutdown ends the wait of a group resumed at open for the work record's lock at once, so the reopen no longer waits out its bound and fails with the record unavailable.
+type: fixed

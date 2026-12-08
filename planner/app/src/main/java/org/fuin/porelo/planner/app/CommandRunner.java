@@ -59,6 +59,9 @@ final class CommandRunner implements CommandQueue {
     private boolean draining;
     private int active;
 
+    /** The thread of a resume while it waits for a group's lock, which a drain wakes; else null. */
+    private @Nullable Thread waitingResume;
+
     /** One item's claim: its lock, fair so commands take it in the order they asked. */
     private static final class Claim {
         final ReentrantLock lock = new ReentrantLock(true);
@@ -168,12 +171,17 @@ final class CommandRunner implements CommandQueue {
                         return false;
                     }
                 } catch (final RuntimeException failed) {
+                    if (closing()) {
+                        // The drain ended its wait: it stays waiting for the next open.
+                        return false;
+                    }
                     // One group's failure never keeps the next from its run.
                     LOG.warn(
                             "Recovered group {} could not be run: {}",
                             LogText.of(group),
                             cause(failed));
                 } finally {
+                    awoken();
                     hand(group);
                 }
             }
@@ -192,22 +200,49 @@ final class CommandRunner implements CommandQueue {
         outbox.told(group).forEach(command -> items.add(command.target()));
         final java.util.concurrent.atomic.AtomicBoolean ran =
                 new java.util.concurrent.atomic.AtomicBoolean();
+        synchronized (gate) {
+            if (draining) {
+                return false;
+            }
+            waitingResume = Thread.currentThread();
+        }
         around.run(
                 Set.copyOf(items),
                 () -> {
-                    if (!closing()) {
-                        run(group, false);
-                        ran.set(true);
+                    // The wait is over: no drain interrupts the write that follows.
+                    synchronized (gate) {
+                        waitingResume = null;
+                        if (draining) {
+                            return;
+                        }
                     }
+                    run(group, false);
+                    ran.set(true);
                 });
         return ran.get();
     }
 
     /**
+     * Ends the resume's wait for a group, clearing an interrupt a drain gave it, so nothing after
+     * it, such as a file the outbox writes, is cut short by it.
+     */
+    private void awoken() {
+        final boolean drained;
+        synchronized (gate) {
+            waitingResume = null;
+            drained = draining;
+        }
+        if (drained) {
+            Thread.interrupted();
+        }
+    }
+
+    /**
      * Stops the runner: refuses new groups, waits for every group under way, each claim and each
      * write already at the store, and the groups resumed at open, then closes the outbox, all
-     * within the time given. A command still at the store then stays begun in the file, and the
-     * next open settles it.
+     * within the time given. A resumed group still waiting for its lock is woken and stays waiting
+     * in the outbox for the next open. A command still at the store then stays begun in the file,
+     * and the next open settles it.
      *
      * @param within the most time to wait
      * @return true when every group under way ended in time
@@ -217,6 +252,11 @@ final class CommandRunner implements CommandQueue {
         boolean drained;
         synchronized (gate) {
             draining = true;
+            final Thread resume = waitingResume;
+            if (resume != null) {
+                // A resumed group waiting for its lock is never run now; its wait ends at once.
+                resume.interrupt();
+            }
             try {
                 while (active > 0) {
                     final long left = end - System.nanoTime();
