@@ -121,21 +121,23 @@ public final class WorkRecordGate {
      * @throws WorkRefusal {@code WorkRunning} for a save in flight that names no id to wait on
      */
     public <T> T aloneAfter(final Set<String> items, final Supplier<T> save) {
-        return afterFlight(items, session -> save.get());
+        return afterFlight(() -> items, session -> save.get());
     }
 
     /**
      * Runs a write under the record's lock once no save in flight writes or owns one of the items,
      * a stage result's among them; while one does it waits for that save to end, at most the
-     * record's own bound.
+     * record's own bound. The items are named anew under the lock on each try.
      */
-    private <T> T afterFlight(final Set<String> items, final Function<WorkRun.Session, T> save) {
+    private <T> T afterFlight(
+            final Supplier<Set<String>> named, final Function<WorkRun.Session, T> save) {
         @Nullable String waited = null;
         while (true) {
             final List<T> done = new ArrayList<>(1);
             final List<String> flying =
                     record.locked(
                             session -> {
+                                final Set<String> items = named.get();
                                 final Snapshot snapshot = run.read(session);
                                 final RunGuards.InFlight inFlight =
                                         RunGuards.inFlight(snapshot, items, items);
@@ -293,7 +295,11 @@ public final class WorkRecordGate {
      * record holds under the lock, so a move over running work can be refused as the save judges
      * it, and the attention of each issue moved is cleared as a hand move clears it.
      *
-     * @param items the issues the moves name and the stories that hold them
+     * <p>The items are named from the board read under the lock, so an issue that joined a story
+     * before the lock has that story's saves waited for too.
+     *
+     * @param items the issues the moves name and the stories that hold them, named from the board
+     *     under the lock
      * @param save the judging and the save, given the running work and the runs under the lock
      * @param <T> what the save answers
      * @return what the save answered
@@ -301,12 +307,13 @@ public final class WorkRecordGate {
      * @throws WorkRefusal {@code WorkRunning} for a save in flight that names no id to wait on
      */
     public <T> T movingIssues(
-            final Set<String> items, final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
-        return afterFlight(items, session -> moves.moved(session, save));
+            final Function<Board, Set<String>> items,
+            final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
+        return afterFlight(() -> items.apply(store.board()), session -> moves.moved(session, save));
     }
 
     /**
-     * Serializes a batch of issue writes as {@link #movingIssues(Set, BiFunction)} does, but
+     * Serializes a batch of issue writes as {@link #movingIssues(Function, BiFunction)} does, but
      * refuses it at once while a save in flight writes or owns one of the issues or stories named,
      * a stage result's among them, as {@link #aloneBeside} refuses a single write: a field edit is
      * judged against the board it read, so one written beside a result's save would overwrite the

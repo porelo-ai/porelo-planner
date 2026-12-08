@@ -397,7 +397,7 @@ public class MoveService {
             return given.work()
                     .gate()
                     .movingIssues(
-                            touched(given.store().board(), asks),
+                            board -> touched(board, asks),
                             (running, runs) -> {
                                 if (started.spent()) {
                                     // The time went before the lock was had: nothing is written.

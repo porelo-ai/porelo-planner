@@ -2791,7 +2791,7 @@ class WorkRunTest extends WorkRunSupport {
                         () ->
                                 f.run.gate()
                                         .movingIssues(
-                                                Set.of(issue),
+                                                board -> Set.of(issue),
                                                 (running, runs) -> {
                                                     ran.incrementAndGet();
                                                     return issue;
@@ -2804,6 +2804,42 @@ class WorkRunTest extends WorkRunSupport {
 
         assertThat(moving.get(5, TimeUnit.SECONDS)).as("the move's answer").isEqualTo(issue);
         assertThat(ran.get()).as("moved once, after the save ended").isEqualTo(1);
+    }
+
+    @Test
+    void aMoveOfAnIssueThatJoinedAStoryBeforeTheLockWaitsForASaveOfThatStory() {
+        // Harm: a move named from a board read before the lock misses the story an issue joined
+        // meanwhile, so it is written beside a run's save of that story.
+        final Fixture f = new Fixture();
+        f.order();
+        final Board now = f.store.current;
+        f.store.current = withIssues(now, "ST1", List.of());
+        f.record.onLock = () -> f.store.current = now;
+        final PendingSave pending =
+                new PendingSave(java.util.UUID.randomUUID().toString(), List.of("ST1"));
+        f.record.mark(pending.id(), s -> withRun(s, otherStory(f.run.work("ST1"), "ST9", pending)));
+        final java.util.concurrent.atomic.AtomicBoolean ran =
+                new java.util.concurrent.atomic.AtomicBoolean();
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.gate()
+                                        .movingIssues(
+                                                board -> withStories(board, "AA1"),
+                                                (running, runs) -> {
+                                                    ran.set(true);
+                                                    return "moved";
+                                                }))
+                .as("the move waits for the save of the story the issue joined, then gives up")
+                .isInstanceOf(StoreException.Busy.class);
+        assertThat(ran).as("nothing moved beside the story's save").isFalse();
+    }
+
+    /** The issue and the stories that hold it, as a move of many names them. */
+    private static Set<String> withStories(final Board board, final String issue) {
+        final Set<String> items = new java.util.LinkedHashSet<>(Set.of(issue));
+        items.addAll(StoryRules.holding(board, Set.of(issue)));
+        return items;
     }
 
     @Test

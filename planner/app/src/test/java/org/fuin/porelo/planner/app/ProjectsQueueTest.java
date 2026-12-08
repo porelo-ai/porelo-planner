@@ -322,7 +322,7 @@ class ProjectsQueueTest {
 
         work.gate()
                 .movingIssues(
-                        java.util.Set.of("AA1"),
+                        board -> java.util.Set.of("AA1"),
                         (running, runs) -> {
                             moving.countDown();
                             queue.submit(

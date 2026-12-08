@@ -1,0 +1,2 @@
+title: A move of many issues names the stories whose saves it waits for from the board read under the work record's lock, so an issue that joined a story just before is waited for too.
+type: fixed
