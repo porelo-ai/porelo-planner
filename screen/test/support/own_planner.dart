@@ -18,8 +18,14 @@ class OwnPlanner {
       final response = request.response
         ..statusCode = status
         // A refusal comes as a problem, as the planner sends it.
-        ..headers.contentType = status >= 400 ? ContentType('application', 'problem+json') : ContentType.json;
+        ..headers.contentType = status >= 400
+            ? ContentType('application', 'problem+json')
+            : streamed.contains(request.uri.path)
+            ? ContentType('text', 'event-stream')
+            : ContentType.json;
       response.add(bytes);
+      // A stream stays open, as the planner's does, until the server closes; a read it caused is answered meanwhile.
+      if (streamed.contains(request.uri.path) && status < 400) return response.flush();
       await response.close();
     });
   }
@@ -33,6 +39,9 @@ class OwnPlanner {
 
   /// What it answers a request.
   FutureOr<(int, String)> Function(String method, String path, String body) answer;
+
+  /// The paths whose answers it sends as an event stream, kept open after the answer.
+  final streamed = <String>{};
 
   /// Each call it took: its method, its path and its body.
   final calls = <(String, String, String)>[];

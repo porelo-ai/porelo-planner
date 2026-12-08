@@ -67,6 +67,28 @@ void main() {
         );
       }
       if (path.endsWith('/ideas/discussion')) return (HttpStatus.ok, jsonEncode(_discussion()));
+      if (path == '/projects/demo/events') {
+        final board = jsonEncode(jsonDecode(File('test/served/mock/board-event.json').readAsStringSync()));
+        return (HttpStatus.ok, 'event: board\ndata: $board\n\n');
+      }
+      if (path == '/projects/demo/work') {
+        return (
+          HttpStatus.ok,
+          jsonEncode({
+            'runs': [
+              {
+                'story': 'ST1',
+                'run': 'r9',
+                'since': '2026-12-07T19:00:00Z',
+                'tasks': <Object>[],
+                'keysWanted': 2,
+                'keysLeft': 0,
+              },
+            ],
+            'needsYou': <Object>[],
+          }),
+        );
+      }
       return (
         HttpStatus.ok,
         jsonEncode(
@@ -81,6 +103,8 @@ void main() {
         ),
       );
     });
+    // The board's events are the stream its running work is read again on.
+    remote.streamed.add('/projects/demo/events');
     host.connecting = (machine, service) async {
       if (machine == 'b-id') return PlannerWay(remote);
       throw const BlockConnectRefused(BlockConnectFailure.refused, 'refused', 'The laptop says no.');
@@ -171,6 +195,28 @@ void main() {
 
     expect(stock.held('b-id', 'demo', 'planner/r9'), 2, reason: 'certified on the machine of the board');
     expect(block.keys.planOf(board.backend, 'demo', 'r9')?.refusal, isNull, reason: 'the window was not refused');
+    await closed(tester, block);
+  });
+
+  // Harm: a plan released on another machine's board never has the keys its run wants read from that machine's
+  // planner, so none is certified and the planner waits for a key for ever.
+  testWidgets('the keys a run on another machine\'s board wants are read from that machine\'s planner', (tester) async {
+    final (block, board) = await opened(tester);
+    for (var turn = 0; turn < 5; turn++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(
+      remote.calls.where((call) => call.$1 == 'GET' && call.$2 == '/projects/demo/work'),
+      isNotEmpty,
+      reason: 'that machine\'s planner was asked for the project\'s work',
+    );
+    expect(
+      block.keys.keysOf(board.backend, 'demo', 'r9')?.keysWanted,
+      2,
+      reason: 'the keys its run wants are known, so a released plan is certified to them',
+    );
     await closed(tester, block);
   });
 }

@@ -449,10 +449,7 @@ class PlanningBlock implements Block {
   /// The running work of [project] of [source], started where the planner plans the project; null where it does not,
   /// since a project it never plans would be asked for again and again.
   ProjectWork? _workOf(PlanningSource source, String project) {
-    final planned = client.providers.any(
-      (each) => each.connected && identical(each.source, source) && each.projects.contains(project),
-    );
-    if (!planned) return null;
+    if (!_plans(source, project)) return null;
     return _works.putIfAbsent((source, project), () {
       final work = ProjectWork(source, project);
       work
@@ -466,19 +463,28 @@ class PlanningBlock implements Block {
   void _sweepWorks() {
     _works.removeWhere((key, work) {
       final (source, project) = key;
-      final gone = !client.providers.any(
-        (each) => each.connected && identical(each.source, source) && each.projects.contains(project),
-      );
+      final gone = !_plans(source, project);
       if (gone) work.dispose();
       return gone;
     });
   }
 
-  /// Follows the work of each project a board shows, so the keys its plans want are told from the one read.
+  /// Whether a planner reached, this computer's or another machine's, plans [project] of [source].
+  bool _plans(PlanningSource source, String project) => _planners
+      .expand((planner) => planner.providers)
+      .any((each) => each.connected && identical(each.source, source) && each.projects.contains(project));
+
+  /// This computer's planner and those of the other machines reached.
+  Iterable<PlanningClient> get _planners => [client, for (final other in _others.values) other.planner];
+
+  /// Follows the work of each project a board shows, this computer's or another machine's, so the keys its plans
+  /// want are told from the one read.
   void _followWorks() {
     _sweepWorks();
-    for (final board in boards.sources) {
-      _workOf(board.backend, board.project);
+    for (final shown in [boards, for (final other in _others.values) other.boards]) {
+      for (final board in shown.sources) {
+        _workOf(board.backend, board.project);
+      }
     }
   }
 
@@ -503,7 +509,10 @@ class PlanningBlock implements Block {
     final providers = client.providers.where((each) => each.connected);
     final source =
         (providers.where((each) => each.name == machine.name).firstOrNull ??
-                (machine.isThisComputer ? providers.where((each) => each.name == LocalPlanner.name).firstOrNull : null))
+                (machine.isThisComputer
+                    ? providers.where((each) => each.name == LocalPlanner.name).firstOrNull
+                    : null) ??
+                _others[machine.id]?.planner.providers.where((each) => each.connected).firstOrNull)
             ?.source;
     if (source == null) return null;
     _sweepWorks();
@@ -632,6 +641,8 @@ class _MachineBoards {
       preferencesOf: block._preferences.of,
     );
     planner.projectList.addListener(block._changed);
+    // A board opened or closed on this machine's page changes which works the block follows.
+    boards.addListener(block._changed);
     unawaited(_reach());
   }
 
@@ -661,6 +672,7 @@ class _MachineBoards {
 
   void dispose() {
     planner.projectList.removeListener(_block._changed);
+    boards.removeListener(_block._changed);
     boards.dispose();
     planner.dispose();
   }
