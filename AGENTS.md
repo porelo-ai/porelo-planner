@@ -33,6 +33,8 @@ the window starts tasks with Porelo's own `Start`.
 - **The planner is built for Linux alone**, WSL included; a person on Windows uses the planner of the WSL
   distribution. **`tool/artifactory.sh` is bash**: the publishing steps run curl alone beside the token, with no JVM.
   **`tool/pub_get.sh` is bash**: it runs Flutter under the shared rule for pinned downloads.
+  **`tool/walk-seed.sh` is bash**: it seeds an operator walk's projects on a host or a laptop that has no JVM, with Git
+  alone.
 - **Each library module ships its own native-image metadata and tests it natively itself**, as each Porelo
   library does; the executable's `check-serialization` reads back what the app binds by its own hints, and drops a
   library's types once that library carries them.
