@@ -5,6 +5,7 @@ import 'package:porelo_block/porelo_block.dart';
 
 import '../hooks.dart';
 import '../models.dart';
+import '../plan_keys.dart';
 import '../planning_board.dart';
 import '../story_work.dart';
 import 'planning_detail_widgets.dart' show planningKindText, planningRoleText;
@@ -110,6 +111,18 @@ class _StoryWorkSteps {
         work.comment.trim().isEmpty ? 'No comment' : 'Comment: ${_said(work.comment, multiline: true)}',
       ],
     ),
+    // Only a window that certifies keys asks for an end to hold them until.
+    if (work.keys != null)
+      BlockWizardStep(
+        title: 'Latest end',
+        words: 'When the work is to end; the keys certified for it hold until then.',
+        panel: (context) => _proposed(context, _until),
+        check: () => work.untilProblem,
+        summary: () => [
+          'Latest end: ${work.until == null ? 'not set' : planEndWords(work.until!)}',
+          'Reserve of keys: ${work.reserve ?? 'not a number'}',
+        ],
+      ),
   ];
 
   bool get _enabled => work.current && !work.busy && work.tasks.isEmpty;
@@ -506,6 +519,37 @@ class _StoryWorkSteps {
       ),
     );
   }
+
+  Widget _until(BuildContext context, StoryWorkProposal proposal) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      TextFormField(
+        key: const Key('story-work-until'),
+        initialValue: work.untilText,
+        enabled: _enabled,
+        decoration: InputDecoration(
+          labelText: 'Latest end',
+          helperText: work.story.open?.minutes == null
+              ? 'Year-month-day hour:minute, local time. The story has no minutes left to propose one from.'
+              : 'Year-month-day hour:minute, local time. Proposed: now plus the minutes left.',
+          helperMaxLines: 3,
+        ),
+        onChanged: work.setUntil,
+      ),
+      TextFormField(
+        key: const Key('story-work-reserve'),
+        initialValue: work.reserveText,
+        keyboardType: TextInputType.number,
+        enabled: _enabled,
+        decoration: const InputDecoration(
+          labelText: 'Reserve of keys',
+          helperText: 'Unused keys kept beyond the offers, valid until the same end.',
+          helperMaxLines: 3,
+        ),
+        onChanged: work.setReserve,
+      ),
+    ],
+  );
 
   Widget _reading(BuildContext context, StoryWorkProposal proposal) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -6,6 +6,7 @@ import 'package:porelo_block/porelo_block.dart';
 import 'client.dart';
 import 'hooks.dart';
 import 'models.dart';
+import 'plan_keys.dart';
 import 'planning_board.dart';
 import 'story_work_order.dart';
 
@@ -35,6 +36,7 @@ class StoryWork extends ChangeNotifier {
     this.onStarted,
     this.issues,
     this.passOver,
+    this.keys,
   }) : backend = board.backend,
        project = board.project,
        revision = board.snapshot?.revision ?? '',
@@ -56,6 +58,18 @@ class StoryWork extends ChangeNotifier {
 
   /// The reason of one issue this start answers from its Needs you row, or null for a start from the story.
   final PlanningPassOver? passOver;
+
+  /// Where the plan's keys are certified once the planner took the order; null where the window certifies none, and
+  /// then the order asks for no end.
+  final PlanKeys? keys;
+
+  /// The latest end of the work as typed, in local time as `yyyy-MM-dd HH:mm`; proposed from the story's minutes left.
+  String untilText = '';
+
+  /// The unused keys beyond the offers' own, as typed.
+  String reserveText = '0';
+
+  bool _untilTyped = false;
 
   /// Watched providers of this project, labeled by their machine identities.
   final Map<PlanningBoard, String> machines;
@@ -153,6 +167,39 @@ class StoryWork extends ChangeNotifier {
   /// Whether the selected story and target exist on the captured source.
   bool get current =>
       sourceCurrent && board.stories.any((each) => each.id == story.id) && board.state(to)?.kind == 'WORKING';
+
+  /// The latest end typed, or null where none is typed or it is no date and time of the form.
+  DateTime? get until => planEndFrom(untilText);
+
+  /// The reserve typed, or null where it is not a whole number from 0 to 1000.
+  int? get reserve {
+    final value = int.tryParse(reserveText.trim());
+    return value != null && value >= 0 && value <= 1000 ? value : null;
+  }
+
+  /// Why the latest end or the reserve cannot go to the planner, in words, or null when they can or none is asked.
+  String? get untilProblem {
+    final keys = this.keys;
+    if (keys == null) return null;
+    if (untilText.trim().isNotEmpty && until == null) return 'Write the latest end as year-month-day hour:minute.';
+    if (keys.endProblem(until) case final problem?) return problem;
+    return reserve == null ? 'The reserve must be a whole number from 0 to 1000.' : null;
+  }
+
+  /// Keeps the latest end as the person typed it.
+  void setUntil(String value) {
+    if (!current || busy) return;
+    untilText = value;
+    _untilTyped = true;
+    _changed();
+  }
+
+  /// Keeps the reserve as the person typed it.
+  void setReserve(String value) {
+    if (!current || busy) return;
+    reserveText = value;
+    _changed();
+  }
 
   /// Whether a sub-agent was dropped or selected for a change.
   bool get needsComment => choices.values.any((each) => each.choice != 'KEEP');
@@ -307,7 +354,8 @@ class StoryWork extends ChangeNotifier {
       ['UNATTENDED', 'AGENT'].contains(mode) &&
       repositories.length == proposal!.repositories.length &&
       whoProblem == null &&
-      readingProblem == null;
+      readingProblem == null &&
+      untilProblem == null;
 
   /// The daemon's action-specific label, or a count from its proposed tasks.
   String get startLabel => proposal == null
@@ -389,6 +437,10 @@ class StoryWork extends ChangeNotifier {
             effort: effort,
           );
         }
+      }
+      // The person's own end stands over a proposal asked again; else it is the story's minutes from now.
+      if (!_untilTyped) {
+        if (keys?.proposedEnd(story.open?.minutes) case final end?) untilText = planEndWords(end);
       }
       // Shown only once the agents are preselected, so no agent the window may pass over stands as the choice.
       proposal = answer;
@@ -593,6 +645,15 @@ class StoryWork extends ChangeNotifier {
       final order = await source.startStoryWork(request);
       // An order for a board that moved on is not shown, so the form stays open to choose again.
       if (!valid()) return false;
+      if (until case final end? when keys != null) {
+        keys!.released(
+          machine: machines[origin] ?? source.label,
+          project: name,
+          story: id,
+          until: end,
+          reserve: reserve!,
+        );
+      }
       tasks = List.unmodifiable(order.tasks.map(StoryWorkTask.new));
       _changed();
       // Once the planner took the order, its tasks' starts belong to the run: a closed form no longer cuts them.

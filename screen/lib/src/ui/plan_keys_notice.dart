@@ -1,0 +1,137 @@
+import 'package:flutter/material.dart';
+
+import '../plan_keys.dart';
+import '../planning_board.dart';
+
+/// What the screen says of the keys of one run: that it waits for more than are certified, with Certify more, and the
+/// window's words where it refused to certify.
+///
+/// It draws nothing where the window certifies no keys, where the planner named no keys of the run, or where the
+/// keys stand as wanted.
+class PlanKeysNotice extends StatelessWidget {
+  /// Shows the keys of [run] in [board]'s project; [minutes] are the story's minutes left, from which an end is
+  /// proposed.
+  const PlanKeysNotice({required this.board, required this.run, required this.minutes, this.machine, super.key});
+
+  /// The board whose project the run belongs to.
+  final PlanningBoard board;
+
+  /// The planner's id of the run.
+  final String run;
+
+  /// The story's minutes left, or null where unknown.
+  final double? minutes;
+
+  /// The machine the keys are certified on; the board's own where null.
+  final String? machine;
+
+  @override
+  Widget build(BuildContext context) {
+    final keys = board.keys;
+    if (keys == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: keys,
+      builder: (context, _) {
+        final project = board.project;
+        final read = keys.keysOf(project, run);
+        final plan = keys.planOf(project, run);
+        final waiting = keys.waiting(project, run);
+        final certified = plan?.certified;
+        if (!waiting && plan?.refusal == null && plan?.certifying != true && certified == null) {
+          return const SizedBox.shrink();
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (plan?.certifying == true)
+              Text(switch (plan?.progress) {
+                (final done, final count) => 'Certified $done of $count keys',
+                null => 'Certifying keys…',
+              }, key: const Key('plan-keys-certifying'))
+            else if (plan?.refusal case final refusal?)
+              Text(
+                'Keys not certified: $refusal',
+                key: const Key('plan-keys-refusal'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              )
+            else if (certified != null)
+              Text(
+                'Certified ${certified.made} keys, ${certified.count} in stock',
+                key: const Key('plan-keys-certified'),
+              ),
+            if (waiting) ...[
+              Text(
+                'The plan waits: more keys wanted than certified (${read!.keysLeft} left of ${read.keysWanted} wanted).',
+                key: const Key('plan-keys-waiting'),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  key: const Key('plan-keys-more'),
+                  onPressed: plan?.certifying == true ? null : () => _more(context, keys),
+                  child: const Text('Certify more'),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _more(BuildContext context, PlanKeys keys) async {
+    final project = board.project;
+    final name = machine ?? board.backend.label;
+    // The end the plan was released with stands while it lies ahead; after a restart or past it, the person sets it.
+    var end = keys.endOf(project, run);
+    end ??= await _ask(context, keys);
+    if (end == null) return;
+    await keys.certifyMore(machine: name, project: project, run: run, until: end);
+  }
+
+  Future<DateTime?> _ask(BuildContext context, PlanKeys keys) {
+    final proposed = keys.proposedEnd(minutes);
+    final typed = TextEditingController(text: proposed == null ? '' : planEndWords(proposed));
+    return showDialog<DateTime>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (dialog, setState) {
+          final end = planEndFrom(typed.text);
+          final problem = typed.text.trim().isEmpty
+              ? null
+              : end == null
+              ? 'Write the latest end as year-month-day hour:minute.'
+              : keys.endProblem(end);
+          return AlertDialog(
+            title: const Text('Certify more'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  key: const Key('plan-keys-end'),
+                  controller: typed,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: 'Latest end',
+                    helperText: 'Year-month-day hour:minute, local time.',
+                    errorText: problem,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(dialog).pop(), child: const Text('Cancel')),
+              TextButton(
+                key: const Key('plan-keys-certify'),
+                onPressed: keys.endProblem(end) == null ? () => Navigator.of(dialog).pop(end) : null,
+                child: const Text('Certify'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}

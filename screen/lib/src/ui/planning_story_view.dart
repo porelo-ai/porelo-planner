@@ -13,6 +13,7 @@ import '../story_groups.dart';
 import '../story_work.dart';
 import 'actions.dart';
 import 'open_work_figures.dart';
+import 'plan_keys_notice.dart';
 import 'planning_correction.dart';
 import 'planning_detail_widgets.dart';
 import 'planning_menu.dart';
@@ -237,6 +238,8 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
               Text('Agent: ${planningValue(story.work!.agent)} · Model: ${planningValue(story.work!.model)}'),
               Text('Mode: ${planningWorkMode(story.work!.mode)}'),
               if (story.work!.since.isNotEmpty) Text('Since ${story.work!.since}'),
+              if (story.work!.run case final run?)
+                PlanKeysNotice(board: detail.board, run: run, minutes: story.open?.minutes),
               for (final task in story.work!.tasks)
                 PlanningTaskLink(
                   name: task.task,

@@ -40,6 +40,7 @@ extension StoryStarts on PlanningBoard {
     final run = PlanningRun.on(backend, project, story);
     if (startTask != null) run.startTask = startTask;
     if (taskChanges != null) run.changes = taskChanges;
+    if (keys != null) run.keys = keys;
     if (startOffered != null) run.startOffered = startOffered;
     return run;
   }

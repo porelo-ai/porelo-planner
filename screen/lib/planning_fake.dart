@@ -3,6 +3,7 @@
 /// Kept apart from `porelo_planning.dart` so the screen itself never carries it.
 library;
 
+export 'src/fake/key_certifier.dart';
 export 'src/fake/mock_planning.dart';
 export 'src/fake/planning_data.dart';
 export 'src/fake/planning_moves.dart';

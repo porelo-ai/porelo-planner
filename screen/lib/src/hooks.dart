@@ -72,6 +72,7 @@ class PlanningStartHooks {
   /// has one, the wizard that shows its steps.
   const PlanningStartHooks({
     required this.startTask,
+    this.planTask,
     required this.agents,
     required this.machines,
     required this.unavailableMachines,
@@ -80,6 +81,13 @@ class PlanningStartHooks {
 
   /// How a start of story work reaches the window.
   final PlanningStartTask startTask;
+
+  /// How the tasks of a plan's order start: [startTask] without the certify of a press, since the plan's own keys
+  /// serve them; null where [startTask] does both.
+  final PlanningStartTask? planTask;
+
+  /// The start of a plan's order's tasks.
+  PlanningStartTask get planStart => planTask ?? startTask;
 
   /// The agents a start may choose.
   final PlanningAgents agents;

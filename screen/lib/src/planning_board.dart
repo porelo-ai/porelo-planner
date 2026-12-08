@@ -6,6 +6,7 @@ import 'client.dart';
 import 'issue_filter.dart';
 import 'open_work_filter.dart';
 import 'models.dart';
+import 'plan_keys.dart';
 import 'planning_limits.dart';
 import 'hooks.dart';
 import 'run_attention.dart';
@@ -510,6 +511,9 @@ class PlanningBoard extends ChangeNotifier {
 
   PlanningTaskChanges? taskChanges;
 
+  /// Where the keys of this board's plans are certified; null where the window certifies none.
+  PlanKeys? keys;
+
   /// The window's start of the offers the planner made without its asking; none starts them while it is null.
   PlanningStartTask? startOffered;
 
@@ -973,8 +977,10 @@ class PlanningBoards extends ChangeNotifier {
   PlanningBoards(
     this.client, {
     PlanningStartTask? startTask,
+    PlanningStartTask? planTask,
     PlanningAgents? agents,
     PlanningWizards? wizards,
+    this.keys,
     this.seen,
     this.taskChanges,
     this.startOffered,
@@ -983,6 +989,7 @@ class PlanningBoards extends ChangeNotifier {
     if (startTask != null && agents != null) {
       startHooks = PlanningStartHooks(
         startTask: startTask,
+        planTask: planTask,
         agents: agents,
         machines: machinesOf,
         unavailableMachines: unavailableMachinesOf,
@@ -1002,6 +1009,9 @@ class PlanningBoards extends ChangeNotifier {
 
   /// What a start from a Needs you row asks of the window, handed to each board this makes; null without it.
   PlanningStartHooks? startHooks;
+
+  /// Where the keys of the plans are certified, handed to each board this makes; null without it.
+  final PlanKeys? keys;
 
   /// The window's task changes, which stop a story's work, handed to each board this makes; null without them.
   final PlanningTaskChanges? taskChanges;
@@ -1070,6 +1080,7 @@ class PlanningBoards extends ChangeNotifier {
       board.startHooks = startHooks;
       if (taskChanges case final changes?) board.taskChanges = changes;
       board.startOffered = startOffered;
+      board.keys = keys;
       board.rowSeen = (row) => _seenRow(board, row);
       board.addListener(_changed);
       _boards[entry.key] = board;

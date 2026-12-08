@@ -3,6 +3,7 @@ import 'dart:async';
 import 'client.dart';
 import 'hooks.dart';
 import 'models.dart';
+import 'plan_keys.dart';
 import 'story_work_order.dart';
 
 /// Implements the client's report routing using the offers actually handed to the window's Start.
@@ -70,6 +71,9 @@ class PlanningRun {
   /// while it is null.
   PlanningStartTask? startOffered;
   PlanningTaskChanges? changes;
+
+  /// Where the plans' keys are certified; none certifies while it is null.
+  PlanKeys? keys;
   Future<void> Function(PlanningSource, String, String, List<(PlanningTaskOrder, PlanningTaskStarted)>)? onStarted;
 
   /// Invalidates pending batches before a stop goes over HTTP.
@@ -84,6 +88,7 @@ class PlanningRun {
   /// A recorded stop cannot leave an earlier batch authorized to start; the offers the planner made without the
   /// window's asking are started through [startOffered].
   void observe(PlanWork? work) {
+    keys?.workSeen(project, story, work?.run);
     if (work?.issues.any((issue) => issue.reason == 'STOPPED') == true) {
       // A stopped run starts nothing more, not even what the planner offered before the stop.
       cancel();

@@ -6,12 +6,14 @@ import 'package:porelo_block/porelo_block.dart';
 
 import '../client.dart';
 import '../hooks.dart';
+import '../plan_keys.dart';
 import '../planning_board.dart';
 import '../models.dart';
 import '../story_work_order.dart';
 import '../ui/actions.dart';
 import '../ui/open_work_figures.dart';
 import '../ui/planning_screen.dart';
+import 'block_key_certifier.dart';
 import 'block_place.dart';
 import 'block_window.dart';
 import 'block_work.dart';
@@ -112,10 +114,18 @@ class PlanningBlock implements Block {
   late final _agents = BlockPlanningAgents(host, client, project: () => _planning.place.project);
   late final _wizards = BlockPlanningWizards(host);
 
+  /// The keys of the plans and presses, certified through the window.
+  late final keys = PlanKeys(BlockKeyCertifier(host, (name) => work.starts.machineNamed(name)?.id));
+
+  /// Starts a task for a press of the person's, its key certified first; a plan's order starts through [work] alone.
+  late final PlanningStartTask _press = keys.pressing(work.starts.pressed, runLength: (_) => pressRunLength);
+
   /// The boards, kept while the page is not shown.
   late final boards = PlanningBoards(
     client,
-    startTask: work.starts.pressed,
+    startTask: _press,
+    planTask: work.starts.pressed,
+    keys: keys,
     startOffered: work.starts.call,
     agents: _agents,
     wizards: _wizards,
@@ -254,7 +264,7 @@ class PlanningBlock implements Block {
         Widget screen() => PlanningScreen(
           boards: boards,
           host: _planning,
-          startTask: work.starts.pressed,
+          startTask: _press,
           taskChanges: work,
           agents: _agents,
           wizards: _wizards,
@@ -443,6 +453,7 @@ class PlanningBlock implements Block {
     client.removeListener(_changed);
     boards.removeListener(_changed);
     boards.dispose();
+    keys.dispose();
     seen.dispose();
     work.dispose();
     if (client case final LocalPlanner planner) {
