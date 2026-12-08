@@ -454,7 +454,10 @@ class ApiMatchesDescriptionTest {
                     .isFalse();
         }
         for (final String member :
-                List.of("StartedTask/properties/offer", "StartedTask/properties/key")) {
+                List.of(
+                        "StartedTask/properties/offer",
+                        "StartedTask/properties/key",
+                        "PlanningStartTask/properties/offer")) {
             assertThat(description.at("/components/schemas/" + member + "/format").asText())
                     .as("%s is an offer's UUID", member)
                     .isEqualTo("uuid");
