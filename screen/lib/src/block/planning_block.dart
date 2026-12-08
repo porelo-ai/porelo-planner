@@ -188,7 +188,7 @@ class PlanningBlock implements Block {
     _others.removeWhere((id, other) {
       final listed = machines.any((machine) => machine.id == id && !machine.isThisComputer);
       final gone = !listed || (!_watched(machines, id) && host.place?.machine != id);
-      if (gone) other.dispose();
+      if (gone) other.leave();
       return gone;
     });
     for (final machine in machines) {
@@ -671,9 +671,23 @@ class _MachineBoards {
   }
 
   void dispose() {
-    planner.projectList.removeListener(_block._changed);
-    boards.removeListener(_block._changed);
+    _unheard();
     boards.dispose();
     planner.dispose();
+  }
+
+  /// Lets the machine go once the notification under way ends: the block sees a machine leave from inside a
+  /// notification of that machine's own boards or list, which must not be disposed while they notify.
+  void leave() {
+    _unheard();
+    scheduleMicrotask(() {
+      boards.dispose();
+      planner.dispose();
+    });
+  }
+
+  void _unheard() {
+    planner.projectList.removeListener(_block._changed);
+    boards.removeListener(_block._changed);
   }
 }

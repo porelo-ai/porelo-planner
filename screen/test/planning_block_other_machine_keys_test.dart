@@ -219,4 +219,31 @@ void main() {
     );
     await closed(tester, block);
   });
+
+  // Harm: a machine leaving the window's list while its boards notify disposes those boards inside their own
+  // notification, which throws and leaves the planning screen broken.
+  testWidgets('another machine leaving the list while its boards notify is let go after the notification', (
+    tester,
+  ) async {
+    final (block, _) = await opened(tester);
+    final boards = block.boardsOfMachine('b-id')!;
+    // The machine's page is closed, as a machine that leaves the list has none open.
+    await tester.pumpWidget(const SizedBox());
+    // The list changes without telling anyone yet, as a host whose list and boards change in one turn does.
+    final listed = [...host.machines.value];
+    host.machines.value = listed;
+    listed.removeWhere((machine) => machine.id == 'b-id');
+
+    boards.select('demo');
+    await tester.pump();
+
+    expect(tester.takeException(), isNull, reason: 'the machine\'s boards are not disposed while they notify');
+    expect(block.boardsOfMachine('b-id'), isNull, reason: 'the machine that left is let go');
+    // The calls that machine's planner had under way end before the test does.
+    for (var turn = 0; turn < 5; turn++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(seconds: 1));
+    }
+    await closed(tester, block);
+  });
 }
