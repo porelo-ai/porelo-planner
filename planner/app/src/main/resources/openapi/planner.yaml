@@ -1423,10 +1423,12 @@ paths:
       summary: Save moves, all or none
       description: >-
         Checks a batch of moves against the versions `seen` holds for its targets, the preview's `targets`, and the
-        rules against the board as it stands, and saves it under the person's own account. A story moves its least
-        advanced issues, but a story moved to the completed state (closed, not Rejected) takes no issue along and is
-        refused (MoveNotAllowed) unless each of its issues stands in Review, the state the last work leads to, or
-        closed after the batch; a working state is entered only by work, except by an issue a person works (worker
+        rules against the board as it stands, and saves it under the person's own account. A story moved to an open
+        state takes no issue along; one moved to Rejected takes its open issues and sub-issues that the board places with it; one moved to the completed
+        state (closed, not Rejected) is refused (MoveNotAllowed) unless each of its issues stands in Review, the state
+        the last work leads to, or closed after the batch, and takes its issues and sub-issues that stood in Review
+        on the board before the batch, and only those no earlier story move of the batch took, to the completed state
+        with it; a working state is entered only by work, except by an issue a person works (worker
         MANUAL), which a person moves into and through the working states by hand, and by an issue an agent works
         while no run in this planner's record works it or a story holding it, which then reads noRunHere as work
         started elsewhere; a story enters one only by its work. The body carries the digest of
@@ -4833,8 +4835,9 @@ components:
         One harm a batch can do. RUNNING_WORK - a story's run has tasks at work over what moves, the story itself or an issue of it: item is the story,
         run its run, tasks each task at work and offers each offer not yet started, all of which its stop ends or
         voids; an unconfirmed save is refused (WorkRunning), a confirmed one stops them. ISSUES_ALONG - a story's
-        move carries issues along that stand in a working state or in another repository than the project's own: item is the story,
-        issues each such issue. SKIPS_STATES - a move forward past waiting states: item is the story or issue, from
+        move carries issues along: item is the story, issues each issue a move to the completed state takes, or, for
+        any other move, each issue it carries that stands in a working state or in another repository than the
+        project's own. SKIPS_STATES - a move forward past waiting states: item is the story or issue, from
         and to its states, skipped the states passed.
       type: object
       required: [kind, item, from, to, run, tasks, offers, issues, skipped]

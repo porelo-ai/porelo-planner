@@ -201,8 +201,9 @@ number, so a read made again or after a restart makes nothing twice.
 A story is only a convenient way not to move its issues one by one, and it stands for their sum. Its state, what a
 Start or a move of it allows, and what holds for it are always computed from its issues; the planner keeps no state
 of its own for an open story. An open story moves only through a Start, which moves its issues, or by hand to close
-it or to reopen it once closed. A story is set Finished only once every issue of it stands in Review, Finished or Rejected, and that move
-takes no issue along, so a story is never closed over open work; only a person sets it. An issue move in a story
+it or to reopen it once closed. A story is set Finished only once every issue of it stands in Review, Finished or Rejected, so a story is never
+closed over open work; that move takes its issues that stand where the work rules' last work leads, and only those,
+to Finished with it, and only a person sets it. A story moved to an open state takes no issue along. An issue move in a story
 whose run has started is refused as `WorkRunning` unless the person confirms stopping that run.
 
 ## The planner is built for Linux alone
@@ -218,8 +219,8 @@ A move on the board is saved as it is made, with no Save and no Undo; a mistaken
 save reaches the store with no gate and no review, each kind of move first warns where it can do harm - running agent
 tasks to stop, issues of other repositories moving along, states skipped, a story's issues not fitting its target -
 and goes on only once the person confirms. A move into Finished or Rejected is not asked about as such, since it can
-be moved back. A story moved to Finished takes its issues that stand where the work rules' last work leads, and only
-those, judged on the states the whole batch leaves, to Finished with it, each settled as its own move would be; the
+be moved back. A story moved to Finished takes its issues that stood where the work rules' last work leads on the
+board before the batch, and only those, to Finished with it, each settled as its own move would be; the
 warning lists every issue it takes. After a story move that takes issues, the board shows
 them at once and the story where the planner wrote it once the board is read again right after the save. A move back
 keeps the story's run as its history, so a new start counts on from it.
