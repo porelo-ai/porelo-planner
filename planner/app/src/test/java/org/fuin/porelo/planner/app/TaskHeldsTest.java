@@ -140,6 +140,31 @@ class TaskHeldsTest {
     }
 
     @Test
+    void anEndedTaskWhoseRecordFallsOutsideTheReadLosesItsCount() {
+        // Harm: with Porelo's clock ahead of the planner's, an ended task's last record lies
+        // outside the read, and the count read while it worked stays on its card for good.
+        final TaskHelds helds = new TaskHelds();
+        helds.read("project", List.of(record("box", 2)), working("box"));
+
+        assertThat(helds.read("project", List.of(), List.of(new Started("box", null, false))))
+                .as("the dropped count is a change")
+                .isTrue();
+        assertThat(helds.of("project", "box")).as("an ended task without a record").isNull();
+    }
+
+    @Test
+    void aTaskAtWorkKeepsItsCountWhenOneReadMissesItsRecord() {
+        // Harm: a task still at work loses its count each time one read misses its record.
+        final TaskHelds helds = new TaskHelds();
+        helds.read("project", List.of(record("box", 2)), working("box"));
+
+        assertThat(helds.read("project", List.of(), working("box")))
+                .as("nothing changed")
+                .isFalse();
+        assertThat(helds.of("project", "box")).as("the last count stays").isEqualTo(2);
+    }
+
+    @Test
     void aRecordNamingTheContainerTheWindowReportedCountsForTheTaskItStarted() {
         // Harm: Porelo names a record by the task's container, the window reports the task by its
         // name and container; matched by name alone, no count ever reaches the task's card.

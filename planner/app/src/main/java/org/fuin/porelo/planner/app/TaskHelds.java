@@ -84,10 +84,11 @@ final class TaskHelds {
                     task.container() != null && newest.containsKey(task.container())
                             ? task.container()
                             : task.task();
+            // An ended task's record missing from the read lies outside it; its old count is stale.
             final Integer held =
                     newest.containsKey(named)
                             ? newest.get(named)
-                            : before == null ? null : before.held();
+                            : before == null || !task.atWork() ? null : before.held();
             tasks.put(task.task(), new Read(held, task.atWork()));
             changed |= !Objects.equals(before == null ? null : before.held(), held);
         }

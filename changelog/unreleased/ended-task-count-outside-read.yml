@@ -1,0 +1,2 @@
+title: An ended task whose last record lies outside the planner's read no longer keeps the count read while it worked.
+type: fixed
