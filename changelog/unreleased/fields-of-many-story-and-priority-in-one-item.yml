@@ -1,0 +1,2 @@
+title: Setting an issue's story together with its priority or size in one item of setFieldsOfMany saves both, instead of answering PartlySaved because the story's write had moved the issue's version.
+type: fixed

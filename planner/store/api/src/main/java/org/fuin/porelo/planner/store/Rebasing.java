@@ -8,7 +8,9 @@ import org.jspecify.annotations.Nullable;
  * Puts a command of a group on the versions a write of the same group left. A command judged with
  * the group on the items as they stood before it names an item an earlier command of the group
  * wrote; that item's version has moved by the group's own hand, so the command is held to the
- * version that write answered, and a change by anyone else since is still refused.
+ * version that write answered, and a change by anyone else since is still refused. This holds for
+ * every item the command is judged on, not only the one it writes: a story's issue list is judged
+ * on each issue it gains too, which a write of that issue's fields moves.
  */
 public final class Rebasing {
 
@@ -51,24 +53,29 @@ public final class Rebasing {
     }
 
     /**
-     * Answers the command judged on the version an earlier command of its group left of the item
-     * the command writes. Only a version a write answered counts: when none was answered, the
-     * command keeps the version it was judged on, so a change by another writer since is refused as
-     * changed and never written over. Only the version of the command's own target is taken.
+     * Answers the command judged on the versions earlier commands of its group left of the items
+     * its basis names. Only a version a write answered counts: an item no earlier write answered
+     * keeps the version the command was judged on, so a change by another writer since is refused
+     * as changed and never written over.
      *
      * @param command the command
      * @param left the versions the earlier writes of the group answered, by item id
-     * @return the command with its target's version taken from them, or itself when they hold none
-     *     for it or it is already on that version
+     * @return the command with each version its basis names taken from them where they hold one, or
+     *     itself when that changes none
      */
     public static Command of(final Command command, final Map<String, Version> left) {
-        final String target = target(command);
-        final @Nullable Version now = left.get(target);
         final Map<String, Version> items = new LinkedHashMap<>(command.basis().items());
-        if (now == null || !items.containsKey(target) || now.equals(items.get(target))) {
+        boolean moved = false;
+        for (final Map.Entry<String, Version> item : items.entrySet()) {
+            final @Nullable Version now = left.get(item.getKey());
+            if (now != null && !now.equals(item.getValue())) {
+                item.setValue(now);
+                moved = true;
+            }
+        }
+        if (!moved) {
             return command;
         }
-        items.put(target, now);
         final Basis rebased = new Basis(items);
         return switch (command) {
             case Command.Write write ->

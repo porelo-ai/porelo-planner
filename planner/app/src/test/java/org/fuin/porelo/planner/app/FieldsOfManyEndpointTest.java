@@ -18,9 +18,11 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,7 +97,8 @@ class FieldsOfManyEndpointTest {
                                                 null,
                                                 null,
                                                 "")
-                                        .withPriority(priorities.getOrDefault(id, "Low"))));
+                                        .withPriority(priorities.getOrDefault(id, "Low"))
+                                        .withVersion(issueVersion(id, size))));
         final List<Story> stories = new ArrayList<>();
         storyPriorities.forEach(
                 (id, priority) ->
@@ -116,6 +119,20 @@ class FieldsOfManyEndpointTest {
                 stories,
                 issues,
                 new Work(Map.of(), List.of()));
+    }
+
+    /**
+     * An issue's version over its own values and the story that holds it, as GitHub's covers its
+     * parent: a change of its story moves it.
+     */
+    private Version issueVersion(final String id, final @Nullable String size) {
+        final String story =
+                storyIssues.entrySet().stream()
+                        .filter(entry -> entry.getValue().contains(id))
+                        .map(Map.Entry::getKey)
+                        .findFirst()
+                        .orElse(null);
+        return Version.of("issue", id, size, priorities.getOrDefault(id, "Low"), story);
     }
 
     @BeforeEach
@@ -167,6 +184,10 @@ class FieldsOfManyEndpointTest {
                             final String story,
                             final List<String> issues) {
                         writeCalls++;
+                        // An issue has one parent, so joining a story takes it out of the other.
+                        storyIssues.replaceAll(
+                                (other, held) ->
+                                        held.stream().filter(id -> !issues.contains(id)).toList());
                         storyIssues.put(story, issues);
                         written.add(story + " issues " + issues);
                         return next();
@@ -408,6 +429,25 @@ class FieldsOfManyEndpointTest {
         assertThat(storyIssues.get("ST1"))
                 .as("the story's list with the issue after its own")
                 .containsExactly("AB1", "AB2", "AB3", "AB4");
+    }
+
+    @Test
+    void anIssuesStoryAndPriorityNamedInOneItemAreBothSaved() throws Exception {
+        // Harm: the priority of an issue moved to a story in the same item is refused as changed by
+        // the call's own first write, so half the item stands and the call answers PartlySaved.
+        setFields(
+                        "{\"issues\": [{\"issue\": \"AB4\", \"story\": \"ST1\", \"priority\": \"High\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].item").value("AB4"))
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(
+                        jsonPath("$.versions.AB4")
+                                .value(current.issue("AB4").orElseThrow().version().value()));
+
+        assertThat(storyIssues.get("ST1"))
+                .as("the issue joined the story")
+                .containsExactly("AB1", "AB2", "AB3", "AB4");
+        assertThat(priorities).as("the issue's priority is written").containsEntry("AB4", "High");
     }
 
     @Test

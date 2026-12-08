@@ -181,12 +181,22 @@ public class FieldsOfManyService {
         }
     }
 
-    /** One command per step, each judged on the versions the board holds of its targets. */
+    /**
+     * One command per step, each judged on the versions the board holds of its targets. An issue's
+     * fields are written before the story lists, which are judged on each issue they gain: the
+     * queue then judges a list on the version the issue's own write left, while a field write after
+     * the list would be judged on the version from before the list moved the issue's parent.
+     */
     private static CommandGroup group(final Board board, final List<FieldsOfMany.Step> steps) {
         final Basis all = Basis.of(board);
         final String group = UUID.randomUUID().toString();
         final List<Command> commands = new ArrayList<>();
-        for (final FieldsOfMany.Step step : steps) {
+        final List<FieldsOfMany.Step> ordered = new ArrayList<>();
+        steps.stream().filter(FieldsOfMany.SetIssue.class::isInstance).forEach(ordered::add);
+        steps.stream()
+                .filter(step -> !(step instanceof FieldsOfMany.SetIssue))
+                .forEach(ordered::add);
+        for (final FieldsOfMany.Step step : ordered) {
             final String id = group + "/" + commands.size();
             final Basis basis = only(all, step.targets());
             commands.add(
