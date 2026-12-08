@@ -27,6 +27,7 @@ import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.Dependencies;
+import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
@@ -169,6 +170,16 @@ class CommandRunnerTest {
                 throw dies;
             }
             written.forEach(command -> named.add(caller + ":" + command.id()));
+        }
+
+        /** Whether a version a write answered shows that write alone, by item and version. */
+        volatile java.util.function.BiPredicate<String, org.fuin.porelo.planner.store.Version>
+                shows = (id, version) -> true;
+
+        @Override
+        public boolean showsWriteAlone(
+                final String id, final org.fuin.porelo.planner.store.Version version) {
+            return shows.test(id, version);
         }
 
         @Override
@@ -1863,5 +1874,141 @@ class CommandRunnerTest {
                             assertThat(set.basis().of("AB2"))
                                     .isEqualTo(judged.issue("AB2").orElseThrow().version());
                         });
+    }
+
+    private static Issue versioned(final String id, final String version) {
+        return new Issue(
+                id,
+                "porelo-lib",
+                "Title of " + id,
+                "Ready",
+                null,
+                List.of(),
+                null,
+                null,
+                "",
+                Worker.AGENT,
+                Risk.ORDINARY,
+                null,
+                null,
+                null,
+                List.of(),
+                List.of(),
+                org.fuin.porelo.planner.store.Version.of(version),
+                List.of());
+    }
+
+    /** A board with one story and two issues at the versions given. */
+    private static Board twoIssues(final Map<String, String> versions) {
+        return new Board(
+                new Revision("r-" + versions.hashCode()),
+                new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of()),
+                List.of(
+                        new org.fuin.porelo.planner.store.Story(
+                                "ST1",
+                                "A story",
+                                "Ready",
+                                "Low",
+                                null,
+                                List.of(),
+                                "",
+                                null,
+                                true,
+                                null,
+                                List.of(),
+                                org.fuin.porelo.planner.store.Version.of(versions.get("ST1")))),
+                List.of(
+                        versioned("AA1", versions.get("AA1")),
+                        versioned("AB2", versions.get("AB2"))),
+                new Work(Map.of(), List.of()));
+    }
+
+    @Test
+    void aListAfterFieldsWritesOfTwoIssuesIsRefusedForTheOneAnotherWriterChangedMeanwhile() {
+        // Harm: a story list put on the version the store read after the group's fields write of
+        // an issue it gains, which already carries another writer's change of that issue, so the
+        // change is written over without a word.
+        final Map<String, String> live =
+                new java.util.concurrent.ConcurrentHashMap<>(
+                        Map.of("ST1", "s0", "AA1", "a0", "AB2", "b0"));
+        final Fake store = new Fake();
+        store.board = twoIssues(live);
+        final List<Command> sent = new ArrayList<>();
+        store.onWrite =
+                command -> {
+                    sent.add(command);
+                    final List<String> changed =
+                            command.basis().items().entrySet().stream()
+                                    .filter(
+                                            item ->
+                                                    !item.getValue()
+                                                            .equals(
+                                                                    org.fuin.porelo.planner.store
+                                                                            .Version.of(
+                                                                            live.get(
+                                                                                    item
+                                                                                            .getKey()))))
+                                    .map(Map.Entry::getKey)
+                                    .sorted()
+                                    .toList();
+                    if (!changed.isEmpty()) {
+                        throw new StoreException.Changed(changed);
+                    }
+                    switch (command) {
+                        case Command.SetFields set when set.issue().equals("AA1") ->
+                                live.put("AA1", "a1");
+                        // Another writer changes the issue between the write and the read after.
+                        case Command.SetFields set -> live.put(set.issue(), "b1+other");
+                        default -> live.put("ST1", "s1");
+                    }
+                    return new Written.Done(twoIssues(live), null);
+                };
+        store.shows =
+                (id, version) ->
+                        !version.equals(org.fuin.porelo.planner.store.Version.of("b1+other"));
+        final Fields size = new Fields(Set.of(Fields.Field.SIZE), "M", null, null, null);
+        final Basis judged = Basis.of(twoIssues(live));
+
+        final CommandOutcome outcome =
+                new CommandRunner(outbox(), store)
+                        .submit(
+                                new CommandGroup(
+                                        "g1",
+                                        List.of(
+                                                new Command.SetFields(
+                                                        "c1", "AA1", size, judged, Recheck.none()),
+                                                new Command.SetFields(
+                                                        "c2", "AB2", size, judged, Recheck.none()),
+                                                new Command.SetStoryIssues(
+                                                        "c3",
+                                                        "ST1",
+                                                        List.of("AA1", "AB2"),
+                                                        judged,
+                                                        Recheck.none()))));
+
+        assertThat(outcome)
+                .as("the list is refused")
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Refused.class,
+                        refused -> {
+                            assertThat(refused.cause())
+                                    .as("as changed, for the issue the other writer changed")
+                                    .isInstanceOfSatisfying(
+                                            StoreException.Changed.class,
+                                            changed ->
+                                                    assertThat(changed.ids())
+                                                            .containsExactly("AB2"));
+                            assertThat(refused.done())
+                                    .as("both fields writes stand")
+                                    .extracting(Command::id)
+                                    .containsExactly("c1", "c2");
+                        });
+        assertThat(sent.getLast().basis().of("AA1"))
+                .as("the list put on the version the confirmed fields write left")
+                .isEqualTo(org.fuin.porelo.planner.store.Version.of("a1"));
+        assertThat(live)
+                .as("the other writer's change stands and no list was written")
+                .containsEntry("AB2", "b1+other")
+                .containsEntry("ST1", "s0");
     }
 }

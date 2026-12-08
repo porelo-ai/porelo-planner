@@ -16,6 +16,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -447,6 +448,9 @@ public final class TrackerStore implements PlanningStore {
     private final OwnSaves saves = new OwnSaves();
 
     private final JudgedViews judgedViews = new JudgedViews();
+
+    /** The versions the reads after writes confirmed show those writes alone, by target. */
+    private final ShownAlone shownAlone = new ShownAlone();
 
     /** What the call of several saves this thread runs read of its items, unset outside one. */
     private final ScopedValue<CallReads> callReads = ScopedValue.newInstance();
@@ -1202,7 +1206,7 @@ public final class TrackerStore implements PlanningStore {
                 writing(
                                 () -> {
                                     parts.writer().save(current(), revision, writes);
-                                    return readAfterWriting();
+                                    return readAfterWriting(List.of());
                                 })
                         .board());
     }
@@ -1431,7 +1435,9 @@ public final class TrackerStore implements PlanningStore {
                                                 parts.writer().save(held, basis, writes, read);
                                                 return held;
                                             });
-                                    return inCall ? held : readAfterWriting();
+                                    return inCall
+                                            ? held
+                                            : readAfterWriting(saveTargets(held, read, writes));
                                 })
                         .board());
     }
@@ -1476,6 +1482,12 @@ public final class TrackerStore implements PlanningStore {
                     return current();
                 });
         return java.util.Objects.requireNonNull(result.get());
+    }
+
+    /** True only for the version the read after a write of the item confirmed shows it alone. */
+    @Override
+    public boolean showsWriteAlone(final String id, final Version version) {
+        return shownAlone.confirmed(id, version);
     }
 
     /**
@@ -1714,7 +1726,7 @@ public final class TrackerStore implements PlanningStore {
                                             if (callReads.isBound()) {
                                                 touched.add(callReads.get().unread());
                                             }
-                                            return readAfterWriting();
+                                            return readAfterWriting(List.of());
                                         })
                                 .board());
         if (callReads.isBound()) {
@@ -1794,6 +1806,31 @@ public final class TrackerStore implements PlanningStore {
         return callReads.isBound()
                 ? callReads.get().reread(base, ids, this::rereadNow)
                 : rereadNow(base, ids);
+    }
+
+    /**
+     * The targets of a window's save as it was checked on them: as its read right before it gave
+     * them, else as the board held them, each with the places the save writes of it.
+     */
+    private static List<ShownAlone.Target> saveTargets(
+            final Snapshot held, final BoardWriter.ReadBefore read, final Writes writes) {
+        final List<ShownAlone.Target> targets = new ArrayList<>();
+        ShownAlone.of(writes)
+                .forEach(
+                        (id, places) -> {
+                            final ItemView item = held.items().get(id);
+                            if (item == null) {
+                                return;
+                            }
+                            final ItemView before =
+                                    read.issueIds().contains(item.issueId())
+                                            ? read.snapshot().items().get(id)
+                                            : item;
+                            if (before != null) {
+                                targets.add(new ShownAlone.Target(id, before, places));
+                            }
+                        });
+        return targets;
     }
 
     /** What the call read of a save's items already, nothing outside such a call. */
@@ -1976,7 +2013,18 @@ public final class TrackerStore implements PlanningStore {
                         () -> {
                             final Snapshot now = rechecked(recheck);
                             id[0] = parts.writer().createIssue(now, basis, issue);
-                            return readAfterMaking(List.of(id[0]));
+                            final String story = issue.story();
+                            final @Nullable ItemView before =
+                                    story == null ? null : now.items().get(story);
+                            // The story it goes under, checked as the board held it, gains it
+                            // and nothing else.
+                            return readAfterMaking(
+                                    List.of(id[0]),
+                                    story == null || before == null
+                                            ? List.of()
+                                            : List.of(
+                                                    new ShownAlone.Target(
+                                                            story, before, Set.of(), id[0])));
                         });
         return new NewIssue.Added(Objects.requireNonNull(id[0]), served(after.board()));
     }
@@ -2037,6 +2085,8 @@ public final class TrackerStore implements PlanningStore {
             final Basis basis, final String issue, final Fields fields, final Recheck recheck) {
         return edited(
                 recheck,
+                issue,
+                before -> ShownAlone.of(fields),
                 snapshot ->
                         parts.writer()
                                 .setFields(
@@ -2055,6 +2105,8 @@ public final class TrackerStore implements PlanningStore {
             final Recheck recheck) {
         return edited(
                 recheck,
+                story,
+                before -> Set.of(Place.SUB_ISSUES),
                 snapshot ->
                         parts.writer()
                                 .setStoryIssues(
@@ -2073,6 +2125,8 @@ public final class TrackerStore implements PlanningStore {
             final Recheck recheck) {
         return edited(
                 CommandWrites.walkingPlanned(recheck, blockedBy),
+                issue,
+                before -> Set.of(Place.BLOCKERS),
                 snapshot ->
                         parts.writer()
                                 .setBlockedBy(
@@ -2088,6 +2142,8 @@ public final class TrackerStore implements PlanningStore {
             final Basis basis, final String id, final TextEdit edit, final Recheck recheck) {
         return edited(
                 recheck,
+                id,
+                before -> ShownAlone.of(edit, before),
                 snapshot -> {
                     if (callReads.isBound()) {
                         callReads
@@ -2103,15 +2159,34 @@ public final class TrackerStore implements PlanningStore {
                 });
     }
 
-    /** Runs an edit after its rules; the board is read again only when the edit wrote anything. */
-    private Board edited(final Recheck recheck, final Predicate<Snapshot> edit) {
+    /**
+     * Runs an edit of one target after its rules; the board is read again only when the edit wrote
+     * anything. Outside a call the write is checked on the target as the board held it, so that is
+     * what the read after it is compared with.
+     */
+    private Board edited(
+            final Recheck recheck,
+            final String target,
+            final Function<ItemView, Set<Place>> places,
+            final Predicate<Snapshot> edit) {
         return served(
                 writing(
                                 () -> {
                                     final Snapshot now = rechecked(recheck);
                                     final boolean wrote =
                                             CallTimes.phase("write", () -> edit.test(now));
-                                    return wrote && !callReads.isBound() ? readAfterWriting() : now;
+                                    if (!wrote || callReads.isBound()) {
+                                        return now;
+                                    }
+                                    final ItemView before = now.items().get(target);
+                                    return readAfterWriting(
+                                            before == null
+                                                    ? List.of()
+                                                    : List.of(
+                                                            new ShownAlone.Target(
+                                                                    target,
+                                                                    before,
+                                                                    places.apply(before))));
                                 })
                         .board());
     }
@@ -2236,7 +2311,7 @@ public final class TrackerStore implements PlanningStore {
                 writing(
                                 () -> {
                                     final Snapshot now = current();
-                                    return edit.test(now) ? readAfterWriting() : now;
+                                    return edit.test(now) ? readAfterWriting(List.of()) : now;
                                 })
                         .board());
     }
@@ -2272,7 +2347,7 @@ public final class TrackerStore implements PlanningStore {
                                                 parts.writer().saveResult(now, result, stage);
                                                 return now;
                                             });
-                                    return readAfterWriting();
+                                    return readAfterWriting(List.of());
                                 })
                         .board());
     }
@@ -3072,8 +3147,15 @@ public final class TrackerStore implements PlanningStore {
      * check may not see a field value written. A failure here says a part was written, so the
      * window is never told nothing was and a stage result is never handed in and saved twice.
      */
-    private Snapshot readAfterWriting() {
-        return CallTimes.phase("reread", this::readAfterWritingTimed);
+    /**
+     * Reads after a write as {@link #readAfterWritingTimed} does, and keeps the version it gives of
+     * each target that shows the write alone; every other item the write touched keeps none.
+     *
+     * @param targets the write's targets as it was checked on them, none for a write whose versions
+     *     no later command is put on
+     */
+    private Snapshot readAfterWriting(final List<ShownAlone.Target> targets) {
+        return CallTimes.phase("reread", () -> readAfterWritingTimed(targets));
     }
 
     /**
@@ -3117,24 +3199,79 @@ public final class TrackerStore implements PlanningStore {
                         Map.of());
     }
 
-    private Snapshot readAfterWritingTimed() {
+    private Snapshot readAfterWritingTimed(final List<ShownAlone.Target> targets) {
         try {
             final Snapshot held = snapshot;
+            forgetWritten(held, targets);
             if (held == null) {
                 return readWhole(configNow(), WholeRead.WRITTEN);
             }
             final Touched.Ids written = touched.ids();
             // GitHub's lists show the save a moment after it; until then it is held over them.
             final long began = saves.begin();
-            final Snapshot fresh = merged(fetchWithChildren(held, written), began);
+            final Reread read = fetchWithChildren(held, written);
+            final Snapshot fresh = merged(read, began);
             if (fresh == null) {
                 return readWhole(configNow(), WholeRead.WRITTEN);
             }
             settle(fresh, true);
+            judgeShown(targets, read, fresh);
             return fresh;
         } catch (final RuntimeException e) {
             throw new BoardWriter.AfterWriting(e);
         }
+    }
+
+    /**
+     * Drops what earlier writes confirmed of the targets and of every item this write touched, so a
+     * version only the read after this write can confirm is never answered from before it.
+     */
+    private void forgetWritten(
+            final @Nullable Snapshot held, final List<ShownAlone.Target> targets) {
+        final Set<String> ids = new LinkedHashSet<>();
+        targets.forEach(target -> ids.add(target.id()));
+        if (held != null) {
+            final Set<String> issues = touched.ids().issues();
+            held.items()
+                    .forEach(
+                            (id, item) -> {
+                                if (issues.contains(item.issueId())) {
+                                    ids.add(id);
+                                }
+                            });
+        }
+        shownAlone.forget(ids);
+    }
+
+    /**
+     * Keeps the version the read after a write gave of each target when it shows the write alone,
+     * judged only on the target as this read gave it, never on one held over it from an earlier
+     * read.
+     */
+    private void judgeShown(
+            final List<ShownAlone.Target> targets, final Reread read, final Snapshot fresh) {
+        for (final ShownAlone.Target target : targets) {
+            final ItemView after = fresh.items().get(target.id());
+            if (after != null && givenBy(read, fresh, target.id(), after)) {
+                final @Nullable String gained = target.gained();
+                shownAlone.judge(
+                        target,
+                        after,
+                        gained == null ? null : fresh.items().get(gained),
+                        fresh.board().story(target.id()).isPresent());
+            }
+        }
+    }
+
+    /** Whether the item the board after a read holds is the one that read gave. */
+    private static boolean givenBy(
+            final Reread read, final Snapshot fresh, final String id, final ItemView after) {
+        final Snapshot whole = read.whole();
+        if (whole != null) {
+            return after.equals(whole.items().get(id));
+        }
+        final BoardModel.ProjectItem given = read.put().get(after.itemId());
+        return given != null && given.equals(fresh.raw().get(after.itemId()));
     }
 
     /**
@@ -3145,8 +3282,20 @@ public final class TrackerStore implements PlanningStore {
      * @param made the references of the issues made, in order
      */
     private Snapshot readAfterMaking(final List<String> made) {
+        return readAfterMaking(made, List.of());
+    }
+
+    /**
+     * Reads after new issues were made as {@link #readAfterMaking(List)} does, judging the targets
+     * given as {@link #readAfterWriting} does.
+     *
+     * @param made the references of the issues made, in order
+     * @param targets the existing items the creation changed, as it was checked on them
+     */
+    private Snapshot readAfterMaking(
+            final List<String> made, final List<ShownAlone.Target> targets) {
         try {
-            return readAfterWriting();
+            return readAfterWriting(targets);
         } catch (final BoardWriter.AfterWriting after) {
             final StoreException refusal =
                     parts.refusals().refusal(config.own(), after, tokensToScrub());

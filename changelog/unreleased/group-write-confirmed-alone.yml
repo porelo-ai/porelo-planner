@@ -1,0 +1,2 @@
+title: A later command of a group is refused as changed when another writer changed its item between the group's earlier write and the tracker's read after it, instead of writing over that change unseen.
+type: fixed

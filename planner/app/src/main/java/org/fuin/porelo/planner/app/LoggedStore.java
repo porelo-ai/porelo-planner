@@ -313,6 +313,12 @@ final class LoggedStore implements PlanningStore {
         return store.textChanges(id, edit);
     }
 
+    @Override
+    public boolean showsWriteAlone(
+            final String id, final org.fuin.porelo.planner.store.Version version) {
+        return store.showsWriteAlone(id, version);
+    }
+
     /** The store's own read after a group, logged as every board read is. */
     @Override
     public Board readAfter(final java.util.Set<String> written) {

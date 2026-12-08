@@ -479,6 +479,21 @@ public interface PlanningStore {
     }
 
     /**
+     * Whether a version a write answered of its target shows that write alone: nothing another
+     * writer changed between the write's check and the store's read after it. A later command of
+     * the group is put on such a version only; on any other it keeps the version it was judged on
+     * and is refused as changed. A store that writes and builds the board it answers under one lock
+     * of its own shows nothing else, so the default confirms every version.
+     *
+     * @param id the id of the item the write changed
+     * @param version the version the board after the write gave the item
+     * @return whether that version shows the write alone
+     */
+    default boolean showsWriteAlone(final String id, final Version version) {
+        return true;
+    }
+
+    /**
      * Writes consecutive window writes of one group, each on its own target and checked on that
      * target's own version, as {@link #writeAlone} writes each. This one writes them one after
      * another and stops at the first conflict or failure; a store that can write many items in

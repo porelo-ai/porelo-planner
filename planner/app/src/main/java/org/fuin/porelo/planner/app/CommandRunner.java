@@ -726,7 +726,8 @@ final class CommandRunner implements CommandQueue {
                 // repository); the item it changes is Rebasing's target.
                 final String changed = Rebasing.target(command);
                 final @Nullable Version version = Rebasing.left(ok.board(), changed);
-                if (version == null) {
+                // A version that may carry another writer's change is no ground for a later write.
+                if (version == null || !store.showsWriteAlone(changed, version)) {
                     versionsLeft.remove(changed);
                 } else {
                     versionsLeft.put(changed, version);

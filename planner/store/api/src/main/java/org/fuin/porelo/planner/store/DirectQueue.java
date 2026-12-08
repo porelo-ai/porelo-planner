@@ -32,8 +32,8 @@ public final class DirectQueue implements CommandQueue {
         final List<Command> commands = group.commands();
         final List<Command> done = new ArrayList<>();
         final Map<String, CommandOutcome.Created> created = new LinkedHashMap<>();
-        // The versions the writes so far answered, by item: what a later command of the group that
-        // writes the same item is judged on.
+        // The versions the writes so far answered and the store confirmed, by item: what a later
+        // command of the group that writes the same item is judged on.
         final Map<String, Version> left = new HashMap<>();
         @Nullable Board board = null;
         // The states the items stand in before each write, which a task's record names.
@@ -67,7 +67,8 @@ public final class DirectQueue implements CommandQueue {
             for (final Command written : ahead.subList(0, run)) {
                 final String target = Rebasing.target(written);
                 final @Nullable Version answered = Rebasing.left(after, target);
-                if (answered == null) {
+                // A version that may carry another writer's change is no ground for a later write.
+                if (answered == null || !store.showsWriteAlone(target, answered)) {
                     left.remove(target);
                 } else {
                     left.put(target, answered);

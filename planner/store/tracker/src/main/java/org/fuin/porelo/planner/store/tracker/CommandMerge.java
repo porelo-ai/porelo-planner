@@ -331,7 +331,7 @@ final class CommandMerge {
     }
 
     /** Whether the item does not show the place whole. */
-    private static boolean blind(final Place place, final boolean story, final ItemView item) {
+    static boolean blind(final Place place, final boolean story, final ItemView item) {
         return switch (place.kind()) {
             case ITEM, TITLE, PARENT -> false;
             case STATE -> !story && fieldsBlind(item);

@@ -824,4 +824,156 @@ class DirectQueueTest {
         assertThat(refused.done()).as("the list stands").hasSize(1);
         assertThat(refused.cause()).isInstanceOf(StoreException.Changed.class);
     }
+
+    /**
+     * A store holding one story and one issue, whose versions move with each write; another writer
+     * can hang the issue under a story of its own between a fields write and the read after it,
+     * which the board that write answers then shows.
+     */
+    private static final class Raced implements PlanningStore {
+        String issueVersion = "AA1@0";
+        String storyVersion = "ST1@0";
+
+        /** The story the issue hangs under, as the tracker holds it. */
+        @Nullable String parent;
+
+        /** Whether the next fields write is raced by another writer's change of the issue. */
+        boolean raced;
+
+        /** Whether the store confirms a version a write answered as showing that write alone. */
+        boolean confirms;
+
+        final List<String> lists = new ArrayList<>();
+
+        @Override
+        public Board board() {
+            return new Board(
+                    new Revision(issueVersion + "/" + storyVersion),
+                    new Workflow(List.of("Backlog"), List.of(), List.of()),
+                    List.of(
+                            new Story(
+                                    "ST1",
+                                    "A story",
+                                    "Backlog",
+                                    "Low",
+                                    null,
+                                    List.of(),
+                                    "",
+                                    null,
+                                    true,
+                                    null,
+                                    List.of(),
+                                    Version.of(storyVersion))),
+                    List.of(
+                            new Issue(
+                                    "AA1",
+                                    "porelo-lib",
+                                    "An issue",
+                                    "Backlog",
+                                    null,
+                                    List.of(),
+                                    null,
+                                    null,
+                                    "",
+                                    Worker.AGENT,
+                                    Risk.ORDINARY,
+                                    null,
+                                    null,
+                                    null,
+                                    List.of(),
+                                    List.of(),
+                                    Version.of(issueVersion),
+                                    List.of())),
+                    new Work(Map.of(), List.of()));
+        }
+
+        @Override
+        public Board refresh() {
+            return board();
+        }
+
+        @Override
+        public Board setFields(final Revision revision, final String issue, final Fields fields) {
+            issueVersion = "AA1@fields";
+            if (raced) {
+                parent = "ST9";
+                issueVersion = "AA1@fields+ST9";
+            }
+            return board();
+        }
+
+        @Override
+        public Board setStoryIssues(
+                final Revision revision, final String story, final List<String> issues) {
+            lists.add(story + "=" + issues);
+            parent = story;
+            issueVersion = issueVersion + "+" + story;
+            storyVersion = storyVersion + "+list";
+            return board();
+        }
+
+        @Override
+        public boolean showsWriteAlone(final String id, final Version version) {
+            return confirms;
+        }
+    }
+
+    private static CommandGroup sizedThenListed() {
+        final Basis seen = new Basis(Map.of("AA1", Version.of("AA1@0")));
+        return new CommandGroup(
+                "g1",
+                List.of(
+                        new Command.SetFields(
+                                "c1",
+                                "AA1",
+                                new Fields(Set.of(Fields.Field.SIZE), "M", null, null, null),
+                                seen,
+                                Recheck.none()),
+                        new Command.SetStoryIssues(
+                                "c2",
+                                "ST1",
+                                List.of("AA1"),
+                                seen.with("ST1", Version.of("ST1@0")),
+                                Recheck.none())));
+    }
+
+    @Test
+    void aListGainingAnIssueAnotherWriterChangedRightAfterTheGroupsFieldsWriteIsRefused() {
+        // Harm: a story list put on a version the store read after the group's fields write, which
+        // already carries another writer's change of the issue, so the issue's parent that writer
+        // set is written over without a word.
+        final Raced store = new Raced();
+        store.raced = true;
+
+        final CommandOutcome outcome = new DirectQueue(store).submit(sizedThenListed());
+
+        assertThat(outcome)
+                .as("the list is refused")
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Refused.class,
+                        refused -> {
+                            assertThat(refused.cause())
+                                    .as("as changed")
+                                    .isInstanceOf(StoreException.Changed.class);
+                            assertThat(refused.done())
+                                    .as("the fields write stands")
+                                    .extracting(Command::id)
+                                    .containsExactly("c1");
+                        });
+        assertThat(store.lists).as("no list written").isEmpty();
+        assertThat(store.parent).as("the other writer's story stands").isEqualTo("ST9");
+    }
+
+    @Test
+    void aListGainingAnIssueIsWrittenOnTheVersionAConfirmedFieldsWriteLeft() {
+        // Harm: a story list after the group's own fields write of an issue it gains refused as
+        // changed, though nobody else changed the issue.
+        final Raced store = new Raced();
+        store.confirms = true;
+
+        final CommandOutcome outcome = new DirectQueue(store).submit(sizedThenListed());
+
+        assertThat(outcome).as("both written").isInstanceOf(CommandOutcome.Done.class);
+        assertThat(store.lists).as("the list written").containsExactly("ST1=[AA1]");
+    }
 }
