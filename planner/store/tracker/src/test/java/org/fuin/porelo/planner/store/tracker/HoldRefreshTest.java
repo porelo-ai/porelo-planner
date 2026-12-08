@@ -124,12 +124,18 @@ class HoldRefreshTest {
                         task -> threads.add(Thread.ofVirtual().start(task)),
                         length -> {
                             waiting.countDown();
-                            new CountDownLatch(1).await();
+                            if (!new CountDownLatch(1)
+                                    .await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                                throw new IllegalStateException(
+                                        "a latch never counted down was not counted down within 30 s");
+                            }
                         });
         hold.ask();
         hold.current();
         slow.used();
-        waiting.await();
+        if (!waiting.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+            throw new IllegalStateException("waiting was not counted down within 30 s");
+        }
         slow.close();
         assertThat(threads.getFirst().join(Duration.ofSeconds(10))).as("ended").isTrue();
         assertThat(asks.get()).isEqualTo(1);

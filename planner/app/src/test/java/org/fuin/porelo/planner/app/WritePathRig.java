@@ -342,7 +342,9 @@ final class WritePathRig implements AutoCloseable {
     private void resumed() throws InterruptedException {
         for (final Thread thread : Thread.getAllStackTraces().keySet()) {
             if (thread.getName().equals("planner-command-resume")) {
-                thread.join();
+                if (!thread.join(java.time.Duration.ofSeconds(30))) {
+                    throw new IllegalStateException("thread did not end within 30 s");
+                }
             }
         }
         board();

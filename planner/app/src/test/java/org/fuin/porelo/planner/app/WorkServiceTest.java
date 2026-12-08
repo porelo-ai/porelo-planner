@@ -62,7 +62,10 @@ class WorkServiceTest {
         scheduler.execute(
                 () -> {
                     try {
-                        releasePolls.await();
+                        if (!releasePolls.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                            throw new IllegalStateException(
+                                    "releasePolls was not counted down within 30 s");
+                        }
                     } catch (final InterruptedException interrupted) {
                         Thread.currentThread().interrupt();
                     }
@@ -875,7 +878,10 @@ class WorkServiceTest {
                         (project, since) -> {
                             entered.countDown();
                             try {
-                                release.await();
+                                if (!release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                                    throw new IllegalStateException(
+                                            "release was not counted down within 30 s");
+                                }
                             } catch (final InterruptedException stopped) {
                                 Thread.currentThread().interrupt();
                             }
@@ -1163,7 +1169,14 @@ class WorkServiceTest {
                                                         () -> {
                                                             held.countDown();
                                                             try {
-                                                                release.await();
+                                                                if (!release.await(
+                                                                        30,
+                                                                        java.util.concurrent
+                                                                                .TimeUnit
+                                                                                .SECONDS)) {
+                                                                    throw new IllegalStateException(
+                                                                            "release was not counted down within 30 s");
+                                                                }
                                                             } catch (
                                                                     final InterruptedException
                                                                             interrupted) {
@@ -1207,7 +1220,10 @@ class WorkServiceTest {
         scheduler.execute(
                 () -> {
                     try {
-                        releasePolls.await();
+                        if (!releasePolls.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                            throw new IllegalStateException(
+                                    "releasePolls was not counted down within 30 s");
+                        }
                     } catch (final InterruptedException interrupted) {
                         Thread.currentThread().interrupt();
                     }

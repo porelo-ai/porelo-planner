@@ -205,7 +205,9 @@ class ChangesTest {
             assertThat(revision(one.next(NOW))).as("the save's board").isEqualTo("r2");
         } finally {
             release.countDown();
-            fetch.join();
+            if (!fetch.join(java.time.Duration.ofSeconds(30))) {
+                throw new IllegalStateException("fetch did not end within 30 s");
+            }
         }
     }
 
@@ -335,9 +337,13 @@ class ChangesTest {
             assertThat(slow.refreshes.get()).as("the Reload's reads begun").isZero();
         } finally {
             release.countDown();
-            fetch.join();
+            if (!fetch.join(java.time.Duration.ofSeconds(30))) {
+                throw new IllegalStateException("fetch did not end within 30 s");
+            }
         }
-        reload.join();
+        if (!reload.join(java.time.Duration.ofSeconds(30))) {
+            throw new IllegalStateException("reload did not end within 30 s");
+        }
 
         assertThat(refreshedWhileAsked.get()).as("the Reload noted while it reads").isOne();
         assertThat(asked.get()).as("the Reloads noted after it").isZero();
@@ -416,7 +422,9 @@ class ChangesTest {
         assertThat(revision(one.next(Duration.ofSeconds(10))))
                 .as("the change, before the wait ends")
                 .isEqualTo("r2");
-        poller.join();
+        if (!poller.join(java.time.Duration.ofSeconds(30))) {
+            throw new IllegalStateException("poller did not end within 30 s");
+        }
     }
 
     @Test

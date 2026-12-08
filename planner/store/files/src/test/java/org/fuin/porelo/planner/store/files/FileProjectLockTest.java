@@ -362,7 +362,10 @@ class FileProjectLockTest {
                                 }
                                 try {
                                     taken.countDown();
-                                    release.await();
+                                    if (!release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                                        throw new IllegalStateException(
+                                                "release was not counted down within 30 s");
+                                    }
                                     return true;
                                 } catch (final InterruptedException e) {
                                     return false;

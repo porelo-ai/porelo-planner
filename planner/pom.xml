@@ -118,7 +118,9 @@
                             <!-- Named here, so the tracing agent's run keeps the module's heap cap beside its agent. -->
                             <argLine>${argLine}</argLine>
                             <properties>
-                                <configurationParameters>junit.platform.listeners.uid.tracking.enabled=false</configurationParameters>
+                                <configurationParameters>junit.platform.listeners.uid.tracking.enabled=false
+junit.jupiter.execution.timeout.default = ${planner.test.timeout}
+junit.jupiter.execution.timeout.thread.mode.default = SEPARATE_THREAD</configurationParameters>
                             </properties>
                         </configuration>
                         <executions>
@@ -132,7 +134,9 @@
                                     <skip>${planner.native.skip}</skip>
                                     <test>${planner.native.test}</test>
                                     <properties>
-                                        <configurationParameters>junit.platform.listeners.uid.tracking.enabled=true</configurationParameters>
+                                        <configurationParameters>junit.platform.listeners.uid.tracking.enabled=true
+junit.jupiter.execution.timeout.default = ${planner.test.timeout}
+junit.jupiter.execution.timeout.thread.mode.default = SEPARATE_THREAD</configurationParameters>
                                     </properties>
                                 </configuration>
                             </execution>

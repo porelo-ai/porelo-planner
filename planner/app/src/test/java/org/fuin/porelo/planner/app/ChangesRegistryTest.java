@@ -82,7 +82,10 @@ class ChangesRegistryTest {
                     public Board poll() {
                         reading.countDown();
                         try {
-                            release.await();
+                            if (!release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                                throw new IllegalStateException(
+                                        "release was not counted down within 30 s");
+                            }
                         } catch (final InterruptedException e) {
                             Thread.currentThread().interrupt();
                         }
@@ -325,7 +328,9 @@ class ChangesRegistryTest {
             boolean stopped = false;
             while (release.getCount() != 0) {
                 try {
-                    release.await();
+                    if (!release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("release was not counted down within 30 s");
+                    }
                 } catch (final InterruptedException e) {
                     interrupted.countDown();
                     stopped = true;
@@ -469,7 +474,9 @@ class ChangesRegistryTest {
                     .isEqualTo("one");
         } finally {
             slowRead.countDown();
-            slow.join();
+            if (!slow.join(java.time.Duration.ofSeconds(30))) {
+                throw new IllegalStateException("slow did not end within 30 s");
+            }
         }
     }
 
@@ -616,7 +623,9 @@ class ChangesRegistryTest {
                 .isFalse();
         assertThat(registry.lastFailure("alpha")).as("nothing put meanwhile").isEmpty();
         free.countDown();
-        holder.join();
+        if (!holder.join(java.time.Duration.ofSeconds(30))) {
+            throw new IllegalStateException("holder did not end within 30 s");
+        }
         assertThat(lateHandled.await(10, TimeUnit.SECONDS)).as("the late read handled").isTrue();
         assertThat(registry.lastFailure("alpha")).as("the failure of the store given").isPresent();
     }
@@ -680,7 +689,9 @@ class ChangesRegistryTest {
 
     private void awaitSlowRead() {
         try {
-            slowRead.await();
+            if (!slowRead.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                throw new IllegalStateException("slowRead was not counted down within 30 s");
+            }
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
         }

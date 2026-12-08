@@ -452,7 +452,9 @@ class MockStoreTest {
     }
 
     private int saveUntilTaken(final CountDownLatch start, final String id) throws Exception {
-        start.await();
+        if (!start.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+            throw new IllegalStateException("start was not counted down within 30 s");
+        }
         int tries = 0;
         while (true) {
             tries++;

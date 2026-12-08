@@ -761,7 +761,9 @@ class BoardChangeReadsTest {
                 });
 
         final JsonNode results = applied(body);
-        closing.join();
+        if (!closing.join(java.time.Duration.ofSeconds(30))) {
+            throw new IllegalStateException("closing did not end within 30 s");
+        }
 
         assertThat(results.size()).as("the answers").isEqualTo(1);
         assertThat(results.get(0).toString())

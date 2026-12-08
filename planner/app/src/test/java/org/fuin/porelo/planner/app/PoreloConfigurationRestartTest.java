@@ -29,7 +29,12 @@ class PoreloConfigurationRestartTest {
                                 PoreloConfiguration.endForRestart(
                                         () -> {
                                             try {
-                                                never.await();
+                                                if (!never.await(
+                                                        30,
+                                                        java.util.concurrent.TimeUnit.SECONDS)) {
+                                                    throw new IllegalStateException(
+                                                            "never was not counted down within 30 s");
+                                                }
                                             } catch (final InterruptedException stopped) {
                                                 Thread.currentThread().interrupt();
                                             }

@@ -225,7 +225,10 @@ class TokenHoldTest {
                             if (ask == 1) {
                                 asking.countDown();
                                 try {
-                                    go.await();
+                                    if (!go.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                                        throw new IllegalStateException(
+                                                "go was not counted down within 30 s");
+                                    }
                                 } catch (final InterruptedException e) {
                                     throw new AssertionError(e);
                                 }
@@ -242,7 +245,9 @@ class TokenHoldTest {
                                             slow.token(GITHUB);
                                             return slow.token(GITHUB);
                                         }));
-        asking.await();
+        if (!asking.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+            throw new IllegalStateException("asking was not counted down within 30 s");
+        }
         slow.locked();
         go.countDown();
         assertThat(second.get(10, TimeUnit.SECONDS)).as("asked anew").isEqualTo("token-2");

@@ -51,7 +51,9 @@ class ProjectFollowTest {
             boolean waiting = true;
             while (waiting) {
                 try {
-                    release.await();
+                    if (!release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("release was not counted down within 30 s");
+                    }
                     waiting = false;
                 } catch (final InterruptedException e) {
                     // The close's interrupt is not the end of this stream.

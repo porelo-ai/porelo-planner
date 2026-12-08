@@ -7,8 +7,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /** Guards that a call's parts add up to its time, each moment in one part. */
+// The call's phases are kept per thread and opened as the test is made, so each test runs in the
+// thread that made it.
+@Timeout(
+        value = 5,
+        unit = java.util.concurrent.TimeUnit.MINUTES,
+        threadMode = Timeout.ThreadMode.SAME_THREAD)
 class CallPhasesTest {
 
     private final AtomicLong nanos = new AtomicLong(7);
@@ -116,7 +123,9 @@ class CallPhasesTest {
                         });
         final Thread thread = new Thread(lane);
         thread.start();
-        thread.join();
+        if (!thread.join(java.time.Duration.ofSeconds(30))) {
+            throw new IllegalStateException("thread did not end within 30 s");
+        }
         micros(1);
 
         final String line = phases.end();
@@ -143,13 +152,19 @@ class CallPhasesTest {
                                     try (CallPhases.Span pace =
                                             CallPhases.begin(CallPhases.Part.PACE)) {
                                         paced.countDown();
-                                        release.await();
+                                        if (!release.await(
+                                                30, java.util.concurrent.TimeUnit.SECONDS)) {
+                                            throw new IllegalStateException(
+                                                    "release was not counted down within 30 s");
+                                        }
                                     } catch (final InterruptedException e) {
                                         Thread.currentThread().interrupt();
                                     }
                                 }));
         waiting.start();
-        paced.await();
+        if (!paced.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+            throw new IllegalStateException("paced was not counted down within 30 s");
+        }
         micros(50);
         final Thread busy =
                 new Thread(
@@ -157,18 +172,28 @@ class CallPhasesTest {
                                 () -> {
                                     other.countDown();
                                     try {
-                                        done.await();
+                                        if (!done.await(
+                                                30, java.util.concurrent.TimeUnit.SECONDS)) {
+                                            throw new IllegalStateException(
+                                                    "done was not counted down within 30 s");
+                                        }
                                     } catch (final InterruptedException e) {
                                         Thread.currentThread().interrupt();
                                     }
                                 }));
         busy.start();
-        other.await();
+        if (!other.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+            throw new IllegalStateException("other was not counted down within 30 s");
+        }
         micros(40);
         release.countDown();
         done.countDown();
-        waiting.join();
-        busy.join();
+        if (!waiting.join(java.time.Duration.ofSeconds(30))) {
+            throw new IllegalStateException("waiting did not end within 30 s");
+        }
+        if (!busy.join(java.time.Duration.ofSeconds(30))) {
+            throw new IllegalStateException("busy did not end within 30 s");
+        }
 
         final String line = phases.end();
 

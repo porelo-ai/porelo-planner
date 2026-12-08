@@ -124,8 +124,12 @@ class AgedHoldTest {
             Thread.onSpinWait();
         }
         go.countDown();
-        one.join();
-        two.join();
+        if (!one.join(java.time.Duration.ofSeconds(30))) {
+            throw new IllegalStateException("one did not end within 30 s");
+        }
+        if (!two.join(java.time.Duration.ofSeconds(30))) {
+            throw new IllegalStateException("two did not end within 30 s");
+        }
         assertThat(most.get()).as("asks at once").isEqualTo(1);
     }
 

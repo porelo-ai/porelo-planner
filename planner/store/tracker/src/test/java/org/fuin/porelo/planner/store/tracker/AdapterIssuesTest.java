@@ -41,8 +41,12 @@ class AdapterIssuesTest {
         final Thread second = new Thread(() -> ask(issues, waited));
         second.start();
         // The second caller waits for the first's turn; it is interrupted while it waits.
+        final long bound = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         while (second.getState() != Thread.State.WAITING
                 && second.getState() != Thread.State.BLOCKED) {
+            if (System.nanoTime() - bound > 0) {
+                throw new IllegalStateException("the second caller did not wait within 30 s");
+            }
             Thread.onSpinWait();
         }
         second.interrupt();

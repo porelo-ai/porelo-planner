@@ -55,7 +55,10 @@ class TaskWatchTest {
                         final Predicate<Map<String, Object>> reply) {
                     try {
                         while (true) {
-                            final Map<String, Object> next = replies.take();
+                            final Map<String, Object> next =
+                                    java.util.Objects.requireNonNull(
+                                            replies.poll(30, java.util.concurrent.TimeUnit.SECONDS),
+                                            "no reply within 30 s");
                             if (next == BROKEN) {
                                 throw new TaskRecords.Unanswered("porelod does not answer Watch");
                             }

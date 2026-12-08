@@ -575,7 +575,11 @@ class ProjectsQueueTest {
                             () -> {
                                 try {
                                     begin.await(10, TimeUnit.SECONDS);
-                                    queue.resumeAside(work).join();
+                                    if (!queue.resumeAside(work)
+                                            .join(java.time.Duration.ofSeconds(30))) {
+                                        throw new IllegalStateException(
+                                                "the work set aside did not end within 30 s");
+                                    }
                                 } catch (final InterruptedException e) {
                                     Thread.currentThread().interrupt();
                                 }

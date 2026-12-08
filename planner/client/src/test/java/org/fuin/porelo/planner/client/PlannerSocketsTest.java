@@ -96,7 +96,9 @@ class PlannerSocketsTest {
                                 });
 
         final PlannerSockets sockets = PlannerSockets.find(runtime, own);
-        server.join();
+        if (!server.join(java.time.Duration.ofSeconds(30))) {
+            throw new IllegalStateException("server did not end within 30 s");
+        }
 
         assertThat(sockets.planner())
                 .as("the socket, once only the account may open it")

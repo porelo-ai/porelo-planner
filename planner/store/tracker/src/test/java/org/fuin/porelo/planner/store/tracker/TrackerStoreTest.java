@@ -245,7 +245,9 @@ class TrackerStoreTest {
                                 },
                                 states -> null));
         final Thread first = Thread.ofVirtual().start(store::refresh);
-        inside.await();
+        if (!inside.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+            throw new IllegalStateException("inside was not counted down within 30 s");
+        }
         try {
             // A reader joins the read and waits for it; a save waits only as long as for the lock.
             assertThatThrownBy(
@@ -254,7 +256,9 @@ class TrackerStoreTest {
                     .isInstanceOf(StoreException.Busy.class);
         } finally {
             release.countDown();
-            first.join();
+            if (!first.join(java.time.Duration.ofSeconds(30))) {
+                throw new IllegalStateException("first did not end within 30 s");
+            }
         }
     }
 

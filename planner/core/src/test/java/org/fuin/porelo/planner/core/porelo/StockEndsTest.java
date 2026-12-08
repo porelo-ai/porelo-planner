@@ -88,7 +88,10 @@ class StockEndsTest {
                             public EndStock end(final String project, final String purpose) {
                                 inside.countDown();
                                 try {
-                                    release.await();
+                                    if (!release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                                        throw new IllegalStateException(
+                                                "release was not counted down within 30 s");
+                                    }
                                 } catch (final InterruptedException stopped) {
                                     Thread.currentThread().interrupt();
                                 }
@@ -116,7 +119,9 @@ class StockEndsTest {
                     .succeedsWithin(java.time.Duration.ofSeconds(2));
         } finally {
             release.countDown();
-            pass.join();
+            if (!pass.join(java.time.Duration.ofSeconds(30))) {
+                throw new IllegalStateException("pass did not end within 30 s");
+            }
         }
     }
 

@@ -158,7 +158,10 @@ class BoardServiceTest {
         scheduler.execute(
                 () -> {
                     try {
-                        polls.await();
+                        if (!polls.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                            throw new IllegalStateException(
+                                    "polls was not counted down within 30 s");
+                        }
                     } catch (final InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }

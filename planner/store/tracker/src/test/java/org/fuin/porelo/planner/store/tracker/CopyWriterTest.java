@@ -45,7 +45,10 @@ class CopyWriterTest {
                         CompletableFuture.runAsync(
                                 () -> {
                                     try {
-                                        go.await();
+                                        if (!go.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                                            throw new IllegalStateException(
+                                                    "go was not counted down within 30 s");
+                                        }
                                     } catch (final InterruptedException e) {
                                         throw new IllegalStateException(e);
                                     }

@@ -416,7 +416,10 @@ class EventsStreamTest {
                     public org.fuin.porelo.planner.store.Board refresh() {
                         progress.set(new ReadProgress(Instant.now(), 0, null, null, "reload"));
                         try {
-                            release.await();
+                            if (!release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                                throw new IllegalStateException(
+                                        "release was not counted down within 30 s");
+                            }
                         } catch (final InterruptedException e) {
                             Thread.currentThread().interrupt();
                         }

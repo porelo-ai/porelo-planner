@@ -62,7 +62,9 @@ class OfferStarterTest {
         @Override
         public Outcome start(final PoreloStarts.Offer offer) {
             try {
-                gate.await();
+                if (!gate.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("gate was not counted down within 30 s");
+                }
             } catch (final InterruptedException stopped) {
                 Thread.currentThread().interrupt();
             }
@@ -72,7 +74,10 @@ class OfferStarterTest {
             }
             if (later) {
                 try {
-                    afterFirst.await();
+                    if (!afterFirst.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                        throw new IllegalStateException(
+                                "afterFirst was not counted down within 30 s");
+                    }
                 } catch (final InterruptedException stopped) {
                     Thread.currentThread().interrupt();
                 }

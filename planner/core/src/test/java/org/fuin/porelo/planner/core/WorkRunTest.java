@@ -76,7 +76,11 @@ class WorkRunTest extends WorkRunSupport {
                                             .alone(
                                                     () -> {
                                                         held.countDown();
-                                                        release.join();
+                                                        release.orTimeout(
+                                                                        30,
+                                                                        java.util.concurrent
+                                                                                .TimeUnit.SECONDS)
+                                                                .join();
                                                         return true;
                                                     }));
             try {
@@ -121,7 +125,11 @@ class WorkRunTest extends WorkRunSupport {
                                             .alone(
                                                     () -> {
                                                         held.countDown();
-                                                        release.join();
+                                                        release.orTimeout(
+                                                                        30,
+                                                                        java.util.concurrent
+                                                                                .TimeUnit.SECONDS)
+                                                                .join();
                                                         return true;
                                                     }));
             try {

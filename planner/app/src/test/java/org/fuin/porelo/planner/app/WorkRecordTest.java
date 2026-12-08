@@ -68,7 +68,7 @@ class WorkRecordTest {
                 (written, target) -> {
                     if (replacements.incrementAndGet() == 2) {
                         replacing.countDown();
-                        replace.join();
+                        replace.orTimeout(30, java.util.concurrent.TimeUnit.SECONDS).join();
                     }
                     Files.move(
                             written,
@@ -94,7 +94,11 @@ class WorkRecordTest {
                                             session -> {
                                                 session.write(after);
                                                 published.countDown();
-                                                release.join();
+                                                release.orTimeout(
+                                                                30,
+                                                                java.util.concurrent.TimeUnit
+                                                                        .SECONDS)
+                                                        .join();
                                                 return true;
                                             }));
             try {
@@ -2528,7 +2532,11 @@ class WorkRecordTest {
                                             session -> {
                                                 session.write(new Snapshot(1, Map.of()));
                                                 held.complete(true);
-                                                release.join();
+                                                release.orTimeout(
+                                                                30,
+                                                                java.util.concurrent.TimeUnit
+                                                                        .SECONDS)
+                                                        .join();
                                                 return session.read().generation();
                                             }));
             final java.util.concurrent.Future<Long> second;
@@ -3825,7 +3833,10 @@ class WorkRecordTest {
                     CompletableFuture.runAsync(
                             () -> {
                                 try {
-                                    read.await();
+                                    if (!read.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                                        throw new IllegalStateException(
+                                                "read was not counted down within 30 s");
+                                    }
                                 } catch (final InterruptedException e) {
                                     throw new IllegalStateException(e);
                                 }
@@ -3850,7 +3861,10 @@ class WorkRecordTest {
                         final Snapshot first = session.read();
                         read.countDown();
                         try {
-                            marked.await();
+                            if (!marked.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                                throw new IllegalStateException(
+                                        "marked was not counted down within 30 s");
+                            }
                         } catch (final InterruptedException e) {
                             throw new IllegalStateException(e);
                         }

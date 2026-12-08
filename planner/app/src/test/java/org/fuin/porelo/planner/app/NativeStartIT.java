@@ -453,7 +453,10 @@ class NativeStartIT {
                     (parameters, replies) -> {
                         replies.more(Map.of("tasks", List.of(), "unrecognized", List.of()));
                         try {
-                            end.await();
+                            if (!end.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                                throw new IllegalStateException(
+                                        "end was not counted down within 30 s");
+                            }
                         } catch (final InterruptedException stopped) {
                             Thread.currentThread().interrupt();
                         }
