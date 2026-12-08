@@ -356,6 +356,7 @@ class WriteBlockingTest {
                     "discussIdea (four: 4 calls)",
                     "takeStageResult",
                     "the ask for a missing key",
+                    "the settling of an offer whose work never lands",
                     "moveIssues",
                     "orderStoryWork",
                     "previewCorrection, a priority (four: 4 calls)",
