@@ -116,6 +116,14 @@
             <artifactId>archunit</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- The core's fakes of Porelo's interfaces drive the adapters' callers. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-planner-core</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-planner-store-git</artifactId>

@@ -333,6 +333,13 @@ public final class WorkRun implements RefusedEventResave {
     public static final String START_REFUSED = "START_REFUSED";
 
     /**
+     * The reason an issue asks the person when Porelo would not stop the task of its started offer
+     * because it holds work; the task and the issue's lane stay, and the offer carries Porelo's
+     * words.
+     */
+    public static final String STOP_HELD = "STOP_HELD";
+
+    /**
      * The tasks started for the offers of every run, read without waiting for a save in flight.
      *
      * @return each task, in its run's order
@@ -533,6 +540,18 @@ public final class WorkRun implements RefusedEventResave {
     /** Records cancellation without clearing activity until the window reports a terminal event. */
     public @Nullable Run stop(final String story) {
         return parts.saves.stop(story);
+    }
+
+    /**
+     * Records that Porelo would not stop a started offer's task as it holds work.
+     *
+     * @param story the story
+     * @param offer the offer's id
+     * @param detail Porelo's words
+     * @return the run, or null when none is recorded
+     */
+    public @Nullable Run stopHeld(final String story, final String offer, final String detail) {
+        return parts.saves.stopHeld(story, offer, detail);
     }
 
     /**

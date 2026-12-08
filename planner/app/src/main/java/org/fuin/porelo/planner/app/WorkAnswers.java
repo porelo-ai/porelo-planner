@@ -471,11 +471,15 @@ public final class WorkAnswers {
             final Run run, final String issue, final NextStep.Progress progress) {
         if (!progress.needsYou()
                 || !(progress.reason().equals(WorkRun.START_REFUSED)
-                        || progress.reason().equals(WorkRun.PLACE_CHANGED))) {
+                        || progress.reason().equals(WorkRun.PLACE_CHANGED)
+                        || progress.reason().equals(WorkRun.STOP_HELD))) {
             return null;
         }
+        // A refused start stands on an offer still offered; a stop that holds work, on the offer
+        // whose task stays.
+        final String stands = progress.reason().equals(WorkRun.STOP_HELD) ? "STARTED" : "OFFERED";
         return run.offers().stream()
-                .filter(o -> o.status().equals("OFFERED") && o.startRefusal() != null)
+                .filter(o -> o.status().equals(stands) && o.startRefusal() != null)
                 .filter(o -> o.binding().issues().contains(issue))
                 .map(o -> Objects.requireNonNull(o.startRefusal()))
                 .map(

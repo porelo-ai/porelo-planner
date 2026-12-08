@@ -1458,6 +1458,44 @@ class WorkRunTest extends WorkRunSupport {
     }
 
     @Test
+    void aTaskThatHoldsWorkStaysAndItsIssueAsksThePersonWithPorelosWords() {
+        // Harm: a task whose stop Porelo refused for held work is shown as stopped, so its commits
+        // are forgotten and its lane is taken by another task.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+        f.start(build);
+        f.run.stop("ST1");
+
+        f.run.stopHeld("ST1", build.offer(), "2 commits never reached the gate\u0007");
+
+        final Run run = java.util.Objects.requireNonNull(f.run.work("ST1"));
+        assertThat(run.issues().get("AA1").reason())
+                .as("the person is asked for the held work")
+                .isEqualTo(WorkRun.STOP_HELD);
+        assertThat(run.stopped()).as("the run stays stopped").isTrue();
+        final var offer =
+                run.offers().stream().filter(o -> o.id().equals(build.offer())).findFirst().get();
+        assertThat(offer.status()).as("the offer stays started").isEqualTo("STARTED");
+        assertThat(offer.startRefusal().detail())
+                .as("Porelo's words, without a control character")
+                .isEqualTo("2 commits never reached the gate ");
+    }
+
+    @Test
+    void aStopHeldOfAnOfferNotStartedChangesNothing() {
+        // Harm: an offer that never started, or one that ended, asks the person about work that
+        // no task holds.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+        f.run.stop("ST1");
+        final Run before = java.util.Objects.requireNonNull(f.run.work("ST1"));
+
+        f.run.stopHeld("ST1", build.offer(), "held");
+
+        assertThat(f.run.work("ST1")).as("nothing changed").isEqualTo(before);
+    }
+
+    @Test
     void aRefusedStartOnAStoppedRunLeavesTheStopAsItIs() {
         // Harm: a stopped run's issues turn to a refusal no Start can ever clear, and the person
         // can no longer pass over the stop.

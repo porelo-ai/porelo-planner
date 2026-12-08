@@ -6,7 +6,7 @@ import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.TaskRecords;
 
 /** The calls to porelod the planner makes. */
-interface PoreloCalls {
+public interface PoreloCalls {
 
     /**
      * Calls a method once.
@@ -61,7 +61,7 @@ interface PoreloCalls {
         /**
          * @return the error's name
          */
-        String error() {
+        public String error() {
             return error;
         }
 

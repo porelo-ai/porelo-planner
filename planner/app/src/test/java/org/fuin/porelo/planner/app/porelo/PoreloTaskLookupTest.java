@@ -1,0 +1,116 @@
+package org.fuin.porelo.planner.app.porelo;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.porelo.TaskLookup.Found;
+import org.fuin.porelo.planner.core.porelo.TaskLookup.State;
+import org.junit.jupiter.api.Test;
+
+/** How a task is found by the key its start was given. */
+class PoreloTaskLookupTest {
+
+    private static final String KEY = "11111111-1111-4111-8111-111111111111";
+
+    private static final Instant T0 = Instant.parse("2026-11-10T08:00:00Z");
+
+    private static FakeCalls listing(final boolean named) {
+        return new FakeCalls(
+                method ->
+                        Map.of(
+                                "tasks",
+                                named
+                                        ? List.of(
+                                                Map.of(
+                                                        "name",
+                                                        "t1",
+                                                        "project",
+                                                        "example",
+                                                        "callerKey",
+                                                        KEY,
+                                                        "running",
+                                                        true))
+                                        : List.of()));
+    }
+
+    private static TaskRecord record(final boolean ended) {
+        return new TaskRecord(
+                "t1",
+                "example",
+                null,
+                List.of(),
+                T0,
+                ended ? T0.plusSeconds(1) : null,
+                ended ? TaskRecord.End.STOPPED : null,
+                List.of(),
+                KEY);
+    }
+
+    // Harm: a task listed with no record yet taken as ended, so its lane is freed under it.
+    @Test
+    void aListedTaskWithoutARecordRuns() {
+        final Found found =
+                new PoreloTaskLookup(listing(true), (project, since) -> List.of())
+                        .byCallerKey("example", KEY);
+        assertThat(found).as("found as running").isEqualTo(new Found.Task("t1", State.RUNNING));
+    }
+
+    // Harm: an end read from anything but the record, so "nothing to stop" is believed too soon.
+    @Test
+    void theRecordAloneSaysItEnded() {
+        assertThat(
+                        new PoreloTaskLookup(
+                                        listing(true), (project, since) -> List.of(record(true)))
+                                .byCallerKey("example", KEY))
+                .as("the record's end")
+                .isEqualTo(new Found.Task("t1", State.ENDED));
+        assertThat(
+                        new PoreloTaskLookup(
+                                        listing(true), (project, since) -> List.of(record(false)))
+                                .byCallerKey("example", KEY))
+                .as("a record with no end")
+                .isEqualTo(new Found.Task("t1", State.RUNNING));
+    }
+
+    // Harm: a task removed from the list is lost, so its key looks free and a second task starts.
+    @Test
+    void aRemovedTasksRecordStillNamesIt() {
+        assertThat(
+                        new PoreloTaskLookup(
+                                        listing(false), (project, since) -> List.of(record(true)))
+                                .byCallerKey("example", KEY))
+                .as("found past its removal")
+                .isEqualTo(new Found.Task("t1", State.ENDED));
+    }
+
+    // Harm: a key nothing holds read as a task, or the other way round.
+    @Test
+    void aKeyNoListNorRecordHoldsIsNotFound() {
+        assertThat(
+                        new PoreloTaskLookup(listing(false), (project, since) -> List.of())
+                                .byCallerKey("example", KEY))
+                .as("nothing holds it")
+                .isInstanceOf(Found.NotFound.class);
+    }
+
+    // Harm: an unreadable list or records read as no task, so the key counts as free.
+    @Test
+    void anUnreadableListOrRecordsIsNotReadable() {
+        assertThat(
+                        new PoreloTaskLookup(FakeCalls.silent(), (project, since) -> List.of())
+                                .byCallerKey("example", KEY))
+                .as("an unread list")
+                .isInstanceOf(Found.NotReadable.class);
+        final TaskRecords broken =
+                (project, since) -> {
+                    throw new TaskRecords.Unanswered("no");
+                };
+        assertThat(new PoreloTaskLookup(listing(false), broken).byCallerKey("example", KEY))
+                .as("unread records")
+                .isInstanceOf(Found.NotReadable.class);
+    }
+}

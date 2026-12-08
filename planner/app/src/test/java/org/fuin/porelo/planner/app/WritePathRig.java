@@ -45,6 +45,17 @@ final class WritePathRig implements AutoCloseable {
 
     static final JsonMapper JSON = new JsonMapper();
 
+    /** A stop of every task of the project that Porelo refuses as it holds work. */
+    private static final org.fuin.porelo.planner.core.RunStops HOLDING =
+            new org.fuin.porelo.planner.core.RunStops(
+                    (project, key) ->
+                            new org.fuin.porelo.planner.core.porelo.TaskLookup.Found.Task(
+                                    "box-" + key,
+                                    org.fuin.porelo.planner.core.porelo.TaskLookup.State.RUNNING),
+                    (project, container) ->
+                            new org.fuin.porelo.planner.core.porelo.TaskStops.Outcome.HoldsWork(
+                                    "2 commits never reached the gate"));
+
     /** How long the token and the project's files are held. */
     static final Duration HOLD = Duration.ofSeconds(30);
 
@@ -168,7 +179,13 @@ final class WritePathRig implements AutoCloseable {
                 BoardService.of(projects, changes, queues, Problems.ITEMS, budget);
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, queues),
+                                new BoardController(
+                                        projects,
+                                        changes,
+                                        queues,
+                                        ReportReading.idle(),
+                                        new TaskHelds(),
+                                        HOLDING),
                                 new EditsController(service),
                                 new FieldsOfManyController(projects, changes, queues),
                                 new BoardChangeController(

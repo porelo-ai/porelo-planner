@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.core;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.store.Role;
 import org.jspecify.annotations.Nullable;
 
@@ -26,6 +27,8 @@ import org.jspecify.annotations.Nullable;
  *     recorded no count
  * @param callerKey the key its start was given by whoever started it, or null when it was given
  *     none; the planner's keys are its offers
+ * @param closing what its end left to tell and where its work landed, or null when the record holds
+ *     none
  */
 public record TaskRecord(
         String task,
@@ -39,7 +42,22 @@ public record TaskRecord(
         Role.@Nullable Workspace workspace,
         @Nullable RunPlace place,
         @Nullable Integer held,
-        @Nullable String callerKey) {
+        @Nullable String callerKey,
+        @Nullable Closing closing) {
+
+    /**
+     * What a run's end left to tell and where its work landed, as Porelo keeps them in the record.
+     *
+     * @param detail the agent's end as Porelo records it, or null while the record holds none
+     * @param landed where the task's work landed, empty while it waits at the gate
+     */
+    public record Closing(@Nullable Ended detail, List<NextStep.Landing> landed) {
+
+        /** Keeps the landings. */
+        public Closing {
+            landed = List.copyOf(landed);
+        }
+    }
 
     /** The most characters of a caller's key, as Porelo keeps it. */
     public static final int MOST_CALLER_KEY = 200;
@@ -78,6 +96,74 @@ public record TaskRecord(
                 null,
                 null,
                 null);
+    }
+
+    /**
+     * A record with no closing.
+     *
+     * @param task Porelo's id of the task
+     * @param project the project the task belongs to
+     * @param repository the repository it ran in, or null
+     * @param issues the issues it was started for
+     * @param startedAt when it started
+     * @param endedAt when it ended, or null while it runs
+     * @param end how it ended, or null while it runs
+     * @param calls its calls
+     * @param workspace the kind of its last run's workspace, or null
+     * @param place where its last run worked, or null
+     * @param held its held items, or null
+     * @param callerKey the key its start was given, or null
+     */
+    public TaskRecord(
+            final String task,
+            final String project,
+            final @Nullable String repository,
+            final List<String> issues,
+            final Instant startedAt,
+            final @Nullable Instant endedAt,
+            final @Nullable End end,
+            final List<Call> calls,
+            final Role.@Nullable Workspace workspace,
+            final @Nullable RunPlace place,
+            final @Nullable Integer held,
+            final @Nullable String callerKey) {
+        this(
+                task,
+                project,
+                repository,
+                issues,
+                startedAt,
+                endedAt,
+                end,
+                calls,
+                workspace,
+                place,
+                held,
+                callerKey,
+                null);
+    }
+
+    /**
+     * The same record with what its end left to tell.
+     *
+     * @param closing the end's detail and landings
+     * @return the record carrying them
+     */
+    public TaskRecord withClosing(final Closing closing) {
+        return new TaskRecord(
+                task,
+                project,
+                repository,
+                issues,
+                startedAt,
+                endedAt,
+                end,
+                calls,
+                workspace,
+                place,
+                held,
+                callerKey,
+                closing);
     }
 
     /** How a task ended, as Porelo records it. */

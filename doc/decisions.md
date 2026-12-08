@@ -9,7 +9,7 @@ What holds and why: one row per decision, and its full text below.
 | License | [Everything the executable links is under the LGPL or more permissive](#everything-the-executable-links-is-under-the-lgpl-or-more-permissive) |
 | Work | [A story's work is recorded on the computer it runs on](#a-storys-work-is-recorded-on-the-computer-it-runs-on) |
 | Access | [The planner asks porelod over its socket](#the-planner-asks-porelod-over-its-socket) |
-| Work | [The window tells the planner of its tasks](#the-window-tells-the-planner-of-its-tasks) |
+| Work | [A planner starts and follows its projects' tasks through Porelo](#a-planner-starts-and-follows-its-projects-tasks-through-porelo) |
 | Access | [One planner per person](#one-planner-per-person) |
 | Store | [The planner keeps its own clone](#the-planner-keeps-its-own-clone) |
 | Store | [The store owns the checks and records of its stories and issues](#the-store-owns-the-checks-and-records-of-its-stories-and-issues) |
@@ -60,11 +60,15 @@ ID starts without it. Accepted risk: a story written outside the planner under a
 read the board without the old one, still takes over the old run. It stays until such a case is seen; keeping the
 story's identity from the store with its run would close it.
 
-## The window tells the planner of its tasks
+## A planner starts and follows its projects' tasks through Porelo
 
-The planner talks to no Porelo. The window, which starts a story's tasks with Porelo's `Start` and watches them
-already, tells the planner of every change of such a task - started, ended, stopped - and the planner judges what
-follows from it. A change told twice is taken once.
+The planner asks Porelo for each task of its runs and follows them there: a task is started when Porelo's record of it
+stands, ended or stopped when the record names an end, landed when its work left the gate, and only the record says so.
+A change seen twice is taken once, since a run's saved offers say what it was told; an answer the planner could not
+read tells nothing, and a task missing from a list is no end. When the person stops a run the planner stops the tasks
+it started, found by the key their offers started them with, and never another task. A task that holds work Porelo
+will not drop stays with its lane, and the person is asked with Porelo's words; "nothing to stop" counts only once the
+record shows an end.
 
 ## One planner per person
 

@@ -1972,9 +1972,12 @@ paths:
           $ref: '#/components/schemas/TaskLabel'
     post:
       operationId: taskEvent
-      x-mcp: false the window reports the tasks it started
+      x-mcp: false the planner's own follow of its tasks reports them
       summary: Report the lifecycle of an offered task
       description: >-
+        The planner's own follow of the tasks it started reports through this operation, each event once, read
+        from Porelo's records: STARTED when a task's record stands, ENDED or STOPPED when it names an end, LANDED
+        when the work left the gate; a window sends none of them.
         Accepts STARTED, ENDED, STOPPED, LANDED or REFUSED against an offer. Only ENDED carries Porelo's unmapped ended
         record. STARTED binds task and container once. REFUSED reports that Porelo refused the Start of the offered
         task, sent once per refusal after the window called Start and again at its next sweep until answered; it
@@ -5997,7 +6000,7 @@ components:
             by a commit or moved by hand beside a run that ended; it is shown, not raised.
         attention:
           type: string
-          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, PLACE_CLOSED, MERGED_OTHER_HEAD]
+          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, PLACE_CLOSED, MERGED_OTHER_HEAD]
           description: >-
             Why the person must act, the reason the run reported; NONE when needsYou is false. INVALID_FINDINGS says a
             reader's findings could not be read: its reading stops, readingStopped true, for Read again or Review anyway.
@@ -7196,7 +7199,7 @@ components:
           $ref: '#/components/schemas/StoryId'
         reason:
           type: string
-          enum: [BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, PLACE_CLOSED, MERGED_OTHER_HEAD]
+          enum: [BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, PLACE_CLOSED, MERGED_OTHER_HEAD]
           description: The reason the board gives the issue, the values of an issue's `attention`.
         since:
           type: string
@@ -7502,7 +7505,7 @@ components:
           $ref: '#/components/schemas/IssueId'
         reason:
           type: string
-          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, PLACE_CLOSED, MERGED_OTHER_HEAD, MANUAL]
+          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, PLACE_CLOSED, MERGED_OTHER_HEAD, MANUAL]
           description: >-
             Why the issue needs attention, NONE if it does not; MANUAL says a person now works it by hand, so no further
             task of the run takes it, no role is bound to it and it needs nobody's attention; it is shown as the
@@ -7519,7 +7522,9 @@ components:
             or place than the run keeps, or that Porelo refused to start the issue's rework at its kept place as
             NotTheTasksPush; the kept place stands and nothing moved.
             START_REFUSED says Porelo refused to start the issue's offered task, with `startRefusal` naming why; the
-            offer stays offered and nothing moved.
+            offer stays offered and nothing moved. STOP_HELD says Porelo would not stop the issue's started task
+            because it holds work that never reached the gate: the task and the issue's lane stay, and `startRefusal`
+            carries Porelo's words as its `detail` under the name HoldsWork.
             REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, PLACE_CLOSED and MERGED_OTHER_HEAD stop an
             issue whose work waits at a place: rejected with nothing open, its reworks there used up, what is open there
             unreadable, closed unmerged, or merged, landed or approved at another head than the one reviewed;
@@ -7550,7 +7555,8 @@ components:
           $ref: '#/components/schemas/TaskRefusal'
           description: >-
             What Porelo refused the Start of the issue's offered task with, present while that refusal stands, the
-            reason being START_REFUSED, or PLACE_CHANGED for a rework refused as NotTheTasksPush. A
+            reason being START_REFUSED, or PLACE_CHANGED for a rework refused as NotTheTasksPush; with STOP_HELD it is
+            the stop Porelo refused, named HoldsWork, with no parameters. A
             StartRuleBroken names its `rule` and `detail` in the refusal's parameters as Porelo gave them, and a
             RightsChanged names nothing.
     Finding:

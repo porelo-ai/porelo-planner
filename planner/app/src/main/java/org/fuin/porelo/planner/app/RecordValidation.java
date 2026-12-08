@@ -153,12 +153,8 @@ final class RecordValidation {
                                 }
                                 final StartRefusal startRefusal = offer.startRefusal();
                                 if (startRefusal != null) {
-                                    // Only an offer never started stands refused, still
-                                    // offered or voided since.
-                                    if (!Set.of("OFFERED", "VOID").contains(offer.status())) {
-                                        throw new IllegalArgumentException(
-                                                "an offer fails its check");
-                                    }
+                                    // A refusal stands on an offer never started, or on one
+                                    // whose task Porelo would not stop as it holds work.
                                     try {
                                         WorkInputs.checkedStartRefusal(startRefusal);
                                     } catch (final WorkRefusal invalid) {

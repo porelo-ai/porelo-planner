@@ -24,7 +24,7 @@ class PoreloContractTest {
         "method Watch,tasks",
         "type TaskRecord,task project repository parameters agent model modelFrom effort startedAt"
                 + " updatedAt callerKey endedAt end totals toolCallsAsked toolCalls toolCallsNext"
-                + " workspace rights readLanded projectServices place held",
+                + " workspace rights readLanded projectServices place held agentEnded ended landed",
         "type ToolCall,task tool kind start startFrom end endFrom command background subAgent",
         "type ParameterValue,values origin",
         "type TaskReport,seq kind text at",

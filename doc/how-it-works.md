@@ -71,8 +71,13 @@ What it answers:
   `tasks.sock` (tasks) in `porelo-planner` of the account's runtime directory. One planner runs per account and
   serves every project; a second start refuses while the first runs.
 - **The window's planning screen is one building block of the window**: the window draws its entries, keeps its place
-  and shows its pages, and the screen asks the window through the contract `porelo_block` alone. It starts, follows and stops the planned
-  tasks, hands in what they produced and reports them to the planner.
+  and shows its pages, and the screen asks the window through the contract `porelo_block` alone. It hands in what the
+  planned tasks produced.
+- **The planner follows and stops the tasks of its runs itself.** At each change of porelod's list of tasks and at each
+  connection it reads the project's task records and takes each start, end, stop and landing once, as the window's
+  report was taken: a record's end alone ends a run, and an answer it could not read ends and starts nothing. A stop of
+  a run also stops the tasks the run started, by the key their offers started them with; a task that holds work stays,
+  and its issue asks the person with `STOP_HELD` and Porelo's words.
 - **The block reaches this account's planner itself**: it reads the address file, follows it to a new address, and
   until one answers says whether the unit is missing, stopped, failed or coming up. It starts or restarts the unit
   through the window's `runHere`, a start only after the person confirmed it, and has the install line typed into the

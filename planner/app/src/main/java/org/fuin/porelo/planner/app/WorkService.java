@@ -21,12 +21,14 @@ import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.OpenWork;
 import org.fuin.porelo.planner.core.ReadingCycle;
+import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Answer;
+import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
@@ -50,23 +52,35 @@ public class WorkService {
     private final ChangesRegistry changes;
     private final ReportReading reading;
     private final TaskHelds helds;
+    private final RunStops stops;
 
     /** Makes the use cases over the supplied projects and announcements. */
     public WorkService(final Projects projects, final ChangesRegistry changes) {
         this(projects, changes, ReportReading.idle(), new TaskHelds());
     }
 
-    /** Makes the use cases with task report reading and held task counts. */
-    @Autowired
+    /** Makes the use cases with task report reading and held task counts, stopping no task. */
     public WorkService(
             final Projects projects,
             final ChangesRegistry changes,
             final ReportReading reading,
             final TaskHelds helds) {
+        this(projects, changes, reading, helds, RunStops.unavailable());
+    }
+
+    /** Makes the use cases with the stop of the tasks a run started. */
+    @Autowired
+    public WorkService(
+            final Projects projects,
+            final ChangesRegistry changes,
+            final ReportReading reading,
+            final TaskHelds helds,
+            final RunStops stops) {
         this.projects = projects;
         this.changes = changes;
         this.reading = reading;
         this.helds = helds;
+        this.stops = stops;
     }
 
     /** A checked start body whose repository role names still need the project's definitions. */
@@ -431,7 +445,10 @@ public class WorkService {
             final String project, final String checked, final @Nullable String run) {
         final Projects.Given given = projects.given(project);
         try {
-            final Run stopped = given.work().stop(checked, run);
+            Run stopped = given.work().stop(checked, run);
+            if (stopped != null) {
+                stopped = stopTasks(project, given.work(), stopped);
+            }
             LOG.info(
                     "Stopped the work on story {} of project {}",
                     LogText.of(checked),
@@ -441,6 +458,32 @@ public class WorkService {
         } finally {
             changes.saved(project);
         }
+    }
+
+    /**
+     * Stops each task the run started and has not ended, found by its offer's key. A task that
+     * holds work stays, and its issue asks the person with Porelo's words; a task whose stop is
+     * unknown or not yet recorded stays as it is and is stopped again by the next stop, while the
+     * follow of its record reports its end.
+     */
+    private Run stopTasks(final String project, final WorkRun work, final Run run) {
+        Run current = run;
+        for (final Offer offer : run.offers()) {
+            if (!offer.status().equals("STARTED")) {
+                continue;
+            }
+            final RunStops.Outcome outcome = stops.stop(project, offer.id());
+            LOG.info(
+                    "Stopping the task of offer {} of project {}: {}",
+                    LogText.of(offer.id()),
+                    LogText.of(project),
+                    outcome.kind());
+            if (outcome.kind() == RunStops.Kind.HOLDS_WORK) {
+                final Run held = work.stopHeld(run.story(), offer.id(), outcome.detail());
+                current = held == null ? current : held;
+            }
+        }
+        return current;
     }
 
     /** Applies a choice to the completed reading the caller saw. */

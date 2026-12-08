@@ -5,6 +5,10 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.app.mock.MockMode;
+import org.fuin.porelo.planner.app.porelo.PoreloTaskLook;
+import org.fuin.porelo.planner.app.porelo.PoreloTaskLookup;
+import org.fuin.porelo.planner.app.porelo.PoreloTaskStops;
+import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
@@ -83,6 +87,7 @@ public class PoreloConfiguration {
             final ChangesRegistry changes,
             final ReportReading reports,
             final PlaceWatch places,
+            final TaskFollower follower,
             @Value("${planner.state.base:}") final String base,
             final PrivateFiles files,
             final ObjectProvider<LimitFactors> limits) {
@@ -95,10 +100,46 @@ public class PoreloConfiguration {
                 project -> {
                     reports.soon(project);
                     places.reported(project);
+                    follower.changed(project);
                 },
                 new KeptLimits(files, System.getenv(), base)::take,
                 factors.polling(TaskWatch.FIRST_PAUSE),
                 factors.polling(TaskWatch.LONGEST_PAUSE));
+    }
+
+    /**
+     * The follow of the planner's own tasks.
+     *
+     * @param calls the calls to porelod
+     * @param projects the projects the window has given
+     * @param work takes each event of a task as the window's report was
+     * @param limits the factors
+     * @return the follower
+     */
+    @Bean(destroyMethod = "close")
+    TaskFollower taskFollower(
+            final PoreloCalls calls,
+            final Projects projects,
+            final WorkService work,
+            final ObjectProvider<LimitFactors> limits) {
+        final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
+        return new TaskFollower(
+                projects, work, new PoreloTaskLook(new PoreloTaskRecords(calls, factors)));
+    }
+
+    /**
+     * The stop of the tasks a run started, by the key their offers started them with.
+     *
+     * @param calls the calls to porelod
+     * @param limits the factors
+     * @return the stop
+     */
+    @Bean
+    RunStops runStops(final PoreloCalls calls, final ObjectProvider<LimitFactors> limits) {
+        final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
+        return new RunStops(
+                new PoreloTaskLookup(calls, new PoreloTaskRecords(calls, factors)),
+                new PoreloTaskStops(calls));
     }
 
     /**

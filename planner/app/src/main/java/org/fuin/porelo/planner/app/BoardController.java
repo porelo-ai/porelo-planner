@@ -33,6 +33,7 @@ import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.core.Corrections;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.Moves;
+import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Report;
@@ -126,9 +127,29 @@ public class BoardController {
             final CommandQueues queues,
             final ReportReading reading,
             final TaskHelds helds) {
+        this(projects, changes, queues, reading, helds, RunStops.unavailable());
+    }
+
+    /**
+     * Makes the controller.
+     *
+     * @param projects the projects the window has given
+     * @param changes tells a followed project's windows of a save
+     * @param queues gives each project's saves the queue that writes their commands
+     * @param reading reads a project's task reports soon after one of its tasks' events
+     * @param helds the held items of the tasks, as the place watch read them
+     * @param stops stops the tasks a run started
+     */
+    public BoardController(
+            final Projects projects,
+            final ChangesRegistry changes,
+            final CommandQueues queues,
+            final ReportReading reading,
+            final TaskHelds helds,
+            final RunStops stops) {
         this(
                 BoardService.of(projects, changes, queues, Problems.ITEMS, CallBudget.DEFAULT),
-                new WorkService(projects, changes, reading, helds));
+                new WorkService(projects, changes, reading, helds, stops));
     }
 
     /**

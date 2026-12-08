@@ -24,6 +24,7 @@ import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
@@ -271,6 +272,88 @@ final class RunSaves {
                             return java.util.Optional.of(stopped);
                         })
                 .orElse(null);
+    }
+
+    /**
+     * Records that Porelo would not stop a started offer's task because it holds work: the task and
+     * its offer stay, and each issue of the offer asks the person under {@link WorkRun#STOP_HELD},
+     * the offer carrying Porelo's words.
+     *
+     * @param story the story
+     * @param offer the id of the offer whose task holds work
+     * @param detail Porelo's words, cleaned of what no text may carry and cut to what fits
+     * @return the run, or null when none is recorded
+     */
+    @Nullable Run stopHeld(final String story, final String offer, final String detail) {
+        Ids.story(story);
+        final StartRefusal held = new StartRefusal("HoldsWork", Map.of(), words(detail));
+        return record.locked(
+                        session -> {
+                            final Snapshot snapshot = read(session);
+                            final Run run = snapshot.runs().get(story);
+                            final Offer known =
+                                    run == null
+                                            ? null
+                                            : run.offers().stream()
+                                                    .filter(o -> o.id().equals(offer))
+                                                    .findFirst()
+                                                    .orElse(null);
+                            if (run == null || known == null || !known.status().equals("STARTED")) {
+                                return java.util.Optional.ofNullable(run);
+                            }
+                            final Draft draft = new Draft(run);
+                            draft.set(
+                                    new Offer(
+                                            known.id(),
+                                            known.arguments(),
+                                            known.binding(),
+                                            known.status(),
+                                            known.task(),
+                                            known.containerId(),
+                                            known.machine(),
+                                            known.since(),
+                                            known.ended(),
+                                            known.fingerprint(),
+                                            known.following(),
+                                            known.deferred(),
+                                            known.refusal(),
+                                            known.reviewAnyway(),
+                                            known.reworkComment(),
+                                            known.rework(),
+                                            held));
+                            known.binding()
+                                    .issues()
+                                    .forEach(
+                                            id ->
+                                                    draft.progress.computeIfPresent(
+                                                            id,
+                                                            (key, p) ->
+                                                                    p.attention(
+                                                                            WorkRun.STOP_HELD)));
+                            final Run frozen = draft.freeze();
+                            if (frozen.equals(run)) {
+                                return java.util.Optional.of(run);
+                            }
+                            session.write(replace(snapshot, frozen));
+                            return java.util.Optional.of(frozen);
+                        })
+                .orElse(null);
+    }
+
+    /** Porelo's words as a refusal keeps them: no control but a line break, at most 1000 points. */
+    private static String words(final String detail) {
+        final StringBuilder clean = new StringBuilder();
+        detail.codePoints()
+                .map(
+                        point ->
+                                Character.isISOControl(point) && point != '\n' && point != '\r'
+                                                || point == 0x2028
+                                                || point == 0x2029
+                                        ? ' '
+                                        : point)
+                .limit(1000)
+                .forEach(clean::appendCodePoint);
+        return clean.toString();
     }
 
     /**

@@ -15,9 +15,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
+import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.WorkEnds;
+import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.files.Seconds;
@@ -300,20 +303,25 @@ public final class PoreloTaskRecords implements TaskRecords {
             final RunPlace place = PoreloPlaces.place(record, "place", "place", this::refused);
             final Integer held = heldOrNull();
             final String callerKey = callerKey();
+            final TaskRecord.Closing closing = closing();
             try {
-                return new TaskRecord(
-                        task,
-                        named,
-                        repository,
-                        issues,
-                        startedAt,
-                        endedAt,
-                        end == null ? null : TaskRecord.End.valueOf(end.toUpperCase(Locale.ROOT)),
-                        calls,
-                        workspace,
-                        place,
-                        held,
-                        callerKey);
+                final TaskRecord read =
+                        new TaskRecord(
+                                task,
+                                named,
+                                repository,
+                                issues,
+                                startedAt,
+                                endedAt,
+                                end == null
+                                        ? null
+                                        : TaskRecord.End.valueOf(end.toUpperCase(Locale.ROOT)),
+                                calls,
+                                workspace,
+                                place,
+                                held,
+                                callerKey);
+                return closing == null ? read : read.withClosing(closing);
             } catch (final IllegalArgumentException ex) {
                 throw new Unanswered(
                         where() + " cannot be a task's record: " + ex.getMessage(), ex);
@@ -457,6 +465,88 @@ public final class PoreloTaskRecords implements TaskRecords {
                                 + " characters or holds a control character");
             }
             return key;
+        }
+
+        /**
+         * What the record kept of the run's end and of where its work landed; absent in a record
+         * that kept none, which is not known and never none, so an absent member gives no detail
+         * and no landing and the whole is null when neither is there.
+         */
+        private TaskRecord.@Nullable Closing closing() {
+            final JsonNode agent = record.get("agentEnded");
+            final JsonNode landed = record.get("landed");
+            final boolean agentKnown = agent != null && !agent.isNull();
+            final boolean landedKnown = landed != null && !landed.isNull();
+            if (!agentKnown && !landedKnown) {
+                return null;
+            }
+            return new TaskRecord.Closing(
+                    agentKnown ? detail(agent) : null, landedKnown ? landings(landed) : List.of());
+        }
+
+        private Ended detail(final JsonNode agent) {
+            if (!agent.isObject()) {
+                throw refused("agentEnded", "is no object");
+            }
+            final String at = text(agent, "at", "agentEnded.at");
+            final JsonNode finished = present(agent, "finished", "agentEnded.finished");
+            if (!finished.isBoolean()) {
+                throw refused("agentEnded.finished", "is neither true nor false");
+            }
+            count(agent, "unpushed", "agentEnded.unpushed");
+            if (!agent.get("unpushed").canConvertToInt()) {
+                throw refused("agentEnded.unpushed", "is no whole number of at least zero");
+            }
+            final String answer = text(agent, "answer", "agentEnded.answer");
+            String why = text(agent, "error", "agentEnded.error");
+            WorkEnds.Declared declared = null;
+            final JsonNode ended = record.get("ended");
+            if (ended != null && !ended.isNull()) {
+                if (!ended.isObject()) {
+                    throw refused("ended", "is no object");
+                }
+                why = text(ended, "why", "ended.why");
+                declared =
+                        switch (oneOf(
+                                ended,
+                                "outcome",
+                                "ended.outcome",
+                                Set.of("DONE", "BLOCKED", "FAILED"))) {
+                            case "DONE" -> WorkEnds.Declared.DONE;
+                            case "BLOCKED" -> WorkEnds.Declared.BLOCKED;
+                            // A failed end is derived from the agent's, never declared.
+                            default -> null;
+                        };
+            }
+            return new Ended(
+                    at,
+                    finished.booleanValue(),
+                    why,
+                    answer,
+                    agent.get("unpushed").intValue(),
+                    List.of(),
+                    declared);
+        }
+
+        private List<NextStep.Landing> landings(final JsonNode landed) {
+            if (!landed.isArray() || landed.size() > MOST_PARTS) {
+                throw refused("landed", "is no list of at most " + MOST_PARTS + " entries");
+            }
+            final List<NextStep.Landing> landings = new ArrayList<>();
+            for (int i = 0; i < landed.size(); i++) {
+                final JsonNode one = landed.get(i);
+                final String path = "landed[" + i + "]";
+                if (!one.isObject()) {
+                    throw refused(path, "is no object");
+                }
+                landings.add(
+                        new NextStep.Landing(
+                                text(one, "branch", path + ".branch"),
+                                text(one, "ref", path + ".ref"),
+                                text(one, "remote", path + ".remote"),
+                                text(one, "commit", path + ".commit")));
+            }
+            return landings;
         }
 
         private void totals() {

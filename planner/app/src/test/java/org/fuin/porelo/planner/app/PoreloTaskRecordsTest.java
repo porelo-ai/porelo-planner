@@ -240,6 +240,71 @@ class PoreloTaskRecordsTest {
         assertThat(records().since("porelo-planner", SINCE)).as("no record").isEmpty();
     }
 
+    // Harm: an end taken without the answer the agent gave, or a landing the record holds lost,
+    // so a reader is never offered or a finished build is judged on nothing.
+    @Test
+    void theAgentsEndAndTheLandingsOfARecordAreRead() throws Exception {
+        final ObjectNode record = record();
+        record.set(
+                "agentEnded",
+                JSON.readTree(
+                        "{\"at\":\"2026-11-02T12:00:00Z\",\"finished\":true,\"error\":\"\","
+                                + "\"source\":\"\",\"unpushed\":2,\"answer\":\"built\","
+                                + "\"answerCut\":false,\"limit\":false}"));
+        record.set(
+                "ended",
+                JSON.readTree(
+                        "{\"outcome\":\"BLOCKED\",\"why\":\"needs a key\","
+                                + "\"at\":\"2026-11-02T12:00:00Z\"}"));
+        record.set(
+                "landed",
+                JSON.readTree(
+                        "[{\"branch\":\"porelo/t-1\",\"ref\":\"refs/porelo/landed/t-1/b\","
+                                + "\"remote\":\"origin/landed/t-1/b\",\"commit\":\"abc\"}]"));
+        answer(JSON.createArrayNode().add(record));
+
+        final TaskRecord.Closing closing =
+                records().since("porelo-planner", SINCE).getFirst().closing();
+
+        assertThat(closing).as("the record keeps its closing").isNotNull();
+        assertThat(closing.detail().answer()).as("the agent's answer").isEqualTo("built");
+        assertThat(closing.detail().unpushed()).as("its unpushed count").isEqualTo(2);
+        assertThat(closing.detail().why()).as("the declared reason wins").isEqualTo("needs a key");
+        assertThat(closing.detail().outcome())
+                .as("the declared outcome")
+                .isEqualTo(org.fuin.porelo.planner.core.WorkEnds.Declared.BLOCKED);
+        assertThat(closing.landed())
+                .extracting(org.fuin.porelo.planner.core.NextStep.Landing::branch)
+                .as("the landing")
+                .containsExactly("porelo/t-1");
+    }
+
+    // Harm: a record that kept no end read as a task that ended with nothing to tell.
+    @Test
+    void aRecordWithoutTheAgentsEndOrLandingsHoldsNoClosing() throws Exception {
+        answer(JSON.createArrayNode().add(record()));
+
+        assertThat(records().since("porelo-planner", SINCE).getFirst().closing())
+                .as("absent is not known, so nothing is made of it")
+                .isNull();
+    }
+
+    // Harm: an end whose unpushed count is no number reads as no unpushed work.
+    @Test
+    void anAgentsEndWithoutItsUnpushedCountIsRefusedWithItsName() throws Exception {
+        final ObjectNode record = record();
+        record.set(
+                "agentEnded",
+                JSON.readTree(
+                        "{\"at\":\"2026-11-02T12:00:00Z\",\"finished\":true,\"error\":\"\","
+                                + "\"answer\":\"built\"}"));
+        answer(JSON.createArrayNode().add(record));
+
+        assertThat(refusal())
+                .as("the field named")
+                .contains("field agentEnded.unpushed is missing");
+    }
+
     // Prevents a project name from being read by Porelo as an option.
     @Test
     void aProjectThatIsNoRepositoryNameIsRefusedBeforePoreloRuns() {

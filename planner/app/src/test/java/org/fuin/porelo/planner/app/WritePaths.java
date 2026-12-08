@@ -585,7 +585,7 @@ final class WritePaths {
                 path(
                         "stopStoryWork",
                         "stopStoryWork",
-                        "RunSaves.stop",
+                        "RunSaves.stop RunSaves.stopHeld",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
                             return () ->
