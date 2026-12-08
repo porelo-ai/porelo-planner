@@ -1,0 +1,2 @@
+title: The check right before blockers are written walks the planned blockers too, so a circle the save's own links or a link made meanwhile would close is refused.
+type: fixed

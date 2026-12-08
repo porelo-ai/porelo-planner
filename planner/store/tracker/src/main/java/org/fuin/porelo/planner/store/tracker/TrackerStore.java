@@ -2072,7 +2072,7 @@ public final class TrackerStore implements PlanningStore {
             final List<String> blockedBy,
             final Recheck recheck) {
         return edited(
-                recheck,
+                CommandWrites.walkingPlanned(recheck, blockedBy),
                 snapshot ->
                         parts.writer()
                                 .setBlockedBy(

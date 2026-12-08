@@ -1,15 +1,21 @@
 package org.fuin.porelo.planner.store.tracker;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
+import org.fuin.porelo.planner.core.Moves;
+import org.fuin.porelo.planner.core.Rules;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.Dependencies;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Recheck;
@@ -155,5 +161,71 @@ class CommandWritesTest {
                 false,
                 0,
                 0);
+    }
+
+    /** A write of an issue's blockers whose rule checks them on the board read afresh. */
+    private static Command.SetBlockers blockers(final String issue, final List<String> planned) {
+        return new Command.SetBlockers(
+                "c-" + issue,
+                issue,
+                planned,
+                Basis.none(),
+                new Recheck(
+                        Set.of(Recheck.Need.BLOCKERS),
+                        Set.of(issue),
+                        now -> Rules.blockedBy(now, issue, planned)));
+    }
+
+    /** PL1, PL2 and PL3 open, none blocked. */
+    private static Board unlinked() {
+        return new Board(
+                new Revision("r"),
+                WORKFLOW,
+                List.of(),
+                List.of("PL1", "PL2", "PL3").stream()
+                        .map(
+                                id ->
+                                        new Issue(
+                                                id, "porelo", id, "Ready", "S", List.of(), null,
+                                                null, ""))
+                        .toList(),
+                new Work(Map.of(), List.of()),
+                ProjectRepository.named(List.of("porelo")));
+    }
+
+    @Test
+    void twoPlannedLinksOfAGroupThatCloseACircleTogetherAreRefused() {
+        // Harm: a group writes PL1 blocked by PL2 and PL2 blocked by PL1, each judged alone on
+        // the board as it stands, and the board holds a circle no rule lets through.
+        final Recheck rule =
+                CommandWrites.union(
+                        new CommandGroup(
+                                "g",
+                                List.of(
+                                        blockers("PL1", List.of("PL2")),
+                                        blockers("PL2", List.of("PL3")),
+                                        blockers("PL3", List.of("PL1")))));
+
+        assertThatThrownBy(() -> rule.rule().accept(Dependencies.of(unlinked())))
+                .as("the circle the group's own links close")
+                .isInstanceOf(Moves.Refused.class);
+    }
+
+    @Test
+    void aGroupsLinksThatCloseNoCircleStand() {
+        // Harm: a group of links refused for a circle only the overlay invents.
+        final Recheck rule =
+                CommandWrites.union(
+                        new CommandGroup(
+                                "g",
+                                List.of(
+                                        blockers("PL1", List.of("PL2")),
+                                        blockers("PL2", List.of("PL3")))));
+
+        rule.rule().accept(Dependencies.of(unlinked()));
+
+        assertThat(rule.from())
+                .as("the read walks from each issue and each blocker planned")
+                .containsExactlyInAnyOrder("PL1", "PL2", "PL3");
     }
 }

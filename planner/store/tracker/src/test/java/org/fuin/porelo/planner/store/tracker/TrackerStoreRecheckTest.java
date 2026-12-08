@@ -133,6 +133,18 @@ class TrackerStoreRecheckTest {
     private static final class Saves implements BoardWriter {
         final List<Writes> saved = new ArrayList<>();
 
+        final List<String> linked = new ArrayList<>();
+
+        @Override
+        public boolean setBlockedBy(
+                final Snapshot current,
+                final Basis basis,
+                final String issue,
+                final List<String> blockedBy) {
+            linked.add(issue + " " + blockedBy);
+            return false;
+        }
+
         @Override
         public void save(final Snapshot current, final Basis basis, final Writes writes) {
             saved.add(writes);
@@ -374,5 +386,74 @@ class TrackerStoreRecheckTest {
                 .as("the worker change over a sub-issue now in work")
                 .hasMessageContaining("PL1.1 stands in Backlog");
         assertThat(saves.saved).as("the saves written").isEmpty();
+    }
+
+    /**
+     * GitHub as the store reads it: the board read whole has no links; a person has since made PL2
+     * blocked by PL1, which a read by id of PL2 shows.
+     */
+    private static final class LinkedMeanwhile extends Reads {
+        @Override
+        public Snapshot read(final ProjectConfig config) {
+            return unlinked("r1", List.of());
+        }
+
+        @Override
+        public Snapshot reread(
+                final ProjectConfig config, final Snapshot held, final Touched.Ids touched) {
+            byId.add(touched.issues());
+            return touched.issues().contains("I_two") ? unlinked("r1+", List.of("I_one")) : held;
+        }
+
+        /** PL1, PL2 and PL3 open, PL2 blocked by the nodes given. */
+        private static Snapshot unlinked(final String revision, final List<String> twoBlockers) {
+            final Map<String, ItemView> items = new LinkedHashMap<>();
+            items.put("PL1", item("one", 1, true, List.of()));
+            items.put("PL2", item("two", 2, true, twoBlockers));
+            items.put("PL3", item("three", 3, true, List.of()));
+            return new Snapshot(
+                    new Board(
+                            new Revision(revision),
+                            WORKFLOW,
+                            List.of(),
+                            List.of(
+                                    issue("PL1", "Idea", List.of()),
+                                    issue(
+                                            "PL2",
+                                            "Idea",
+                                            twoBlockers.isEmpty() ? List.of() : List.of("PL1")),
+                                    issue("PL3", "Idea", List.of())),
+                            new Work(Map.of(), List.of()),
+                            org.fuin.porelo.planner.store.ProjectRepository.named(
+                                    List.of("example-project"))),
+                    items,
+                    CONFIG);
+        }
+    }
+
+    @Test
+    void aLinkAPersonMadeMeanwhileFromAPlannedBlockerBackToTheIssueRefusesTheBlockers() {
+        // Harm: PL1 is written blocked by PL2 while a person has made PL2 blocked by PL1 since
+        // the board was read, so the board holds a circle the recheck never walked.
+        final LinkedMeanwhile reads = new LinkedMeanwhile();
+        final Saves saves = new Saves();
+        final TrackerStore store = store(reads, saves);
+        store.board();
+
+        assertThatThrownBy(
+                        () ->
+                                store.setBlockedBy(
+                                        Basis.none(),
+                                        "PL1",
+                                        List.of("PL2"),
+                                        new Recheck(
+                                                Set.of(Recheck.Need.BLOCKERS),
+                                                Set.of("PL1"),
+                                                now ->
+                                                        Rules.blockedBy(
+                                                                now, "PL1", List.of("PL2")))))
+                .as("the blockers that close the circle, refused with the rule's words")
+                .hasMessageContaining("The blockers lead back to the issue through PL2.");
+        assertThat(saves.linked).as("the links written").isEmpty();
     }
 }
