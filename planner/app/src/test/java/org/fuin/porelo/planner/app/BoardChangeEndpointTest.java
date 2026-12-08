@@ -60,6 +60,9 @@ class BoardChangeEndpointTest {
     /** The lists a story was written with, by its id. */
     private final Map<String, List<String>> storyWrites = new LinkedHashMap<>();
 
+    /** What the store throws for the next writes of a story's issues, one for each write. */
+    private final List<RuntimeException> storyFailures = new ArrayList<>();
+
     /** The states each save of a move wrote for an issue, in the order the store received them. */
     private final List<String> stateSaves = new ArrayList<>();
 
@@ -327,6 +330,9 @@ class BoardChangeEndpointTest {
                     @Override
                     public Board setStoryIssues(
                             final Revision seen, final String id, final List<String> list) {
+                        if (!storyFailures.isEmpty()) {
+                            throw storyFailures.removeFirst();
+                        }
                         storyWrites.put(id, list);
                         revision++;
                         return board();
@@ -768,6 +774,51 @@ class BoardChangeEndpointTest {
                 .as("no size written for an item refused")
                 .extracting(Issue::size)
                 .containsOnlyNulls();
+    }
+
+    @Test
+    void eachIssueRefusedFromAStorysSaveOverSeveralTriesIsAnsweredWithItsOwnReason()
+            throws Exception {
+        // Harm: an issue a rule refused answered with another issue's ItemChanged, or one refused
+        // as changed answered with the rule's words, so the agent fixes the wrong issue.
+        stories.add(new Story("ST1", "Story", "Idea", "Low", null, List.of("AB1"), "", null));
+        issues.put(
+                "AB1.1",
+                new Issue(
+                        "AB1.1",
+                        "porelo-store",
+                        "Sub",
+                        "Idea",
+                        null,
+                        List.of(),
+                        "AB1",
+                        null,
+                        "Text.",
+                        Worker.AGENT,
+                        Risk.ORDINARY));
+        issues.put("AB3", stored("AB3", "Third", null, List.of()));
+        issues.put("AB4", stored("AB4", "Fourth", null, List.of()));
+        storyFailures.add(new StoreException.Changed(List.of("AB4")));
+        storyFailures.add(new StoreException.Changed(List.of("AB3")));
+
+        change(
+                        "{\"updates\": [{\"issue\": \"AB1.1\", \"story\": \"ST1\"},"
+                                + " {\"issue\": \"AB3\", \"story\": \"ST1\"},"
+                                + " {\"issue\": \"AB4\", \"story\": \"ST1\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[0].refusal.title").value("EditNotAllowed"))
+                .andExpect(
+                        jsonPath("$.results[0].refusal.detail").value(containsString("sub-issue")))
+                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[1].refusal.title").value("ItemChanged"))
+                .andExpect(jsonPath("$.results[1].refusal.parameters.changed[0]").value("AB3"))
+                .andExpect(jsonPath("$.results[2].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[2].refusal.title").value("ItemChanged"))
+                .andExpect(jsonPath("$.results[2].refusal.parameters.changed[0]").value("AB4"));
+
+        assertThat(storyFailures).as("both tries made").isEmpty();
+        assertThat(storyWrites).as("no story written").isEmpty();
     }
 
     @Test
