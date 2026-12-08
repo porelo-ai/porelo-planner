@@ -59,13 +59,6 @@ class PlanRunKeys {
   bool get waiting => keysWanted != null && keysLeft != null && keysLeft! < keysWanted!;
 }
 
-/// The keys of each run a project's work answers (`getProjectWork`: `run`, `keysWanted`, `keysLeft`); a source that
-/// reads them offers this beside [PlanningSource].
-abstract interface class PlanningProjectWork {
-  /// The keys of each run of [project] at this read.
-  Future<List<PlanRunKeys>> readProjectWork(String project);
-}
-
 /// Reads the keys of the runs of a `getProjectWork` answer. A number that is absent, not a whole number or below
 /// zero is unreadable (null), never none; a run without an id is left out.
 List<PlanRunKeys> planRunKeysOf(Map<String, dynamic> answer) {

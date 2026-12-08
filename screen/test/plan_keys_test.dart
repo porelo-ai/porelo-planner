@@ -437,9 +437,20 @@ void main() {
 }
 
 /// A source that also tells a project's work.
-class _KeysSource extends MockPlanningSource implements PlanningProjectWork {
-  @override
-  Future<List<PlanRunKeys>> readProjectWork(String project) async => const [
-    PlanRunKeys(run: 'r2', keysWanted: 3, keysLeft: 1),
-  ];
+class _KeysSource extends MockPlanningSource {
+  _KeysSource() {
+    projectWork['demo'] = {
+      'runs': [
+        {
+          'story': 'ST1',
+          'run': 'r2',
+          'since': '2026-12-07T19:00:00Z',
+          'tasks': <dynamic>[],
+          'keysWanted': 3,
+          'keysLeft': 1,
+        },
+      ],
+      'needsYou': <dynamic>[],
+    };
+  }
 }

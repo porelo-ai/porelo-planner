@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../client.dart';
 import '../models.dart';
 import '../planning_limits.dart';
+import '../project_work.dart';
 import '../story_work_order.dart';
 import '../task_runs.dart';
 import '../work_reply.dart';
@@ -26,7 +27,8 @@ export 'planner_http.dart' show PlannerAnswer, callPlanner;
 /// and again once when a read answers `NoSuchProject`, such as after the planner restarted. An
 /// `application/problem+json` answer arrives as a [PlanningRefusal] named after `urn:porelo-planner:`; what the
 /// planner does not offer yet - run reads, stops and reading decisions - as [PlanningUnsupported].
-class HttpPlanningSource extends ChangeNotifier implements PlanningSource, PlanningReconnect, PlanningLimited {
+class HttpPlanningSource extends ChangeNotifier
+    implements PlanningSource, PlanningReconnect, PlanningLimited, PlanningProjectWork {
   /// Calls the planner over the sockets [open] gives, such as the window's [BlockConnection.open] to the planner's
   /// socket of [machine]; [projects] names each project's repository.
   ///
@@ -145,6 +147,21 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
 
   @override
   Future<PlanningSnapshot> stories(String project) => _snapshot(project);
+
+  /// Reads `GET /projects/{project}/work`; an answer that cannot be read is the planner's `BadAnswer`.
+  @override
+  Future<ProjectWorkRead> readProjectWork(String project) async {
+    final answer = await _calls.read(project, ['work']);
+    try {
+      return ProjectWorkRead.from(answer);
+    } on FormatException catch (error) {
+      throw PlanningRefusal(
+        'BadAnswer',
+        const {},
+        'the planner answered running work that cannot be read: ${error.message}',
+      );
+    }
+  }
 
   @override
   Future<PlanStoryDetail> getStory(String project, String story) async {

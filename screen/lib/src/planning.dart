@@ -11,6 +11,7 @@ export 'issue_filter.dart';
 export 'items_directory.dart';
 export 'open_work_filter.dart';
 export 'plan_keys.dart';
+export 'project_work.dart';
 export 'http/planner_source.dart';
 export 'models.dart';
 export 'planning_board.dart';

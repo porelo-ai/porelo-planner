@@ -543,8 +543,68 @@ void main() {
     expect(env.window.logged.where((each) => each.$1 == BlockLogLevel.warn), hasLength(2));
   });
 
-  // Harm: a task is said to be another's work, or one on another machine or project takes its rights.
-  test('a task carries what its kept offer says, on its own machine and in its own project alone', () async {
+  // Harm: a task the planner names shows no story, issue or role, or another task's: one of another machine, another
+  // project, another key, or one the planner's work does not name.
+  test('a task shows what the planner\'s running work says of its key, and none where the work is unknown', () async {
+    final env = _Environment(_Planning(_snapshot('initial')));
+    addTearDown(env.close);
+    env.window.machines.value = [machineOf('builder'), machineOf('laptop')];
+    env.planning.projectWork['demo'] = {
+      'runs': [
+        {
+          'story': 'story',
+          'run': 'run-1',
+          'since': '2026-12-07T19:00:00Z',
+          'keysWanted': 0,
+          'tasks': [
+            {
+              'key': 'k1',
+              'task': 'repo',
+              'issues': ['item'],
+              'role': 'Reader',
+              'state': 'In analysis',
+              'since': '2026-12-07T19:10:00Z',
+              'atWork': true,
+            },
+          ],
+        },
+      ],
+      'needsYou': <dynamic>[],
+    };
+    BlockTask on(String machine, {String project = 'demo', String name = 'porelo-demo-repo'}) =>
+        BlockTask(machine: '/run/$machine.sock', project: project, name: name);
+    BlockTaskRow row(String machine, String key, {String project = 'demo', String name = 'porelo-demo-repo'}) => rowOf({
+      'name': name,
+      'task': 'repo',
+      'project': project,
+      'running': true,
+      'callerKey': key,
+    }, on: '/run/$machine.sock');
+    env.window.tasks('/run/builder.sock').value = [
+      row('builder', 'k1'),
+      row('builder', 'k2', name: 'porelo-demo-x'),
+      row('builder', 'k1', project: 'other'),
+    ];
+    env.window.tasks('/run/laptop.sock').value = [row('laptop', 'k1')];
+    var told = 0;
+    env.block.tasks.addListener(() => told++);
+
+    env.block.decorate(on('builder'));
+    await _turn();
+    expect(told, greaterThan(0), reason: 'the window asks again once the work is read');
+    expect(env.block.decorate(on('builder')).keys, {BlockSlot.rowLine, BlockSlot.detailFields});
+    for (final other in [on('laptop'), on('builder', project: 'other'), on('builder', name: 'porelo-demo-x')]) {
+      expect(env.block.decorate(other), isEmpty, reason: '$other');
+    }
+
+    env.planning.projectWork.remove('demo');
+    env.planning.push('demo', _snapshot('later'));
+    await _turn();
+    expect(env.block.decorate(on('builder')), isEmpty, reason: 'unknown work names no task');
+  });
+
+  // Harm: a task takes another's rights, or one on another machine or project takes its rights.
+  test('a task\'s rights come from its kept offer, on its own machine and in its own project alone', () async {
     final env = _Environment(_Planning(_snapshot('initial')));
     addTearDown(env.close);
     env.window.machines.value = [machineOf('builder'), machineOf('laptop')];
@@ -566,11 +626,8 @@ void main() {
     expect(told, greaterThan(0), reason: 'the window asks again');
     BlockTask on(String machine, {String project = 'demo', String name = 'porelo-demo-repo'}) =>
         BlockTask(machine: '/run/$machine.sock', project: project, name: name);
-    final mine = env.block.decorate(on('builder'));
-    expect(mine.keys, {BlockSlot.rowLine, BlockSlot.detailFields});
     expect(env.block.taskFacts(on('builder'))?.mayPush, isFalse);
     for (final other in [on('laptop'), on('builder', project: 'other'), on('builder', name: 'porelo-demo-x')]) {
-      expect(env.block.decorate(other), isEmpty);
       expect(env.block.taskFacts(other), isNull);
       expect(env.block.reports(other), isEmpty);
     }
@@ -586,7 +643,6 @@ void main() {
         'run': 'run-2',
       }, on: '/run/builder.sock'),
     ];
-    expect(env.block.decorate(on('builder')), isEmpty);
     expect(env.block.taskFacts(on('builder')), isNull);
   });
 

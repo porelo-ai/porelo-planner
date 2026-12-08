@@ -1,0 +1,2 @@
+title: The planning block reads a project's running work from the planner whenever the project's change stream says it changed, never on a timer, says when it is not known instead of showing none, and names a task's issues, story, state and role from it by the key the task was started by.
+type: changed

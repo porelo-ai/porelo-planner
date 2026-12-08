@@ -8,6 +8,7 @@ import '../client.dart';
 import '../http/planner_source.dart' show plannerService;
 import '../hooks.dart';
 import '../plan_keys.dart';
+import '../project_work.dart';
 import '../planning_board.dart';
 import '../models.dart';
 import '../story_work_order.dart';
@@ -359,17 +360,51 @@ class PlanningBlock implements Block {
 
   @override
   Map<BlockSlot, WidgetBuilder> decorate(BlockTask task) {
-    final offer = _offerOf(task);
+    final planned = _plannedOf(task);
     return {
-      if (offer?.worksOn case final worksOn?)
+      if (planned case final planned?)
         BlockSlot.rowLine: (context) => Text(
-          planningShown(worksOn, multiline: false),
+          planningShown('${planned.issues.join(', ')} of ${planned.story}, ${planned.state}', multiline: false),
           key: const Key('tile-works-on'),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.bodySmall,
         ),
-      if (offer?.role case final role?) BlockSlot.detailFields: (context) => TaskRoleField(role),
+      if (planned case final planned?) BlockSlot.detailFields: (context) => TaskRoleField(planned.role),
+    };
+  }
+
+  /// The running work of each project a task asks about, by its source, read while the block lives.
+  final _works = <(PlanningSource, String), ProjectWork>{};
+
+  /// What the planner's running work says of [task], found by the key its row says it was started by; null where the
+  /// work is not known, its machine has no planner reached, or no task of the work has that key.
+  ProjectWorkTask? _plannedOf(BlockTask task) {
+    final machine = host.machines.value.where((each) => each.id == task.machine).firstOrNull;
+    if (machine == null) return null;
+    final row = host.tasks(task.machine).value?.where((each) => each.task == task).firstOrNull;
+    if (row == null || row.callerKey.isEmpty) return null;
+    final providers = client.providers.where((each) => each.connected);
+    final source =
+        (providers.where((each) => each.name == machine.name).firstOrNull ??
+                (machine.isThisComputer ? providers.where((each) => each.name == LocalPlanner.name).firstOrNull : null))
+            ?.source;
+    if (source == null) return null;
+    // A planner reached again is a new source; the work read from the one before is let go.
+    _works.removeWhere((key, work) {
+      final gone = !providers.any((each) => identical(each.source, key.$1));
+      if (gone) work.dispose();
+      return gone;
+    });
+    final work = _works.putIfAbsent(
+      (source, task.project),
+      () => ProjectWork(source, task.project)
+        ..addListener(_tasksChanged)
+        ..start(),
+    );
+    return switch (work.value) {
+      ProjectWorkKnown(:final read) => read.taskOf(row.callerKey),
+      ProjectWorkUnknown() => null,
     };
   }
 
@@ -471,6 +506,10 @@ class PlanningBlock implements Block {
       planner.reports = null;
       if (_own) planner.dispose();
     }
+    for (final work in _works.values) {
+      work.dispose();
+    }
+    _works.clear();
     for (final each in [_entries, _none, _about, _tasks]) {
       each.dispose();
     }

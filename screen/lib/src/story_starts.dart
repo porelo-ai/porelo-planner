@@ -281,7 +281,7 @@ extension StoryStarts on PlanningBoard {
     try {
       final read = await reader.readProjectWork(project);
       if (!current()) return;
-      for (final each in read) {
+      for (final each in read.keys) {
         keys.keysRead(project, each);
       }
     } catch (_) {

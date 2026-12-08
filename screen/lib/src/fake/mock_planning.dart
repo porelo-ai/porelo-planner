@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../client.dart';
 import '../hooks.dart';
 import '../models.dart';
+import '../project_work.dart';
 import '../story_work_order.dart';
 import '../task_runs.dart';
 import 'planning_data.dart';
@@ -15,9 +16,18 @@ import 'story_work.dart';
 /// One provider's planning kept in memory: a whole board per project, answering as the daemon answers.
 ///
 /// A test or a rehearsal sets what the provider does next: refuse, hold a save, fail a watch or change a board.
-class MockPlanningSource implements PlanningSource {
+class MockPlanningSource implements PlanningSource, PlanningProjectWork {
   /// Takes the provider's name for a person.
   MockPlanningSource([this.label = 'mock']);
+
+  /// The running work each project answers, as `getProjectWork` answers it; a project without one is refused.
+  final Map<String, Map<String, dynamic>> projectWork = {};
+
+  @override
+  Future<ProjectWorkRead> readProjectWork(String project) async => switch (projectWork[project]) {
+    final answer? => ProjectWorkRead.from(answer),
+    null => throw PlanningRefusal('NoProjectWork', const {}, 'The mock serves no running work of $project.'),
+  };
 
   @override
   final String label;
