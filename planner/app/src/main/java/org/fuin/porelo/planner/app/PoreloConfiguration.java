@@ -156,7 +156,8 @@ public class PoreloConfiguration {
                         new ResultTaking(
                                 new PoreloTaskResults(calls),
                                 WorkRequests::resultFromBytes,
-                                work::takeStageResult));
+                                work::takeStageResult),
+                        factors);
         work.owingStops(follower::changed);
         return follower;
     }

@@ -391,6 +391,32 @@ class WorkServiceTest {
     }
 
     @Test
+    void aStopLooksTheRunsTasksUpOnceFromTheRunsStartLessTheClockSkew() {
+        // Harm: each offer of a run lists Porelo's tasks and reads every record from the epoch.
+        final String offer = offer();
+        service.taskEvent("project", "build", started(offer));
+        final var lookup = new org.fuin.porelo.planner.core.porelo.FakeTaskLookup();
+        final var stops = new org.fuin.porelo.planner.core.porelo.FakeTaskStops();
+        lookup.script()
+                .then(
+                        new org.fuin.porelo.planner.core.porelo.TaskLookup.Found.Task(
+                                "box-" + offer,
+                                org.fuin.porelo.planner.core.porelo.TaskLookup.State.RUNNING));
+        stops.script().then(new org.fuin.porelo.planner.core.porelo.TaskStops.Outcome.Stopped());
+        final String began = projects.work("project").snapshot().runs().get("ST1").since();
+
+        stopping(lookup, stops).stopStoryWork("project", "ST1", null);
+
+        assertThat(lookup.manyCalls())
+                .as("one lookup of the offer's key, from the run's start less the skew")
+                .containsExactly(
+                        List.of(
+                                "project",
+                                List.of(offer),
+                                Instant.parse(began).minus(PlaceWatch.SKEW)));
+    }
+
+    @Test
     void aStopEndsTheRunsKeyStockOnceAndAgainAtTheNextPassWhereItFailed() {
         // Harm: a stopped plan's certified keys stay valid, so its stock is drawn from for ever.
         offer();
@@ -675,6 +701,71 @@ class WorkServiceTest {
                 .as("the read of an ended task waiting for its landing reaches back before its end")
                 .isBeforeOrEqualTo(ended);
         assertThat(landed(offer)).as("the landing written after the end is taken").isTrue();
+    }
+
+    @Test
+    void anEndedOfferWhoseRecordIsGoneStopsHoldingTheReadOpen() throws Exception {
+        // Harm: an ended offer whose record Porelo no longer keeps makes every later pass read
+        // ever more of Porelo's records.
+        final String offer = offer();
+        service.taskEvent("project", "build", started(offer));
+        service.taskEvent("project", "build", ended(offer, "Built", false));
+        final AtomicInteger looks = new AtomicInteger();
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            looks.incrementAndGet();
+                            return List.of();
+                        });
+
+        follower.changed("project");
+        until(() -> looks.get() == 1 && follower.idle());
+        follower.changed("project");
+        Thread.sleep(300);
+        follower.close();
+
+        assertThat(looks.get())
+                .as("the settled offer waits on no record, so the next pass reads nothing")
+                .isEqualTo(1);
+    }
+
+    @Test
+    void anEndedOfferWhoseRecordEndedFailedStopsHoldingTheReadOpen() throws Exception {
+        // Harm: an ended offer whose task failed makes every later pass read ever more records.
+        final String offer = offer();
+        service.taskEvent("project", "build", started(offer));
+        service.taskEvent("project", "build", ended(offer, "Built", false));
+        final Instant began = Instant.now().minusSeconds(120);
+        final AtomicInteger looks = new AtomicInteger();
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            looks.incrementAndGet();
+                            return List.of(
+                                    new org.fuin.porelo.planner.core.TaskRecord(
+                                            "box-" + offer,
+                                            "box-" + offer,
+                                            "project",
+                                            null,
+                                            List.of(),
+                                            began,
+                                            began.plusSeconds(60),
+                                            org.fuin.porelo.planner.core.TaskRecord.End.FAILED,
+                                            List.of(),
+                                            offer));
+                        });
+
+        follower.changed("project");
+        until(() -> looks.get() == 1 && follower.idle());
+        follower.changed("project");
+        Thread.sleep(300);
+        follower.close();
+
+        assertThat(looks.get())
+                .as("the settled offer waits on no record, so the next pass reads nothing")
+                .isEqualTo(1);
     }
 
     private boolean landed(final String offer) {

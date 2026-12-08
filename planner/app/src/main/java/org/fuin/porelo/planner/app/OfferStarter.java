@@ -315,6 +315,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             }
         }
         rule.runsEnded(project, over);
+        rule.offersVoid(project, waiting.voided());
         final List<OfferStarts.Candidate> candidates = new ArrayList<>();
         final Map<String, Offered> talks;
         synchronized (this) {

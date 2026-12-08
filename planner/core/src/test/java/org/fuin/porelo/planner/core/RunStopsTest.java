@@ -112,4 +112,35 @@ class RunStopsTest {
         stops.script().then(new Outcome.NothingToStop());
         assertThat(runStops.stop("example", KEY, null).kind()).as("unread").isEqualTo(Kind.UNREAD);
     }
+
+    // Harm: each offer of a run is looked up alone, so one stop reads Porelo's records once per
+    // task.
+    @Test
+    void theTasksOfSeveralKeysAreFoundFromOneLookupAndEachStoppedOnItsOwn() {
+        final String second = "22222222-2222-4222-8222-222222222222";
+        final String third = "33333333-3333-4333-8333-333333333333";
+        final java.time.Instant since = java.time.Instant.parse("2026-11-10T08:00:00Z");
+        lookup.script().then(running(), new Found.Task("t2", State.RUNNING), new Found.NotFound());
+        stops.script().then(new Outcome.Stopped(), new Outcome.Stopped());
+
+        final List<RunStops.Outcome> outcomes =
+                runStops.stopAll(
+                        "example",
+                        List.of(
+                                new RunStops.Target(KEY, null),
+                                new RunStops.Target(second, null),
+                                new RunStops.Target(third, null)),
+                        since);
+
+        assertThat(lookup.manyCalls())
+                .as("one lookup of every key, from the given instant")
+                .containsExactly(List.of("example", List.of(KEY, second, third), since));
+        assertThat(outcomes)
+                .extracting(RunStops.Outcome::kind)
+                .as("each offer's own outcome, in order")
+                .containsExactly(Kind.STOPPED, Kind.STOPPED, Kind.NO_TASK);
+        assertThat(stops.script().calls())
+                .as("each found task stopped")
+                .containsExactly(List.of("example", "t1"), List.of("example", "t2"));
+    }
 }

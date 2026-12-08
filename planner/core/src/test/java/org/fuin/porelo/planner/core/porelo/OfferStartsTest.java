@@ -973,6 +973,49 @@ class OfferStartsTest {
                 .containsExactly("a");
     }
 
+    // Harm: the keys certified for a press stay drawable after the run they were for is over.
+    @Test
+    void a_pressed_offer_whose_run_ends_has_its_press_stock_ended_with_the_plans() {
+        final Candidate pressed =
+                new Candidate(candidate("k9", "AGENT", AUTHOR).offered(), null, "r1", true);
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.NoCertifiedKey("p", "planner/press/k9")));
+        rule.pass("p", List.of(pressed));
+
+        rule.runsEnded("p", List.of("r1"));
+        rule.pass("p", List.of());
+        rule.runsEnded("p", List.of("r1"));
+        rule.pass("p", List.of());
+
+        assertThat(stocks.ends().calls())
+                .as("the plan's stock and the press's, each once")
+                .containsExactlyInAnyOrder(
+                        List.of("p", "planner/r1"), List.of("p", "planner/press/k9"));
+    }
+
+    // Harm: the keys certified for a press stay drawable after its offer went void.
+    @Test
+    void a_pressed_offer_that_goes_void_has_its_press_stock_ended_once_in_the_same_pass() {
+        final Candidate pressed =
+                new Candidate(candidate("k9", "AGENT", AUTHOR).offered(), null, "r1", true);
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.NoCertifiedKey("p", "planner/press/k9")));
+        rule.pass("p", List.of(pressed));
+
+        rule.offersVoid("p", List.of("k9"));
+        rule.pass("p", List.of());
+        rule.offersVoid("p", List.of("k9"));
+        rule.pass("p", List.of());
+
+        assertThat(stocks.ends().calls())
+                .as("the press's stock alone, once")
+                .containsExactly(List.of("p", "planner/press/k9"));
+    }
+
     // Harm: a pressed offer the planner never starts keeps its press stock valid for good.
     @Test
     void a_pressed_offer_the_planner_does_not_start_has_its_press_stock_ended() {

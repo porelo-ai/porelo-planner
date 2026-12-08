@@ -1,5 +1,8 @@
 package org.fuin.porelo.planner.core;
 
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.porelo.TaskStops;
@@ -74,6 +77,39 @@ public final class RunStops {
     public record Outcome(String key, Kind kind, String detail) {}
 
     /**
+     * One task to stop.
+     *
+     * @param key the key the task was started with
+     * @param own the container the offer's task was bound to, or null while none is known
+     */
+    public record Target(String key, @Nullable String own) {}
+
+    /**
+     * Stops the tasks of several keys from one lookup of them all.
+     *
+     * @param project the project's name
+     * @param targets the tasks to stop, one of the planner's own offers each
+     * @param since how far back the records are read, the earliest start of any of them
+     * @return what became of each, in the order given
+     */
+    public List<Outcome> stopAll(
+            final String project, final List<Target> targets, final Instant since) {
+        final Map<String, TaskLookup.Found> found =
+                lookup.byCallerKeys(
+                        project, targets.stream().map(Target::key).distinct().toList(), since);
+        return targets.stream()
+                .map(
+                        target ->
+                                decided(
+                                        project,
+                                        target.key(),
+                                        target.own(),
+                                        found.getOrDefault(
+                                                target.key(), new TaskLookup.Found.NotReadable())))
+                .toList();
+    }
+
+    /**
      * Stops the task a key names.
      *
      * @param project the project's name
@@ -83,7 +119,15 @@ public final class RunStops {
      * @return what became of it
      */
     public Outcome stop(final String project, final String key, final @Nullable String own) {
-        return switch (lookup.byCallerKey(project, key)) {
+        return decided(project, key, own, lookup.byCallerKey(project, key));
+    }
+
+    private Outcome decided(
+            final String project,
+            final String key,
+            final @Nullable String own,
+            final TaskLookup.Found found) {
+        return switch (found) {
             case TaskLookup.Found.NotFound none -> new Outcome(key, Kind.NO_TASK, "");
             case TaskLookup.Found.NotReadable unread -> new Outcome(key, Kind.UNREAD, "");
             case TaskLookup.Found.Task task ->

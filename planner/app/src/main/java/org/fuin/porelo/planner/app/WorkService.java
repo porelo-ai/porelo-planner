@@ -1,5 +1,8 @@
 package org.fuin.porelo.planner.app;
 
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -681,6 +684,7 @@ public class WorkService {
             final String project, final WorkRun work, final Run run, final boolean pressed) {
         Run current = run;
         boolean again = false;
+        final List<Offer> toStop = new ArrayList<>();
         for (final Offer offer : run.offers()) {
             final boolean started = offer.status().equals("STARTED");
             final String mark = project + ' ' + offer.id();
@@ -694,8 +698,30 @@ public class WorkService {
                 // A task that holds work waits for the person, who stops again when they choose.
                 continue;
             }
-            final RunStops.Outcome outcome =
-                    stops.stop(project, offer.id(), started ? offer.containerId() : null);
+            toStop.add(offer);
+        }
+        if (toStop.isEmpty()) {
+            return new Stopping(current, again);
+        }
+        // One lookup serves every offer of the run, read from before the run's start.
+        final List<RunStops.Outcome> outcomes =
+                stops.stopAll(
+                        project,
+                        toStop.stream()
+                                .map(
+                                        offer ->
+                                                new RunStops.Target(
+                                                        offer.id(),
+                                                        offer.status().equals("STARTED")
+                                                                ? offer.containerId()
+                                                                : null))
+                                .toList(),
+                        startedBefore(run));
+        for (int at = 0; at < toStop.size(); at++) {
+            final Offer offer = toStop.get(at);
+            final boolean started = offer.status().equals("STARTED");
+            final String mark = project + ' ' + offer.id();
+            final RunStops.Outcome outcome = outcomes.get(at);
             LOG.info(
                     "Stopping the task of offer {} of project {}: {}",
                     LogText.of(offer.id()),
@@ -747,6 +773,15 @@ public class WorkService {
             }
         }
         return new Stopping(current, again);
+    }
+
+    /** Where a read of Porelo's records for a run's tasks begins: its start less the clock skew. */
+    private static Instant startedBefore(final Run run) {
+        try {
+            return Instant.parse(run.since()).minus(PlaceWatch.SKEW);
+        } catch (final DateTimeParseException unreadable) {
+            return Instant.EPOCH;
+        }
     }
 
     private static Run held(

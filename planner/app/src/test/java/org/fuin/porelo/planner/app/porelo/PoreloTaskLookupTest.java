@@ -152,4 +152,51 @@ class PoreloTaskLookupTest {
                 .as("and counts as stopped")
                 .isEqualTo(org.fuin.porelo.planner.core.RunStops.Kind.STOPPED);
     }
+
+    // Harm: every key of a run's stop lists Porelo's tasks and reads its records again.
+    @Test
+    void severalKeysAreFoundFromOneListAndOneReadOfTheRecordsFromTheGivenInstant() {
+        final java.util.concurrent.atomic.AtomicInteger lists =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger reads =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final List<Instant> asked = new java.util.ArrayList<>();
+        final String other = "22222222-2222-4222-8222-222222222222";
+        final FakeCalls calls =
+                new FakeCalls(
+                        method -> {
+                            lists.incrementAndGet();
+                            return Map.of(
+                                    "tasks",
+                                    List.of(
+                                            Map.of(
+                                                    "name",
+                                                    "t2",
+                                                    "project",
+                                                    "example",
+                                                    "callerKey",
+                                                    other,
+                                                    "running",
+                                                    true)));
+                        });
+
+        final Map<String, Found> found =
+                new PoreloTaskLookup(
+                                calls,
+                                (project, since) -> {
+                                    reads.incrementAndGet();
+                                    asked.add(since);
+                                    return List.of(record(true));
+                                })
+                        .byCallerKeys("example", List.of(KEY, other, "none"), T0);
+
+        assertThat(lists.get()).as("the task list read once").isEqualTo(1);
+        assertThat(reads.get()).as("the records read once").isEqualTo(1);
+        assertThat(asked).as("from the instant given").containsExactly(T0);
+        assertThat(found)
+                .as("each key's own answer")
+                .containsEntry(KEY, new Found.Task("t1", State.ENDED))
+                .containsEntry(other, new Found.Task("t2", State.RUNNING))
+                .containsEntry("none", new Found.NotFound());
+    }
 }

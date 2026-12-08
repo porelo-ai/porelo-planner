@@ -8,7 +8,7 @@ import org.fuin.porelo.planner.core.porelo.TaskResults;
  * Takes the result a stage's task handed back from Porelo at its end, on the path a result handed
  * in is taken, so each offer gets one outcome: a result Porelo handed is read and taken, and one it
  * kept missing, too large, unreadable or never named is a missing result with that word. What
- * Porelo did not answer is asked again, never a missing result.
+ * Porelo did not answer is asked again, and is a missing result only once the caller gives up.
  */
 public final class ResultTaking {
 
@@ -26,6 +26,9 @@ public final class ResultTaking {
 
     /** Why a result is missing when its texts were refused. */
     public static final String TEXTS_REFUSED = "The result's texts were refused.";
+
+    /** Why a result is missing when Porelo gave no answer however often it was asked. */
+    public static final String NO_ANSWER = "Porelo gave no answer for the task's result.";
 
     private final TaskResults results;
 
@@ -100,10 +103,16 @@ public final class ResultTaking {
      * @param container the task's container, whose result Porelo is asked for
      * @param task the task's own name, which the offer is bound to
      * @param offer the offer
+     * @param giveUp whether no answer of Porelo is taken as a missing result now, for a task whose
+     *     result was asked for often enough
      * @return whether the offer has its outcome
      */
     public Outcome take(
-            final String project, final String container, final String task, final String offer) {
+            final String project,
+            final String container,
+            final String task,
+            final String offer,
+            final boolean giveUp) {
         final HandedResults.HandIn handIn =
                 switch (results.of(project, container)) {
                     case TaskResults.Result.Handed handed -> reader.read(handed.bytes());
@@ -111,7 +120,7 @@ public final class ResultTaking {
                     case TaskResults.Result.TooLarge large -> missing(TOO_LARGE);
                     case TaskResults.Result.Unreadable unreadable -> missing(UNREADABLE);
                     case TaskResults.Result.NoResultNamed none -> missing(NO_RESULT_NAMED);
-                    case TaskResults.Result.NoAnswer unknown -> null;
+                    case TaskResults.Result.NoAnswer unknown -> giveUp ? missing(NO_ANSWER) : null;
                 };
         if (handIn == null) {
             return Outcome.AGAIN;

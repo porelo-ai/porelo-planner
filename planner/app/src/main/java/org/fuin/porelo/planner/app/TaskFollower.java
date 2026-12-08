@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLook;
+import org.fuin.porelo.planner.core.NeverLands;
 import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.TaskFollow;
 import org.fuin.porelo.planner.core.TaskRecord;
@@ -18,6 +19,7 @@ import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.git.LogText;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,7 +39,15 @@ final class TaskFollower implements AutoCloseable {
     /** The pause doubles while nothing goes through, up to this many times the first. */
     private static final int MOST_DOUBLED = 8;
 
+    /** How often a stopped task's result is asked for again when Porelo gives no answer. */
+    static final int MOST_NO_ANSWERS = 5;
+
     private final Projects projects;
+
+    private final int mostNoAnswers;
+
+    /** How often each stopped task's result was asked for in vain, by offer. */
+    private final Map<String, Integer> noAnswers = new HashMap<>();
 
     private final WorkService service;
 
@@ -62,6 +72,9 @@ final class TaskFollower implements AutoCloseable {
     /** The containers whose missing name was said, once each. */
     private final Set<String> nameless = new HashSet<>();
 
+    /** The ended offers of each project whose work never lands, by offer id, with why. */
+    private final Map<String, Map<String, String>> unlanded = new HashMap<>();
+
     private boolean closed;
 
     /**
@@ -77,7 +90,25 @@ final class TaskFollower implements AutoCloseable {
             final WorkService service,
             final PoreloTaskLook look,
             final ResultTaking taking) {
-        this(projects, service, look, taking, RETRY);
+        this(projects, service, look, taking, RETRY, LimitFactors.DEFAULT);
+    }
+
+    /**
+     * A follower whose limits follow the factors.
+     *
+     * @param projects the projects the planner plans
+     * @param service takes each event
+     * @param look reads the tasks of a project
+     * @param taking takes a stage task's result before its end is taken
+     * @param limits the factors of the limits
+     */
+    TaskFollower(
+            final Projects projects,
+            final WorkService service,
+            final PoreloTaskLook look,
+            final ResultTaking taking,
+            final LimitFactors limits) {
+        this(projects, service, look, taking, RETRY, limits);
     }
 
     /**
@@ -96,6 +127,28 @@ final class TaskFollower implements AutoCloseable {
             final PoreloTaskLook look,
             final ResultTaking taking,
             final java.time.Duration retry) {
+        this(projects, service, look, taking, retry, LimitFactors.DEFAULT);
+    }
+
+    /**
+     * A follower with its own pause and limits.
+     *
+     * @param projects the projects the planner plans
+     * @param service takes each event
+     * @param look reads the tasks of a project
+     * @param taking takes a stage task's result before its end is taken
+     * @param retry how long a read or an event that did not go through waits before it is tried
+     *     again
+     * @param limits the factors of the limits
+     */
+    TaskFollower(
+            final Projects projects,
+            final WorkService service,
+            final PoreloTaskLook look,
+            final ResultTaking taking,
+            final java.time.Duration retry,
+            final LimitFactors limits) {
+        this.mostNoAnswers = limits.tries(MOST_NO_ANSWERS);
         this.projects = projects;
         this.service = service;
         this.look = look;
@@ -178,7 +231,12 @@ final class TaskFollower implements AutoCloseable {
         }
         // A stop the person pressed and Porelo did not answer is asked again here.
         boolean waiting = service.stopsOwed(project);
-        final Instant since = since(projects.work(project).snapshot());
+        final Snapshot waitingOn = projects.work(project).snapshot();
+        final Map<String, String> settled;
+        synchronized (this) {
+            settled = unlanded.computeIfAbsent(project, name -> new HashMap<>());
+        }
+        final Instant since = since(waitingOn, settled.keySet());
         if (since == null) {
             // No offer waits on a task, so nothing of Porelo's is read.
             return waiting;
@@ -203,6 +261,7 @@ final class TaskFollower implements AutoCloseable {
                     LogText.of(unread.why()));
             return true;
         }
+        settle(project, waitingOn, ((TaskFollow.Seen) seen).records(), since, settled);
         for (final TaskRecord record : ((TaskFollow.Seen) seen).records()) {
             if (record.name().isEmpty()) {
                 // No task name to bind an offer to or to hand a result in under: nothing of it is
@@ -233,6 +292,44 @@ final class TaskFollower implements AutoCloseable {
         return waiting;
     }
 
+    /**
+     * Settles each ended offer waiting to land whose work never will, once, so the next read of
+     * Porelo's records no longer reaches back for it.
+     */
+    private void settle(
+            final String project,
+            final Snapshot snapshot,
+            final List<TaskRecord> records,
+            final Instant readSince,
+            final Map<String, String> settled) {
+        for (final Run run : snapshot.runs().values()) {
+            for (final Offer offer : run.offers()) {
+                if (!landingWaits(offer) || settled.containsKey(offer.id())) {
+                    continue;
+                }
+                final TaskRecord record =
+                        records.stream()
+                                .filter(r -> offer.id().equals(r.callerKey()))
+                                .findFirst()
+                                .orElse(null);
+                final Instant start = instant(offer.since() != null ? offer.since() : run.since());
+                final boolean atGate =
+                        run.places().values().stream()
+                                .anyMatch(p -> p.authorRuns().contains(offer.id()));
+                final String why =
+                        start == null ? null : NeverLands.why(record, atGate, readSince, start);
+                if (why != null) {
+                    settled.put(offer.id(), why);
+                    LOG.info(
+                            "The work of offer {} of project {} will not land: {}",
+                            LogText.of(offer.id()),
+                            LogText.of(project),
+                            LogText.of(why));
+                }
+            }
+        }
+    }
+
     private void saidNameless(final String project, final TaskRecord record) {
         final boolean first;
         synchronized (this) {
@@ -248,14 +345,12 @@ final class TaskFollower implements AutoCloseable {
     }
 
     /**
-     * Takes the result of a stage's task that ended before its end is taken; true when it has its
-     * outcome or no result is awaited.
+     * Takes the result of a stage's task that ended or was stopped before its end is taken; true
+     * when it has its outcome or no result is awaited.
      */
     private boolean resultTaken(final String project, final TaskRecord record) {
         final String key = record.callerKey();
-        if (key == null
-                || !ownKey(key)
-                || record.end() != TaskRecord.End.DONE && record.end() != TaskRecord.End.FAILED) {
+        if (key == null || !ownKey(key) || record.end() == null) {
             return true;
         }
         final WorkRun work = projects.work(project);
@@ -264,8 +359,23 @@ final class TaskFollower implements AutoCloseable {
         if (offer == null || !WorkRun.awaitsResult(snapshot, offer)) {
             return true;
         }
-        return taking.take(project, record.task(), record.name(), key)
-                == ResultTaking.Outcome.TAKEN;
+        final boolean stopped =
+                record.end() == TaskRecord.End.STOPPED || record.end() == TaskRecord.End.REMOVED;
+        final String mark = project + ' ' + key;
+        // Only a stopped task may never answer: a task that finished is asked for as long as it
+        // takes.
+        final boolean giveUp;
+        synchronized (this) {
+            giveUp = stopped && noAnswers.getOrDefault(mark, 0) >= mostNoAnswers;
+        }
+        final ResultTaking.Outcome outcome =
+                taking.take(project, record.task(), record.name(), key, giveUp);
+        if (outcome == ResultTaking.Outcome.AGAIN && stopped) {
+            synchronized (this) {
+                noAnswers.merge(mark, 1, Integer::sum);
+            }
+        }
+        return outcome == ResultTaking.Outcome.TAKEN;
     }
 
     private static @Nullable Offer offer(final Snapshot snapshot, final String key) {
@@ -303,11 +413,11 @@ final class TaskFollower implements AutoCloseable {
     }
 
     /** The earliest time an offer waiting on a task began, or null when none waits. */
-    private static @Nullable Instant since(final Snapshot snapshot) {
+    private static @Nullable Instant since(final Snapshot snapshot, final Set<String> settled) {
         Instant earliest = null;
         for (final Run run : snapshot.runs().values()) {
             for (final Offer offer : run.offers()) {
-                if (!waits(offer)) {
+                if (!waits(offer) || settled.contains(offer.id())) {
                     continue;
                 }
                 // A task that started is read from before its start, whatever was saved or failed
@@ -327,12 +437,20 @@ final class TaskFollower implements AutoCloseable {
 
     /** Whether an offer waits on its task: not started yet, at work, or ended and not landed. */
     private static boolean waits(final Offer offer) {
-        final Ended ended = offer.ended();
         return switch (offer.status()) {
             case "OFFERED", "STARTED" -> true;
-            case "ENDED" -> ended != null && ended.finished() && ended.landed().isEmpty();
+            case "ENDED" -> landingWaits(offer);
             default -> false;
         };
+    }
+
+    /** Whether an ended offer's finished work has not landed. */
+    private static boolean landingWaits(final Offer offer) {
+        final Ended ended = offer.ended();
+        return offer.status().equals("ENDED")
+                && ended != null
+                && ended.finished()
+                && ended.landed().isEmpty();
     }
 
     private static @Nullable Instant instant(final String text) {

@@ -367,7 +367,7 @@ class StageResultHttpTest {
             porelo.script()
                     .then(new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Missing());
 
-            final var outcome = taking.take("project", "analyze", "analyze", offer);
+            final var outcome = taking.take("project", "analyze", "analyze", offer, false);
 
             assertThat(outcome)
                     .as("the save in flight is no outcome: the result is asked again")
@@ -415,6 +415,63 @@ class StageResultHttpTest {
         assertThat(response.getStatus()).as("no such endpoint").isEqualTo(404);
     }
 
+    // Harm: a result an agent handed in before its task was stopped is lost, since the stop was
+    // taken before Porelo was asked for it.
+    @Test
+    void aStoppedOrRemovedTaskHasItsResultAskedForAndTakenBeforeItsStopIsTold() throws Exception {
+        for (final var end :
+                List.of(
+                        org.fuin.porelo.planner.core.TaskRecord.End.STOPPED,
+                        org.fuin.porelo.planner.core.TaskRecord.End.REMOVED)) {
+            statusAtHandIn.clear();
+            store = new Store();
+            serve();
+            final String offer = started("In analysis", "box");
+            porelo.script()
+                    .then(new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Missing());
+
+            final int before = porelo.script().calls().size();
+            follow(offer, end).changed("project");
+
+            awaitStatus(offer, "STOPPED");
+            assertThat(porelo.script().calls().subList(before, porelo.script().calls().size()))
+                    .as("%s: Porelo is asked for the container's result", end)
+                    .containsExactly(List.of("project", "box"));
+            assertThat(statusAtHandIn)
+                    .as("%s: the result was taken while the offer still worked", end)
+                    .containsExactly("STARTED");
+            assertThat(projects.work("project").snapshot().results().get(offer))
+                    .as("%s: the outcome is kept", end)
+                    .isNotNull();
+        }
+    }
+
+    // Harm: a stopped task Porelo never answers for is asked for ever, so its stage never ends.
+    @Test
+    void aStoppedTaskWhosResultPoreloNeverAnswersIsAskedABoundedNumberOfTimesThenMissing()
+            throws Exception {
+        final String offer = started("In analysis", "box");
+        final TaskFollower follower =
+                follower(
+                        offer,
+                        org.fuin.porelo.planner.core.TaskRecord.End.STOPPED,
+                        new java.util.concurrent.atomic.AtomicInteger(),
+                        "box",
+                        "box",
+                        java.time.Duration.ofMillis(5));
+
+        follower.changed("project");
+
+        awaitStatus(offer, "STOPPED");
+        follower.close();
+        assertThat(porelo.script().calls())
+                .as("asked the bounded number of times and once more to give up")
+                .hasSize(TaskFollower.MOST_NO_ANSWERS + 1);
+        assertThat(projects.work("project").snapshot().results().get(offer).reason())
+                .as("the result is missing, saying Porelo gave no answer")
+                .isEqualTo(org.fuin.porelo.planner.core.ResultTaking.NO_ANSWER);
+    }
+
     // Harm: a result asked for on every pass, so the person's confirmation is overwritten, or
     // Porelo is asked for ever.
     @Test
@@ -456,6 +513,16 @@ class StageResultHttpTest {
             final java.util.concurrent.atomic.AtomicInteger looks,
             final String container,
             final String name) {
+        return follower(offer, end, looks, container, name, null);
+    }
+
+    private TaskFollower follower(
+            final String offer,
+            final org.fuin.porelo.planner.core.TaskRecord.End end,
+            final java.util.concurrent.atomic.AtomicInteger looks,
+            final String container,
+            final String name,
+            final java.time.@org.jspecify.annotations.Nullable Duration retry) {
         final java.time.Instant began = java.time.Instant.parse("2026-11-10T08:00:00Z");
         final var record =
                 new org.fuin.porelo.planner.core.TaskRecord(
@@ -480,21 +547,23 @@ class StageResultHttpTest {
                                                 "Done",
                                                 0),
                                         List.of()));
-        return new TaskFollower(
-                projects,
-                service,
+        final var look =
                 new org.fuin.porelo.planner.app.porelo.PoreloTaskLook(
                         (project, since) -> {
                             looks.incrementAndGet();
                             return List.of(record);
-                        }),
+                        });
+        final var taking =
                 new org.fuin.porelo.planner.core.ResultTaking(
                         porelo,
                         WorkRequests::resultFromBytes,
                         (project, task, key, handIn) -> {
                             statusAtHandIn.add(status(key));
                             return service.takeStageResult(project, task, key, handIn);
-                        }));
+                        });
+        return retry == null
+                ? new TaskFollower(projects, service, look, taking)
+                : new TaskFollower(projects, service, look, taking, retry);
     }
 
     private String status(final String offer) {
@@ -1011,7 +1080,7 @@ class StageResultHttpTest {
             porelo.script()
                     .then(new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Missing());
         }
-        assertThat(taking.take("project", task, task, offer))
+        assertThat(taking.take("project", task, task, offer, false))
                 .as("the offer has its outcome")
                 .isEqualTo(org.fuin.porelo.planner.core.ResultTaking.Outcome.TAKEN);
         final var kept = projects.work("project").snapshot().results().get(offer);

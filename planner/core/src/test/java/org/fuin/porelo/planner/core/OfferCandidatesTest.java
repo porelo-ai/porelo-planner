@@ -109,4 +109,65 @@ class OfferCandidatesTest extends WorkRunSupport {
                 .singleElement()
                 .satisfies(c -> assertThat(c.barred()).contains(build.task().agent()));
     }
+
+    private static org.fuin.porelo.planner.core.work.Snapshot withoutOffers(
+            final org.fuin.porelo.planner.core.work.Snapshot snapshot) {
+        final Map<String, org.fuin.porelo.planner.core.work.Run> runs = new java.util.HashMap<>();
+        snapshot.runs()
+                .forEach(
+                        (story, run) ->
+                                runs.put(
+                                        story,
+                                        new org.fuin.porelo.planner.core.work.Run(
+                                                run.id(),
+                                                run.story(),
+                                                run.to(),
+                                                run.mode(),
+                                                run.comment(),
+                                                run.coordinator(),
+                                                run.readingRounds(),
+                                                run.issueReadingRounds(),
+                                                run.repositories(),
+                                                run.since(),
+                                                List.of(),
+                                                run.issues(),
+                                                run.stopped(),
+                                                run.halted(),
+                                                run.pending(),
+                                                run.places(),
+                                                run.placeOffers(),
+                                                run.heldBack())));
+        return snapshot.withRuns(snapshot.generation(), runs);
+    }
+
+    // Harm: keys certified for work that is over stay drawable for as long as the planner runs.
+    @Test
+    void aRunWithNoOfferLeftAndNoIssueItsRuleStartsFromIsOverForItsStockAlone() {
+        final Fixture f = new Fixture();
+        f.order();
+        final String id = f.run.snapshot().runs().values().iterator().next().id();
+        final var quiet = withoutOffers(f.run.snapshot());
+
+        assertThat(OfferStarts.waiting(quiet, f.store.board()).ended())
+                .as("an issue still in the state the rule starts from keeps the stock")
+                .isEmpty();
+
+        f.store.current = moved(f.store.current, "AA1", "Finished");
+
+        assertThat(OfferStarts.waiting(quiet, f.store.board()).ended())
+                .as("every issue is past the rule's start, and nothing is offered")
+                .containsExactly(id);
+    }
+
+    // Harm: a run whose offer still waits loses its stock, and the offer never finds a key.
+    @Test
+    void aRunWithAnOfferThatWaitsKeepsItsStockWhereverItsIssuesStand() {
+        final Fixture f = new Fixture();
+        f.order();
+        f.store.current = moved(f.store.current, "AA1", "Finished");
+
+        assertThat(OfferStarts.waiting(f.run.snapshot(), f.store.board()).ended())
+                .as("an offer that waits is a start still to come")
+                .isEmpty();
+    }
 }

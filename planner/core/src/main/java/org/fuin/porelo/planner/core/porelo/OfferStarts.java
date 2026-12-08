@@ -85,8 +85,13 @@ public final class OfferStarts {
      * @param candidates the offers of runs that go on, OFFERED and not refused
      * @param ended the ids of the runs that are stopped, which no offer can start again
      * @param skipped why an offer was left out that cannot be started, one line each
+     * @param voided the ids of the offers that went void, which no start can reach
      */
-    public record Waiting(List<Candidate> candidates, List<String> ended, List<String> skipped) {}
+    public record Waiting(
+            List<Candidate> candidates,
+            List<String> ended,
+            List<String> skipped,
+            List<String> voided) {}
 
     /**
      * Reads which offers wait to be started and which runs are over. An offer a run made by itself
@@ -94,21 +99,29 @@ public final class OfferStarts {
      *
      * @param snapshot the work record
      * @param board the board as it stands
-     * @return both
+     * @return the offers to start, the runs that are over and the offers that went void
      */
     public static Waiting waiting(
             final org.fuin.porelo.planner.core.work.Snapshot snapshot, final Board board) {
         final List<Candidate> candidates = new ArrayList<>();
         final List<String> ended = new ArrayList<>();
         final List<String> skipped = new ArrayList<>();
+        final List<String> voided = new ArrayList<>();
         final Set<String> agents = agentsOffered(board);
         for (final org.fuin.porelo.planner.core.work.Run run : snapshot.runs().values()) {
             if (run.stopped()) {
                 ended.add(run.id());
                 continue;
             }
+            run.offers().stream()
+                    .filter(offer -> offer.status().equals("VOID"))
+                    .forEach(offer -> voided.add(offer.id()));
             // A halted run goes on where a person moves one of its issues, so its stock stays.
             if (run.halted()) {
+                continue;
+            }
+            if (spent(run, board)) {
+                ended.add(run.id());
                 continue;
             }
             for (final org.fuin.porelo.planner.core.work.Offer offer : run.offers()) {
@@ -131,7 +144,47 @@ public final class OfferStarts {
                 }
             }
         }
-        return new Waiting(candidates, ended, skipped);
+        return new Waiting(candidates, ended, skipped, voided);
+    }
+
+    /**
+     * Whether a run that goes on has nothing left to draw a key for: no offer of it waits, works or
+     * waits for its landing, no work waits at a kept place or is held back, and no issue of its
+     * story stands in a state its rule starts from. What the board does not show is no proof, so a
+     * story, an issue or a rule it lacks keeps the stock.
+     */
+    private static boolean spent(
+            final org.fuin.porelo.planner.core.work.Run run, final Board board) {
+        if (run.pending() != null || !run.places().isEmpty() || !run.heldBack().isEmpty()) {
+            return false;
+        }
+        for (final org.fuin.porelo.planner.core.work.Offer offer : run.offers()) {
+            final String status = offer.status();
+            final org.fuin.porelo.planner.core.work.Ended ended = offer.ended();
+            if (status.equals("OFFERED")
+                    || status.equals("STARTED")
+                    || status.equals("ENDED")
+                            && ended != null
+                            && ended.finished()
+                            && ended.landed().isEmpty()) {
+                return false;
+            }
+        }
+        final org.fuin.porelo.planner.store.WorkRule rule =
+                org.fuin.porelo.planner.core.WorkRules.check(board.workflow(), board.work())
+                        .rules()
+                        .get(run.to());
+        final org.fuin.porelo.planner.store.Story story = board.story(run.story()).orElse(null);
+        if (rule == null || story == null || !story.issuesWhole()) {
+            return false;
+        }
+        for (final String id : story.issues()) {
+            final org.fuin.porelo.planner.store.Issue issue = board.issue(id).orElse(null);
+            if (issue == null || rule.from().contains(issue.state())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Every agent a sound work rule offers for some risk. */
@@ -230,6 +283,10 @@ public final class OfferStarts {
                 });
         gone.forEach(
                 key -> {
+                    // A press of an offer whose run is over has no work left to draw for.
+                    if (pressing.contains(key)) {
+                        stockEnds.ended(project, StockPurposes.press(key.get(1)));
+                    }
                     runOf.remove(key);
                     settled.remove(key);
                     results.remove(key);
@@ -237,6 +294,22 @@ public final class OfferStarts {
                     pressing.remove(key);
                     keyless.remove(key);
                 });
+    }
+
+    /**
+     * Tells that offers went void, so the stock of each press among them ends, once.
+     *
+     * @param project the project's name
+     * @param offers the offers' ids
+     */
+    public synchronized void offersVoid(
+            final String project, final java.util.Collection<String> offers) {
+        for (final String offer : offers) {
+            final List<String> key = List.of(project, offer);
+            if (pressing.remove(key)) {
+                stockEnds.ended(project, StockPurposes.press(offer));
+            }
+        }
     }
 
     /**
