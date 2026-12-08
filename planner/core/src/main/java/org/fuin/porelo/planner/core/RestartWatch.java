@@ -30,7 +30,7 @@ public final class RestartWatch {
     private final Supplier<Optional<String>> limits;
     private final boolean followsLimits;
     private final Optional<String> startedExecutable;
-    private final Optional<String> startedLimits;
+    private final String startedLimits;
     private Optional<String> pending = Optional.empty();
 
     /**
@@ -53,7 +53,7 @@ public final class RestartWatch {
         this.startedExecutable = executable.get();
         // The line it runs on, not the kept one: a first start keeps none yet, and keeping
         // porelod's first line is no change when the planner already runs on it.
-        this.startedLimits = Optional.of(running);
+        this.startedLimits = running;
     }
 
     /**
@@ -66,7 +66,7 @@ public final class RestartWatch {
     public synchronized Decision check() {
         if (followsLimits) {
             final Optional<String> line = limits.get();
-            if (line.isPresent() && !line.equals(startedLimits)) {
+            if (line.isPresent() && !line.get().equals(startedLimits)) {
                 return new Decision.Restart(
                         "The limits line porelod gave changed, so the planner starts anew with it.");
             }

@@ -4,7 +4,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.porelo.PoreloKeyStocks;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLook;
@@ -38,6 +41,9 @@ public class PoreloConfiguration {
 
     /** How often the restart watch looks. */
     private static final long RESTART_CHECK = 30_000L;
+
+    /** How long the close for a restart may take, before the factor {@code machines}. */
+    static final Duration RESTART_END_LIMIT = Duration.ofSeconds(30);
 
     /** Calls that reach no Porelo, for the mock mode. */
     static final PoreloCalls NONE =
@@ -264,12 +270,12 @@ public class PoreloConfiguration {
             final ObjectProvider<LimitFactors> limits) {
         final boolean mock = mode.getIfAvailable() != null;
         final KeptLimits kept = new KeptLimits(files, System.getenv(), base);
+        final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         final PlannerRestart restart =
                 new PlannerRestart(
-                        new RestartWatch(
-                                ExecutableStamp::ofThisProcess,
+                        restartWatch(
                                 () -> Optional.ofNullable(kept.read()).map(LimitFactors::line),
-                                limits.getIfAvailable(() -> LimitFactors.DEFAULT).line(),
+                                factors,
                                 PlannerApplication.limitsFollowKept),
                         // The starter, which calls Start, is closed last and in the step of its
                         // own check; a step another begins after its check ends in the shutdown
@@ -279,11 +285,14 @@ public class PoreloConfiguration {
                                         && reports.quiet()
                                         && places.quiet()
                                         && starter.closeIfIdle(),
-                        () -> {
-                            LOG.info("The planner ends to be started anew.");
-                            System.exit(
-                                    SpringApplication.exit(context, () -> RestartWatch.EXIT_CODE));
-                        });
+                        () ->
+                                endForRestart(
+                                        () ->
+                                                SpringApplication.exit(
+                                                        context, () -> RestartWatch.EXIT_CODE),
+                                        factors.machines(RESTART_END_LIMIT),
+                                        code -> Runtime.getRuntime().halt(code),
+                                        System::exit));
         return event -> {
             if (!mock) {
                 final Thread watcher =
@@ -307,5 +316,59 @@ public class PoreloConfiguration {
                 watcher.start();
             }
         };
+    }
+
+    /**
+     * Makes the watch of the restart, on the limits line the planner runs on.
+     *
+     * @param kept the kept limits line, empty while none is kept
+     * @param factors the factors the planner runs on
+     * @param followsKept whether the planner runs on the kept line
+     * @return the watch
+     */
+    static RestartWatch restartWatch(
+            final Supplier<Optional<String>> kept,
+            final LimitFactors factors,
+            final boolean followsKept) {
+        return new RestartWatch(ExecutableStamp::ofThisProcess, kept, factors.line(), followsKept);
+    }
+
+    /**
+     * Ends the planner for a restart: closes its context, then exits with what the close answers. A
+     * close that outlasts the limit is cut off, so the planner never stays down for a close that
+     * hangs.
+     *
+     * @param close closes the context and answers the exit code
+     * @param limit how long the close may take
+     * @param halt ends the process without waiting for anything
+     * @param exit ends the process after its shutdown
+     */
+    static void endForRestart(
+            final IntSupplier close,
+            final Duration limit,
+            final IntConsumer halt,
+            final IntConsumer exit) {
+        LOG.info("The planner ends to be started anew.");
+        final Thread cutOff =
+                new Thread(
+                        () -> {
+                            try {
+                                Thread.sleep(limit);
+                            } catch (final InterruptedException done) {
+                                return;
+                            }
+                            LOG.error(
+                                    "The close for a restart took longer than {}, so the planner"
+                                            + " is halted with the restart code.",
+                                    limit);
+                            halt.accept(RestartWatch.EXIT_CODE);
+                        },
+                        "restart-cut-off");
+        cutOff.setDaemon(true);
+        cutOff.start();
+        final int code = close.getAsInt();
+        // The exit runs the shutdown hooks and does not return; a return ends the cut-off.
+        exit.accept(code);
+        cutOff.interrupt();
     }
 }

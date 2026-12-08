@@ -1,0 +1,2 @@
+title: A planner whose close for a restart hangs is halted with the restart code after a limit, so its unit starts it anew.
+type: fixed
