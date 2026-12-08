@@ -24,7 +24,6 @@ import 'needs_you.dart';
 import 'seen_marks.dart';
 import 'task_role_field.dart';
 import 'local_planner.dart';
-import 'machine_needs.dart';
 import 'machine_planner.dart';
 import 'planner_service_page.dart';
 
@@ -52,7 +51,6 @@ class PlanningBlock implements Block {
     boards.addListener(_changed);
     boards.review.addListener(_changed);
     host.machines.addListener(_changed);
-    _needs.addListener(_changed);
     if (client case final LocalPlanner local) local.projectList.addListener(_changed);
     host.addListener(_changed);
     host.machines.addListener(_tasksChanged);
@@ -96,12 +94,14 @@ class PlanningBlock implements Block {
 
   late final _needsYou = NeedsYou(host, boards, seen);
 
-  /// How many items ask the person on each machine, from its planner's list of projects.
-  late final _needs = MachineNeeds(
-    host,
-    here: client is LocalPlanner ? (client as LocalPlanner).projectList : null,
-    limits: () => limitsOf(host, host.machines.value.where((machine) => machine.isThisComputer).firstOrNull),
-  );
+  /// How many items ask the person on [machine], from its planner's list of projects: null where that planner does
+  /// not answer.
+  int? _waitingOn(BlockMachine machine) {
+    final rows = machine.isThisComputer
+        ? (client is LocalPlanner ? (client as LocalPlanner).projectList.value : null)
+        : _others[machine.id]?.planner.projectList.value;
+    return rows?.fold<int>(0, (sum, row) => sum + (row.needsYou ?? 0));
+  }
 
   void _logged(String words) => host.log(BlockLogLevel.warn, words);
 
@@ -180,15 +180,21 @@ class PlanningBlock implements Block {
       _selectedAt = at;
       if (project != null && place.story == null && boards.selected?.project != project) boards.select(project);
     }
-    _needs.follow(host.machines.value);
     _followWorks();
     final machines = host.machines.value;
-    // A machine the window no longer lists has no planner to ask.
+    // A machine the window no longer lists or watches has no planner to ask, unless its page is open; each other watched machine's planner is
+    // reached at once, since its list gives the counts of its rows as well as its boards' projects.
     _others.removeWhere((id, other) {
-      final gone = machines.every((machine) => machine.id != id);
+      final listed = machines.any((machine) => machine.id == id && !machine.isThisComputer);
+      final gone = !listed || (!_watched(machines, id) && host.place?.machine != id);
       if (gone) other.dispose();
       return gone;
     });
+    for (final machine in machines) {
+      if (machine.watched && !machine.isThisComputer) {
+        _others.putIfAbsent(machine.id, () => _MachineBoards(this, machine.id));
+      }
+    }
     for (final machine in machines) {
       final shown = machine.watched ? _entriesOf(machine, place, project) : const <BlockEntry>[];
       final notifier = _byMachine.putIfAbsent(machine.id, () => ValueNotifier(const []));
@@ -200,11 +206,14 @@ class PlanningBlock implements Block {
     }
   }
 
+  static bool _watched(List<BlockMachine> machines, String id) =>
+      machines.any((machine) => machine.id == id && machine.watched && !machine.isThisComputer);
+
   /// The rows under [machine]: Planning with its Board and Open work, each with the count of items that ask the person
   /// on that machine. No count stands where its planner does not answer and where none waits: the rail cannot tell the
   /// two apart, the header does, and an unknown count is never 0.
   List<BlockEntry> _entriesOf(BlockMachine machine, PlanningPlace place, String? project) {
-    final waiting = _needs.countOf(machine);
+    final waiting = _waitingOn(machine);
     final count = waiting != null && waiting > 0 ? waiting : null;
     final words = switch (count) {
       null => null,
@@ -561,7 +570,6 @@ class PlanningBlock implements Block {
     host.machines.removeListener(_tasksChanged);
     host.machines.removeListener(_changed);
     _needsYou.dispose();
-    _needs.dispose();
     client.removeListener(_changed);
     boards.removeListener(_changed);
     boards.dispose();
@@ -610,6 +618,7 @@ class _MachineBoards {
       taskChanges: block.work,
       preferencesOf: block._preferences.of,
     );
+    planner.projectList.addListener(block._changed);
     unawaited(_reach());
   }
 
@@ -638,6 +647,7 @@ class _MachineBoards {
   }
 
   void dispose() {
+    planner.projectList.removeListener(_block._changed);
     boards.dispose();
     planner.dispose();
   }

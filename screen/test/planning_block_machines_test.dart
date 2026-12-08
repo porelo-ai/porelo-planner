@@ -73,7 +73,6 @@ void main() {
     final local = LocalPlanner(
       service: PlannerService(run: UserService(UserService.missing).run, osRelease: () async => null),
       packagesChangedAt: () async => null,
-      projects: () => ['demo'],
       connect: here.connect,
       listPeriod: const Duration(milliseconds: 30),
       wait: const Duration(seconds: 5),
@@ -210,16 +209,19 @@ void main() {
       expect(rows(planning, 'build'), isEmpty, reason: 'a machine the window dropped has no rows');
     });
 
-    test('is let go when a read fails, and the next read connects anew', () async {
+    // Harm: a failed read of the list drops the way the machine's boards use as well.
+    test('is kept when a read of the list fails, the count unknown', () async {
       here.serve(await serving(_rows(2)));
       final remote = await serving(_rows(1));
       await counting(remote);
       remote.answer = (method, path, _) => (HttpStatus.internalServerError, '{"title":"broken"}');
       host.machines.value = [_machine('laptop', here: true), _machine('build')];
       final planning = block();
+      await _until(() => remote.calls.any((call) => call.$2 == '/projects'), 'the failed read');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
 
-      await _until(() => ways.isNotEmpty && ways.first.closed, 'the failed way let go');
       expect(rows(planning, 'build')['planning'], (null, null), reason: 'a failed read is no count');
+      expect(ways.every((way) => !way.closed), isTrue, reason: 'the planner holds its way while the window keeps it');
     });
 
     test('is let go when the block is disposed', () async {

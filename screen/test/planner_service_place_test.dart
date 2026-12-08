@@ -46,7 +46,6 @@ void main() {
     Future<void> Function()? limitsAsked,
   }) => LocalPlanner(
     limitsAsked: limitsAsked,
-    projects: () => ['demo'],
     connect: connect ?? here.connect,
     service: PlannerService(run: service.run, osRelease: () async => osRelease, user: 'person'),
     packagesChangedAt: packagesChangedAt ?? () async => null,

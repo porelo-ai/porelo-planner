@@ -700,19 +700,6 @@ void main() {
     expect(host.logged.map((entry) => entry.$2).join(), isNot(contains('secret words')));
   });
 
-  // Harm: a project planned from a machine the person does not watch, or the default one.
-  test('the projects to plan are those of watched machines, the default one left out', () {
-    const remote = BlockProject('p', ownRepository: 'r', upstream: 'https://forge.example/r.git');
-    expect(
-      plannedProjects([
-        _machine('a', projects: const [BlockProject('own', isDefault: true), remote]),
-        _machine('b', projects: const [remote]),
-        _machine('c', watched: false, projects: const [BlockProject('q')]),
-      ]),
-      ['p'],
-    );
-  });
-
   // Harm: a start the window's wizard never confirmed.
   testWidgets('the wizard is the window\'s, and its start is asked only through it', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: SizedBox()));

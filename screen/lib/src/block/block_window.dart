@@ -46,14 +46,6 @@ BlockMachine? planningMachineOf(
   );
 }
 
-/// The projects the watched machines list, each once, without the one a machine has for work of no project, which has
-/// no repository of its own.
-List<String> plannedProjects(Iterable<BlockMachine> machines) => {
-  for (final machine in machines.where((machine) => machine.watched))
-    for (final project in machine.projects ?? const <BlockProject>[])
-      if (!project.isDefault) project.name,
-}.toList();
-
 /// A refusal of the window in the screen's words, so it reads there as every other refusal does.
 Exception planningRefusalOf(BlockRefusal refused) => refused.notOffered
     ? PlanningUnsupported(refused.words)

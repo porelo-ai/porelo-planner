@@ -47,7 +47,11 @@ void main() {
       return (
         HttpStatus.ok,
         jsonEncode(
-          path.endsWith('/workflow')
+          path == '/projects'
+              ? [
+                  {'name': 'demo', 'state': 'open', 'needsYou': 0},
+                ]
+              : path.endsWith('/workflow')
               ? {
                   'revision': 'r1',
                   'states': <Object>[],
@@ -65,6 +69,7 @@ void main() {
   LocalPlanner client({
     OpenPlanner? open,
     Duration follow = const Duration(seconds: 2),
+    Duration listPeriod = const Duration(seconds: 20),
     String shown = UserService.missing,
     PlanningLimits limits = PlanningLimits.ones,
     String machine = 'this computer',
@@ -76,7 +81,6 @@ void main() {
     final made = LocalPlanner(
       service: PlannerService(run: service.run, osRelease: () async => null),
       packagesChangedAt: () async => null,
-      projects: () => ['demo'],
       connect: here.connect,
       open: open,
       limits: () => limits,
@@ -84,6 +88,7 @@ void main() {
       wait: const Duration(seconds: 5),
       poll: const Duration(milliseconds: 20),
       follow: follow,
+      listPeriod: listPeriod,
       machineName: () => machine,
       tell: tell,
       logLevel: logLevel,
@@ -119,9 +124,10 @@ void main() {
     await local.reach();
 
     expect(local.notReached, isNull);
+    await until(local, () => local.projectList.value != null);
     final provider = local.providers.single;
     expect(provider.connected, isTrue);
-    expect(provider.projects, ['demo']);
+    expect(provider.projects, ['demo'], reason: 'the projects are the ones its own list says it plans');
     await provider.source.stories('demo');
     // The window asks the planner's build and its list of projects by itself once it found it: those read no board,
     // and may come at any point.
@@ -298,6 +304,21 @@ void main() {
     expect(here.connects, lessThan(10), reason: 'each wait is longer than the one before');
     expect(here.connects, greaterThan(1), reason: 'the planner is asked for again');
   });
+
+  // Harm: a machine that has no planner is connected to every follow for as long as the window runs, a load a remote
+  // machine's tunnel pays for each time.
+  test(
+    'where no planner answers, the follow looks again after longer and longer waits up to the list\'s period',
+    () async {
+      final local = client(follow: const Duration(milliseconds: 20), listPeriod: const Duration(milliseconds: 320));
+
+      await local.reach();
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+
+      expect(here.connects, lessThan(15), reason: 'each look waits longer than the one before, not one per follow');
+      expect(here.connects, greaterThan(2), reason: 'the planner is still looked for');
+    },
+  );
 
   // Harm: a way the window ends with an error is never noticed, so the board stays on a dead connection and the error
   // is thrown where nothing catches it.

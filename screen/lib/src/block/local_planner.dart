@@ -8,6 +8,7 @@ import '../client.dart';
 import '../http/planner_source.dart';
 import '../models.dart';
 import '../planning_limits.dart';
+import '../planning_machines.dart';
 import 'planner_build.dart';
 import 'planner_log_level.dart';
 import 'planner_project_list.dart';
@@ -113,11 +114,10 @@ abstract interface class OffersThePlannerService implements PlanningReach {
 /// This computer's planner as the block's one provider of planning: reached through the window's connection to its
 /// socket, and reached again once the window lets that connection go. It is the account's user service.
 class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningReach, OffersThePlannerService {
-  /// Takes the projects the window knows, told of by [changes]; [connect] holds the window's way to the planner's
+  /// Takes the window's changes in [changes]; [connect] holds the window's way to the planner's
   /// socket. [limits] are this computer's factors as they stand, [logLevel] is the level the window logs at, and [log]
   /// writes into its log.
   LocalPlanner({
-    required this._projects,
     required this._service,
     this._changes,
     this._chosen,
@@ -132,6 +132,7 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     this._tell,
     this._ask,
     this._limitsAsked,
+    this._unplanned,
     PlanningLimits Function()? limits,
     void Function(BlockLogLevel level, String words)? log,
     Future<DateTime?> Function()? packagesChangedAt,
@@ -141,6 +142,8 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
        _machineName = machineName ?? _thisComputer,
        _given = open {
     _changes?.addListener(notifyListeners);
+    // The boards open and close with the planner's own list.
+    projectList.addListener(notifyListeners);
   }
 
   /// The provider's name, shown beside its answers.
@@ -167,7 +170,6 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   /// The name of the machine the planner runs on, as a refusal names it.
   final String Function() _machineName;
 
-  final List<String> Function() _projects;
   final Listenable? _changes;
   final String? Function()? _chosen;
   final OpenPlanner? _given;
@@ -236,6 +238,10 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   /// How long the connection held now has stood.
   final Stopwatch _held = Stopwatch();
   bool _checking = false;
+
+  /// How many follows in a row found no planner, and when the next one may look again.
+  int _missed = 0;
+  DateTime? _lookAfter;
   String? _notReached = plannerLookedFor;
   bool _disposed = false;
 
@@ -473,6 +479,8 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
       ..reset()
       ..start();
     _following ??= Timer.periodic(_limits().pollingOf(follow), (_) => unawaited(_follow()));
+    _missed = 0;
+    _lookAfter = null;
     // A planner found, or found anew after a restart, is told the level the person chose.
     unawaited(_tellTheLevel());
     // A planner found anew, as after an upgrade's restart, may run another build than the one installed.
@@ -534,7 +542,19 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     _checking = true;
     try {
       if (_source == null) {
-        if (_reaching == null && await _look(quietly: true) == _Look.found) _reaching = Future<void>.value();
+        if (_reaching != null) return;
+        // Each look that finds none waits longer than the one before, up to the list's period, so a machine with no
+        // planner is not connected to at every follow.
+        if (_lookAfter case final after? when DateTime.now().isBefore(after)) return;
+        if (await _look(quietly: true) == _Look.found) {
+          _reaching = Future<void>.value();
+        } else if (_source == null) {
+          final most = _limits().pollingOf(listPeriod);
+          final every = _limits().pollingOf(follow);
+          final wait = every * (1 << (_missed < 16 ? _missed + 1 : 16));
+          _missed++;
+          _lookAfter = DateTime.now().add(wait > most && most > every ? most : wait);
+        }
         return;
       }
       await _readAgainWhereInstalled();
@@ -665,9 +685,22 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
 
   @override
   List<PlanningProvider> get providers => switch (_source) {
-    final source? => [PlanningProvider(name: name, connected: true, projects: _projects(), source: source)],
+    final source? => [PlanningProvider(name: name, connected: true, projects: _plannedHere(), source: source)],
     null => const [],
   };
+
+  /// The names of the projects the window knows to have no planning of their own, as the one for work of no project.
+  final Iterable<String> Function()? _unplanned;
+
+  /// The projects this planner plans, from its own list; none while the list is not read, so no board asks it for a
+  /// project it did not name.
+  List<String> _plannedHere() {
+    final skipped = _unplanned?.call().toSet() ?? const <String>{};
+    return [
+      for (final row in projectList.value ?? const <PlanningProjectEntry>[])
+        if (row.state.plannedHere && !skipped.contains(row.name)) row.name,
+    ];
+  }
 
   @override
   String? get currentProvider => _source == null ? null : name;
@@ -683,6 +716,7 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     _lostTimer?.cancel();
     _changes?.removeListener(notifyListeners);
     _letGo();
+    projectList.removeListener(notifyListeners);
     projectList.dispose();
     super.dispose();
   }

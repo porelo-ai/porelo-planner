@@ -31,7 +31,6 @@ LocalPlanner plannerOfMachine(BlockHost host, {String? machine}) {
               'The window lists no machine for this planner yet.',
             ));
   return LocalPlanner(
-    projects: () => plannedProjects(host.machines.value),
     changes: Listenable.merge([host.machines, host.chosenProject]),
     chosen: () => host.chosenProject.value,
     service: PlannerService(run: (argv) async => host.run(id(), argv)),
@@ -39,6 +38,11 @@ LocalPlanner plannerOfMachine(BlockHost host, {String? machine}) {
     machineName: () => listed()?.name ?? 'this computer',
     limits: () => limitsOf(host, listed()),
     limitsAsked: () => host.limitsAsked,
+    // The window knows which project is the one for work of no project, which no planner plans.
+    unplanned: () => [
+      for (final project in listed()?.projects ?? const <BlockProject>[])
+        if (project.isDefault) project.name,
+    ],
     logLevel: host.logLevel,
     log: host.log,
   );

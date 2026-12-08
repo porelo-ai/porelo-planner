@@ -88,7 +88,6 @@ void main() {
     LocalPlanner local({TellPlannerLevel? tell}) {
       level = ValueNotifier(BlockLogLevel.warn);
       final made = LocalPlanner(
-        projects: () => ['demo'],
         service: PlannerService(run: UserService(UserService.missing).run, osRelease: () async => null),
         packagesChangedAt: () async => null,
         connect: () async => PlannerWay(planner),

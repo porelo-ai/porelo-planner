@@ -100,7 +100,6 @@ void main() {
     final local = LocalPlanner(
       service: PlannerService(run: UserService(UserService.missing).run, osRelease: () async => null),
       packagesChangedAt: () async => null,
-      projects: () => ['demo'],
       connect: here.connect,
       listPeriod: const Duration(milliseconds: 60),
       wait: const Duration(seconds: 5),
@@ -223,9 +222,25 @@ void main() {
     );
 
     answers.status = HttpStatus.badGateway;
-    await until(tester, () => find.byKey(const Key('planning-planner-unknown')).evaluate().isNotEmpty, 'unknown');
+    final reads = answers.reads;
+    await until(tester, () => answers.reads > reads, 'the failed read');
+    expect(
+      find.byKey(const Key('planning-project-count')),
+      findsOneWidget,
+      reason: 'a failed read leaves the last list in the header',
+    );
+    expect(find.byKey(const Key('planning-planner-unknown')), findsNothing, reason: 'the planner did answer before');
     answers.status = HttpStatus.ok;
-    await until(tester, () => find.byKey(const Key('planning-project-count')).evaluate().isNotEmpty, 'recovered');
+    answers.rows = [
+      {'name': 'demo', 'state': 'open', 'needsYou': 7},
+    ];
+    await until(
+      tester,
+      () =>
+          find.byKey(const Key('planning-project-count')).evaluate().isNotEmpty &&
+          tester.widget<Text>(find.byKey(const Key('planning-project-count'))).data == '7',
+      'recovered with the new count',
+    );
     await closed(tester);
   });
 

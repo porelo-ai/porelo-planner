@@ -8,8 +8,8 @@ import '../planning_machines.dart';
 /// Reads the projects a planner lists.
 typedef ReadProjects = Future<List<PlanningProjectEntry>> Function();
 
-/// The projects one planner lists, kept for the header: null while the planner does not answer, never an empty list
-/// for a planner not reached.
+/// The projects one planner lists, kept for the header: null while the planner has not answered, never an empty list
+/// for a planner not reached. A later read that fails leaves the last list as it was.
 ///
 /// It is read at each new planner and renewed when asked to, but never twice within one [period], however often it
 /// is asked: a read asked for earlier waits for the period's end and answers for every ask made until then.
@@ -97,9 +97,11 @@ class PlannerProjectList extends ChangeNotifier implements ValueListenable<List<
         .then((rows) {
           if (_disposed || generation != _generation) return;
           _reading = false;
-          _set(rows, gap);
-          final opening = rows?.any((row) => row.state == PlanningProjectState.opening) ?? false;
-          if (_again || polls || opening || gap == PlanningProjectsGap.notRead) {
+          // A failed read of the same planner keeps what an earlier one gave, so its boards and their queued moves
+          // stay; only a planner not read yet has no projects.
+          if (rows != null || _value == null) _set(rows, gap);
+          final opening = _value?.any((row) => row.state == PlanningProjectState.opening) ?? false;
+          if (_again || polls || opening || (_value == null && gap == PlanningProjectsGap.notRead)) {
             _again = false;
             renew();
           }

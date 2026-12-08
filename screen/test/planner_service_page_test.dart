@@ -362,7 +362,6 @@ void main() {
       expect(() => made.addListener(() {}), throwsFlutterError);
 
       final given = LocalPlanner(
-        projects: () => const [],
         service: PlannerService(run: UserService(UserService.missing).run),
         connect: () async => throw StateError('no planner is reached'),
       );

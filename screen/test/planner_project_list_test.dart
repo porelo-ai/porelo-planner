@@ -49,6 +49,34 @@ void main() {
       expect(list.value, isNull, reason: 'no planner is reached any more');
     });
 
+    // Harm: one lost read over a tunnel empties the list, and every board of the planner closes with its queued moves.
+    test(
+      'keeps the last good list when a later read of the same planner fails, until a good read changes it',
+      () async {
+        var fail = false;
+        var reads = 0;
+        final list = PlannerProjectList(period: () => Duration.zero);
+        addTearDown(list.dispose);
+        list.use(() async {
+          reads++;
+          if (fail) throw StateError('the read was lost');
+          return [_entry('demo', 1)];
+        });
+        await _until(() => list.value != null, 'the first list');
+        fail = true;
+        final before = reads;
+        list.renew();
+        await _until(() => reads > before, 'the failed read');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(list.value, [_entry('demo', 1)], reason: 'a failed read of the same planner keeps what was read');
+
+        fail = false;
+        list.renew();
+        await _until(() => reads > before + 1, 'the good read after it');
+        expect(list.value, [_entry('demo', 1)], reason: 'a good read gives the list again');
+      },
+    );
+
     // Harm: a planner Porelo has not told its projects yet reads as one that does not answer, or as a person with no
     // project, and the list is never asked again.
     test('says it is being read while the planner answers that Porelo has not listed yet, and asks again', () async {
@@ -140,7 +168,6 @@ void main() {
       final made = LocalPlanner(
         service: PlannerService(run: UserService(UserService.missing).run, osRelease: () async => null),
         packagesChangedAt: () async => null,
-        projects: () => ['demo'],
         connect: here.connect,
         listPeriod: period,
         wait: const Duration(seconds: 5),

@@ -115,7 +115,6 @@ void main() {
 
     LocalPlanner local({required AskPlannerBuild askBuild}) {
       final made = LocalPlanner(
-        projects: () => ['demo'],
         connect: () async => PlannerWay(planner),
         service: PlannerService(run: UserService(UserService.missing).run, osRelease: () async => null),
         packagesChangedAt: () async => null,
