@@ -262,17 +262,6 @@ public final class WorkAnswers {
     }
 
     /**
-     * Answers offers as Start takes them, for a caller that holds no run's kept places: a rework at
-     * its task's own pull request, which only the kept place names, is refused.
-     *
-     * @param tasks the offers
-     * @return their start orders
-     */
-    static List<PlanningStartTask> starts(final List<Offered> tasks) {
-        return starts(tasks, Map.of());
-    }
-
-    /**
      * Answers offers as Start takes them, each with the members of its role and place and nothing
      * else, the first that qualifies opening the window's terminal.
      *
