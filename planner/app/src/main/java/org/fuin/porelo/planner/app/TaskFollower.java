@@ -154,7 +154,8 @@ final class TaskFollower implements AutoCloseable {
                                     new TaskFollow(
                                             TaskFollower::ownKey,
                                             key -> standing(name, key),
-                                            machine));
+                                            machine,
+                                            java.time.Clock.systemUTC()));
         }
         if (seen instanceof TaskFollow.Unreadable unread) {
             LOG.warn(

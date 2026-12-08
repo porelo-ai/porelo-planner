@@ -29,6 +29,10 @@ import org.jspecify.annotations.Nullable;
  *     none; the planner's keys are its offers
  * @param closing what its end left to tell and where its work landed, or null when the record holds
  *     none
+ * @param afterRestart what became of it after a restart of the host took it down, or null for a
+ *     task no restart took
+ * @param afterRestartWhy why it is waiting or cannot come back, in Porelo's words, or null
+ * @param resumedAt when Go on last brought it back, or null when it never was
  */
 public record TaskRecord(
         String task,
@@ -43,7 +47,74 @@ public record TaskRecord(
         @Nullable RunPlace place,
         @Nullable Integer held,
         @Nullable String callerKey,
-        @Nullable Closing closing) {
+        @Nullable Closing closing,
+        @Nullable AfterRestart afterRestart,
+        @Nullable String afterRestartWhy,
+        @Nullable Instant resumedAt) {
+
+    /** What became of a task after a restart of the host took it down, as Porelo names it. */
+    public enum AfterRestart {
+        /** Interrupted, waiting for the person's Go on. */
+        HELD,
+        /** Go on was given and it waits for something Porelo names. */
+        WAITING,
+        /** Brought back by Go on; the same task goes on. */
+        BACK,
+        /** It cannot come back by itself; the person's own start is the way. */
+        NOT_BACK,
+        /** A task a person drove, which waits for the person to open it. */
+        PERSON
+    }
+
+    /**
+     * A record with no restart noted.
+     *
+     * @param task Porelo's id of the task
+     * @param project the project the task belongs to
+     * @param repository the repository it ran in, or null
+     * @param issues the issues it was started for
+     * @param startedAt when it started
+     * @param endedAt when it ended, or null while it runs
+     * @param end how it ended, or null while it runs
+     * @param calls its calls
+     * @param workspace the kind of its last run's workspace, or null
+     * @param place where its last run worked, or null
+     * @param held its held items, or null
+     * @param callerKey the key its start was given, or null
+     * @param closing the end's detail and landings, or null
+     */
+    public TaskRecord(
+            final String task,
+            final String project,
+            final @Nullable String repository,
+            final List<String> issues,
+            final Instant startedAt,
+            final @Nullable Instant endedAt,
+            final @Nullable End end,
+            final List<Call> calls,
+            final Role.@Nullable Workspace workspace,
+            final @Nullable RunPlace place,
+            final @Nullable Integer held,
+            final @Nullable String callerKey,
+            final @Nullable Closing closing) {
+        this(
+                task,
+                project,
+                repository,
+                issues,
+                startedAt,
+                endedAt,
+                end,
+                calls,
+                workspace,
+                place,
+                held,
+                callerKey,
+                closing,
+                null,
+                null,
+                null);
+    }
 
     /**
      * What a run's end left to tell and where its work landed, as Porelo keeps them in the record.
@@ -163,7 +234,41 @@ public record TaskRecord(
                 place,
                 held,
                 callerKey,
-                closing);
+                closing,
+                afterRestart,
+                afterRestartWhy,
+                resumedAt);
+    }
+
+    /**
+     * The same record with what a restart of the host made of it.
+     *
+     * @param state what became of it, or null for none
+     * @param why Porelo's words for a task that waits or cannot come back, or null
+     * @param resumed when Go on last brought it back, or null
+     * @return the record carrying them
+     */
+    public TaskRecord withRestart(
+            final @Nullable AfterRestart state,
+            final @Nullable String why,
+            final @Nullable Instant resumed) {
+        return new TaskRecord(
+                task,
+                project,
+                repository,
+                issues,
+                startedAt,
+                endedAt,
+                end,
+                calls,
+                workspace,
+                place,
+                held,
+                callerKey,
+                closing,
+                state,
+                why,
+                resumed);
     }
 
     /** How a task ended, as Porelo records it. */

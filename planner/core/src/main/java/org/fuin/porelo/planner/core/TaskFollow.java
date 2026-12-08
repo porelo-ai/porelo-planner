@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.core;
 
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -14,10 +15,12 @@ import org.jspecify.annotations.Nullable;
 /**
  * Turns what Porelo's records say of the tasks the planner started into the events of its runs: a
  * task is STARTED once its record stands, ENDED or STOPPED once the record names an end, LANDED
- * once its work left the gate. What a run has been told is read from the saved offers, so a restart
- * takes an end that came meanwhile once and tells nothing twice. A look that could not be read
- * tells nothing, and a task missing from a look that was read is no event: only a record's end is
- * an end.
+ * once its work left the gate. A task a restart of the host interrupted is no end while Porelo
+ * holds it, waits for it or has it back; one Porelo cannot bring back is an end that did not
+ * finish, with Porelo's reason. What a run has been told is read from the saved offers, so a
+ * restart takes an end that came meanwhile once and tells nothing twice. A look that could not be
+ * read tells nothing, and a task missing from a look that was read is no event: only a record's end
+ * is an end.
  */
 public final class TaskFollow {
 
@@ -27,6 +30,8 @@ public final class TaskFollow {
 
     private final String machine;
 
+    private final Clock clock;
+
     private final Set<String> told = new HashSet<>();
 
     /**
@@ -35,11 +40,18 @@ public final class TaskFollow {
      * @param own whether a key is one of the planner's offers; no other task is followed
      * @param saves what the runs hold of an offer
      * @param machine the name of the machine the planner and its tasks run on
+     * @param clock tells when a task that cannot come back is taken as ended, since its record
+     *     names no end
      */
-    public TaskFollow(final Predicate<String> own, final Saves saves, final String machine) {
+    public TaskFollow(
+            final Predicate<String> own,
+            final Saves saves,
+            final String machine,
+            final Clock clock) {
         this.own = own;
         this.saves = saves;
         this.machine = machine;
+        this.clock = clock;
     }
 
     /** What the runs hold of an offer. */
@@ -150,6 +162,13 @@ public final class TaskFollow {
                     status = finish.report().event().name();
                 }
             }
+            if (status.equals("STARTED")
+                    && end == null
+                    && record.afterRestart() == TaskRecord.AfterRestart.NOT_BACK
+                    && !told(key, Event.ENDED)) {
+                events.add(event(record, standing, Event.ENDED, cannotComeBack(record), List.of()));
+                status = "ENDED";
+            }
             if (status.equals("ENDED")
                     && !standing.landed()
                     && !landed.isEmpty()
@@ -191,6 +210,21 @@ public final class TaskFollow {
                                 List.of(),
                                 detail.outcome());
         return event(record, standing, Event.ENDED, ended, List.of());
+    }
+
+    /**
+     * The end of a task Porelo cannot bring back: its record names none, and nothing finished, so
+     * the person is asked with Porelo's reason and no rework is offered by itself. A task that is
+     * held, waiting or a person's keeps its lane, and one that is back goes on as the same task.
+     */
+    private Ended cannotComeBack(final TaskRecord record) {
+        final String why = record.afterRestartWhy();
+        return new Ended(
+                clock.instant().toString(),
+                false,
+                why == null ? "The task could not be brought back after the restart." : why,
+                "",
+                0);
     }
 
     private boolean told(final @Nullable String key, final Event event) {

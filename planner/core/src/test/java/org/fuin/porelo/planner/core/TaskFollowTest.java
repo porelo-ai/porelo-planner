@@ -30,7 +30,14 @@ class TaskFollowTest {
 
     private final List<Followed> told = new ArrayList<>();
 
-    private final TaskFollow follow = new TaskFollow(KEY::equals, saved::get, "this machine");
+    private static final Instant NOW = Instant.parse("2026-11-10T09:30:00Z");
+
+    private final TaskFollow follow =
+            new TaskFollow(
+                    KEY::equals,
+                    saved::get,
+                    "this machine",
+                    java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC));
 
     private static TaskRecord record(final String key, final End end) {
         return new TaskRecord(
@@ -254,5 +261,81 @@ class TaskFollowTest {
         assertThat(told.getFirst().report().machine())
                 .as("the offer's machine")
                 .isEqualTo("laptop");
+    }
+
+    private static TaskRecord interrupted(
+            final TaskRecord.AfterRestart state, final String why, final Instant resumed) {
+        return running(KEY).withRestart(state, why, resumed);
+    }
+
+    // Harm: a task the host's restart interrupted read as ended frees its lane and offers rework
+    // while Porelo still brings it back.
+    @Test
+    void aTaskWaitingForGoOnKeepsItsLaneAndIsToldNoEnd() {
+        for (final TaskRecord.AfterRestart state :
+                List.of(
+                        TaskRecord.AfterRestart.HELD,
+                        TaskRecord.AfterRestart.WAITING,
+                        TaskRecord.AfterRestart.PERSON)) {
+            told.clear();
+            saved.put(KEY, new Standing("STARTED", false));
+            take(interrupted(state, "the vault is locked", null));
+            take(interrupted(state, "the vault is locked", null));
+            assertThat(events()).as("%s is no event of the run", state).isEmpty();
+        }
+    }
+
+    // Harm: a task brought back is started a second time, so its offer's next task never waits
+    // for it, or two tasks of one offer exist.
+    @Test
+    void aTaskBroughtBackIsTheSameTaskWithNoSecondStart() {
+        saved.put(KEY, new Standing("OFFERED", false));
+        take(interrupted(TaskRecord.AfterRestart.HELD, null, null));
+        saved.put(KEY, new Standing("STARTED", false));
+        final TaskRecord back = interrupted(TaskRecord.AfterRestart.BACK, null, T0.plusSeconds(30));
+        take(back);
+        assertThat(events()).as("the one start, none again").containsExactly(Event.STARTED);
+        assertThat(told.getFirst().report().container()).as("its own container").isEqualTo("t1");
+        take(ended(End.DONE, detail(true)).withRestart(TaskRecord.AfterRestart.BACK, null, T0));
+        assertThat(events())
+                .as("its end is taken as any end")
+                .containsExactly(Event.STARTED, Event.ENDED);
+    }
+
+    // Harm: a task that cannot come back leaves its lane held for ever, or is offered for rework
+    // by itself instead of asking the person why.
+    @Test
+    void aTaskThatCannotComeBackIsOneEndThatDidNotFinishWithPorelosReasonOnce() {
+        saved.put(KEY, new Standing("STARTED", false));
+        final TaskRecord lost =
+                interrupted(TaskRecord.AfterRestart.NOT_BACK, "its certificate has ended", null);
+        take(lost);
+        take(lost);
+        assertThat(events()).as("one end, read once").containsExactly(Event.ENDED);
+        final Ended end = told.getFirst().report().ended();
+        assertThat(end).as("carries the end").isNotNull();
+        assertThat(end.finished()).as("nothing finished, so no review or rework").isFalse();
+        assertThat(end.why())
+                .as("Porelo's reason, for the person")
+                .isEqualTo("its certificate has ended");
+        assertThat(end.at()).as("when it was taken").isEqualTo(NOW.toString());
+    }
+
+    // Harm: a task whose start has not been told yet is ended before it started.
+    @Test
+    void aTaskThatCannotComeBackIsStartedBeforeItEnds() {
+        saved.put(KEY, new Standing("OFFERED", false));
+        take(interrupted(TaskRecord.AfterRestart.NOT_BACK, "its container is gone", null));
+        assertThat(events())
+                .as("in the order the task lived")
+                .containsExactly(Event.STARTED, Event.ENDED);
+    }
+
+    // Harm: the person's own stop or removal of such a task is told as a second end.
+    @Test
+    void aTaskThatCannotComeBackAndWasStoppedIsOnlyStopped() {
+        saved.put(KEY, new Standing("STARTED", false));
+        take(ended(End.STOPPED, null).withRestart(TaskRecord.AfterRestart.NOT_BACK, "why", null));
+        assertThat(events()).as("the record's end decides").containsExactly(Event.STOPPED);
     }
 }

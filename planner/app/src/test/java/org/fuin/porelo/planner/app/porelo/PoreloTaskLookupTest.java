@@ -113,4 +113,16 @@ class PoreloTaskLookupTest {
                 .as("unread records")
                 .isInstanceOf(Found.NotReadable.class);
     }
+
+    // Harm: a task the restart interrupted, gone from the running list, is taken for none, so a
+    // stop of the run leaves it to come back with Go on.
+    @Test
+    void anInterruptedTaskNotListedStillCountsAsATaskToStop() {
+        final TaskRecord held = record(false).withRestart(TaskRecord.AfterRestart.HELD, null, null);
+        assertThat(
+                        new PoreloTaskLookup(listing(false), (project, since) -> List.of(held))
+                                .byCallerKey("example", KEY))
+                .as("found by its record, as a task not ended")
+                .isEqualTo(new Found.Task("t1", State.RUNNING));
+    }
 }

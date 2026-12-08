@@ -110,6 +110,74 @@ class PoreloTaskRecordsTest {
                                 null));
     }
 
+    // Harm: the planner takes an interrupted task for a running one, or a task Porelo could not
+    // bring back for one that comes back, because the restart's word is not read.
+    @Test
+    void whatARestartMadeOfATaskIsReadWithItsReasonAndItsReturn() throws Exception {
+        final ObjectNode waiting = record();
+        waiting.put("task", "t-w");
+        waiting.putNull("endedAt");
+        waiting.putNull("end");
+        waiting.put("afterRestart", "WAITING");
+        waiting.put("afterRestartWhy", "the vault is locked");
+        final ObjectNode back = record();
+        back.put("task", "t-b");
+        back.putNull("endedAt");
+        back.putNull("end");
+        back.put("afterRestart", "BACK");
+        back.put("resumedAt", "2026-11-02T11:30:00Z");
+        final ObjectNode none = record();
+        none.put("task", "t-n");
+        answer(JSON.createArrayNode().add(waiting).add(back).add(none));
+
+        final List<TaskRecord> records = records().since("porelo-planner", SINCE);
+
+        assertThat(records)
+                .extracting(TaskRecord::afterRestart)
+                .as("each task's state, none for one no restart took")
+                .containsExactly(
+                        TaskRecord.AfterRestart.WAITING, TaskRecord.AfterRestart.BACK, null);
+        assertThat(records.getFirst().afterRestartWhy())
+                .as("Porelo's reason")
+                .isEqualTo("the vault is locked");
+        assertThat(records.get(1).resumedAt())
+                .as("when it came back")
+                .isEqualTo(Instant.parse("2026-11-02T11:30:00Z"));
+        assertThat(records.get(2).resumedAt()).as("never brought back").isNull();
+    }
+
+    // Harm: a state of a later Porelo read as no restart would end an interrupted task in the
+    // planner; it stays interrupted, and the log says what was not known.
+    @Test
+    void aRestartStateNotKnownIsReadAsHeldAndSaidInTheLog() throws Exception {
+        final ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger)
+                        org.slf4j.LoggerFactory.getLogger(PoreloTaskRecords.class);
+        final ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>
+                lines = new ch.qos.logback.core.read.ListAppender<>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            final ObjectNode odd = record();
+            odd.putNull("endedAt");
+            odd.putNull("end");
+            odd.put("afterRestart", "SOMEDAY");
+            answer(JSON.createArrayNode().add(odd));
+
+            final TaskRecord read = records().since("porelo-planner", SINCE).getFirst();
+
+            assertThat(read.afterRestart())
+                    .as("read as interrupted")
+                    .isEqualTo(TaskRecord.AfterRestart.HELD);
+            assertThat(lines.list)
+                    .extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                    .as("said in the log")
+                    .anyMatch(line -> line.contains("afterRestart") && line.contains("SOMEDAY"));
+        } finally {
+            logger.detachAppender(lines);
+        }
+    }
+
     // Prevents the planner from losing where a run works and in which kind of workspace, or the
     // items held back from it, as Porelo's record names them.
     @Test

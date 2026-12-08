@@ -24,6 +24,7 @@ import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.files.Seconds;
+import org.fuin.porelo.planner.store.git.LogText;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
@@ -32,6 +33,9 @@ import org.jspecify.annotations.Nullable;
  * its answer before any of it is used.
  */
 public final class PoreloTaskRecords implements TaskRecords {
+
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(PoreloTaskRecords.class);
 
     /** The most all pages of one reading hold, as their text; more is refused, never read on. */
     static final int READING_LIMIT = 64 * 1024 * 1024;
@@ -321,7 +325,14 @@ public final class PoreloTaskRecords implements TaskRecords {
                                 place,
                                 held,
                                 callerKey);
-                return closing == null ? read : read.withClosing(closing);
+                final TaskRecord closed = closing == null ? read : read.withClosing(closing);
+                final TaskRecord.AfterRestart restart = afterRestart();
+                return restart == null
+                        ? closed
+                        : closed.withRestart(
+                                restart,
+                                textOrNull(record, "afterRestartWhy", "afterRestartWhy"),
+                                instantOrNull(record, "resumedAt", "resumedAt"));
             } catch (final IllegalArgumentException ex) {
                 throw new Unanswered(
                         where() + " cannot be a task's record: " + ex.getMessage(), ex);
@@ -453,6 +464,24 @@ public final class PoreloTaskRecords implements TaskRecords {
          * {@value TaskRecord#MOST_CALLER_KEY} characters with no control character, as Porelo keeps
          * it; any other caller's key is read too, and only the planner's own are used.
          */
+        private TaskRecord.@Nullable AfterRestart afterRestart() {
+            final String value = textOrNull(record, "afterRestart", "afterRestart");
+            if (value == null) {
+                return null;
+            }
+            try {
+                return TaskRecord.AfterRestart.valueOf(value);
+            } catch (final IllegalArgumentException unknown) {
+                // A state of a later Porelo is read as interrupted, never as no restart, so the
+                // task is not taken as ended.
+                LOG.warn(
+                        "Task {} names an afterRestart state not known, {}, read as HELD",
+                        LogText.of(task),
+                        LogText.of(value));
+                return TaskRecord.AfterRestart.HELD;
+            }
+        }
+
         private @Nullable String callerKey() {
             final String key = textOrNull(record, "callerKey", "callerKey");
             if (key != null
