@@ -194,7 +194,6 @@ void main() {
     expect(local.notReached, contains('the way could not be taken'));
   });
 
-  // Harm: a planner installed or answering after the first try is never reached until the window is restarted.
   // Harm: a machine's Planning page opened before the window reached the machine says not connected for minutes
   // after it is reached, and the person takes the planner for broken.
   test('a planner not found is looked for at once when the window reaches its machine', () async {
@@ -220,6 +219,7 @@ void main() {
     expect(local.notReached, isNull, reason: 'the look came with the machine reached, not with the grown wait');
   });
 
+  // Harm: a planner installed or answering after the first try is never reached until the window is restarted.
   test('a failed reach is tried again, and finds a planner whose service runs since', () async {
     final started = await planner();
     final local = client(shown: UserService.missing);
