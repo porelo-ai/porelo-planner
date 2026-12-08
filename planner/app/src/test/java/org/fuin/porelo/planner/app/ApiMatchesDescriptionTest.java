@@ -442,6 +442,26 @@ class ApiMatchesDescriptionTest {
     }
 
     @Test
+    void anOrdersAnswerIsClosedAndNamesEveryOfferByItsUuid() {
+        // Harm: a window built against the description takes any text for an offer's id, or a
+        // member the planner never answers, and binds a start to it.
+        for (final String schema : List.of("StoryWorkOrder", "StartedTask", "PlanningStartTask")) {
+            assertThat(
+                            description
+                                    .at("/components/schemas/" + schema + "/additionalProperties")
+                                    .asBoolean(true))
+                    .as("%s takes no other member", schema)
+                    .isFalse();
+        }
+        for (final String member :
+                List.of("StartedTask/properties/offer", "StartedTask/properties/key")) {
+            assertThat(description.at("/components/schemas/" + member + "/format").asText())
+                    .as("%s is an offer's UUID", member)
+                    .isEqualTo("uuid");
+        }
+    }
+
+    @Test
     void everyAnswerRecordHasExactlyTheFieldsOfItsSchema() {
         // Missing or unexpectedly required fields can silently change the window's decisions.
         final JsonNode schemas = description.get("components").get("schemas");

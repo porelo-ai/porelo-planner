@@ -6518,6 +6518,7 @@ components:
           $ref: '#/components/schemas/RunId'
     StoryWorkOrder:
       type: object
+      additionalProperties: false
       required: [revision, tasks, starts]
       description: >-
         The offers the order recorded and what became of their starts. The planner, not the window, hands each offer to
@@ -6548,8 +6549,10 @@ components:
       properties:
         offer:
           type: string
+          format: uuid
         key:
           type: string
+          format: uuid
           description: The callerKey Start was given; equal to `offer`.
         state:
           type: string
