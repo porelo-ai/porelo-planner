@@ -30,7 +30,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** The fields of many items set in one save as a use case, over a fake store and without HTTP. */
+/**
+ * The fields of many items set in one command group as a use case, over a fake store and without
+ * HTTP.
+ */
 class FieldsOfManyServiceTest {
 
     private Board current = boardOf("r1", "S");

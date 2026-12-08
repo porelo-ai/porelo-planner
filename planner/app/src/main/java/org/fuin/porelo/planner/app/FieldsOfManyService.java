@@ -70,9 +70,10 @@ public class FieldsOfManyService {
     }
 
     /**
-     * Sets the fields of many issues and the priorities of many stories in one save: each item is
-     * judged, each the rules refuse is dropped with its refusal, and the rest is saved against the
-     * board that was judged. A board changed between the judging and the save is judged again once.
+     * Sets the fields of many issues and the priorities of many stories in one command group: each
+     * item is judged, each the rules refuse is dropped with its refusal, and the rest is written
+     * one command per write against the board that was judged. A board changed between the judging
+     * and the save is judged again once; a refusal after some commands stood answers PartlySaved.
      *
      * @param name the project's checked name
      * @param issues the issues' fields asked for

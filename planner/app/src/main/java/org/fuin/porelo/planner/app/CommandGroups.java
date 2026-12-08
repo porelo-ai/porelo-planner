@@ -349,6 +349,8 @@ final class CommandGroups {
         return switch (command) {
             case Command.Write write -> write.target();
             case Command.SetBlockers set -> set.issue();
+            case Command.SetFields set -> set.issue();
+            case Command.SetStoryIssues set -> set.story();
             default -> command.id();
         };
     }

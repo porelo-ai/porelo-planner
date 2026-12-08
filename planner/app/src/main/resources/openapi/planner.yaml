@@ -2540,12 +2540,18 @@ paths:
     put:
       operationId: setFieldsOfMany
       x-mcp: true
-      summary: Set priority, size and story of many issues, and stories' priorities, in one save
+      summary: Set priority, size and story of many issues, and stories' priorities, in one command group
       description: >-
-        Sets the priority, size or story of many issues and the priority of stories in one save, against the board as
-        it stands, by the rules setIssueFields, setStoryIssues and setPriority keep; a member left out stays as it is.
+        Sets the priority, size or story of many issues and the priority of stories, judged against the board as it
+        stands by the rules setIssueFields, setStoryIssues and setPriority keep; a member left out stays as it is. What
+        the rules allow is written as one command group, one command per write (an issue's fields, a story's issue
+        list, a story's priority), each checked against the version of its items the board held when judged. A group
+        refused as changed before any of its commands stood is judged again once on the board as it then stands; a
+        second such refusal answers ItemChanged and writes nothing. A store refusal after some commands of the group
+        stood answers PartlySaved (502), `issues` naming the items that stand and the detail what was saved and what
+        was not; a refusal before any stood answers as that refusal alone.
         A story never stands below its open issues as the call leaves them: an issue given a priority above its
-        story's, or joining a story of a lower priority, raises that story in the same save, and the issue's result
+        story's, or joining a story of a lower priority, raises that story in the same group, and the issue's result
         names the stories raised in `raised`; a story that cannot be set refuses the issue instead. A story given a
         priority below the highest of its open issues as the call leaves them is refused (MoveNotAllowed, naming the
         issue), while a call that lowers the issues and their story together is saved. An issue given a story leaves

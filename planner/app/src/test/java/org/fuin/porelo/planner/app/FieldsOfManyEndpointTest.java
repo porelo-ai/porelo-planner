@@ -364,7 +364,12 @@ class FieldsOfManyEndpointTest {
 
         setFields("{\"issues\":[{\"issue\":\"AB1\",\"story\":\"ST2\"}]}")
                 .andExpect(status().isBadGateway())
-                .andExpect(jsonPath("$.title").value("PartlySaved"));
+                .andExpect(jsonPath("$.title").value("PartlySaved"))
+                // Harm: the answer names a command's inner id, so the caller cannot tell what
+                // stands.
+                .andExpect(jsonPath("$.parameters.issues").value("ST2"))
+                .andExpect(
+                        jsonPath("$.detail").value(org.hamcrest.Matchers.startsWith("ST2 saved;")));
 
         assertThat(storyIssues.get("ST2")).as("the join stands").contains("AB1");
         assertThat(writeCalls).as("the list, then the raise once, no judging again").isEqualTo(2);
