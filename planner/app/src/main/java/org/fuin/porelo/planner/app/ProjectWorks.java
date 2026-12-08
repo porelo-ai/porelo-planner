@@ -11,6 +11,7 @@ import org.fuin.porelo.planner.app.answers.ProjectWorkRun;
 import org.fuin.porelo.planner.app.answers.ProjectWorkTask;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
@@ -32,7 +33,7 @@ final class ProjectWorks {
      * first.
      */
     static String purpose(final Run run) {
-        return "planner/" + run.id();
+        return StockPurposes.plan(run.id());
     }
 
     /**

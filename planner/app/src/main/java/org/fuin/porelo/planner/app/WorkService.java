@@ -27,6 +27,8 @@ import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.StockEnds;
+import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Order;
@@ -54,6 +56,7 @@ public class WorkService {
     private final TaskHelds helds;
     private final RunStops stops;
     private final KeyStocks stocks;
+    private final StockEnds ends;
 
     /** Makes the use cases over the supplied projects and announcements. */
     public WorkService(final Projects projects, final ChangesRegistry changes) {
@@ -70,7 +73,6 @@ public class WorkService {
     }
 
     /** Makes the use cases with the stop of the tasks a run started. */
-    @Autowired
     public WorkService(
             final Projects projects,
             final ChangesRegistry changes,
@@ -81,6 +83,7 @@ public class WorkService {
     }
 
     /** Makes the use cases with the key stocks the person certified ahead, read for each run. */
+    @Autowired
     public WorkService(
             final Projects projects,
             final ChangesRegistry changes,
@@ -89,6 +92,7 @@ public class WorkService {
             final RunStops stops,
             final KeyStocks stocks) {
         this.stocks = stocks;
+        this.ends = new StockEnds(stocks);
         this.projects = projects;
         this.changes = changes;
         this.reading = reading;
@@ -471,6 +475,11 @@ public class WorkService {
                                         board, snapshot, helds.in(project), stocks, project));
     }
 
+    /** Ends again each stock of a stopped run whose end did not go through. */
+    public void endStocksAgain() {
+        ends.pass();
+    }
+
     /** Stops follow-ups against the named run. */
     public StoryWorkReply stopStoryWork(
             final String project, final String checked, final @Nullable String run) {
@@ -479,6 +488,8 @@ public class WorkService {
             Run stopped = given.work().stop(checked, run);
             if (stopped != null) {
                 stopped = stopTasks(project, given.work(), stopped);
+                // A stopped run draws no more keys, so what its stock still holds is dropped.
+                ends.ended(project, StockPurposes.plan(stopped.id()));
             }
             LOG.info(
                     "Stopped the work on story {} of project {}",

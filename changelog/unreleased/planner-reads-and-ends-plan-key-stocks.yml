@@ -1,0 +1,2 @@
+title: The planner reads each run's certified keys left from Porelo and ends a stopped run's key stock once, again at its next pass where Porelo did not answer.
+type: added

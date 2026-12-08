@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.app.mock.MockMode;
+import org.fuin.porelo.planner.app.porelo.PoreloKeyStocks;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLook;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLookup;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskResults;
@@ -12,6 +13,7 @@ import org.fuin.porelo.planner.app.porelo.PoreloTaskStops;
 import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
 import org.springframework.beans.factory.ObjectProvider;
@@ -90,6 +92,7 @@ public class PoreloConfiguration {
             final ReportReading reports,
             final PlaceWatch places,
             final TaskFollower follower,
+            final WorkService work,
             @Value("${planner.state.base:}") final String base,
             final PrivateFiles files,
             final ObjectProvider<LimitFactors> limits) {
@@ -103,6 +106,7 @@ public class PoreloConfiguration {
                     reports.soon(project);
                     places.reported(project);
                     follower.changed(project);
+                    work.endStocksAgain();
                 },
                 new KeptLimits(files, System.getenv(), base)::take,
                 factors.polling(TaskWatch.FIRST_PAUSE),
@@ -148,6 +152,17 @@ public class PoreloConfiguration {
         return new RunStops(
                 new PoreloTaskLookup(calls, new PoreloTaskRecords(calls, factors)),
                 new PoreloTaskStops(calls));
+    }
+
+    /**
+     * The key stocks the person certified ahead, read and ended through porelod.
+     *
+     * @param calls the calls to porelod
+     * @return the stocks
+     */
+    @Bean
+    KeyStocks keyStocks(final PoreloCalls calls) {
+        return new PoreloKeyStocks(calls);
     }
 
     /**

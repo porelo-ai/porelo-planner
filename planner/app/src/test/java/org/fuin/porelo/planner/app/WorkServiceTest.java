@@ -391,6 +391,38 @@ class WorkServiceTest {
     }
 
     @Test
+    void aStopEndsTheRunsKeyStockOnceAndAgainAtTheNextPassWhereItFailed() {
+        // Harm: a stopped plan's certified keys stay valid, so its stock is drawn from for ever.
+        final String offer = offer();
+        final String run = projects.work("project").snapshot().runs().get("ST1").id();
+        final var stocks = new org.fuin.porelo.planner.core.porelo.FakeKeyStocks();
+        stocks.ends()
+                .then(new org.fuin.porelo.planner.core.porelo.KeyStocks.EndStock.Failed("down"));
+        final WorkService stopping =
+                new WorkService(
+                        projects,
+                        changes,
+                        ReportReading.idle(),
+                        new TaskHelds(),
+                        org.fuin.porelo.planner.core.RunStops.unavailable(),
+                        stocks);
+
+        stopping.stopStoryWork("project", "ST1", null);
+        stopping.stopStoryWork("project", "ST1", null);
+        assertThat(stocks.ends().calls())
+                .as("a second stop of the same run asks nothing while the first is waiting")
+                .containsExactly(List.of("project", "planner/" + run));
+        stopping.endStocksAgain();
+        stopping.endStocksAgain();
+
+        assertThat(stocks.ends().calls())
+                .as("the failed end is tried again, once, and no more once it is done")
+                .containsExactly(
+                        List.of("project", "planner/" + run), List.of("project", "planner/" + run));
+        assertThat(offer).as("the run had its offer").isNotBlank();
+    }
+
+    @Test
     void aTaskThatHoldsWorkStaysAndItsIssueAsksThePersonWithPorelosWords() {
         // Harm: a held task shown as stopped, so its unpushed work is forgotten.
         final String offer = offer();
