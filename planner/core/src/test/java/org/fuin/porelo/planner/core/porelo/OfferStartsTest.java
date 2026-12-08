@@ -270,6 +270,19 @@ class OfferStartsTest {
                 .containsExactly("k1", "k9");
     }
 
+    // Harm: a hold that arrives while a pass runs lets that pass still start a task.
+    @Test
+    void a_hold_that_arrives_during_a_pass_keeps_that_pass_s_start() {
+        holds.script().then(new StartsHolds.Held.None(), restart());
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+
+        assertThat(rule.pass("p", List.of(unattended("k1"))))
+                .as("the offer waits, so the pass is asked for again")
+                .isEqualTo(Next.AGAIN);
+
+        assertThat(starts.script().calls()).as("no start is made once the hold stands").isEmpty();
+    }
+
     @Test
     void a_hold_of_a_kind_not_known_or_a_hold_not_readable_keeps_the_offers_as_well() {
         holds.script()

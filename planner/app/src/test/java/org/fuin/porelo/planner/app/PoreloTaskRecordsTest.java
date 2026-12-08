@@ -162,7 +162,6 @@ class PoreloTaskRecordsTest {
         back.putNull("endedAt");
         back.putNull("end");
         back.put("afterRestart", "BACK");
-        back.put("resumedAt", "2026-11-02T11:30:00Z");
         final ObjectNode none = record();
         none.put("task", "t-n");
         answer(JSON.createArrayNode().add(waiting).add(back).add(none));
@@ -177,10 +176,6 @@ class PoreloTaskRecordsTest {
         assertThat(records.getFirst().afterRestartWhy())
                 .as("Porelo's reason")
                 .isEqualTo("the vault is locked");
-        assertThat(records.get(1).resumedAt())
-                .as("when it came back")
-                .isEqualTo(Instant.parse("2026-11-02T11:30:00Z"));
-        assertThat(records.get(2).resumedAt()).as("never brought back").isNull();
     }
 
     // Harm: a state of a later Porelo read as no restart would end an interrupted task in the
@@ -210,6 +205,43 @@ class PoreloTaskRecordsTest {
                     .extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
                     .as("said in the log")
                     .anyMatch(line -> line.contains("afterRestart") && line.contains("SOMEDAY"));
+        } finally {
+            logger.detachAppender(lines);
+        }
+    }
+
+    // Harm: every pass over one task with a state not known says it again, so the log fills with
+    // one line and hides what is new.
+    @Test
+    void aRestartStateNotKnownIsSaidOncePerTaskAndValueWhateverTheNumberOfPasses()
+            throws Exception {
+        final ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger)
+                        org.slf4j.LoggerFactory.getLogger(PoreloTaskRecords.class);
+        final ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>
+                lines = new ch.qos.logback.core.read.ListAppender<>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            final ObjectNode odd = record();
+            odd.putNull("endedAt");
+            odd.putNull("end");
+            odd.put("afterRestart", "SOMEDAY");
+            final PoreloTaskRecords records = records();
+
+            answer(JSON.createArrayNode().add(odd));
+            records.since("porelo-planner", SINCE);
+            answer(JSON.createArrayNode().add(odd));
+            records.since("porelo-planner", SINCE);
+            odd.put("afterRestart", "ANOTHERDAY");
+            answer(JSON.createArrayNode().add(odd));
+            records.since("porelo-planner", SINCE);
+
+            assertThat(lines.list)
+                    .extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                    .as("one line for each value of the one task")
+                    .filteredOn(line -> line.contains("afterRestart"))
+                    .hasSize(2);
         } finally {
             logger.detachAppender(lines);
         }

@@ -310,9 +310,8 @@ class TaskFollowTest {
                 .isEqualTo("laptop");
     }
 
-    private static TaskRecord interrupted(
-            final TaskRecord.AfterRestart state, final String why, final Instant resumed) {
-        return running(KEY).withRestart(state, why, resumed);
+    private static TaskRecord interrupted(final TaskRecord.AfterRestart state, final String why) {
+        return running(KEY).withRestart(state, why);
     }
 
     // Harm: a task the host's restart interrupted read as ended frees its lane and offers rework
@@ -326,8 +325,8 @@ class TaskFollowTest {
                         TaskRecord.AfterRestart.PERSON)) {
             told.clear();
             saved.put(KEY, new Standing("STARTED", false));
-            take(interrupted(state, "the vault is locked", null));
-            take(interrupted(state, "the vault is locked", null));
+            take(interrupted(state, "the vault is locked"));
+            take(interrupted(state, "the vault is locked"));
             assertThat(events()).as("%s is no event of the run", state).isEmpty();
         }
     }
@@ -337,13 +336,13 @@ class TaskFollowTest {
     @Test
     void aTaskBroughtBackIsTheSameTaskWithNoSecondStart() {
         saved.put(KEY, new Standing("OFFERED", false));
-        take(interrupted(TaskRecord.AfterRestart.HELD, null, null));
+        take(interrupted(TaskRecord.AfterRestart.HELD, null));
         saved.put(KEY, new Standing("STARTED", false));
-        final TaskRecord back = interrupted(TaskRecord.AfterRestart.BACK, null, T0.plusSeconds(30));
+        final TaskRecord back = interrupted(TaskRecord.AfterRestart.BACK, null);
         take(back);
         assertThat(events()).as("the one start, none again").containsExactly(Event.STARTED);
         assertThat(told.getFirst().report().container()).as("its own container").isEqualTo("t1");
-        take(ended(End.DONE, detail(true)).withRestart(TaskRecord.AfterRestart.BACK, null, T0));
+        take(ended(End.DONE, detail(true)).withRestart(TaskRecord.AfterRestart.BACK, null));
         assertThat(events())
                 .as("its end is taken as any end")
                 .containsExactly(Event.STARTED, Event.ENDED);
@@ -355,7 +354,7 @@ class TaskFollowTest {
     void aTaskThatCannotComeBackIsOneEndThatDidNotFinishWithPorelosReasonOnce() {
         saved.put(KEY, new Standing("STARTED", false));
         final TaskRecord lost =
-                interrupted(TaskRecord.AfterRestart.NOT_BACK, "its certificate has ended", null);
+                interrupted(TaskRecord.AfterRestart.NOT_BACK, "its certificate has ended");
         take(lost);
         take(lost);
         assertThat(events()).as("one end, read once").containsExactly(Event.ENDED);
@@ -372,7 +371,7 @@ class TaskFollowTest {
     @Test
     void aTaskThatCannotComeBackIsStartedBeforeItEnds() {
         saved.put(KEY, new Standing("OFFERED", false));
-        take(interrupted(TaskRecord.AfterRestart.NOT_BACK, "its container is gone", null));
+        take(interrupted(TaskRecord.AfterRestart.NOT_BACK, "its container is gone"));
         assertThat(events())
                 .as("in the order the task lived")
                 .containsExactly(Event.STARTED, Event.ENDED);
@@ -382,7 +381,7 @@ class TaskFollowTest {
     @Test
     void aTaskThatCannotComeBackAndWasStoppedIsOnlyStopped() {
         saved.put(KEY, new Standing("STARTED", false));
-        take(ended(End.STOPPED, null).withRestart(TaskRecord.AfterRestart.NOT_BACK, "why", null));
+        take(ended(End.STOPPED, null).withRestart(TaskRecord.AfterRestart.NOT_BACK, "why"));
         assertThat(events()).as("the record's end decides").containsExactly(Event.STOPPED);
     }
 
@@ -401,7 +400,7 @@ class TaskFollowTest {
             }
         }
         saved.put(KEY, new Standing("STARTED", false));
-        take(interrupted(TaskRecord.AfterRestart.UNKNOWN, null, null));
+        take(interrupted(TaskRecord.AfterRestart.UNKNOWN, null));
         assertThat(events()).as("no end, the lane stays").isEmpty();
     }
 
@@ -412,7 +411,7 @@ class TaskFollowTest {
         saved.put(KEY, new Standing("STARTED", false));
         final String why = "echo marker\u0007\u001b[2J\nsecond line " + "a".repeat(5000);
 
-        take(interrupted(TaskRecord.AfterRestart.NOT_BACK, why, null));
+        take(interrupted(TaskRecord.AfterRestart.NOT_BACK, why));
 
         final String told = this.told.getFirst().report().ended().why();
         assertThat(told.codePointCount(0, told.length()))
@@ -429,7 +428,7 @@ class TaskFollowTest {
     @Test
     void aReasonOfNothingPrintableIsTakenAsNoneAndSaysSo() {
         saved.put(KEY, new Standing("STARTED", false));
-        take(interrupted(TaskRecord.AfterRestart.NOT_BACK, "\u0007 \u0000", null));
+        take(interrupted(TaskRecord.AfterRestart.NOT_BACK, "\u0007 \u0000"));
         assertThat(told.getFirst().report().ended().why())
                 .as("the words for no reason")
                 .isEqualTo("The task could not be brought back after the restart.");
@@ -447,8 +446,7 @@ class TaskFollowTest {
                         TaskRecord.AfterRestart.UNKNOWN)) {
             told.clear();
             saved.put(KEY, new Standing("STARTED", false));
-            restarted()
-                    .take(new TaskFollow.Seen(List.of(interrupted(state, "why", null))), told::add);
+            restarted().take(new TaskFollow.Seen(List.of(interrupted(state, "why"))), told::add);
             assertThat(events()).as("%s tells nothing to a new follow", state).isEmpty();
         }
         told.clear();
@@ -456,18 +454,14 @@ class TaskFollowTest {
         restarted()
                 .take(
                         new TaskFollow.Seen(
-                                List.of(
-                                        interrupted(
-                                                TaskRecord.AfterRestart.NOT_BACK, "why", null))),
+                                List.of(interrupted(TaskRecord.AfterRestart.NOT_BACK, "why"))),
                         told::add);
         assertThat(events()).as("an end the run holds is not told again").isEmpty();
         saved.put(KEY, new Standing("STARTED", false));
         restarted()
                 .take(
                         new TaskFollow.Seen(
-                                List.of(
-                                        interrupted(
-                                                TaskRecord.AfterRestart.NOT_BACK, "why", null))),
+                                List.of(interrupted(TaskRecord.AfterRestart.NOT_BACK, "why"))),
                         told::add);
         assertThat(events()).as("an end not yet saved is told once").containsExactly(Event.ENDED);
     }
@@ -477,7 +471,7 @@ class TaskFollowTest {
     @Test
     void aLandingOfATaskThePersonRanOnByHandAfterItCouldNotComeBackIsTaken() {
         saved.put(KEY, new Standing("ENDED", false));
-        take(landed(End.DONE).withRestart(TaskRecord.AfterRestart.NOT_BACK, "why", null));
+        take(landed(End.DONE).withRestart(TaskRecord.AfterRestart.NOT_BACK, "why"));
         assertThat(events()).as("the person's own run lands").containsExactly(Event.LANDED);
     }
 

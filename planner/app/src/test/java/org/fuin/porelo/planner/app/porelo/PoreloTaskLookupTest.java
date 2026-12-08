@@ -119,7 +119,7 @@ class PoreloTaskLookupTest {
     // stop of the run leaves it to come back with Go on.
     @Test
     void anInterruptedTaskNotListedStillCountsAsATaskToStop() {
-        final TaskRecord held = record(false).withRestart(TaskRecord.AfterRestart.HELD, null, null);
+        final TaskRecord held = record(false).withRestart(TaskRecord.AfterRestart.HELD, null);
         assertThat(
                         new PoreloTaskLookup(listing(false), (project, since) -> List.of(held))
                                 .byCallerKey("example", KEY))
@@ -131,7 +131,7 @@ class PoreloTaskLookupTest {
     // stops a task the restart interrupted, which a person's stop of the run must reach.
     @Test
     void aRunsStopStopsATaskTheRestartInterruptedAndHoldsItsLaneUntilThenEnds() {
-        final TaskRecord held = record(false).withRestart(TaskRecord.AfterRestart.HELD, null, null);
+        final TaskRecord held = record(false).withRestart(TaskRecord.AfterRestart.HELD, null);
         final List<String> stopped = new java.util.ArrayList<>();
         final org.fuin.porelo.planner.core.RunStops stops =
                 new org.fuin.porelo.planner.core.RunStops(

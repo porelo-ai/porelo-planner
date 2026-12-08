@@ -590,7 +590,7 @@ class ReportIntakeTest extends WorkRunSupport {
                                                 null,
                                                 List.of(),
                                                 offer.offer())
-                                        .withRestart(TaskRecord.AfterRestart.NOT_BACK, why, null))),
+                                        .withRestart(TaskRecord.AfterRestart.NOT_BACK, why))),
                 followed -> answered[0] = f.run.report(task, followed.report()));
         assertThat(answered[0]).as("the one end was taken into the run").isNotNull();
         return answered[0];

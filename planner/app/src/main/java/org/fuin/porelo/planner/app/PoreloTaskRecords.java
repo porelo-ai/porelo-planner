@@ -92,6 +92,9 @@ public final class PoreloTaskRecords implements TaskRecords {
 
     private final LongSupplier nanos;
 
+    /** The states not known already said, by task and value, so a pass does not say them again. */
+    private final Set<String> saidUnknown = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     /**
      * Reads over porelod's socket.
      *
@@ -165,7 +168,8 @@ public final class PoreloTaskRecords implements TaskRecords {
                 }
                 for (final JsonNode record : listed) {
                     whole(record);
-                    records.add(new Fields(records.size(), record).record(project, since));
+                    records.add(
+                            new Fields(records.size(), record, saidUnknown).record(project, since));
                 }
                 from = next;
             } while (from != null);
@@ -264,9 +268,12 @@ public final class PoreloTaskRecords implements TaskRecords {
         /** The values of the task's ISSUE parameter as recorded, in Porelo's order. */
         private List<String> named = List.of();
 
-        Fields(final int index, final JsonNode record) {
+        private final Set<String> saidUnknown;
+
+        Fields(final int index, final JsonNode record, final Set<String> saidUnknown) {
             this.index = index;
             this.record = record;
+            this.saidUnknown = saidUnknown;
         }
 
         TaskRecord record(final String project, final Instant since) {
@@ -332,9 +339,7 @@ public final class PoreloTaskRecords implements TaskRecords {
                 return restart == null
                         ? closed
                         : closed.withRestart(
-                                restart,
-                                textOrNull(record, "afterRestartWhy", "afterRestartWhy"),
-                                instantOrNull(record, "resumedAt", "resumedAt"));
+                                restart, textOrNull(record, "afterRestartWhy", "afterRestartWhy"));
             } catch (final IllegalArgumentException ex) {
                 throw new Unanswered(
                         where() + " cannot be a task's record: " + ex.getMessage(), ex);
@@ -468,7 +473,7 @@ public final class PoreloTaskRecords implements TaskRecords {
                 return null;
             }
             final TaskRecord.AfterRestart state = TaskRecord.AfterRestart.of(value);
-            if (state == TaskRecord.AfterRestart.UNKNOWN) {
+            if (state == TaskRecord.AfterRestart.UNKNOWN && saidUnknown.add(task + " " + value)) {
                 LOG.warn(
                         "Task {} names an afterRestart state not known, {}",
                         LogText.of(task),

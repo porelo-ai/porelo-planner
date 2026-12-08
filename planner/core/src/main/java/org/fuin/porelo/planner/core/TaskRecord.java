@@ -34,7 +34,6 @@ import org.jspecify.annotations.Nullable;
  * @param afterRestart what became of it after a restart of the host took it down, or null for a
  *     task no restart took
  * @param afterRestartWhy why it is waiting or cannot come back, in Porelo's words, or null
- * @param resumedAt when Go on last brought it back, or null when it never was
  */
 public record TaskRecord(
         String task,
@@ -52,8 +51,7 @@ public record TaskRecord(
         @Nullable String callerKey,
         @Nullable Closing closing,
         @Nullable AfterRestart afterRestart,
-        @Nullable String afterRestartWhy,
-        @Nullable Instant resumedAt) {
+        @Nullable String afterRestartWhy) {
 
     /** What became of a task after a restart of the host took it down, as Porelo names it. */
     public enum AfterRestart {
@@ -134,7 +132,6 @@ public record TaskRecord(
                 held,
                 callerKey,
                 closing,
-                null,
                 null,
                 null);
     }
@@ -266,8 +263,7 @@ public record TaskRecord(
                 callerKey,
                 closing,
                 afterRestart,
-                afterRestartWhy,
-                resumedAt);
+                afterRestartWhy);
     }
 
     /**
@@ -275,13 +271,9 @@ public record TaskRecord(
      *
      * @param state what became of it, or null for none
      * @param why Porelo's words for a task that waits or cannot come back, or null
-     * @param resumed when Go on last brought it back, or null
      * @return the record carrying them
      */
-    public TaskRecord withRestart(
-            final @Nullable AfterRestart state,
-            final @Nullable String why,
-            final @Nullable Instant resumed) {
+    public TaskRecord withRestart(final @Nullable AfterRestart state, final @Nullable String why) {
         return new TaskRecord(
                 task,
                 name,
@@ -298,8 +290,7 @@ public record TaskRecord(
                 callerKey,
                 closing,
                 state,
-                why,
-                resumed);
+                why);
     }
 
     /** How a task ended, as Porelo records it. */

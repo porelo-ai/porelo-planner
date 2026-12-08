@@ -148,8 +148,7 @@ class HandedResultsTest {
                                                 offer.offer())
                                         .withRestart(
                                                 TaskRecord.AfterRestart.NOT_BACK,
-                                                "its certificate has ended",
-                                                null))),
+                                                "its certificate has ended"))),
                 followed -> f.run.report("task", followed.report()));
 
         assertThat(f.store.state("AA1")).as("the end moves nothing").isEqualTo(WORKING);

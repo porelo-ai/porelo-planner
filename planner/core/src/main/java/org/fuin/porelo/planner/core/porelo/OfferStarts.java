@@ -354,7 +354,8 @@ public final class OfferStarts {
         if (candidate.pressed()) {
             pressing.add(key);
         }
-        if (held) {
+        // Read again before each start, so a hold that arrived during the pass keeps this start.
+        if (held || holds.read().blocksStarts()) {
             // A hold keeps every offer, a pressed one too: nothing is moved, asked or shown.
             results.put(key, new StartResult.Waiting(StartResult.WaitsOn.STARTS_HELD));
             keyless.remove(key);
