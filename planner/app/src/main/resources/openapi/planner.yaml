@@ -7704,8 +7704,9 @@ components:
             found:
               type: string
               description: >-
-                The line of the part that holds the fault, at most its first 200 characters; empty for LENGTH and
-                SECTIONS. For a QuerySyntax refusal, the offending token.
+                The line of the part that holds the fault, at most its first 200 characters, each control or
+                text-turning character in it shown as U+FFFD; empty for LENGTH and SECTIONS. For a QuerySyntax
+                refusal, the offending token.
             key:
               type: string
               description: The key of a new issue of a board change a KeyRefused or NoSuchKey refusal names.

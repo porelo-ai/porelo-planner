@@ -211,4 +211,49 @@ class TextEditTest {
                 .as("a paragraph is targeted once")
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    // Harm: a refused title answers the control characters it was refused for, so the person's
+    // window or a log line reads an escape, a NUL or text turned around.
+    @Test
+    void aRefusedTitlesFoundReplacesControlAndTurningCharacters() {
+        final TextEdit.Refused refused =
+                new TextEdit.Refused(
+                        "AA1",
+                        "title",
+                        TextEdit.Fault.BLANK_LINE,
+                        "Fix \u001B[31mred\u0000 and \u202Eturned\tend",
+                        "A title is one line.");
+
+        assertThat(refused.found())
+                .as("each control or turning character stands as U+FFFD")
+                .isEqualTo("Fix \uFFFD[31mred\uFFFD and \uFFFDturned\uFFFDend");
+        assertThat(refused.getMessage())
+                .as("the message names the same found")
+                .endsWith("Found: Fix \uFFFD[31mred\uFFFD and \uFFFDturned\uFFFDend");
+    }
+
+    // Harm: a plain found is changed, or the bound is lost once characters are replaced.
+    @Test
+    void aPlainFoundStaysAsItIsAndTheBoundHolds() {
+        assertThat(
+                        new TextEdit.Refused(
+                                        "AA1",
+                                        "title",
+                                        TextEdit.Fault.BLANK_LINE,
+                                        "A plain line",
+                                        "A title is one line.")
+                                .found())
+                .as("unchanged")
+                .isEqualTo("A plain line");
+        assertThat(
+                        new TextEdit.Refused(
+                                        "AA1",
+                                        "title",
+                                        TextEdit.Fault.BLANK_LINE,
+                                        "\u0007".repeat(300),
+                                        "A title is one line.")
+                                .found())
+                .as("still 200 code points")
+                .isEqualTo("\uFFFD".repeat(200));
+    }
 }

@@ -330,7 +330,8 @@ public record TextEdit(
 
     /**
      * The refusal of a text the store cannot write as asked, naming its part, the fault and at most
-     * the first 200 characters of the offending line.
+     * the first 200 characters of the offending line, each control or text-turning character in it
+     * shown as U+FFFD.
      */
     public static final class Refused extends RuntimeException {
         private static final long serialVersionUID = 1L;
@@ -384,9 +385,21 @@ public record TextEdit(
             if (fault == Fault.LENGTH || fault == Fault.SECTIONS) {
                 return "";
             }
-            final String line = found.split("\\R", 2)[0];
-            final int length = Math.min(200, line.codePointCount(0, line.length()));
-            return line.substring(0, line.offsetByCodePoints(0, length));
+            // Each control or text-turning character stands as U+FFFD, so the answer repeats none.
+            return found.split("\\R", 2)[0]
+                    .codePoints()
+                    .limit(200)
+                    .map(
+                            point ->
+                                    Character.isISOControl(point)
+                                                    || Character.getType(point) == Character.FORMAT
+                                            ? 0xFFFD
+                                            : point)
+                    .collect(
+                            StringBuilder::new,
+                            StringBuilder::appendCodePoint,
+                            StringBuilder::append)
+                    .toString();
         }
 
         /**
@@ -404,7 +417,8 @@ public record TextEdit(
         }
 
         /**
-         * @return at most the first 200 characters of the offending line
+         * @return at most the first 200 characters of the offending line, control and text-turning
+         *     characters shown as U+FFFD
          */
         public String found() {
             return found;
