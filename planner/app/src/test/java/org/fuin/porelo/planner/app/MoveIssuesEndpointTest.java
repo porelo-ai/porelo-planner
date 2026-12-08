@@ -883,6 +883,37 @@ class MoveIssuesEndpointTest {
     }
 
     @Test
+    void anIssueWhoseStageStoodInAStepTheStoreFailedPartWayIsAnsweredWithThatStage()
+            throws Exception {
+        // Harm: an issue the board shows moved into its stage answered as not saved, so the caller
+        // moves it again from where it no longer stands.
+        serveThroughOutbox();
+        failingSave = 2;
+
+        moveIssues(
+                        "{\"moves\": ["
+                                + "{\"issue\": \"AB1\", \"to\": \"Rejected\","
+                                + " \"through\": [\"Review\"]},"
+                                + "{\"issue\": \"AB4\", \"to\": \"Rejected\","
+                                + " \"through\": [\"Review\"]}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[0].refusal.title").value("PartlySaved"))
+                .andExpect(
+                        jsonPath("$.results[0].refusal.detail")
+                                .value(containsString("AB1 was saved in part (Review)")))
+                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(
+                        jsonPath("$.results[1].refusal.detail")
+                                .value(
+                                        org.hamcrest.Matchers.not(
+                                                containsString("was saved in part"))));
+
+        assertThat(savedStatesOf("AB1")).as("its stage stands").containsExactly("Review");
+        assertThat(savedStatesOf("AB4")).as("nothing of the other stands").isEmpty();
+    }
+
+    @Test
     void statesPassedThatAreNoListOfAtMostTwentyStateNamesAreRefusedBeforeAnySave()
             throws Exception {
         // Harm: a malformed list of stages read as a shorter one, or partly saved.

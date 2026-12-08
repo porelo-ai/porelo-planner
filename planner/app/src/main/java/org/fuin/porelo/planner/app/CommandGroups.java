@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.fuin.porelo.planner.core.FreedBlockers;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -297,10 +296,10 @@ final class CommandGroups {
         return new IllegalStateException(cause.getMessage(), cause);
     }
 
-    /** A group refused after one of its commands was written. */
     /**
      * The answer for a group written in part: the repositories that hold what was written, each
-     * issue that stands with the state it was moved to, and the repository not written.
+     * item that stands once, with the state it was moved to, and the repository not written. An
+     * item one of whose commands stood is named saved alone, since the board shows it so.
      */
     private static StoreException.PartlySaved partly(
             final List<Command> done,
@@ -309,20 +308,24 @@ final class CommandGroups {
             final Board board,
             final @Nullable Throwable cause) {
         final Set<String> pushed = new LinkedHashSet<>();
-        final List<String> issues = new ArrayList<>();
+        final Map<String, String> stand = new LinkedHashMap<>();
         for (final Command command : done) {
             final String target = target(command);
             pushed.add(repository(board, target));
-            issues.add(stands(command, target));
+            final String named = stands(command, target);
+            // A later command of the same item, such as its freed blockers, keeps its state.
+            stand.merge(target, named, (first, later) -> first.equals(target) ? later : first);
         }
         final StoreException.PartlySaved partly =
                 new StoreException.PartlySaved(
                         repository(board, failed),
                         List.copyOf(pushed),
-                        issues,
-                        done.stream().map(CommandGroups::target).collect(Collectors.joining(", "))
+                        List.copyOf(stand.values()),
+                        String.join(", ", stand.keySet())
                                 + " saved; "
-                                + (failed.isEmpty() ? "the rest" : failed)
+                                + (failed.isEmpty() || stand.containsKey(failed)
+                                        ? "the rest"
+                                        : failed)
                                 + " not saved: "
                                 + why);
         if (cause != null) {

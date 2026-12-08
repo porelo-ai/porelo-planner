@@ -235,6 +235,68 @@ class CommandGroupsTest {
     }
 
     @Test
+    void aPartlySavedGroupNamesAnIssueWhoseMoveStoodOnceAsSaved() {
+        // Harm: an issue whose move stands named both saved and not saved, so the caller cannot
+        // tell whether to move it again.
+        final String group = java.util.UUID.randomUUID().toString();
+        final Command moveA = moved(group + "/0", "AB01");
+        final Command moveC = moved(group + "/1", "CD01");
+        final Command freed =
+                new Command.SetBlockers(
+                        group + "/2", "CD01", List.of(), Basis.none(), Recheck.none());
+
+        assertThatThrownBy(
+                        () ->
+                                CommandGroups.saved(
+                                        new CommandOutcome.Refused(
+                                                freed,
+                                                new StoreException.Changed(List.of("CD01")),
+                                                List.of(moveA, moveC),
+                                                List.of()),
+                                        STORE))
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        e -> {
+                            assertThat(e.issues())
+                                    .as("each issue that stands, once, with its state")
+                                    .containsExactly("AB01=Review", "CD01=Review");
+                            assertThat(e.getMessage())
+                                    .as("the issue whose move stood is not named as not saved")
+                                    .startsWith("AB01, CD01 saved; the rest not saved: ");
+                        });
+        assertThatThrownBy(
+                        () ->
+                                CommandGroups.saved(
+                                        new CommandOutcome.Refused(
+                                                moveA,
+                                                new StoreException.Changed(List.of("AB01")),
+                                                List.of(moveC, freed),
+                                                List.of()),
+                                        STORE))
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        e -> {
+                            assertThat(e.issues())
+                                    .as("an issue two written commands name, once, as it stands")
+                                    .containsExactly("CD01=Review");
+                            assertThat(e.getMessage())
+                                    .as("saved once, and the refused issue not saved")
+                                    .startsWith("CD01 saved; AB01 not saved: ");
+                        });
+    }
+
+    /** A command that moves the issue to Review. */
+    private static Command moved(final String id, final String issue) {
+        return new Command.Write(
+                id,
+                issue,
+                new Writes(
+                        Map.of(issue, "Review"), Map.of(), Map.of(), Map.of(), Map.of(), Map.of()),
+                Basis.none(),
+                Recheck.none());
+    }
+
+    @Test
     void anErrorIsThrownAsItselfAndACheckedCauseKeptUnderAnUncheckedOne() {
         // Harm: a refusal the answer cannot be made from, or one whose cause is lost.
         final List<Command> commands = closing().commands();

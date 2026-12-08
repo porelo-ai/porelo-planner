@@ -532,6 +532,9 @@ public class MoveService {
                 } catch (final StoreException failure) {
                     stopped = items.failed(failure);
                     for (final int one : at) {
+                        if (stands(failure, asks.get(one).issue())) {
+                            java.util.Objects.requireNonNull(stood.get(one)).add(state);
+                        }
                         failedStep(board, asks, one, stood, stopped, answered, written);
                         live.remove(one);
                         failed.add(asks.get(one).issue());
@@ -552,6 +555,11 @@ public class MoveService {
                 versions.putAll(last.answer().versions());
             } catch (final StoreException failure) {
                 stopped = items.failed(failure);
+                for (final int at : targetAt) {
+                    if (stands(failure, asks.get(at).issue())) {
+                        stood.computeIfAbsent(at, none -> new ArrayList<>()).add(asks.get(at).to());
+                    }
+                }
             }
         }
         final List<ItemResult> results = new ArrayList<>();
@@ -591,6 +599,13 @@ public class MoveService {
         }
         return new SavedMoves(
                 after, new BatchSaved(after.revision().value(), results, Map.copyOf(versions)));
+    }
+
+    /** Whether a save that failed part way names the issue among those whose write stands. */
+    private static boolean stands(final StoreException failure, final String issue) {
+        return failure instanceof StoreException.PartlySaved partly
+                && partly.issues().stream()
+                        .anyMatch(one -> one.equals(issue) || one.startsWith(issue + "="));
     }
 
     /** What of an issue's change stands: the parts its caller wrote, then the stages that stood. */
