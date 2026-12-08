@@ -645,6 +645,17 @@ void main() {
     );
   });
 
+  // Harm: a card on this computer opens a place of no machine, so the window selects no row under this computer.
+  test('a place this computer\'s planning goes to names this computer, as listed when it goes', () {
+    final window = BlockPlanningHost(host, planner: 'planner');
+    host.machines.value = [_machine('away', current: true), _machine('here', here: true)];
+
+    window.go(const PlanningPlace(project: 'checkout', story: 'ST291'));
+
+    expect(host.place?.machine, 'here');
+    expect(planningPlaceOf(host.place?.place).story, 'ST291');
+  });
+
   // Harm: the person's token or vault offered to a planner that is not this computer's.
   test('a token and an unlock are asked only for this computer\'s planner and an https origin alone', () async {
     final handed = <(String, String)>[];

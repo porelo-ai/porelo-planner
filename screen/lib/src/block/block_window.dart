@@ -114,8 +114,11 @@ class BlockPlanningHost implements PlanningHost, PlanningForgeAccess, PlanningVa
   @override
   PlanningPlace get place => planningPlaceOf((window.place ?? drawn)?.place);
 
+  /// Names the machine of every place, this computer's as the window lists it when the screen goes there: the rows
+  /// stand under each machine, and a place of no machine selects none.
   @override
-  void go(PlanningPlace place) => window.go(BlockPlace(place: planningPlaceWritten(place), machine: machineId));
+  void go(PlanningPlace place) =>
+      window.go(BlockPlace(place: planningPlaceWritten(place), machine: machineId ?? listedMachine(window, null)?.id));
 
   @override
   Future<void> openLink(Uri address) => window.openLink(address);
