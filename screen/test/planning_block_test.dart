@@ -189,6 +189,30 @@ void main() {
     addTearDown(host.dispose);
   });
 
+  // Harm: a place restored without a machine, or gone to before this computer was listed, selects no rail row.
+  testWidgets('a place without a machine stands under this computer, one step up and once it is listed', (
+    tester,
+  ) async {
+    host.machines.value = [_machine('here', here: true), _machine('box', kind: 'host')];
+    final block = _block(host, MockPlanningClient.of(source));
+    addTearDown(block.dispose);
+    final story = planningPlaceWritten(const PlanningPlace(project: 'demo', story: 'ST1'));
+    expect(block.above(BlockPlace(place: story))!.machine, 'here', reason: 'no machine is this computer');
+    expect(
+      block.above(BlockPlace(place: story, machine: 'box'))!.machine,
+      'box',
+      reason: 'a named one stays',
+    );
+
+    host.machines.value = const [];
+    expect(block.above(BlockPlace(place: story))!.machine, isNull, reason: 'nothing listed names nothing');
+    host.go(BlockPlace(place: story));
+    host.machines.value = [_machine('here', here: true)];
+    await tester.pump(const Duration(seconds: 1));
+    expect(host.place!.machine, 'here', reason: 'the place takes this computer once the window lists it');
+    expect(planningPlaceOf(host.place!.place).story, 'ST1', reason: 'the place itself stays');
+  });
+
   // Harm: the board of another project than the one chosen in the window is worked on.
   test('a block that reaches its planner itself follows the project chosen in the window', () async {
     final block = PlanningBlock(host);

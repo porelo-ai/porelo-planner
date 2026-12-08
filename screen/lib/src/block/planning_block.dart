@@ -168,6 +168,7 @@ class PlanningBlock implements Block {
 
   void _changed() {
     if (_disposed) return;
+    _placeThisComputer();
     _preferences.keep();
     if (client case final LocalPlanner planner when _about.value.firstOrNull != planner.about) {
       _about.value = [planner.about];
@@ -400,12 +401,24 @@ class PlanningBlock implements Block {
       // A filtered list stands under its view, whose row the window selects for it.
       if (at.filter == null) return null;
       return BlockPlace(
-        machine: place.machine,
+        machine: _placeMachine(place),
         place: planningPlaceWritten(at.copyWith(filter: () => null)),
       );
     }
     final up = at.issue == null ? at.copyWith(story: () => null) : at.copyWith(issue: () => null);
-    return BlockPlace(machine: place.machine, place: planningPlaceWritten(up));
+    return BlockPlace(machine: _placeMachine(place), place: planningPlaceWritten(up));
+  }
+
+  /// The machine [place] stands under: the one it names, else this computer as the window lists it.
+  String? _placeMachine(BlockPlace place) => place.machine ?? listedMachine(host, null)?.id;
+
+  /// A place the window holds without a machine, restored from before the machines were listed or gone to before this
+  /// computer was, takes this computer's listed id once there is one, so its rail row is selected.
+  void _placeThisComputer() {
+    final at = host.place;
+    if (at == null || at.machine != null) return;
+    final here = listedMachine(host, null)?.id;
+    if (here != null) host.go(BlockPlace(machine: here, place: at.place));
   }
 
   @override
