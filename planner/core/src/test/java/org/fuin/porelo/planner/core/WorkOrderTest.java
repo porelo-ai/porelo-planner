@@ -486,7 +486,7 @@ class WorkOrderTest {
     }
 
     @Test
-    void storyWorkKeepsItsMainInTheOwnRepositoryAndBuildersWithTheirIssues() {
+    void storyWorkKeepsItsMainInTheRulesRepositoryAndBuildersWithTheirIssues() {
         // Grouping story work must not send builders into a checkout that lacks their sub-issue.
         final WorkOrder order =
                 WorkOrder.accept(
@@ -500,8 +500,8 @@ class WorkOrderTest {
                                 null,
                                 null));
         assertThat(order.tasks().getFirst().repository())
-                .as("story main uses the own repository")
-                .isEqualTo("project");
+                .as("story main uses the repository the rule names")
+                .isEqualTo("alpha");
         assertThat(order.tasks().getFirst().issues())
                 .as("story main names every open issue once")
                 .containsExactly("AA1", "AA1.1", "BB1");

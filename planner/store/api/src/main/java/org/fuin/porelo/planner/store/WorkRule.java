@@ -24,6 +24,8 @@ import org.jspecify.annotations.Nullable;
  *     names
  * @param result what the work hands back, or null when its role hands back no result
  * @param role the role the rule offers its task, as the project's work rules define it
+ * @param repository the repository a task of {@code per: story} works in, or null when it is the
+ *     one every open issue of the story lies in
  */
 public record WorkRule(
         List<String> from,
@@ -36,7 +38,8 @@ public record WorkRule(
         Map<String, String> models,
         Map<Risk, ForRisk> risks,
         @Nullable Result result,
-        Role role) {
+        Role role,
+        @Nullable String repository) {
 
     /** Longest agent, model or effort a rule names, as a task's settings allow. */
     public static final int LONGEST = 128;
@@ -91,7 +94,37 @@ public record WorkRule(
             final String order,
             final Map<String, String> models,
             final Role role) {
-        this(from, done, then, blocked, per, modes, order, models, Map.of(), null, role);
+        this(from, done, then, blocked, per, modes, order, models, Map.of(), null, role, null);
+    }
+
+    /**
+     * A rule that names no repository for a task per story.
+     *
+     * @param from the states a story or an issue may enter this work from
+     * @param done the state the work's success leads to when no further work follows
+     * @param then the working state success leads to instead, or null when it leads to {@code done}
+     * @param blocked the working state blocking findings lead to, or null when none do
+     * @param per whether one task runs per story or per repository
+     * @param modes the modes a task of this work may be started in, the first the default
+     * @param order the order the task is given
+     * @param models the model per agent, the first agent the default
+     * @param risks what the rule chooses for an issue's risk
+     * @param result what the work hands back, or null
+     * @param role the role the rule offers its task
+     */
+    public WorkRule(
+            final List<String> from,
+            final String done,
+            final @Nullable String then,
+            final @Nullable String blocked,
+            final Per per,
+            final List<String> modes,
+            final String order,
+            final Map<String, String> models,
+            final Map<Risk, ForRisk> risks,
+            final @Nullable Result result,
+            final Role role) {
+        this(from, done, then, blocked, per, modes, order, models, risks, result, role, null);
     }
 
     /**
@@ -159,6 +192,9 @@ public record WorkRule(
         }
         if (order.isBlank()) {
             throw new IllegalArgumentException("order is empty");
+        }
+        if (repository != null && repository.isBlank()) {
+            throw new IllegalArgumentException("repository is blank");
         }
         if (role.handsBackResult() != (result != null)) {
             throw new IllegalArgumentException(

@@ -45,8 +45,18 @@ public final class WorkReader {
 
     private static final Set<String> KEYS =
             Set.of(
-                    "from", "done", "then", "blocked", "per", "modes", "order", "models", "risks",
-                    "result", "role");
+                    "from",
+                    "done",
+                    "then",
+                    "blocked",
+                    "per",
+                    "modes",
+                    "order",
+                    "models",
+                    "risks",
+                    "result",
+                    "role",
+                    "repository");
 
     private static final Set<String> RISK_KEYS = Set.of("models", "effort");
 
@@ -78,6 +88,18 @@ public final class WorkReader {
      * @return the roles and rules that could be read, and in words why each other one could not
      */
     public static Work read(final @Nullable String text) {
+        return read(text, List.of());
+    }
+
+    /**
+     * Reads the roles and the rules of a project that names the given repositories.
+     *
+     * @param text the file's text, or null when the commit has none
+     * @param repositories the project's repositories by name, its own first; empty where they are
+     *     not known, which leaves a rule's {@code repository} unchecked
+     * @return the roles and rules that could be read, and in words why each other one could not
+     */
+    public static Work read(final @Nullable String text, final List<String> repositories) {
         if (text == null) {
             return new Work(Map.of(), List.of(FILE + " is missing, so no work can be started"));
         }
@@ -100,7 +122,9 @@ public final class WorkReader {
                 .forEachRemaining(
                         entry -> {
                             try {
-                                rules.put(entry.getKey(), rule(entry.getValue(), roles, refused));
+                                rules.put(
+                                        entry.getKey(),
+                                        rule(entry.getValue(), roles, refused, repositories));
                             } catch (final Fault | IllegalArgumentException e) {
                                 faults.add(FILE + ": " + entry.getKey() + ": " + e.getMessage());
                             }
@@ -269,7 +293,10 @@ public final class WorkReader {
     }
 
     private static WorkRule rule(
-            final JsonNode node, final Map<String, Role> roles, final Set<String> refused)
+            final JsonNode node,
+            final Map<String, Role> roles,
+            final Set<String> refused,
+            final List<String> repositories)
             throws Fault {
         if (!node.isObject()) {
             throw new Fault("is no mapping");
@@ -286,7 +313,35 @@ public final class WorkReader {
                 models(node),
                 risks(node),
                 result(optional(node, "result")),
-                offered(text(node, "role"), roles, refused));
+                offered(text(node, "role"), roles, refused),
+                repository(optional(node, "repository"), repositories));
+    }
+
+    /**
+     * The repository a rule names for its task per story, which the project must name and which is
+     * not the project's own where the project names others, since Porelo refuses a task there.
+     */
+    private static @Nullable String repository(
+            final @Nullable String name, final List<String> repositories) throws Fault {
+        if (name == null || repositories.isEmpty()) {
+            return name;
+        }
+        if (!repositories.contains(name)) {
+            throw new Fault(
+                    "repository '"
+                            + shown(name)
+                            + "' is none of the project's repositories ("
+                            + String.join(", ", repositories)
+                            + ")");
+        }
+        if (repositories.size() > 1 && name.equals(repositories.getFirst())) {
+            throw new Fault(
+                    "repository '"
+                            + shown(name)
+                            + "' is the project's own repository, where no task works once the"
+                            + " project names other repositories");
+        }
+        return name;
     }
 
     /** The role a rule offers, which the roles must define and which must have loaded. */

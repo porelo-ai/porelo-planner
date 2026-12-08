@@ -142,7 +142,8 @@ public final class MockSeed {
                         built.models(),
                         built.risks(),
                         built.result(),
-                        built.role()));
+                        built.role(),
+                        built.repository()));
         rules.put(
                 REVIEWED,
                 new WorkRule(
@@ -156,7 +157,8 @@ public final class MockSeed {
                         reading.models(),
                         reading.risks(),
                         null,
-                        reviewer));
+                        reviewer,
+                        reading.repository()));
         return new Board(
                 board.revision(),
                 board.workflow(),

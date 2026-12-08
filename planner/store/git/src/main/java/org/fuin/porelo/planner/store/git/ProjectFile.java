@@ -235,7 +235,8 @@ public final class ProjectFile {
         } catch (final GitFailure | IllegalArgumentException e) {
             throw refusal(name, e);
         }
-        final Work rules = WorkReader.read(work);
+        final Work rules =
+                WorkReader.read(work, repositories.stream().map(Repository::name).toList());
         return new TrackedProject(
                 home == null ? null : URI.create("https://" + home.getHost()),
                 tracker.owner(),

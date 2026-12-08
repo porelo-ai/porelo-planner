@@ -171,14 +171,14 @@ class WorkProposalTest {
     }
 
     @Test
-    void storyWorkUsesTheOwnRepositoryEvenWhenItHasNoIssuesThere() {
+    void storyWorkUsesTheRepositoryTheRuleNamesEvenWhenItHasNoIssuesThere() {
         // Picking an issue's repository for story work starts the main task in the wrong checkout.
         final WorkProposal proposal =
                 WorkProposal.propose(board(WorkRule.Per.STORY), "ST1", "Building");
         assertThat(proposal.repositories()).as("one story task").hasSize(1);
         assertThat(proposal.repositories().getFirst().repository())
-                .as("the explicitly named own repository")
-                .isEqualTo("project");
+                .as("the repository the rule names, not the project's own")
+                .isEqualTo("alpha");
         assertThat(proposal.repositories().getFirst().issues())
                 .as("all open issues once")
                 .containsExactly("AA1", "AA1.1", "BB1");
@@ -340,8 +340,8 @@ class WorkProposalTest {
                                 .repositories()
                                 .getFirst()
                                 .repository())
-                .as("a story without issues still uses its own repository")
-                .isEqualTo("project");
+                .as("a story without issues still uses the rule's repository")
+                .isEqualTo("alpha");
     }
 
     @Test
@@ -560,7 +560,8 @@ class WorkProposalTest {
                                 Risk.SMALL,
                                 new WorkRule.ForRisk(Map.of("alpha", "small"), "low")),
                         null,
-                        Roles.forRule(plain.blocked(), null));
+                        Roles.forRule(plain.blocked(), null),
+                        plain.repository());
         return new Board(
                 board.revision(),
                 board.workflow(),
@@ -1611,6 +1612,173 @@ class WorkProposalTest {
                 .hasMessageContaining("BB1 waits on other-org/elsewhere#7");
     }
 
+    /** The board with its story naming only the given issues and its repositories as given. */
+    private static Board storyOf(
+            final Board board, final List<String> ids, final List<String> repositories) {
+        final Story story = board.stories().getFirst();
+        return new Board(
+                board.revision(),
+                board.workflow(),
+                List.of(
+                        new Story(
+                                story.id(),
+                                story.title(),
+                                story.state(),
+                                story.priority(),
+                                null,
+                                ids,
+                                story.description(),
+                                null)),
+                board.issues(),
+                board.work(),
+                org.fuin.porelo.planner.store.ProjectRepository.named(repositories));
+    }
+
+    /** The board with the Building rule naming the repository of its task per story. */
+    private static Board naming(final Board board, final @Nullable String repository) {
+        final WorkRule rule = board.work().rules().get("Building");
+        return new Board(
+                board.revision(),
+                board.workflow(),
+                board.stories(),
+                board.issues(),
+                new Work(
+                        Map.of(
+                                "Building",
+                                new WorkRule(
+                                        rule.from(),
+                                        rule.done(),
+                                        rule.then(),
+                                        rule.blocked(),
+                                        rule.per(),
+                                        rule.modes(),
+                                        rule.order(),
+                                        rule.models(),
+                                        rule.risks(),
+                                        rule.result(),
+                                        rule.role(),
+                                        repository)),
+                        List.of()),
+                board.repositories());
+    }
+
+    @Test
+    void aStoryTaskWorksInTheRepositoryTheRuleNamesNotInTheProjectsOwn() {
+        // Porelo refuses a task in the own repository once the project names others, after the
+        // person confirmed it.
+        final WorkProposal proposal =
+                WorkProposal.propose(naming(board(WorkRule.Per.STORY), "beta"), "ST1", "Building");
+        assertThat(proposal.repositories())
+                .as("one task, in the repository the rule names")
+                .extracting(WorkProposal.Repository::repository)
+                .containsExactly("beta");
+    }
+
+    @Test
+    void aStoryTaskWorksInTheOneRepositoryEveryOpenIssueLiesIn() {
+        // Without a named repository the shared one is the only place the task can be meant for.
+        final Board board =
+                storyOf(
+                        naming(board(WorkRule.Per.STORY), null),
+                        List.of("AA1", "AA1.1"),
+                        List.of("project", "alpha", "beta"));
+        assertThat(WorkProposal.propose(board, "ST1", "Building").repositories())
+                .as("the repository all open issues share")
+                .extracting(WorkProposal.Repository::repository)
+                .containsExactly("alpha");
+    }
+
+    @Test
+    void aStoryTaskIsRefusedInWordsWhenNeitherTheRuleNorTheIssuesNameOneRepository() {
+        // Starting in the own repository would be refused by Porelo only after the person
+        // confirmed.
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        naming(board(WorkRule.Per.STORY), null), "ST1", "Building"))
+                .as("issues in two repositories and no repository in the rule")
+                .isInstanceOf(WorkRefusal.class)
+                .hasMessageContaining("repository")
+                .hasMessageContaining("stories/work.yml")
+                .hasMessageContaining("Building")
+                .hasMessageContaining("alpha")
+                .hasMessageContaining("beta");
+    }
+
+    @Test
+    void anIssueOfTheOwnRepositoryIsHeldWhenTheProjectNamesOtherRepositories() {
+        // A task in the own repository is refused by Porelo, so it must never be ordered.
+        final Board board = board(WorkRule.Per.REPOSITORY);
+        final List<Issue> issues = new ArrayList<>(board.issues());
+        issues.add(issue("PP1", "project", "In the own repository", "Backlog", null, ""));
+        final Story story = board.stories().getFirst();
+        final List<String> ids = new ArrayList<>(story.issues());
+        ids.add("PP1");
+        final Board own =
+                new Board(
+                        board.revision(),
+                        board.workflow(),
+                        List.of(
+                                new Story(
+                                        story.id(),
+                                        story.title(),
+                                        story.state(),
+                                        story.priority(),
+                                        null,
+                                        ids,
+                                        story.description(),
+                                        null)),
+                        issues,
+                        board.work(),
+                        board.repositories());
+        final WorkProposal proposal = WorkProposal.propose(own, "ST1", "Building");
+        assertThat(proposal.repositories())
+                .as("no task in the own repository")
+                .extracting(WorkProposal.Repository::repository)
+                .containsExactly("alpha", "beta");
+        assertThat(proposal.held())
+                .as("the issue is named with the reason")
+                .singleElement()
+                .satisfies(
+                        held -> {
+                            assertThat(held.issue()).as("the held issue").isEqualTo("PP1");
+                            assertThat(held.reason())
+                                    .as("the reason")
+                                    .contains("No task works in the project's own repository");
+                        });
+    }
+
+    @Test
+    void aProjectThatNamesNoOtherRepositoryWorksInItsOwn() {
+        // A project of one repository has nowhere else to work.
+        final List<Issue> issues = List.of(issue("PP1", "project", "Own", "Backlog", null, ""));
+        for (final WorkRule.Per kind : WorkRule.Per.values()) {
+            final Board one = board(kind);
+            final Board alone =
+                    new Board(
+                            one.revision(),
+                            one.workflow(),
+                            List.of(
+                                    new Story(
+                                            "ST1",
+                                            "Story",
+                                            "Backlog",
+                                            "High",
+                                            null,
+                                            List.of("PP1"),
+                                            "",
+                                            null)),
+                            issues,
+                            one.work(),
+                            org.fuin.porelo.planner.store.ProjectRepository.named(
+                                    List.of("project")));
+            assertThat(WorkProposal.propose(alone, "ST1", "Building").repositories())
+                    .as("the own repository for per " + kind)
+                    .extracting(WorkProposal.Repository::repository)
+                    .containsExactly("project");
+        }
+    }
+
     /** The board with the given issues moved to the given states. */
     static Board with(final Board board, final Map<String, String> states) {
         return new Board(
@@ -1677,7 +1845,10 @@ class WorkProposalTest {
                         List.of("AGENT", "SHELL"),
                         "Build {story}; issues {issues}; helpers {tasks}.",
                         models,
-                        Roles.forRule(null, null));
+                        Map.of(),
+                        null,
+                        Roles.forRule(null, null),
+                        per == WorkRule.Per.STORY ? "alpha" : null);
         return new Board(
                 new Revision("board@1"),
                 new Workflow(

@@ -3295,7 +3295,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                         alpha.issues(),
                         alpha.work(),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
-                                List.of("alpha", "beta")));
+                                List.of("project", "alpha", "beta")));
         f.store.current =
                 NextStepTest.withRule(
                         changed(

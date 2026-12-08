@@ -98,6 +98,72 @@ class WorkReaderTest {
                 .containsExactly("author");
     }
 
+    /** A file whose one rule, Building, works per story and names the repository given. */
+    private static String naming(final String repository) {
+        return """
+               roles:
+                 author: {end: push, workspace: own, rights: [push, reply]}
+               work:
+                 Building:
+                   from: [Backlog]
+                   done: Review
+                   per: story
+                   repository: %s
+                   modes: [UNATTENDED]
+                   order: "Build {issues}."
+                   models: {claude-code: claude-opus-5-5}
+                   role: author
+               """
+                .formatted(repository);
+    }
+
+    // Harm: a task per story starts in the wrong repository, or in none the rule meant.
+    @Test
+    void aRuleNamingARepositoryOfTheProjectKeepsItForItsStoryTask() {
+        final Work work = WorkReader.read(naming("lib"), List.of("project", "lib", "app"));
+        assertThat(work.faults()).as("no fault").isEmpty();
+        assertThat(work.rules().get("Building").repository())
+                .as("the repository the rule names")
+                .isEqualTo("lib");
+    }
+
+    // Harm: a story task in the own repository is refused by Porelo only after the person
+    // confirmed it.
+    @Test
+    void aRuleNamingTheOwnRepositoryOfAProjectWithOthersIsDroppedWithItsName() {
+        final Work work = WorkReader.read(naming("project"), List.of("project", "lib"));
+        assertThat(work.rules()).as("the rule is dropped").isEmpty();
+        assertThat(work.faults())
+                .as("the fault names the rule and why")
+                .singleElement()
+                .asString()
+                .startsWith("stories/work.yml: Building: repository 'project'")
+                .contains("own repository");
+    }
+
+    // Harm: a task is started in a repository the project does not name.
+    @Test
+    void aRuleNamingARepositoryTheProjectDoesNotNameIsDroppedWithItsName() {
+        final Work work = WorkReader.read(naming("elsewhere"), List.of("project", "lib"));
+        assertThat(work.rules()).as("the rule is dropped").isEmpty();
+        assertThat(work.faults())
+                .as("the fault names the rule and the repository")
+                .singleElement()
+                .asString()
+                .startsWith("stories/work.yml: Building: repository 'elsewhere'")
+                .contains("none of the project's repositories (project, lib)");
+    }
+
+    // Harm: a project of one repository can run no task per story that names its own.
+    @Test
+    void aRuleNamingTheOwnRepositoryOfAProjectWithNoOthersIsKept() {
+        final Work work = WorkReader.read(naming("project"), List.of("project"));
+        assertThat(work.faults()).as("no fault").isEmpty();
+        assertThat(work.rules().get("Building").repository())
+                .as("the own repository, the project's only one")
+                .isEqualTo("project");
+    }
+
     @Test
     void soundRulesAreReadInTheFilesOrder() {
         final Work work = WorkReader.read(SOUND);

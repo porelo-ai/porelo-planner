@@ -154,6 +154,7 @@ public final class MockStore implements PlanningStore {
      * @param risks what the rule chooses per risk, by the risk's name, or null for nothing
      * @param result what the stage hands back instead of pushing, or null when it pushes
      * @param role the name of the role its task takes, one of the board's roles
+     * @param repository the repository a task per story works in, or null
      */
     record RuleFile(
             List<String> from,
@@ -166,7 +167,8 @@ public final class MockStore implements PlanningStore {
             Map<String, String> models,
             @Nullable Map<String, RiskFile> risks,
             WorkRule.@Nullable Result result,
-            String role) {}
+            String role,
+            @Nullable String repository) {}
 
     /**
      * One role as {@code stories/work.yml} writes it, under its name.
@@ -402,7 +404,8 @@ public final class MockStore implements PlanningStore {
                 rule.models(),
                 risks(rule.risks()),
                 rule.result(),
-                role);
+                role,
+                rule.repository());
     }
 
     private static Map<Risk, WorkRule.ForRisk> risks(final @Nullable Map<String, RiskFile> risks) {

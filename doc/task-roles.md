@@ -120,6 +120,27 @@ of its faults.
 | `readLandedNeedsWorkspace` | readLanded without a workspace |
 | `pointsNeedThreads` | points without openThreads and without reject |
 
+## Where a task works
+
+Porelo refuses a task in the project's own repository whenever the project names other repositories, and allows it
+when the project names none. The planner therefore holds an issue of the own repository back on such a project, with
+the reason that no task works in the project's own repository, and orders it in no proposal.
+
+- **`per: repository`** runs one task per repository the story's open issues lie in, the own repository left out where
+  the project names others.
+- **`per: story`** runs one task in the repository the rule names with its optional key `repository`, else in the one
+  repository every open issue of the story lies in. With neither, the planner refuses the proposal and names both ways.
+- **A project that names no other repository** works in its own repository, whichever `per` a rule names.
+- **A `repository` that fails the load**: one the project does not name, or the own repository where the project names
+  others, drops its rule with `<working state>: repository '<name>' ...`.
+
+```yaml
+work:
+  Building:
+    per: story
+    repository: lib
+```
+
 ## Read only from the default branch
 
 The planner reads `stories/work.yml` only from the default branch of the planning repository, even when the project

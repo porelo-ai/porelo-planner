@@ -93,7 +93,8 @@ abstract class WorkRunSupport {
                                                 null, null, "")))
                         .toList(),
                 board.work(),
-                org.fuin.porelo.planner.store.ProjectRepository.named(List.of("alpha", "beta")));
+                org.fuin.porelo.planner.store.ProjectRepository.named(
+                        List.of("project", "alpha", "beta")));
     }
 
     /** A story's issues on a board, without one. */

@@ -300,11 +300,7 @@ public record WorkProposal(
         }
         final Map<String, List<Issue>> groups = new LinkedHashMap<>();
         if (rule.per() == WorkRule.Per.STORY) {
-            if (board.repositories().isEmpty()) {
-                throw WorkRefusal.notAllowed(
-                        story.state(), to, "The project names no own repository.");
-            }
-            groups.put(board.repositories().getFirst().name(), issues);
+            groups.put(storyRepository(board, story, to, rule, agents(open)), issues);
         } else {
             for (final Issue issue : issues) {
                 groups.computeIfAbsent(issue.repository(), key -> new ArrayList<>()).add(issue);
@@ -367,6 +363,47 @@ public record WorkProposal(
                 manual,
                 held);
     }
+
+    /**
+     * The repository the one task of a story works in: the project's own where it names no other
+     * repository, else the one the rule names, else the one every open issue of the story lies in.
+     */
+    private static String storyRepository(
+            final Board board,
+            final Story story,
+            final String to,
+            final WorkRule rule,
+            final List<Issue> open) {
+        if (board.repositories().isEmpty()) {
+            throw WorkRefusal.notAllowed(story.state(), to, "The project names no own repository.");
+        }
+        if (board.repositories().size() == 1) {
+            return board.repositories().getFirst().name();
+        }
+        if (rule.repository() != null) {
+            return rule.repository();
+        }
+        final Set<String> lying = new java.util.TreeSet<>();
+        open.forEach(i -> lying.add(i.repository()));
+        if (lying.size() == 1) {
+            return lying.iterator().next();
+        }
+        throw WorkRefusal.notAllowed(
+                story.state(),
+                to,
+                "The rule "
+                        + to
+                        + " works per story, and no task works in the project's own repository: name"
+                        + " the repository with 'repository' in the rule in stories/work.yml, or"
+                        + " keep the story's open issues in one repository; they lie in "
+                        + spoken(List.copyOf(lying))
+                        + ".");
+    }
+
+    /** Why an issue of the project's own repository is held where the project names others. */
+    static final String OWN_REPOSITORY =
+            "No task works in the project's own repository, since the project names other"
+                    + " repositories.";
 
     static Story story(final Board board, final String id) {
         Ids.story(id);
@@ -638,10 +675,14 @@ public record WorkProposal(
             final List<Issue> open,
             final @Nullable List<Held> held) {
         final boolean blockers = blockersHold(board, to);
+        final String own =
+                board.repositories().size() > 1 ? board.repositories().getFirst().name() : null;
         final List<Issue> free = new ArrayList<>();
         for (final Issue issue : open) {
             final java.util.Optional<String> reason =
-                    board.holdsWork(issue.id())
+                    java.util.Optional.ofNullable(
+                                    issue.repository().equals(own) ? OWN_REPOSITORY : null)
+                            .or(() -> board.holdsWork(issue.id()))
                             .or(
                                     () ->
                                             !blockers || openBlockers(board, issue).isEmpty()

@@ -77,7 +77,12 @@ class OrderedRunOffersTest extends WorkRunSupport {
                                         null)),
                         issues,
                         new Work(rules, List.of()),
-                        ProjectRepository.named(repositories.stream().distinct().toList()));
+                        ProjectRepository.named(
+                                java.util.stream.Stream.concat(
+                                                java.util.stream.Stream.of("project"),
+                                                repositories.stream())
+                                        .distinct()
+                                        .toList()));
     }
 
     private static Map<String, WorkRule> single() {
