@@ -29,6 +29,7 @@ import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.core.work.WorkInputs;
 import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.Story;
@@ -332,7 +333,8 @@ public final class WorkRequests {
                     "story",
                     "state",
                     "confirm",
-                    "labels");
+                    "labels",
+                    "estimateMinutes");
 
     private static final String NO_IDEA = "The report's text is no idea.";
 
@@ -672,7 +674,30 @@ public final class WorkRequests {
                 member(body, "story"),
                 member(body, "state"),
                 body.has("confirm") && body.get("confirm").asBoolean(),
-                newLabels(body));
+                newLabels(body),
+                newEstimate(body));
+    }
+
+    /**
+     * A new issue's estimate: minutes within the bounds an update of its fields takes, or none when
+     * left out or null.
+     */
+    private static @Nullable Integer newEstimate(final JsonNode body) {
+        final JsonNode value = body.get("estimateMinutes");
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isIntegralNumber()
+                || !value.canConvertToInt()
+                || value.asInt() < 1
+                || value.asInt() > Fields.MOST_ESTIMATE) {
+            throw NewIssues.refused(
+                    "estimateMinutes",
+                    "The estimate must be a whole number of 1 to "
+                            + Fields.MOST_ESTIMATE
+                            + " minutes, or null.");
+        }
+        return value.asInt();
     }
 
     /**

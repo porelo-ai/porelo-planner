@@ -361,6 +361,39 @@ class IssuesEndpointTest {
     }
 
     @Test
+    void aNewIssuesEstimateReachesTheStoreAndOneOutOfBoundsMakesNothing() throws Exception {
+        // Harm: a new issue made without the estimate its caller gave, so the board shows no time
+        // left for it, or made with an estimate the planner never takes.
+        final String base =
+                "{\"repository\":\"porelo-other\",\"title\":\"T\",\"mustBeTrue\":\"W\","
+                        + "\"seen\": "
+                        + Seens.of(current);
+        for (final String bad : List.of("0", "100001", "1.5", "\"90\"")) {
+            mvc.perform(
+                            post("/projects/alpha/issues")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(base + ",\"estimateMinutes\": " + bad + "}"))
+                    .andExpect(status().isUnprocessableContent())
+                    .andExpect(jsonPath("$.title").value("IssueNotAllowed"))
+                    .andExpect(jsonPath("$.parameters.field").value("estimateMinutes"));
+        }
+        assertThat(added).as("nothing made for an estimate out of bounds").isEmpty();
+
+        for (final String given :
+                List.of(",\"estimateMinutes\": 90", ",\"estimateMinutes\": null", "")) {
+            mvc.perform(
+                            post("/projects/alpha/issues")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(base + given + "}"))
+                    .andExpect(status().isCreated());
+        }
+        assertThat(added)
+                .as("the estimate handed to the store, none when null or left out")
+                .extracting(NewIssue::estimateMinutes)
+                .containsExactly(90, null, null);
+    }
+
+    @Test
     void aStoreThatCreatesInAStatePlacesTheIssueInOneSave() throws Exception {
         // Harm: two revisions and an issue left half placed when a second save fails.
         createsInState = true;
