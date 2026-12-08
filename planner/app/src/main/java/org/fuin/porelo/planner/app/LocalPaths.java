@@ -22,13 +22,25 @@ final class LocalPaths {
     static final String OUTSIDE = "a path outside the home directory";
 
     /**
-     * An absolute POSIX, drive or UNC path not continuing a word or another path, taking along each
-     * word after a space that holds a separator, since it continues a name with a space in it.
+     * What a path's start may not follow: a word, another path or a variable that names a base, or
+     * the dot of a relative path ({@code ./}, {@code ../}); a sentence's full stop or a dash right
+     * before a path does not hide it.
+     */
+    private static final String NOT_CONTINUING = "(?<![\\w~$%/\\\\])(?<!(?:^|[\\s./\\\\])\\.)";
+
+    /**
+     * An absolute POSIX, drive or UNC path not continuing a word or another path, nor the {@code
+     * //} of an address, taking along each word after a space that holds a separator, since it
+     * continues a name with a space in it.
      */
     private static final Pattern ABSOLUTE =
             Pattern.compile(
-                    "(?<![\\w.~$%/\\\\-])(?:/|[A-Za-z]:\\\\|\\\\\\\\)[^\\s'\"]*"
+                    NOT_CONTINUING
+                            + "(?!(?<=:)//)(?:/|[A-Za-z]:\\\\|\\\\\\\\)[^\\s'\"]*"
                             + "(?: +[^\\s'\"/\\\\]*[/\\\\][^\\s'\"]*)*");
+
+    /** The scheme and empty host of a file address, whose path is local. */
+    private static final Pattern FILE_ADDRESS = Pattern.compile("(?i)\\bfile://(?=/)");
 
     /** Punctuation that ends a sentence or clause rather than the path before it. */
     private static final Pattern TRAILING = Pattern.compile("[.,;:)]+$");
@@ -51,14 +63,11 @@ final class LocalPaths {
      * @return the paths' writer
      */
     static LocalPaths of(final Map<String, String> environment) {
-        final Map<String, String> named =
-                Map.of(
-                        "XDG_STATE_HOME",
-                        "$XDG_STATE_HOME",
-                        "XDG_DATA_HOME",
-                        "$XDG_DATA_HOME",
-                        "HOME",
-                        "~");
+        // In a fixed order, so a base that equals the home is named ~ on every run.
+        final Map<String, String> named = new java.util.LinkedHashMap<>();
+        named.put("XDG_STATE_HOME", "$XDG_STATE_HOME");
+        named.put("XDG_DATA_HOME", "$XDG_DATA_HOME");
+        named.put("HOME", "~");
         final List<Map.Entry<String, String>> found = new ArrayList<>();
         named.forEach(
                 (variable, name) -> {
@@ -75,8 +84,7 @@ final class LocalPaths {
             final String end = "(?![^/\\s'\",;:)])";
             bases.add(
                     new Base(
-                            Pattern.compile(
-                                    "(?<![\\w.~$%/\\\\-])" + Pattern.quote(base.getKey()) + end),
+                            Pattern.compile(NOT_CONTINUING + Pattern.quote(base.getKey()) + end),
                             base.getValue()));
         }
         return new LocalPaths(List.copyOf(bases));
@@ -90,7 +98,9 @@ final class LocalPaths {
      * @return the words an answer may carry
      */
     String relative(final String words) {
-        String text = UNSHOWN.matcher(words).replaceAll("?");
+        // A file address names a local path; without its "//" the path is named as any other.
+        String text =
+                FILE_ADDRESS.matcher(UNSHOWN.matcher(words).replaceAll("?")).replaceAll("file:");
         for (final Base base : bases) {
             text = base.start().matcher(text).replaceAll(Matcher.quoteReplacement(base.name()));
         }

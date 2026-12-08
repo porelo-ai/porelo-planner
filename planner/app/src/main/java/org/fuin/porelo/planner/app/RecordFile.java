@@ -98,6 +98,13 @@ final class RecordFile {
                 /* The stable lock name survives record replacement. */
             }
             privateFile(path);
+            final FileChannel before = lockChannel;
+            if (before != null) {
+                // A channel whose lock went is closed, not left open until the process exits.
+                lockChannel = null;
+                fileLock = null;
+                before.close();
+            }
             final FileChannel channel =
                     FileChannel.open(path, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
             final FileLock acquired;
@@ -233,17 +240,58 @@ final class RecordFile {
 
     /** Lets go of the file guard; called with no save that can still run. */
     void release() {
+        final FileLock held = fileLock;
+        final FileChannel channel = lockChannel;
         try {
-            final FileLock held = fileLock;
-            final FileChannel channel = lockChannel;
-            if (held != null) {
-                held.close();
-            }
-            if (channel != null) {
-                channel.close();
-            }
+            closed(held == null ? null : held::close, channel == null ? null : channel::close);
         } catch (final IOException failed) {
             throw owner.unavailable(project, "The work record's lock cannot be released", failed);
+        }
+    }
+
+    /** A step that closes something. */
+    @FunctionalInterface
+    interface Closing {
+
+        /**
+         * Closes it.
+         *
+         * @throws IOException when it cannot be closed
+         */
+        void close() throws IOException;
+    }
+
+    /**
+     * Closes a lock, then the channel it was taken on even when the lock's close failed, since an
+     * open channel holds the lock until the process exits.
+     *
+     * @param lock closes the lock, or null for none
+     * @param channel closes the channel, or null for none
+     * @throws IOException the first failure
+     */
+    static void closed(final @Nullable Closing lock, final @Nullable Closing channel)
+            throws IOException {
+        @Nullable IOException failed = null;
+        if (lock != null) {
+            try {
+                lock.close();
+            } catch (final IOException refused) {
+                failed = refused;
+            }
+        }
+        if (channel != null) {
+            try {
+                channel.close();
+            } catch (final IOException refused) {
+                if (failed == null) {
+                    failed = refused;
+                } else {
+                    failed.addSuppressed(refused);
+                }
+            }
+        }
+        if (failed != null) {
+            throw failed;
         }
     }
 }

@@ -93,4 +93,40 @@ class LocalPathsTest {
                 .as("control and format characters are replaced")
                 .doesNotContain("\n", "\u202e");
     }
+
+    @Test
+    void aPathGluedToTheWordOrDashBeforeItIsStillNamed() {
+        // Harm: an absolute path, and with it the account's name, reaches an answer because a
+        // word's full stop or a dash stands right before it.
+        final String shown =
+                LocalPaths.of(POSIX)
+                        .relative("The record was refused./home/alice/x and -/srv/jane/y stays");
+        assertThat(shown)
+                .as("both glued paths are named, the words kept")
+                .contains("refused.~/x", "-" + LocalPaths.OUTSIDE)
+                .doesNotContain("alice", "jane");
+    }
+
+    @Test
+    void aRelativePathAndAUrlAreLeftAsTheyAre() {
+        // Harm: a relative path or a forge's address replaced, so the answer no longer says what
+        // was refused.
+        final String shown =
+                LocalPaths.of(POSIX)
+                        .relative("./x and ../y and ~/z refused by https://example.org/a/b");
+        assertThat(shown)
+                .as("nothing here is an absolute local path")
+                .isEqualTo("./x and ../y and ~/z refused by https://example.org/a/b");
+    }
+
+    @Test
+    void aFileAddressNamesItsPathAsAnyPathIs() {
+        // Harm: a file address passes a person's home directory and account name on unhidden.
+        final String shown =
+                LocalPaths.of(POSIX).relative("read file:///home/alice/x and file:///srv/jane/y");
+        assertThat(shown)
+                .as("the paths behind file: are named, not passed on")
+                .doesNotContain("alice", "jane")
+                .contains("~/x", LocalPaths.OUTSIDE);
+    }
 }
