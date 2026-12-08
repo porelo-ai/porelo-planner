@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
@@ -125,17 +126,24 @@ class PlannerSignatureTest {
                 new PlannerSignature.Request(
                         "POST",
                         "/projects/walk357/states",
-                        "127.0.0.1:47123",
+                        PlannerClient.HOST,
                         "application/json",
                         "{\"moves\":[{\"issue\":\"porelo-planner#1\",\"to\":\"Implementing\"}]}"
                                 .getBytes(StandardCharsets.UTF_8),
                         1_764_500_000L,
                         HexFormat.of().parseHex("101112131415161718191a1b1c1d1e1f"));
-        final byte[] form = PlannerSignature.taskRequestBytes(request, VectorToken.TEXT);
+        final byte[] run = HexFormat.of().parseHex(VectorToken.RUN_HEX);
+        final byte[] form = PlannerSignature.taskRequestBytes(request, run);
         assertThat(HexFormat.of().formatHex(form)).as("the form").isEqualTo(VectorToken.FORM_HEX);
-        assertThat(HexFormat.of().formatHex(PlannerSignature.runDigest(VectorToken.TEXT)))
-                .as("the run's digest closes the form")
-                .isEqualTo(VectorToken.FORM_HEX.substring(VectorToken.FORM_HEX.length() - 64));
+        assertThat(VectorToken.FORM_HEX)
+                .as("the run's plain SHA-256 closes the form")
+                .endsWith(HexFormat.of().formatHex(PlannerSignature.sha256(run)));
+        assertThat(
+                        catchThrowableOfType(
+                                IllegalArgumentException.class,
+                                () -> PlannerSignature.taskRequestBytes(request, new byte[31])))
+                .as("a run of another length")
+                .isNotNull();
     }
 
     // Harm: a header read loosely lets one signature stand under two spellings, and a task's

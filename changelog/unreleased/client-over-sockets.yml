@@ -1,0 +1,2 @@
+title: The client jar finds the planner's two sockets and calls it over HTTP/1.1 on a Unix socket, and a task's signature names the run's bytes in place of the token; the address file reader goes.
+type: changed
