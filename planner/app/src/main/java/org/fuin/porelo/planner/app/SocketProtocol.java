@@ -16,7 +16,7 @@ public final class SocketProtocol extends Http11NioProtocol {
 
     /** Makes the protocol, listening nowhere until {@link #listenOn(String)}. */
     public SocketProtocol() {
-        super();
+        super(new SocketEndpoint());
     }
 
     /**

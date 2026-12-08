@@ -1,0 +1,2 @@
+title: Stopping the planner no longer logs a warning about the tasks socket.
+type: fixed
