@@ -349,7 +349,7 @@ class ReadinessCheckTest {
                                     issue("AA4", "alpha", "Analyzed")),
                             new Work(Map.of(WORKING, readiness), List.of()),
                             org.fuin.porelo.planner.store.ProjectRepository.named(
-                                    List.of("alpha", "beta")));
+                                    List.of("project", "alpha", "beta")));
         }
 
         private static Issue issue(final String id, final String repository, final String state) {
