@@ -1,0 +1,2 @@
+title: A service planner ends with exit code 3 between two steps once its executable was replaced or the limits line it keeps changed, so its user unit starts it anew with the new version or limits.
+type: changed

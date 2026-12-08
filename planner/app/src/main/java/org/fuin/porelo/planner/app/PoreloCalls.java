@@ -48,7 +48,7 @@ public interface PoreloCalls {
          * @param parameters its parameters, for fixed names alone
          * @param cause the wire's exception
          */
-        Refusal(
+        public Refusal(
                 final String method,
                 final String error,
                 final Map<String, Object> parameters,
@@ -68,7 +68,7 @@ public interface PoreloCalls {
         /**
          * @return its parameters
          */
-        Map<String, Object> parameters() {
+        public Map<String, Object> parameters() {
             return parameters;
         }
     }

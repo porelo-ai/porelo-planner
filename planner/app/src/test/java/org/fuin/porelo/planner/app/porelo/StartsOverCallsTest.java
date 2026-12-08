@@ -1,0 +1,225 @@
+package org.fuin.porelo.planner.app.porelo;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
+import org.fuin.porelo.planner.app.PoreloCalls;
+import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.WorkOrder;
+import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.store.Role;
+import org.junit.jupiter.api.Test;
+
+/** How the planner's offer is handed to Porelo's Start and its answer read. */
+class StartsOverCallsTest {
+
+    /** Streams the scripted replies of Start, or fails as scripted. */
+    private static final class Stream implements PoreloCalls {
+        final List<Map<String, Object>> asked = new ArrayList<>();
+        List<Map<String, Object>> replies = List.of();
+        RuntimeException failure;
+
+        @Override
+        public Map<String, Object> call(
+                final String method, final Map<String, Object> parameters, final Duration limit) {
+            throw new UnsupportedOperationException("Start is followed");
+        }
+
+        @Override
+        public void follow(
+                final String method,
+                final Map<String, Object> parameters,
+                final Predicate<Map<String, Object>> reply) {
+            assertThat(method).isEqualTo("Start");
+            asked.add(parameters);
+            if (failure != null) {
+                throw failure;
+            }
+            for (final Map<String, Object> each : replies) {
+                if (!reply.test(each)) {
+                    return;
+                }
+            }
+        }
+    }
+
+    private static PoreloStarts.Offer offer(final String certified) {
+        final Role role =
+                new Role(
+                        "author",
+                        Role.End.PUSHES_WORK,
+                        Role.Workspace.OWN,
+                        true,
+                        true,
+                        List.of(Role.Right.PUSH, Role.Right.REPLY));
+        return new PoreloStarts.Offer(
+                "example",
+                new Offered(
+                        "5b1c9c5e-6d2f-4a52-9a3e-0d1f4f7a1b11",
+                        new WorkOrder.Task(
+                                "repo",
+                                List.of("repo#1"),
+                                role,
+                                "claude",
+                                "opus",
+                                "high",
+                                "UNATTENDED",
+                                "build it",
+                                List.of("main"),
+                                "",
+                                null,
+                                null,
+                                List.of(),
+                                Map.of(),
+                                false,
+                                false,
+                                null)),
+                null,
+                240,
+                true,
+                certified);
+    }
+
+    // Harm: a start without its key, its stock or its steps, so it is made twice or never found.
+    @Test
+    void startIsAskedWithTheOffersKeyItsStockItsMinutesAndItsMembers() {
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("container", "repo-1"));
+
+        new StartsOverCalls(calls).start(offer("planner/r1"));
+
+        assertThat(calls.asked)
+                .singleElement()
+                .satisfies(
+                        p -> {
+                            assertThat(p)
+                                    .containsEntry(
+                                            "callerKey", "5b1c9c5e-6d2f-4a52-9a3e-0d1f4f7a1b11")
+                                    .containsEntry("certifiedAhead", "planner/r1")
+                                    .containsEntry("minutes", 240)
+                                    .containsEntry("steps", true)
+                                    .containsEntry("project", "example")
+                                    .containsEntry("repository", "repo")
+                                    .containsEntry("mode", "UNATTENDED")
+                                    .containsEntry("prompt", "build it")
+                                    .containsEntry("agent", "claude")
+                                    .containsEntry("model", "opus")
+                                    .containsEntry("effort", "high")
+                                    .containsEntry("rights", List.of("push", "reply"))
+                                    .containsEntry("readLanded", List.of("main"))
+                                    .containsEntry("projectServices", true);
+                            assertThat(p).as("no task name of its own").doesNotContainKey("task");
+                        });
+    }
+
+    // Harm: a task whose container is read from a step instead of the final reply.
+    @Test
+    void theFinalRepliesContainerIsTheStartedTask() {
+        final Stream calls = new Stream();
+        calls.replies =
+                List.of(
+                        Map.of(
+                                "step",
+                                Map.of("step", "AGENT", "state", "STARTED", "container", "x")),
+                        Map.of("container", "repo-1", "exitCode", 0));
+
+        assertThat(new StartsOverCalls(calls).start(offer(null)))
+                .isEqualTo(new PoreloStarts.Outcome.Started("repo-1"));
+    }
+
+    // Harm: Porelo's own refusals taken for others, so a held start is shown as refused.
+    @Test
+    void theRefusalsThePlannerActsOnAreReadByTheirNames() {
+        final Stream calls = new Stream();
+        calls.failure =
+                new PoreloCalls.Refusal(
+                        "Start",
+                        "NoCertifiedKey",
+                        Map.of("project", "example", "purpose", "planner/r1"),
+                        new RuntimeException());
+        assertThat(new StartsOverCalls(calls).start(offer("planner/r1")))
+                .isEqualTo(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.NoCertifiedKey("example", "planner/r1")));
+
+        calls.failure =
+                new PoreloCalls.Refusal(
+                        "Start",
+                        "CallerKeyUsed",
+                        Map.of(
+                                "task",
+                                "repo-1",
+                                "startedAt",
+                                "2026-12-07T10:00:00Z",
+                                "ended",
+                                false),
+                        new RuntimeException());
+        assertThat(new StartsOverCalls(calls).start(offer(null)))
+                .isInstanceOf(PoreloStarts.Outcome.Refused.class)
+                .extracting(o -> ((PoreloStarts.Outcome.Refused) o).refusal())
+                .isInstanceOf(PoreloStarts.Refusal.CallerKeyUsed.class);
+
+        calls.failure =
+                new PoreloCalls.Refusal(
+                        "Start",
+                        "StartsHeld",
+                        Map.of(
+                                "holds",
+                                List.of(
+                                        Map.of(
+                                                "kind",
+                                                "restart",
+                                                "id",
+                                                "b1",
+                                                "since",
+                                                "2026-12-07T10:00:00Z"))),
+                        new RuntimeException());
+        assertThat(new StartsOverCalls(calls).start(offer(null)))
+                .extracting(o -> ((PoreloStarts.Outcome.Refused) o).refusal())
+                .isInstanceOf(PoreloStarts.Refusal.StartsHeld.class);
+    }
+
+    // Harm: another refusal lost with its parameters, so the person is told nothing.
+    @Test
+    void anotherRefusalKeepsItsNameAndItsParametersAsText() {
+        final Stream calls = new Stream();
+        calls.failure =
+                new PoreloCalls.Refusal(
+                        "Start",
+                        "MadeWithAnother",
+                        Map.of("task", "repo-1", "agent", "claude", "model", ""),
+                        new RuntimeException());
+
+        final PoreloStarts.Outcome.Refused refused =
+                (PoreloStarts.Outcome.Refused) new StartsOverCalls(calls).start(offer(null));
+
+        assertThat(refused.refusal().name()).isEqualTo("MadeWithAnother");
+        assertThat(((PoreloStarts.Refusal.Other) refused.refusal()).parameters())
+                .contains(new PoreloStarts.Parameter("agent", "claude"));
+    }
+
+    // Harm: a connection that broke taken as a refusal, so a started task is started again.
+    @Test
+    void aBrokenConnectionIsNoAnswer() {
+        final Stream calls = new Stream();
+        calls.failure = new TaskRecords.Unanswered("porelod does not answer");
+
+        assertThat(new StartsOverCalls(calls).start(offer(null)))
+                .isInstanceOf(PoreloStarts.Outcome.NoAnswer.class);
+    }
+
+    // Harm: a stream that ended without a container read as a started task.
+    @Test
+    void aStreamWithoutAContainerIsNoAnswerWhereNothingSaysItFailed() {
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("line", "Working"));
+
+        assertThat(new StartsOverCalls(calls).start(offer(null)))
+                .isInstanceOf(PoreloStarts.Outcome.NoAnswer.class);
+    }
+}

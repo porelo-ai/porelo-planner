@@ -263,7 +263,7 @@ public final class WorkAnswers {
                 task.issues(),
                 PlanningStartTask.KindEnum.WORK,
                 role(role),
-                rerun(offer, places),
+                offer.rerun(places),
                 ownTask(task),
                 terminal ? true : null,
                 task.agent(),
@@ -306,33 +306,6 @@ public final class WorkAnswers {
      */
     private static @Nullable Boolean ownTask(final WorkOrder.Task task) {
         return task.atAnothersWork() || task.again() && task.place() == null ? true : null;
-    }
-
-    /**
-     * The task a rework runs again: an author sent back to its own work at its task's gate push,
-     * which names it, or at its task's own pull request, whose kept place names it; null for a new
-     * task and for one at another task's work.
-     */
-    private static @Nullable String rerun(
-            final Offered offer, final Map<String, IssuePlace> places) {
-        final WorkOrder.Task task = offer.task();
-        final RunPlace place = task.place();
-        if (!task.again() || place == null || task.atAnothersWork()) {
-            return null;
-        }
-        final RunPlace.GatePush gate = place.gatePush();
-        if (gate != null) {
-            return gate.name();
-        }
-        if (place.ownPullRequest() == null) {
-            return null;
-        }
-        final IssuePlace kept = places.get(task.issues().getFirst());
-        if (kept == null) {
-            throw new IllegalStateException(
-                    "The rework offer " + offer.offer() + " has no kept place to name its task");
-        }
-        return kept.task();
     }
 
     /** Answers a run's place as Start is handed it, its one member present and no other. */

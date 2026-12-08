@@ -475,6 +475,11 @@ public class WorkService {
                                         board, snapshot, helds.in(project), stocks, project));
     }
 
+    /** The ends of the stocks of plans and presses that are over, shared with the starts. */
+    public StockEnds stockEnds() {
+        return ends;
+    }
+
     /** Ends again each stock of a stopped run whose end did not go through. */
     public void endStocksAgain() {
         ends.pass();

@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.core.porelo;
 import java.time.Instant;
 import java.util.List;
 import org.fuin.porelo.planner.core.WorkOrder;
+import org.fuin.porelo.planner.core.work.Offered;
 import org.jspecify.annotations.Nullable;
 
 /** Porelo's Start, called once per offer. */
@@ -20,40 +21,55 @@ public interface PoreloStarts {
      * One start's arguments.
      *
      * @param project the project the task starts in
-     * @param order the order's members: repository, issues, role, mode, prompt, parameters, agent
-     *     and model as the rule chose them
-     * @param callerKey the key naming this offer, 1 to 200 characters
+     * @param offered the offer: its id is the caller key naming it, its task the order's members
+     *     (repository, issues, role, mode, prompt, parameters, agent and model as the rule chose
+     *     them)
+     * @param rerun the task an author's rework runs again, or null for a new task
      * @param runMinutes how long the run may take, in minutes
-     * @param more whether the start is called as a stream, so a certification may be asked on it
+     * @param more whether the start is called as a stream, so its steps can be read
      * @param certifiedAhead the purpose of the stock whose oldest key names the task, or null to
      *     start as before
      */
     record Offer(
             String project,
-            WorkOrder.Task order,
-            String callerKey,
+            Offered offered,
+            @Nullable String rerun,
             int runMinutes,
             boolean more,
             @Nullable String certifiedAhead) {
-        /** Refuses a blank project or key and a run of no minutes. */
+        /** Refuses a blank project and a run of no minutes. */
         public Offer {
-            if (project.isBlank() || callerKey.isBlank() || runMinutes < 1) {
-                throw new IllegalArgumentException("A start names a project, a key and a run");
+            if (project.isBlank() || runMinutes < 1) {
+                throw new IllegalArgumentException("A start names a project and a run");
             }
+        }
+
+        /**
+         * @return the key naming the offer, which the task is started and found again by
+         */
+        public String callerKey() {
+            return offered.offer();
+        }
+
+        /**
+         * @return the order's members
+         */
+        public WorkOrder.Task order() {
+            return offered.task();
         }
 
         /**
          * @return the agent the order names
          */
         public String agent() {
-            return order.agent();
+            return order().agent();
         }
 
         /**
          * @return the model the order names
          */
         public String model() {
-            return order.model();
+            return order().model();
         }
     }
 

@@ -38,6 +38,12 @@ public class PlannerApplication {
     static final int ALREADY_RUNS = 75;
 
     /**
+     * Whether this planner runs on the limits line porelod gave and it kept, so a changed line
+     * restarts it; false for a command line's limits and in the mock mode.
+     */
+    static volatile boolean limitsFollowKept;
+
+    /**
      * An option the planner no longer has: it runs as the system's service, not as the window's.
      */
     static final String REMOVED_END_WITH_INPUT = "--end-with-input";
@@ -143,6 +149,7 @@ public class PlannerApplication {
                         final LimitFactors limits = limits(launch, files, System.getenv(), base);
                         // Said before Spring's own lines, so a service's journal shows where its
                         // limits came from.
+                        limitsFollowKept = !launch.given() && !launch.rest().contains(MOCK);
                         System.out.println(
                                 "porelo-planner: limits "
                                         + limits.line()

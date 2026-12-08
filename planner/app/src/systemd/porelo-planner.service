@@ -18,6 +18,8 @@ Restart=on-failure
 RestartSec=5
 # 64: a refused command line; 75: another planner already runs for the account. Neither heals by a restart.
 RestartPreventExitStatus=64 75
+# 3: the planner ended on purpose because its executable was replaced or its kept limits line changed.
+RestartForceExitStatus=3
 # 143: the end a stop or a sign-out asks for (SIGTERM), so the unit is not left failed or restarted.
 SuccessExitStatus=143
 TimeoutStopSec=30

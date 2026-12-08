@@ -87,7 +87,7 @@ What it answers:
   `/usr/lib/systemd/user/porelo-planner.service`, enabled for no account; once the person opts in, it runs always, the
   window uses it and starts none of its own, and closing the window leaves it running. The unit starts the planner
   after porelod's when both start, with `PORELO_EXECUTABLE=/usr/bin/porelo` for the lent login alone, restarts it
-  after a failure, and never after exit code 64 (a refused command line) or 75 (another planner already runs for the account, which a start beside it says on its standard error). On a stop
+  after a failure, and never after exit code 64 (a refused command line) or 75 (another planner already runs for the account, which a start beside it says on its standard error). The planner ends itself with exit code 3, between two steps of its work, once its executable was replaced or the limits line porelod gave and it keeps changed while it runs on that line, so the unit starts it anew. On a stop
   the planner deletes its sockets before it ends.
 - **It asks porelod over its socket**, `porelo/porelod.sock` in the runtime directory: task records, reports, what is
   open at a review, the limits line and the judging of a task's signature. porelod's stream of tasks tells it at once
