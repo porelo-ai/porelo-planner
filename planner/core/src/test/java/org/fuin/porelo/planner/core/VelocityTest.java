@@ -172,7 +172,8 @@ class VelocityTest {
     void aRunningTaskGivesNothing() {
         issue("EX1", "own", "M", "Finished");
         final TaskRecord running =
-                new TaskRecord("t1", "example", "own", List.of("EX1"), T0, null, null, List.of());
+                new TaskRecord(
+                        "t1", "t1", "example", "own", List.of("EX1"), T0, null, null, List.of());
 
         assertThat(velocity(List.of(running), "own", "M")).as("no sample").isEmpty();
     }
@@ -184,6 +185,7 @@ class VelocityTest {
         final List<TaskRecord> records =
                 List.of(
                         new TaskRecord(
+                                "t1",
                                 "t1",
                                 "example",
                                 "own",
@@ -207,6 +209,7 @@ class VelocityTest {
         final List<TaskRecord> records =
                 List.of(
                         new TaskRecord(
+                                "t1",
                                 "t1",
                                 "example",
                                 "own",
@@ -299,6 +302,7 @@ class VelocityTest {
             final int to,
             final List<Call> calls) {
         return new TaskRecord(
+                id,
                 id,
                 "example",
                 "own",

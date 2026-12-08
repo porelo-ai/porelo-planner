@@ -657,28 +657,33 @@ final class ReportIntake {
             if (known.arguments().atAnothersWork()) {
                 reviewing(draft, known);
             }
-            if (known.startRefusal() != null) {
-                // The Start went through after Porelo refused one: nothing stands against it.
-                known.binding()
-                        .issues()
-                        .forEach(
-                                id ->
-                                        draft.progress.computeIfPresent(
-                                                id,
-                                                (key, p) ->
-                                                        p.reason().equals(WorkRun.START_REFUSED)
-                                                                        || p.reason()
-                                                                                .equals(
-                                                                                        WorkRun
-                                                                                                .PLACE_CHANGED)
-                                                                ? new NextStep.Progress(
-                                                                        p.rounds(),
-                                                                        p.findings(),
-                                                                        false,
-                                                                        "NONE",
-                                                                        p.answer())
-                                                                : p));
-            }
+            // The Start went through after Porelo refused one, or after no key was left: nothing
+            // stands against it.
+            final boolean wasRefused = known.startRefusal() != null;
+            known.binding()
+                    .issues()
+                    .forEach(
+                            id ->
+                                    draft.progress.computeIfPresent(
+                                            id,
+                                            (key, p) ->
+                                                    p.reason().equals(WorkRun.NO_CERTIFIED_KEY)
+                                                                    || wasRefused
+                                                                            && (p.reason()
+                                                                                            .equals(
+                                                                                                    WorkRun
+                                                                                                            .START_REFUSED)
+                                                                                    || p.reason()
+                                                                                            .equals(
+                                                                                                    WorkRun
+                                                                                                            .PLACE_CHANGED))
+                                                            ? new NextStep.Progress(
+                                                                    p.rounds(),
+                                                                    p.findings(),
+                                                                    false,
+                                                                    "NONE",
+                                                                    p.answer())
+                                                            : p));
             accepted =
                     new Offer(
                             known.id(),
@@ -887,9 +892,10 @@ final class ReportIntake {
                         refusal));
         for (final String id : known.binding().issues()) {
             final NextStep.Progress before = draft.progress.get(id);
-            if (before == null || before.needsYou()) {
+            if (before == null
+                    || before.needsYou() && !before.reason().equals(WorkRun.NO_CERTIFIED_KEY)) {
                 // The person is already asked for another reason, which stands; the refusal
-                // stands on the offer.
+                // stands on the offer. The ask for a key yields: Porelo's refusal is the cause.
                 continue;
             }
             draft.progress.put(
@@ -930,14 +936,19 @@ final class ReportIntake {
         return false;
     }
 
-    /** Whether an offer has issues and each asks the person already, for whatever reason. */
+    /**
+     * Whether an offer has issues and each asks the person already, for whatever reason but the
+     * missing key, which Porelo's refusal replaces.
+     */
     private static boolean asksAlready(final Run run, final Offer offer) {
         return !offer.binding().issues().isEmpty()
                 && offer.binding().issues().stream()
                         .allMatch(
                                 id -> {
                                     final NextStep.Progress progress = run.issues().get(id);
-                                    return progress != null && progress.needsYou();
+                                    return progress != null
+                                            && progress.needsYou()
+                                            && !progress.reason().equals(WorkRun.NO_CERTIFIED_KEY);
                                 });
     }
 

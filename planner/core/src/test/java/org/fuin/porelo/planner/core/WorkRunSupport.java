@@ -567,6 +567,7 @@ abstract class WorkRunSupport {
             final @Nullable RunPlace place) {
         return new TaskRecord(
                 container,
+                container,
                 "project",
                 repository,
                 List.of("AA1"),

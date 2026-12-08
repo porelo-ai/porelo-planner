@@ -30,11 +30,11 @@ class PlanningTaskStarted {
 
 /// What the screen shows of a run, and what the window does with it.
 abstract interface class PlanningTaskChanges {
-  /// Why the window cannot open [task] of [board]'s project now, or null when it can.
-  String? unavailable(PlanningBoard board, String task);
+  /// Why the window cannot open the task in [container] of [board]'s project now, or null when it can.
+  String? unavailable(PlanningBoard board, String container);
 
-  /// Opens [task] of [board]'s project in the window.
-  void open(PlanningBoard board, String task);
+  /// Opens the task in [container] of [board]'s project in the window.
+  void open(PlanningBoard board, String container);
 }
 
 /// How the window shows a wizard of the screen's steps with its own wizard frame.

@@ -51,16 +51,23 @@ Future<PlannerAnswer> callPlanner(
   final link = PlannerLink(open, machine: machine, timeout: limit);
   final body = json == null ? null : utf8.encode(jsonEncode(json));
   HttpClientRequest? request;
+  var timedOut = false;
   try {
     final (response, bytes) = await () async {
-      request = await link.open(
+      final opened = await link.open(
         method,
         Uri(pathSegments: segments),
         body: body,
         type: body == null ? null : 'application/json',
         headers: const {HttpHeaders.acceptHeader: 'application/json, application/problem+json'},
       );
-      final response = await request!.close();
+      // A request opened after the call gave up writes nothing, and its socket is destroyed.
+      if (timedOut) {
+        opened.abort();
+        throw TimeoutException(null);
+      }
+      request = opened;
+      final response = await opened.close();
       final bytes = BytesBuilder(copy: false);
       if (response.contentLength > maxBody) {
         await response.listen(null).cancel();
@@ -82,6 +89,7 @@ Future<PlannerAnswer> callPlanner(
     }
     return PlannerAnswer(response.statusCode, type, bytes);
   } on TimeoutException {
+    timedOut = true;
     request?.abort();
     throw PlanningRefusal(
       request == null ? 'PlannerUnreachable' : 'TimedOut',
@@ -140,23 +148,68 @@ class PlannerHttp {
     bool answers = false,
     Duration? wait,
   }) async {
+    final (response, bytes) = await _send(method, uri, body, most: most, wait: wait);
+    return readAnswer(method, response, bytes, revision: revision, answers: answers);
+  }
+
+  /// Sends a GET to [uri] and answers the JSON array the planner returned, or the refusal it named.
+  Future<List<dynamic>> array(Uri uri) async {
+    final (response, bytes) = await _send('GET', uri, null);
+    final status = response.statusCode;
+    final String? type;
+    try {
+      type = response.headers.contentType?.mimeType;
+    } on HttpException {
+      throw PlanningRefusal('BadAnswer', const {}, 'the planner\'s answer has a malformed content type (HTTP $status)');
+    }
+    if (status >= 200 && status < 300) {
+      final Object? json;
+      try {
+        json = type == 'application/json' ? jsonDecode(utf8.decode(bytes)) : null;
+      } on FormatException {
+        throw PlanningRefusal('BadAnswer', const {}, 'the planner\'s answer is not JSON (HTTP $status)');
+      }
+      if (json is! List<dynamic>) {
+        throw PlanningRefusal('BadAnswer', const {}, 'the planner\'s answer is not a JSON array (HTTP $status)');
+      }
+      return json;
+    }
+    // A refusal reads as every other.
+    readAnswer('GET', response, bytes);
+    throw PlanningRefusal('Http$status', const {}, 'the planner answered HTTP $status');
+  }
+
+  Future<(HttpClientResponse, List<int>)> _send(
+    String method,
+    Uri uri,
+    Map<String, dynamic>? body, {
+    int? most,
+    Duration? wait,
+  }) async {
     final waited = wait ?? timeout;
     final bytes = body == null ? null : utf8.encode(jsonEncode(body));
     HttpClientRequest? request;
+    var timedOut = false;
     try {
-      final (response, answer) = await () async {
-        request = await link.open(
+      return await () async {
+        final opened = await link.open(
           method,
           uri,
           body: bytes,
           type: bytes == null ? null : 'application/json',
           headers: const {HttpHeaders.acceptHeader: 'application/json, application/problem+json'},
         );
-        final response = await request!.close();
+        // A request opened after the call gave up writes nothing, and its socket is destroyed.
+        if (timedOut) {
+          opened.abort();
+          throw TimeoutException(null);
+        }
+        request = opened;
+        final response = await opened.close();
         return (response, await readBytes(response, most: most));
       }().timeout(waited);
-      return readAnswer(method, response, answer, revision: revision, answers: answers);
     } on TimeoutException {
+      timedOut = true;
       final opened = request;
       // Without a connection nothing was sent, so nothing can still be under way at the planner.
       if (opened == null) {

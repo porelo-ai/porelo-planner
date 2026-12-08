@@ -611,6 +611,16 @@ final class WritePaths {
                         }));
         all.add(
                 path(
+                        "the ask for a missing key",
+                        "",
+                        "RunSaves.keyMissing",
+                        (rig, n) -> {
+                            final String offer = ordered(rig, "Building", n);
+                            return () ->
+                                    rig.work().keyMissing(WritePathRig.story(storyOf(n)), offer);
+                        }));
+        all.add(
+                path(
                         "proposeStoryWork",
                         "proposeStoryWork",
                         "StartOrders.propose",
@@ -882,6 +892,7 @@ final class WritePaths {
                     .map(
                             each ->
                                     new TaskRecord(
+                                            each.getKey(),
                                             each.getKey(),
                                             project,
                                             null,

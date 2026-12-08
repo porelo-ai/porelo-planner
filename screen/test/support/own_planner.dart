@@ -13,7 +13,7 @@ class OwnPlanner {
       hosts.add(request.headers.value(HttpHeaders.hostHeader));
       final text = utf8.decode(body);
       calls.add((request.method, request.uri.path, text));
-      final (status, answered) = answer(request.method, request.uri.path, text);
+      final (status, answered) = await answer(request.method, request.uri.path, text);
       final bytes = utf8.encode(answered);
       final response = request.response
         ..statusCode = status
@@ -25,13 +25,14 @@ class OwnPlanner {
   }
 
   /// Serves what [answer] says of a request's method, path and body.
-  static Future<OwnPlanner> start((int, String) Function(String method, String path, String body) answer) async =>
-      OwnPlanner._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0), answer);
+  static Future<OwnPlanner> start(
+    FutureOr<(int, String)> Function(String method, String path, String body) answer,
+  ) async => OwnPlanner._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0), answer);
 
   final HttpServer server;
 
   /// What it answers a request.
-  (int, String) Function(String method, String path, String body) answer;
+  FutureOr<(int, String)> Function(String method, String path, String body) answer;
 
   /// Each call it took: its method, its path and its body.
   final calls = <(String, String, String)>[];
@@ -57,6 +58,9 @@ class PlannerPlace {
   /// A failure each connect throws in place of its answer, where set.
   Object? refusing;
 
+  /// Whether the window lets each way go as soon as it gave it, as a service that keeps leaving does.
+  bool flapping = false;
+
   /// Lets [planner] serve on the socket; null for none.
   void serve(OwnPlanner? planner) => _serving = planner;
 
@@ -70,6 +74,8 @@ class PlannerPlace {
     }
     final way = PlannerWay(planner);
     ways.add(way);
+    // On a turn of its own, as the window ends a way, so a loop of looking again still lets the timers run.
+    if (flapping) Timer.run(way.close);
     return way;
   }
 
@@ -106,9 +112,17 @@ class PlannerWay implements BlockConnection {
   @override
   Future<void> get done => _done.future;
 
+  /// Whether the way was let go.
+  bool get closed => _done.isCompleted;
+
   @override
   void close() {
     if (!_done.isCompleted) _done.complete();
+  }
+
+  /// Ends the way as the window does where it fails: [done] completes with [error].
+  void loseWith(Object error) {
+    if (!_done.isCompleted) _done.completeError(error);
   }
 }
 
@@ -131,7 +145,7 @@ class UserService {
   final BlockRun Function(String program, List<String> arguments)? answer;
   final ran = <String>[];
 
-  /// Run after a command that is not a read, as a planner the service starts writing its address.
+  /// Run after a command that is not a read, as a planner the service starts listening on its socket.
   void Function(List<String> arguments)? afterwards;
 
   Future<BlockRun> run(List<String> argv) async {
@@ -146,6 +160,14 @@ class UserService {
   }
 
   /// The commands run that change something: none but reads where the person asked for nothing.
-  List<String> get changes =>
-      ran.where((line) => !line.contains(' show') && !line.startsWith('dpkg') && !line.startsWith('rpm')).toList();
+  List<String> get changes => ran
+      .where(
+        (line) =>
+            !line.contains(' show') &&
+            !line.startsWith('dpkg') &&
+            !line.startsWith('rpm') &&
+            !line.startsWith('id ') &&
+            !line.startsWith('cat '),
+      )
+      .toList();
 }

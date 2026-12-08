@@ -494,37 +494,284 @@ void main() {
     expect(read[1].waiting, isFalse, reason: 'with none left unread the plan does not wait');
   });
 
-  testWidgets('a board tells the keys what the source says of its runs at each read', (tester) async {
-    final source = _KeysSource()..boards['demo'] = _board();
-    final keys = _keys(FakeKeyCertifier());
-    final board = PlanningBoard(source, 'demo')..keys = keys;
-    addTearDown(() async {
-      board.dispose();
-      await tester.runAsync(source.end);
-    });
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-    source.push('demo', _board()..['revision'] = 'r2');
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-    expect(keys.keysOf(source, 'demo', 'r2')?.keysWanted, 3, reason: 'the planner said three keys wanted');
-    expect(keys.waiting(source, 'demo', 'r2'), isTrue, reason: 'one left of three wanted');
-  });
-}
+  group('an issue whose offer found no certified key left', () {
+    Map<String, dynamic> served(String reason) {
+      final data = _board();
+      final story = (data['stories'] as List).single as Map<String, dynamic>;
+      story['work'] = {
+        'run': 'r2',
+        'atWork': false,
+        'tasks': <Map<String, dynamic>>[],
+        'issues': [
+          {
+            'issue': 'AA1',
+            'rounds': 0,
+            'roundsMost': 2,
+            'atWork': false,
+            'needsYou': true,
+            'readingStopped': false,
+            'findings': <Map<String, dynamic>>[],
+            'reason': reason,
+          },
+        ],
+      };
+      return data;
+    }
 
-/// A source that also tells a project's work.
-class _KeysSource extends MockPlanningSource {
-  _KeysSource() {
-    projectWork['demo'] = {
-      'runs': [
-        {
-          'story': 'ST1',
-          'run': 'r2',
-          'since': '2026-12-07T19:00:00Z',
-          'tasks': <dynamic>[],
-          'keysWanted': 3,
-          'keysLeft': 1,
-        },
-      ],
-      'needsYou': <dynamic>[],
-    };
-  }
+    // Prevents a plan that waits for a key nobody certifies from showing the person nothing to do about it.
+    testWidgets('the Needs you row says no key is left and Certify more certifies the stock of its plan', (
+      tester,
+    ) async {
+      final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
+      final board = PlanningBoard(source, 'demo');
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      addTearDown(() async {
+        board.dispose();
+        await tester.runAsync(source.end);
+      });
+      final certifier = FakeKeyCertifier();
+      final keys = board.keys = _keys(certifier);
+      keys.keysRead(source, 'demo', const PlanRunKeys(run: 'r2', keysWanted: 3, keysLeft: 0));
+      final row = PlanningBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: StoryWorkAttentionView(row: row, resolved: false, machine: 'local'),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('no certified key is left for this plan'), findsOneWidget, reason: 'the reason in words');
+      await tester.tap(find.byKey(const Key('plan-certify-more')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('plan-keys-end')), '2099-01-01 12:00');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('plan-keys-certify')));
+      await tester.pumpAndSettle();
+      expect(certifier.calls, hasLength(1), reason: 'Certify more certifies for the plan');
+      expect(certifier.calls.single.purpose, 'planner/r2', reason: 'the stock of the issue\'s own run');
+    });
+
+    // Prevents a result that waits for forge access from offering a key nobody needs.
+    testWidgets('a result that waits for the forge is said in one sentence with no Certify more', (tester) async {
+      final source = MockPlanningSource()..boards['demo'] = served('RESULT_WAITS');
+      final board = PlanningBoard(source, 'demo');
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      addTearDown(() async {
+        board.dispose();
+        await tester.runAsync(source.end);
+      });
+      board.keys = _keys(FakeKeyCertifier());
+      final row = PlanningBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: StoryWorkAttentionView(row: row, resolved: false, machine: 'local'),
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        find.text('its result waits until the planner may reach the forge'),
+        findsOneWidget,
+        reason: 'the reason in one plain sentence',
+      );
+      expect(find.byKey(const Key('plan-certify-more')), findsNothing, reason: 'a key does not help here');
+    });
+
+    // Prevents the issue's own page from showing the person nothing of why its work stands.
+    testWidgets('the issue page says no key is left and shows Certify more for its plan', (tester) async {
+      final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
+      final board = PlanningBoard(source, 'demo');
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      board.keys = _keys(FakeKeyCertifier());
+      final detail = PlanningDetail(board, 'ST1', 'AA1');
+      addTearDown(() async {
+        detail.dispose();
+        board.dispose();
+        await tester.runAsync(source.end);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: detail,
+                builder: (_, _) => PlanningIssueView(
+                  detail: detail,
+                  onStory: (_) {},
+                  onIssue: (_) {},
+                  onTask: (_) {},
+                  taskUnavailable: (_) => null,
+                  openLink: (_) async {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+
+      expect(
+        find.byKey(const Key('planning-attention-reason AA1')),
+        findsOneWidget,
+        reason: 'the reason in words on the issue',
+      );
+      expect(find.byKey(const Key('plan-certify-more')), findsOneWidget, reason: 'Certify more for its plan');
+    });
+
+    testWidgets('the issue page says a result that waits for the forge, with no Certify more', (tester) async {
+      final source = MockPlanningSource()..boards['demo'] = served('RESULT_WAITS');
+      final board = PlanningBoard(source, 'demo');
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      board.keys = _keys(FakeKeyCertifier());
+      final detail = PlanningDetail(board, 'ST1', 'AA1');
+      addTearDown(() async {
+        detail.dispose();
+        board.dispose();
+        await tester.runAsync(source.end);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: detail,
+                builder: (_, _) => PlanningIssueView(
+                  detail: detail,
+                  onStory: (_) {},
+                  onIssue: (_) {},
+                  onTask: (_) {},
+                  taskUnavailable: (_) => null,
+                  openLink: (_) async {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+
+      final reason = find.byKey(const Key('planning-attention-reason AA1'));
+      expect(reason, findsOneWidget, reason: 'the reason in words on the issue');
+      expect(
+        tester.widget<Text>(reason).data,
+        contains('waits until the planner may reach the forge'),
+        reason: 'it says why the result waits',
+      );
+      expect(find.byKey(const Key('plan-certify-more')), findsNothing, reason: 'no key is missing, so no Certify more');
+    });
+
+    // Prevents the same Certify more from proposing an end on the Needs you row and none on the issue's page.
+    testWidgets('the issue page\'s Certify more proposes the end the story\'s minutes need, as the row does', (
+      tester,
+    ) async {
+      final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
+      final board = PlanningBoard(source, 'demo');
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      board.keys = _keys(FakeKeyCertifier());
+      final detail = PlanningDetail(board, 'ST1', 'AA1');
+      addTearDown(() async {
+        detail.dispose();
+        board.dispose();
+        await tester.runAsync(source.end);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: detail,
+                builder: (_, _) => PlanningIssueView(
+                  detail: detail,
+                  onStory: (_) {},
+                  onIssue: (_) {},
+                  onTask: (_) {},
+                  taskUnavailable: (_) => null,
+                  openLink: (_) async {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+
+      await tester.ensureVisible(find.byKey(const Key('plan-certify-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('plan-certify-more')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('plan-keys-end'))).controller!.text,
+        '2030-01-15 10:00',
+        reason: 'the 50 minutes left from now, to the quarter hour',
+      );
+    });
+
+    // Prevents a button that can do nothing where the window certifies no keys.
+    testWidgets('no Certify more is shown on the row or the issue page where the window certifies no keys', (
+      tester,
+    ) async {
+      final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
+      final board = PlanningBoard(source, 'demo');
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      final detail = PlanningDetail(board, 'ST1', 'AA1');
+      addTearDown(() async {
+        detail.dispose();
+        board.dispose();
+        await tester.runAsync(source.end);
+      });
+      expect(board.keys, isNull, reason: 'this window certifies no keys');
+      final row = PlanningBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                children: [
+                  StoryWorkAttentionView(row: row, resolved: false, machine: 'local'),
+                  ListenableBuilder(
+                    listenable: detail,
+                    builder: (_, _) => PlanningIssueView(
+                      detail: detail,
+                      onStory: (_) {},
+                      onIssue: (_) {},
+                      onTask: (_) {},
+                      taskUnavailable: (_) => null,
+                      openLink: (_) async {},
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+
+      expect(find.text('no certified key is left for this plan'), findsWidgets, reason: 'the reason is still said');
+      expect(find.byKey(const Key('plan-certify-more')), findsNothing, reason: 'there is nothing to certify with');
+    });
+
+    // Prevents the story page's lowercase list of causes from reading as a capitalized sentence among fragments.
+    test('the two reasons read as fragments in the list of causes of a story page', () {
+      expect(const PlanningIssueAttention('AA1', reason: 'NO_CERTIFIED_KEY', needsYou: true).causes, [
+        'no certified key is left for this plan',
+        'it needs you',
+      ]);
+      expect(const PlanningIssueAttention('AA1', reason: 'RESULT_WAITS', needsYou: true).causes, [
+        'its result waits until the planner may reach the forge',
+        'it needs you',
+      ]);
+    });
+  });
 }

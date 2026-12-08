@@ -67,7 +67,7 @@ class PlanKeysNotice extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: TextButton(
                   key: const Key('plan-keys-more'),
-                  onPressed: plan?.certifying == true ? null : () => _more(context, keys),
+                  onPressed: plan?.certifying == true ? null : () => planCertifyMore(context, board, run, minutes),
                   child: const Text('Certify more'),
                 ),
               ),
@@ -77,59 +77,98 @@ class PlanKeysNotice extends StatelessWidget {
       },
     );
   }
+}
 
-  Future<void> _more(BuildContext context, PlanKeys keys) async {
-    final (source, project) = (board.backend, board.project);
-    // The end the plan was released with stands while it lies ahead; after a restart or past it, the person sets it.
-    var end = keys.endOf(source, project, run);
-    end ??= await _ask(context, keys);
-    if (end == null) return;
-    await keys.certifyMore(source: source, project: project, run: run, until: end);
-  }
+/// Certifies more keys for [run] as the person asks: until the end the plan was released with while it lies ahead,
+/// else until an end the person writes.
+Future<void> planCertifyMore(BuildContext context, PlanningBoard board, String run, double? minutes) async {
+  final keys = board.keys;
+  if (keys == null) return;
+  final (source, project) = (board.backend, board.project);
+  // The end the plan was released with stands while it lies ahead; after a restart or past it, the person sets it.
+  var end = keys.endOf(source, project, run);
+  end ??= await _askEnd(context, keys, minutes);
+  if (end == null) return;
+  await keys.certifyMore(source: source, project: project, run: run, until: end);
+}
 
-  Future<DateTime?> _ask(BuildContext context, PlanKeys keys) {
-    final proposed = keys.proposedEnd(minutes);
-    final typed = TextEditingController(text: proposed == null ? '' : planEndWords(proposed));
-    return showDialog<DateTime>(
-      context: context,
-      builder: (dialog) => StatefulBuilder(
-        builder: (dialog, setState) {
-          final end = planEndFrom(typed.text);
-          final problem = typed.text.trim().isEmpty
+/// The Certify more of a plan whose offer found no certified key left, where a person looks at the issue: it draws
+/// nothing where the window certifies no keys.
+class PlanCertifyMore extends StatelessWidget {
+  /// Offers Certify more for [run] in [board]'s project; [minutes] are the story's minutes left.
+  const PlanCertifyMore({required this.board, required this.run, required this.minutes, super.key});
+
+  /// The board whose project the run belongs to.
+  final PlanningBoard board;
+
+  /// The planner's id of the run.
+  final String run;
+
+  /// The story's minutes left, or null where unknown.
+  final double? minutes;
+
+  @override
+  Widget build(BuildContext context) {
+    final keys = board.keys;
+    if (keys == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: keys,
+      builder: (context, _) => Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          key: const Key('plan-certify-more'),
+          onPressed: keys.planOf(board.backend, board.project, run)?.certifying == true
               ? null
-              : end == null
-              ? 'Write the latest end as year-month-day hour:minute.'
-              : keys.endProblem(end);
-          return AlertDialog(
-            title: const Text('Certify more'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  key: const Key('plan-keys-end'),
-                  controller: typed,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    labelText: 'Latest end',
-                    helperText: 'Year-month-day hour:minute, local time.',
-                    errorText: problem,
-                  ),
-                  onChanged: (_) => setState(() {}),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.of(dialog).pop(), child: const Text('Cancel')),
-              TextButton(
-                key: const Key('plan-keys-certify'),
-                onPressed: keys.endProblem(end) == null ? () => Navigator.of(dialog).pop(end) : null,
-                child: const Text('Certify'),
-              ),
-            ],
-          );
-        },
+              : () => planCertifyMore(context, board, run, minutes),
+          child: const Text('Certify more'),
+        ),
       ),
     );
   }
+}
+
+Future<DateTime?> _askEnd(BuildContext context, PlanKeys keys, double? minutes) {
+  final proposed = keys.proposedEnd(minutes);
+  final typed = TextEditingController(text: proposed == null ? '' : planEndWords(proposed));
+  return showDialog<DateTime>(
+    context: context,
+    builder: (dialog) => StatefulBuilder(
+      builder: (dialog, setState) {
+        final end = planEndFrom(typed.text);
+        final problem = typed.text.trim().isEmpty
+            ? null
+            : end == null
+            ? 'Write the latest end as year-month-day hour:minute.'
+            : keys.endProblem(end);
+        return AlertDialog(
+          title: const Text('Certify more'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('plan-keys-end'),
+                controller: typed,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: 'Latest end',
+                  helperText: 'Year-month-day hour:minute, local time.',
+                  errorText: problem,
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialog).pop(), child: const Text('Cancel')),
+            TextButton(
+              key: const Key('plan-keys-certify'),
+              onPressed: keys.endProblem(end) == null ? () => Navigator.of(dialog).pop(end) : null,
+              child: const Text('Certify'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }

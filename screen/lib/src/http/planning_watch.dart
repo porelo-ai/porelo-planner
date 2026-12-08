@@ -25,6 +25,7 @@ class PlannerWatches {
     required this.backoff,
     required this.backoffMost,
     required this.changed,
+    required this.boardMoved,
   });
 
   /// The planner's project calls.
@@ -47,6 +48,9 @@ class PlannerWatches {
 
   /// Called when a project starts or stops reconnecting.
   final void Function() changed;
+
+  /// Called when the planner's stream brought a board that differs from the last one.
+  final void Function() boardMoved;
 
   final Map<String, Set<PlannerWatch>> _byProject = {};
   final Set<PlannerWatch> _reconnecting = {};
@@ -78,10 +82,12 @@ class PlannerWatches {
     }
   }
 
-  /// Ends every watch of [project] as the project was removed.
-  void removed(String project) {
-    for (final watch in [...?_byProject[project]]) {
-      watch._removed();
+  /// Ends every watch at once with [failure], as a connection that is gone for good does.
+  void close(PlanningRefusal failure) {
+    for (final watch in [for (final each in _byProject.values) ...each]) {
+      watch
+        .._end(failure)
+        .._close();
     }
   }
 
@@ -146,10 +152,9 @@ class PlannerWatch {
     watches.setReconnecting(this, value);
   }
 
-  /// The revision answered last, null before the first board or after the project moved to another repository.
+  /// The revision answered last, null before the first board.
   String? _last;
   String? _lastBoard;
-  PlannerProject? _watched;
   HttpClientRequest? _request;
   StreamSubscription<List<int>>? _reading;
 
@@ -163,12 +168,6 @@ class PlannerWatch {
     watches._byProject[project]?.remove(this);
     _reconnect(false);
     _setLoad(null);
-    _close();
-  }
-
-  /// Ends the watch as its project was removed: it says so, and its stream is opened no more.
-  void _removed() {
-    _end(PlanningRefusal('NoSuchProject', {'project': project}, 'the project was removed'));
     _close();
   }
 
@@ -235,47 +234,28 @@ class PlannerWatch {
 
   /// Opens the stream once and follows it until it ends.
   Future<_Connection> _connect() async {
-    final ProjectGiven given;
-    try {
-      given = await watches.calls.told(project);
-    } on PlanningRefusal catch (refusal) {
-      throw _transient(refusal) ? _Lost(refusal) : refusal;
-    }
-    if (_ended) throw const _Lost(_cancelled);
-    if (_watched != given.source) {
-      // Another repository or branch: its revisions say nothing of the last one.
-      _watched = given.source;
-      _last = null;
-      _lastBoard = null;
-    }
-    HttpClientResponse response;
-    try {
-      response = await _open();
-    } on PlanningRefusal catch (refusal) {
-      if (refusal.name != 'NoSuchProject') rethrow;
-      try {
-        await watches.calls.retell(project, given);
-      } on PlanningRefusal catch (again) {
-        throw _transient(again) ? _Lost(again) : again;
-      }
-      if (_ended) throw const _Lost(_cancelled);
-      response = await _open();
-    }
+    final response = await _open();
     return _follow(response);
   }
 
+  /// Whether opening the stream again may mend [refusal]: a window that does not offer the connection at all never
+  /// will.
   static bool _transient(PlanningRefusal refusal) =>
+      !refusal.notOffered &&
       const {'PlannerUnreachable', 'TimedOut', 'Http503', 'Http504', 'Unreachable'}.contains(refusal.name);
 
   /// Opens the stream; a refusal is thrown as the reads throw it, a lost connection as [_Lost].
   Future<HttpClientResponse> _open() async {
     if (_ended) throw const _Lost(_cancelled);
+    // An earlier attempt's request is let go of and never aborted by this one's timeout.
+    _request = null;
+    var timedOut = false;
     final HttpClientResponse response;
     try {
       response = await () async {
         final HttpClientRequest request;
         try {
-          request = _request = await watches.http.link.open(
+          request = await watches.http.link.open(
             'GET',
             watches.calls.uri(project, const ['events']),
             headers: {HttpHeaders.acceptHeader: 'text/event-stream, application/problem+json', 'last-event-id': ?_last},
@@ -283,13 +263,16 @@ class PlannerWatch {
         } on PlanningRefusal catch (refusal) {
           throw _transient(refusal) ? _Lost(refusal) : refusal;
         }
-        if (_ended) {
+        // A request opened after the attempt gave up, or the watch ended, writes nothing and its socket is destroyed.
+        if (timedOut || _ended) {
           request.abort();
           throw const _Lost(_cancelled);
         }
+        _request = request;
         return request.close();
       }().timeout(watches.http.timeout);
     } on TimeoutException {
+      timedOut = true;
       _request?.abort();
       throw _Lost(
         PlanningRefusal('TimedOut', const {}, 'the planner did not answer within ${secondsOf(watches.http.timeout)} s'),
@@ -543,8 +526,8 @@ class PlannerWatch {
       _last = revision;
       _lastBoard = boardText;
       renewed = true;
-      watches.calls.readSources[project] = _watched!;
       replies.add(snapshot);
+      watches.boardMoved();
     }
 
     void take(List<int> bytes) {

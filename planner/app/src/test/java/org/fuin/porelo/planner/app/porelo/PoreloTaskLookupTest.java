@@ -40,6 +40,7 @@ class PoreloTaskLookupTest {
     private static TaskRecord record(final boolean ended) {
         return new TaskRecord(
                 "t1",
+                "t1",
                 "example",
                 null,
                 List.of(),

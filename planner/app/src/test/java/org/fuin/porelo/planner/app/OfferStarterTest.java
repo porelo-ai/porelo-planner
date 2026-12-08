@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.fuin.porelo.planner.app.answers.StartedTask;
 import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
+import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.FakeTaskLookup;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
@@ -36,6 +37,7 @@ class OfferStarterTest {
 
     private static final Duration SHORT = Duration.ofMillis(300);
     private static final Duration PAUSE = Duration.ofMillis(20);
+    private static final Duration KEY_WAIT = Duration.ofMillis(100);
 
     private Projects projects;
     private ChangesRegistry changes;
@@ -105,6 +107,7 @@ class OfferStarterTest {
                         lookup,
                         service.stockEnds(),
                         StartsHolds.Held.None::new,
+                        KEY_WAIT,
                         SHORT,
                         PAUSE);
         service.handingOver(starter);
@@ -210,6 +213,7 @@ class OfferStarterTest {
                         lookup,
                         service.stockEnds(),
                         StartsHolds.Held.None::new,
+                        KEY_WAIT,
                         SHORT,
                         PAUSE);
 
@@ -264,6 +268,53 @@ class OfferStarterTest {
         eventually(() -> starts.asked().size() == 3);
         eventually(starter::idle);
         assertThat(starts.asked()).as("asked until it started").hasSize(3);
+    }
+
+    @Test
+    void anOfferWithoutAKeyAsksThePersonAfterThePeriodStaysOfferedAndIsTriedAgain()
+            throws Exception {
+        // Harm: a start without a certified key waits and is asked again for ever, and the person
+        // is never told to certify more.
+        final List<PoreloStarts.Outcome> missing = new ArrayList<>();
+        for (int at = 0; at < 60; at++) {
+            missing.add(
+                    new PoreloStarts.Outcome.Refused(
+                            new PoreloStarts.Refusal.NoCertifiedKey("project", "planner/r")));
+        }
+        starts.then(missing.toArray(new PoreloStarts.Outcome[0]));
+        final StartedTask answer = only(order(service, "UNATTENDED"));
+
+        eventually(
+                () ->
+                        projects
+                                .work("project")
+                                .snapshot()
+                                .runs()
+                                .get("ST1")
+                                .issues()
+                                .values()
+                                .stream()
+                                .anyMatch(p -> p.reason().equals(WorkRun.NO_CERTIFIED_KEY)));
+
+        final int askedWhenAsking = starts.asked().size();
+        eventually(() -> starts.asked().size() > askedWhenAsking);
+
+        assertThat(starts.asked().size())
+                .as("Porelo is asked again after the person was asked")
+                .isGreaterThan(askedWhenAsking);
+        assertThat(
+                        projects.work("project")
+                                .snapshot()
+                                .runs()
+                                .get("ST1")
+                                .offers()
+                                .getFirst()
+                                .status())
+                .as("the offer is still offered")
+                .isEqualTo("OFFERED");
+        assertThat(answer.state())
+                .as("it waited for a key")
+                .isEqualTo(StartedTask.StateEnum.WAITING);
     }
 
     @Test
@@ -355,7 +406,15 @@ class OfferStarterTest {
     private OfferStarter another(
             final StartsHolds read, final Duration firstPass, final Duration retry) {
         return new OfferStarter(
-                projects, service, starts, lookup, service.stockEnds(), read, firstPass, retry);
+                projects,
+                service,
+                starts,
+                lookup,
+                service.stockEnds(),
+                read,
+                KEY_WAIT,
+                firstPass,
+                retry);
     }
 
     @Test
@@ -561,6 +620,7 @@ class OfferStarterTest {
                                 projects,
                                 service,
                                 changes,
+                                Duration.ofMinutes(3),
                                 new org.springframework.beans.factory.support
                                                 .DefaultListableBeanFactory()
                                         .getBeanProvider(org.fuin.porelo.wire.LimitFactors.class));
@@ -661,6 +721,7 @@ class OfferStarterTest {
                         lookup,
                         keeping.stockEnds(),
                         StartsHolds.Held.None::new,
+                        KEY_WAIT,
                         SHORT,
                         PAUSE);
         keeping.handingOver(keeper);

@@ -2,8 +2,9 @@ import 'dart:io';
 
 import 'package:porelo_block/porelo_block.dart';
 
-/// Runs a command, its program first, on this computer as the person's account, as the window's `runHere` does.
-typedef RunHere = Future<BlockRun> Function(List<String> argv);
+/// Runs a command, its program first, on the machine the service is of, as the person's account there, as the
+/// window's `run` does.
+typedef RunOnMachine = Future<BlockRun> Function(List<String> argv);
 
 /// The user unit the planner's Linux package installs, which runs the planner from sign-in on.
 const plannerUnit = 'porelo-planner';
@@ -46,17 +47,16 @@ final class PlannerServiceUnclear extends PlannerServiceState {
   final String words;
 }
 
-/// The planner's user service on this computer, read and driven through systemctl and loginctl, never by a shell.
+/// The planner's user service on one machine, read and driven through systemctl and loginctl, never by a shell. What
+/// it needs to know of the machine, its distribution and its account, it asks the machine through the same commands.
 class PlannerService {
-  /// Runs its commands through the runner given; [osRelease] reads `/etc/os-release` where it is not given, and [user] is the
-  /// account's name, `USER` where it is not given.
-  PlannerService({required this._run, Future<String?> Function()? osRelease, String? user})
-    : _osRelease = osRelease ?? _readOsRelease,
-      _user = user ?? Platform.environment['USER'];
+  /// Runs its commands through the runner given, on the machine it is of; [osRelease] reads the machine's
+  /// `os-release` and [user] names its account where they are given, and are asked of the machine where they are not.
+  PlannerService({required this._run, this._osRelease, this._user});
 
   /// How its commands are run.
-  final RunHere _run;
-  final Future<String?> Function() _osRelease;
+  final RunOnMachine _run;
+  final Future<String?> Function()? _osRelease;
   final String? _user;
 
   /// Where the service stands now.
@@ -114,11 +114,11 @@ class PlannerService {
 
   /// The command that installs the package on this computer's distribution, or null where it is none of those the
   /// package is built for.
-  Future<String?> installLine() async => plannerInstallLine(await _osRelease());
+  Future<String?> installLine() async => plannerInstallLine(await (_osRelease?.call() ?? _readOsRelease()));
 
   /// Whether the account lingers now; null where loginctl does not say.
   Future<bool?> _lingers() async {
-    final user = _user;
+    final user = (_user ?? await _ran('id', const ['-un']))?.trim();
     if (user == null || user.isEmpty) return null;
     return switch ((await _ran('loginctl', ['show-user', user, '-p', 'Linger']))?.trim()) {
       'Linger=yes' => true,
@@ -149,13 +149,10 @@ class PlannerService {
     }
   }
 
-  static Future<String?> _readOsRelease() async {
+  /// The machine's `os-release`, from the first of the two places it is kept in that the machine has.
+  Future<String?> _readOsRelease() async {
     for (final path in const ['/etc/os-release', '/usr/lib/os-release']) {
-      try {
-        return await File(path).readAsString();
-      } on FileSystemException {
-        // The other place is read.
-      }
+      if (await _ran('cat', [path]) case final text?) return text;
     }
     return null;
   }

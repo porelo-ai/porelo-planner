@@ -97,13 +97,15 @@ public final class ResultTaking {
      * Reads the result of a task that ended and takes it for its offer.
      *
      * @param project the project's name
-     * @param task the task's name, also its container
+     * @param container the task's container, whose result Porelo is asked for
+     * @param task the task's own name, which the offer is bound to
      * @param offer the offer
      * @return whether the offer has its outcome
      */
-    public Outcome take(final String project, final String task, final String offer) {
+    public Outcome take(
+            final String project, final String container, final String task, final String offer) {
         final HandedResults.HandIn handIn =
-                switch (results.of(project, task)) {
+                switch (results.of(project, container)) {
                     case TaskResults.Result.Handed handed -> reader.read(handed.bytes());
                     case TaskResults.Result.Missing missing -> missing(MISSING);
                     case TaskResults.Result.TooLarge large -> missing(TOO_LARGE);

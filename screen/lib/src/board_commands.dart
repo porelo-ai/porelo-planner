@@ -633,6 +633,7 @@ extension BoardCommands on PlanningBoard {
       _priorities.clear();
       moveProblem = null;
       storyWork.clear();
+      startWaits.clear();
       workProblems.clear();
       _workSnapshots.clear();
       workUnsupported.clear();

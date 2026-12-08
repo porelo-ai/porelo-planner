@@ -101,6 +101,8 @@ class _BoardViewState extends State<BoardView> {
                       if (model.added case final added?) Text(added, key: const Key('planning-new-issue-added')),
                       if (model.discussionWaits case final waits?)
                         Text(waits, key: const Key('planning-discussion-waits')),
+                      for (final MapEntry(:key, :value) in board.startWaits.entries)
+                        Text(value, key: Key('planning-start-waits $key')),
                       if (model.filter.offered) ...[BoardSummary(model: model), ...filterNotes(model)],
                       if (!model.filter.offered && board.rules.isNotEmpty) NotesMarker(model: model),
                       if (model.rulesOpen && board.rules.isNotEmpty) PlanningNotes(model: model),

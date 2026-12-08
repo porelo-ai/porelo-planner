@@ -4,46 +4,45 @@ import 'package:porelo_block/porelo_block.dart';
 import '../client.dart';
 import '../hooks.dart';
 import '../planning_board.dart';
-import 'block_window.dart';
 
 /// Opens the tasks the planner started through the window: on the machine whose planner carries the board's project.
 ///
 /// The planner starts, follows and stops the tasks itself; the block starts none and reports none.
 class BlockWork implements PlanningTaskChanges {
-  /// Opens tasks for the providers of [client] through [window].
-  BlockWork(this.window, this.client);
+  /// Opens tasks through [window], on the machine [machineOf] names for a board's source and project.
+  BlockWork(this.window, this.machineOf);
 
   /// The window.
   final BlockHost window;
 
-  /// The providers of planning.
-  final PlanningClient client;
+  /// The machine whose planner provides a source, for the project.
+  final BlockMachine? Function(PlanningSource source, String? project) machineOf;
 
-  BlockMachine? _machineOf(PlanningBoard board) =>
-      planningMachineOf(window.machines.value, client, board.backend, project: board.project);
+  BlockMachine? _machineOf(PlanningBoard board) => machineOf(board.backend, board.project);
 
-  /// The row the planner names [task] in [board]'s project, on the machine whose planner carries the project.
-  BlockTaskRow? _row(PlanningBoard board, String task) {
+  /// The row of the task in container [container] in [board]'s project, on the machine whose planner carries the project;
+  /// a task's own name is shared by a later task of the same name, so only the container tells the run asked for.
+  BlockTaskRow? _row(PlanningBoard board, String container) {
     final machine = _machineOf(board);
     if (machine == null || board.disposed) return null;
     return window
         .tasks(machine.id)
         .value
-        ?.where((row) => row.task.project == board.project && (row.name == task || row.task.name == task))
+        ?.where((row) => row.task.project == board.project && row.task.name == container)
         .firstOrNull;
   }
 
   @override
-  String? unavailable(PlanningBoard board, String task) {
+  String? unavailable(PlanningBoard board, String container) {
     final machine = _machineOf(board);
-    if (machine == null || board.disposed) return 'This window no longer knows the machine for $task.';
-    final row = _row(board, task);
-    return row == null ? 'This window does not know task $task on ${machine.name}.' : window.whyNotOpen(row.task);
+    if (machine == null || board.disposed) return 'This window no longer knows the machine for $container.';
+    final row = _row(board, container);
+    return row == null ? 'This window does not know task $container on ${machine.name}.' : window.whyNotOpen(row.task);
   }
 
   @override
-  void open(PlanningBoard board, String task) {
-    if (_row(board, task) case final row?) window.openTask(row.task);
+  void open(PlanningBoard board, String container) {
+    if (_row(board, container) case final row?) window.openTask(row.task);
   }
 
   /// Follows nothing any more.

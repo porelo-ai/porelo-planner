@@ -19,8 +19,8 @@ void main() {
 
   tearDown(() => temp.deleteSync(recursive: true));
 
-  // Harm: a link that leads into the accounts' runtime directories lets the app read the real planner's address and
-  // token, as /var/run does on a host where it links to /run.
+  // Harm: a link that leads into the accounts' runtime directories lets the app reach the real planner's sockets,
+  // as /var/run does on a host where it links to /run.
   test('a directory reached through a link to the accounts\' runtime directories is refused', () async {
     await expectLater(
       mockDirectory('${temp.path}/to-users/1000', environment: const {}, runUser: runUser.path),
@@ -47,7 +47,7 @@ void main() {
     );
   });
 
-  // Harm: the app reads the address from a path other than the one checked.
+  // Harm: the app reaches sockets by a path other than the one checked.
   test('a directory of the mock\'s own is answered resolved', () async {
     final mock = Directory('${temp.path}/mock')..createSync();
     Link('${temp.path}/to-mock').createSync(mock.path);

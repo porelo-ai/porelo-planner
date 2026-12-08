@@ -162,6 +162,7 @@ class TaskHeldsTest {
     private static TaskRecord record(final String task, final @Nullable Integer held) {
         return new TaskRecord(
                 task,
+                task,
                 "project",
                 "alpha",
                 List.of("AA1"),

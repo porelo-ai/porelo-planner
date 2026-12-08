@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_planning/src/planning_machines.dart';
 
@@ -16,6 +17,15 @@ class MachineHost extends TestHost implements PlanningMachineProjects {
 
   @override
   List<PlanningProjectEntry>? projects;
+
+  @override
+  Listenable get changes => this;
+
+  @override
+  bool listsProjects = true;
+
+  @override
+  PlanningProjectsGap gap = PlanningProjectsGap.noAnswer;
 
   /// The machines and projects the screen asked to be led to, in order.
   final List<(BlockMachine, String)> led = [];

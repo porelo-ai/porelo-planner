@@ -1,0 +1,122 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../client.dart';
+import '../planning_machines.dart';
+
+/// Reads the projects a planner lists.
+typedef ReadProjects = Future<List<PlanningProjectEntry>> Function();
+
+/// The projects one planner lists, kept for the header: null while the planner does not answer, never an empty list
+/// for a planner not reached.
+///
+/// It is read at each new planner and renewed when asked to, but never twice within one [period], however often it
+/// is asked: a read asked for earlier waits for the period's end and answers for every ask made until then.
+class PlannerProjectList extends ChangeNotifier implements ValueListenable<List<PlanningProjectEntry>?> {
+  /// Takes the shortest time between two reads; [polls] reads again after each period, as for a planner that tells no
+  /// changes, where otherwise only a project still opening is read again after one.
+  PlannerProjectList({required this.period, this.polls = false});
+
+  /// The shortest time between the start of one read and the start of the next, as the limits' polling gives it now.
+  final Duration Function() period;
+
+  /// Whether the list is read again after each period of itself.
+  final bool polls;
+
+  @override
+  List<PlanningProjectEntry>? get value => _value;
+  List<PlanningProjectEntry>? _value;
+
+  /// Why [value] is null: being read, unreadable, or no answer.
+  PlanningProjectsGap get gap => _gap;
+  PlanningProjectsGap _gap = PlanningProjectsGap.noAnswer;
+
+  ReadProjects? _read;
+
+  /// Counts the planners used, so the answer of one let go is dropped.
+  int _generation = 0;
+  bool _reading = false;
+  bool _again = false;
+  bool _disposed = false;
+  DateTime? _began;
+  Timer? _timer;
+
+  /// Reads from [read] from now on, at once; null where no planner is reached, which makes the list null.
+  void use(ReadProjects? read) {
+    if (_disposed) return;
+    _read = read;
+    _generation++;
+    _reading = false;
+    _again = false;
+    _timer?.cancel();
+    _timer = null;
+    _began = null;
+    _set(null, read == null ? PlanningProjectsGap.noAnswer : PlanningProjectsGap.notRead);
+    if (read != null) _begin();
+  }
+
+  /// Asks for a new read, made at once unless one began within [period], else when that period ends.
+  void renew() {
+    if (_disposed || _read == null || _timer != null) return;
+    if (_reading) {
+      _again = true;
+      return;
+    }
+    final began = _began;
+    final left = began == null ? Duration.zero : period() - DateTime.now().difference(began);
+    if (left <= Duration.zero) return _begin();
+    _timer = Timer(left, () {
+      _timer = null;
+      if (_reading) {
+        _again = true;
+      } else {
+        _begin();
+      }
+    });
+  }
+
+  void _begin() {
+    final read = _read;
+    if (read == null) return;
+    final generation = _generation;
+    _reading = true;
+    _began = DateTime.now();
+    var gap = PlanningProjectsGap.noAnswer;
+    read()
+        .then<List<PlanningProjectEntry>?>(
+          (rows) => rows,
+          onError: (Object error) {
+            // An answer the screen cannot read is told apart from silence.
+            if (error is PlanningRefusal && error.name == 'BadAnswer') gap = PlanningProjectsGap.unreadable;
+            // Porelo has not listed yet: the planner is being asked again, and no person is without a project.
+            if (error is PlanningRefusal && error.name == 'ProjectsNotAnswered') gap = PlanningProjectsGap.notRead;
+            return null;
+          },
+        )
+        .then((rows) {
+          if (_disposed || generation != _generation) return;
+          _reading = false;
+          _set(rows, gap);
+          final opening = rows?.any((row) => row.state == PlanningProjectState.opening) ?? false;
+          if (_again || polls || opening || gap == PlanningProjectsGap.notRead) {
+            _again = false;
+            renew();
+          }
+        });
+  }
+
+  void _set(List<PlanningProjectEntry>? rows, PlanningProjectsGap gap) {
+    if (listEquals(_value, rows) && (rows != null || _gap == gap)) return;
+    _value = rows == null ? null : List.unmodifiable(rows);
+    _gap = gap;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    super.dispose();
+  }
+}

@@ -10,8 +10,9 @@ its entries with their counts and the count of reviews, keeps its place, an opaq
 and runs its commands, and the block asks the window through `BlockHost` alone. A window that does not offer a function
 leaves out what needs it and nothing else.
 
-Given no client, the block makes its own, `LocalPlanner`: this account's planner, found by its address file, with its
-user unit's start and restart and the install line. A test gives the block a client and no process is run.
+Given no client, the block makes its own, `LocalPlanner`: a machine's planner, reached over the window's connection
+(`BlockHost.connect`) to its socket, with its user unit's start and restart and the install line, run and typed on
+that machine. A test gives the block a client and no process is run.
 
 The screen starts no task and reports none: the planner starts the tasks of an order it took and follows them in
 Porelo, and its answer names each start. Where a start waits for the person's key, the screen has the window's

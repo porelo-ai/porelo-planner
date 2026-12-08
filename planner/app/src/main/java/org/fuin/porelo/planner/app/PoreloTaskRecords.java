@@ -77,10 +77,6 @@ public final class PoreloTaskRecords implements TaskRecords {
     /** The most rights or tasks read a record's start names; more is no record of Porelo's. */
     private static final int MOST_PARTS = 64;
 
-    /** A task's name as Porelo's Start takes it. */
-    private static final java.util.regex.Pattern TASK =
-            java.util.regex.Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}");
-
     private static final Set<String> ASKED = Set.of("ASKED", "CANNOT_SAY", "DID_NOT_ASK");
 
     private static final Set<String> SOURCES = Set.of("stream", "duration", "arrival");
@@ -278,6 +274,11 @@ public final class PoreloTaskRecords implements TaskRecords {
                 throw refused("", "is no object");
             }
             task = text(record, "task", "task");
+            final String name = text(record, "name", "name");
+            // Empty for a record written before Porelo kept the name.
+            if (!name.isEmpty() && !Ids.isTask(name)) {
+                throw refused("name", "names no task");
+            }
             final String named = text(record, "project", "project");
             if (!named.equals(project)) {
                 throw refused("project", "names another project than " + project);
@@ -312,6 +313,7 @@ public final class PoreloTaskRecords implements TaskRecords {
                 final TaskRecord read =
                         new TaskRecord(
                                 task,
+                                name,
                                 named,
                                 repository,
                                 issues,
@@ -428,7 +430,7 @@ public final class PoreloTaskRecords implements TaskRecords {
                 }
             }
             for (final JsonNode read : list("readLanded")) {
-                if (!read.isTextual() || !TASK.matcher(read.textValue()).matches()) {
+                if (!read.isTextual() || !Ids.isTask(read.textValue())) {
                     throw refused("readLanded", "names no task");
                 }
             }

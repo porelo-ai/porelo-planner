@@ -1,5 +1,8 @@
 package org.fuin.porelo.planner.core.porelo;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -8,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.work.Offered;
@@ -54,6 +58,16 @@ public final class OfferStarts {
             this(offered, rerun, run, pressed, null);
         }
     }
+
+    /**
+     * How an offer that finds no certified key in its stock asks the person.
+     *
+     * @param after how long the offer waits for a key before it asks, one polling period
+     * @param clock tells the time the wait is measured by
+     * @param asks takes the project's name and the offer's id of an offer that waited that long, at
+     *     each pass from then on
+     */
+    public record KeyAsk(Duration after, Clock clock, BiConsumer<String, String> asks) {}
 
     /** Whether the pass leaves something to try again. */
     public enum Next {
@@ -158,6 +172,8 @@ public final class OfferStarts {
     private final String machine;
     private final StockEnds stockEnds;
     private final StartsHolds holds;
+    private final KeyAsk keyAsk;
+    private final Map<List<String>, Instant> keyless = new HashMap<>();
     private final Set<List<String>> settled = new HashSet<>();
     // Read by the call that waits for the first pass while that pass is inside Start.
     private final Map<List<String>, StartResult> results =
@@ -174,6 +190,7 @@ public final class OfferStarts {
      * @param machine the machine the planner and its tasks run on
      * @param stockEnds ends the stock of a press once its start was answered
      * @param holds what Porelo says keeps the starts back, read at each pass
+     * @param keyAsk how an offer that finds no certified key asks the person
      */
     public OfferStarts(
             final PoreloStarts starts,
@@ -181,7 +198,9 @@ public final class OfferStarts {
             final Consumer<Report> refusals,
             final String machine,
             final StockEnds stockEnds,
-            final StartsHolds holds) {
+            final StartsHolds holds,
+            final KeyAsk keyAsk) {
+        this.keyAsk = keyAsk;
         this.holds = holds;
         this.stockEnds = stockEnds;
         this.starts = starts;
@@ -216,6 +235,7 @@ public final class OfferStarts {
                     results.remove(key);
                     unreported.remove(key);
                     pressing.remove(key);
+                    keyless.remove(key);
                 });
     }
 
@@ -337,6 +357,7 @@ public final class OfferStarts {
         if (held) {
             // A hold keeps every offer, a pressed one too: nothing is moved, asked or shown.
             results.put(key, new StartResult.Waiting(StartResult.WaitsOn.STARTS_HELD));
+            keyless.remove(key);
             return false;
         }
         return startOne(project, candidate);
@@ -429,6 +450,7 @@ public final class OfferStarts {
         final StartResult result = resultOf(project, candidate, outcome);
         results.put(key, result);
         final boolean settledNow = result instanceof StartResult.Started;
+        waitForKey(project, candidate, result);
         if (settledNow) {
             settled.add(key);
             pressing.remove(key);
@@ -437,6 +459,29 @@ public final class OfferStarts {
             }
         }
         return settledNow;
+    }
+
+    /**
+     * Counts how long an offer has found no certified key; from one polling period on the person is
+     * asked at each pass, which the record answers by writing nothing where it asks already, so a
+     * cleared ask is made again and an ask that failed is not lost. A pressed offer draws from the
+     * stock of its own press, which the person's Certify more for the plan does not fill, so it
+     * asks nobody: the press's answer says it waits for a key.
+     */
+    private void waitForKey(
+            final String project, final Candidate candidate, final StartResult result) {
+        final List<String> key = List.of(project, key(candidate));
+        if (candidate.pressed()
+                || !(result instanceof StartResult.Waiting waiting)
+                || waiting.on() != StartResult.WaitsOn.NO_CERTIFIED_KEY) {
+            keyless.remove(key);
+            return;
+        }
+        final Instant since = keyless.computeIfAbsent(key, ignored -> keyAsk.clock().instant());
+        if (keyAsk.clock().instant().isBefore(since.plus(keyAsk.after()))) {
+            return;
+        }
+        keyAsk.asks().accept(project, key(candidate));
     }
 
     private StartResult resultOf(

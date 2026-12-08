@@ -2,33 +2,28 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/src/planning.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
+import 'package:porelo_planning/src/block/planner_log_level.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
 
 import 'support/own_planner.dart';
 
 void main() {
-  late Directory runtime;
   late PlannerPlace here;
   late List<String> logged;
 
-  /// What the planner answers a removal of a project: removed, unless a test sets a refusal.
-  late (int, String) deleted;
   final planners = <OwnPlanner>[];
   final clients = <LocalPlanner>[];
   final services = <UserService>[];
 
   setUp(() async {
     logged = [];
-    deleted = (HttpStatus.noContent, '');
     here = PlannerPlace();
-    runtime = await Directory.systemTemp.createTemp('planner-runtime-');
-    // Closed to others, as /run/user is: the planner's package refuses a runtime directory others may write.
-    await Process.run('chmod', ['700', runtime.path]);
   });
 
   tearDown(() async {
@@ -40,7 +35,6 @@ void main() {
       await planner.server.close(force: true);
     }
     planners.clear();
-    await runtime.delete(recursive: true);
     final changes = [for (final service in services) ...service.changes];
     services.clear();
     expect(changes, isEmpty, reason: 'no planner may be started');
@@ -49,8 +43,6 @@ void main() {
   /// A planner that answers an empty board.
   Future<OwnPlanner> planner() async {
     final made = await OwnPlanner.start((method, path, _) {
-      if (method == 'PUT') return (HttpStatus.noContent, '');
-      if (method == 'DELETE') return deleted;
       // The planner names where it keeps the project's items: a workflow without that is not one it serves.
       return (
         HttpStatus.ok,
@@ -75,6 +67,9 @@ void main() {
     Duration follow = const Duration(seconds: 2),
     String shown = UserService.missing,
     PlanningLimits limits = PlanningLimits.ones,
+    String machine = 'this computer',
+    TellPlannerLevel? tell,
+    ValueListenable<BlockLogLevel>? logLevel,
   }) {
     final service = UserService(shown);
     services.add(service);
@@ -82,7 +77,6 @@ void main() {
       service: PlannerService(run: service.run, osRelease: () async => null),
       packagesChangedAt: () async => null,
       projects: () => ['demo'],
-      repositories: (project) => PlannerProject('https://example.org/$project.git'),
       connect: here.connect,
       open: open,
       limits: () => limits,
@@ -90,6 +84,9 @@ void main() {
       wait: const Duration(seconds: 5),
       poll: const Duration(milliseconds: 20),
       follow: follow,
+      machineName: () => machine,
+      tell: tell,
+      logLevel: logLevel,
     );
     clients.add(made);
     return made;
@@ -112,9 +109,9 @@ void main() {
     }
   }
 
-  // Harm: the window reads a board from somewhere other than the planner that runs, or before the planner knows where
-  // the project's planning is kept.
-  test('a running planner is reached through the window and told the repository before the board is read', () async {
+  // Harm: the window reads a board from somewhere other than the planner that runs, or gives that planner a project
+  // it lists itself.
+  test('a running planner is reached through the window and its board read with no project given', () async {
     final running = await planner();
     here.serve(running);
     final local = client();
@@ -126,15 +123,14 @@ void main() {
     expect(provider.connected, isTrue);
     expect(provider.projects, ['demo']);
     await provider.source.stories('demo');
-    // The window asks the planner's build by itself once it found it, to compare it with the package installed: that
-    // ask reads no board, and may come at any point.
-    final project = running.calls.where((call) => call.$2 != '/health');
-    expect(project.first, ('PUT', '/projects/demo', jsonEncode({'repository': 'https://example.org/demo.git'})));
-    expect(running.hosts, everyElement('localhost'), reason: 'the planner takes the host localhost alone');
-    expect(project.skip(1).map((call) => (call.$1, call.$2)), [
+    // The window asks the planner's build and its list of projects by itself once it found it: those read no board,
+    // and may come at any point.
+    final project = running.calls.where((call) => call.$2 != '/health' && call.$2 != '/projects');
+    expect(project.map((call) => (call.$1, call.$2)), [
       ('GET', '/projects/demo/workflow'),
       ('GET', '/projects/demo/stories'),
-    ]);
+    ], reason: 'no project is given first');
+    expect(running.hosts, everyElement('localhost'), reason: 'the planner takes the host localhost alone');
     expect(here.connects, 1, reason: 'one way to the planner, each call a socket of its own on it');
   });
 
@@ -202,78 +198,21 @@ void main() {
     expect(local.notReached, isNull);
   });
 
-  // Harm: a project the person removed is polled on, and opened again at the planner's next start.
-  test('a project the window forgets is removed from the planner, and a save going on alone is said', () async {
+  // Harm: a project the window drops is taken from a planner that lists projects itself, or reported as kept.
+  test('forgetting a project asks nothing of the planner and has nothing to say', () async {
     final running = await planner();
     here.serve(running);
     final local = client();
     await local.reach();
-
-    expect(await local.forgetProject('demo'), isNull);
-    expect(running.calls.where((call) => call.$1 == 'DELETE').map((call) => call.$2), ['/projects/demo']);
-
-    deleted = (
-      HttpStatus.serviceUnavailable,
-      jsonEncode({
-        'type': 'urn:porelo-planner:WorkRecordUnavailable',
-        'title': 'WorkRecordUnavailable',
-        'status': HttpStatus.serviceUnavailable,
-        'detail': 'A save of demo did not end in time.',
-        'parameters': {'project': 'demo'},
-      }),
-    );
-    expect(
-      await local.forgetProject('demo'),
-      'The planner no longer plans demo; a save of its planning had not ended and goes on alone.',
-    );
-  });
-
-  // Harm: the planning of a project another machine of the window still lists is removed from the planner.
-  test('a project another watched machine still lists is kept at the planner, and removed once none does', () async {
-    final running = await planner();
-    here.serve(running);
-    final local = client();
-    await local.reach();
-    BlockMachine carrier(String id, {bool watched = true}) => BlockMachine(
-      id: id,
-      name: id,
-      kind: 'vm',
-      isThisComputer: false,
-      current: false,
-      watched: watched,
-      reached: true,
-      reach: '',
-      projects: const [BlockProject('demo')],
-    );
-    final host = FakeBlockHost()..machines.value = [carrier('a'), carrier('b')];
+    final host = FakeBlockHost();
     addTearDown(host.dispose);
     final block = PlanningBlock(host, client: local);
     addTearDown(block.dispose);
-    Iterable<String> removed() => running.calls.where((call) => call.$1 == 'DELETE').map((call) => call.$2);
+    final before = running.calls.length;
 
-    expect(await block.forgetProject('a', 'demo'), isNull);
-    expect(removed(), isEmpty);
-    host.machines.value = [carrier('a'), carrier('b', watched: false)];
-    expect(await block.forgetProject('a', 'demo'), isNull);
-    expect(removed(), ['/projects/demo']);
+    expect(await block.forgetProject('a', 'demo'), isNull, reason: 'the planner lists its projects itself');
+    expect(running.calls, hasLength(before), reason: 'no call of the planner');
   });
-
-  // Harm: a removal is taken for done where no planner heard it, and the planner opens the project again at its start.
-  test(
-    'where no planner is reached, forgetting a project says it is still kept, unless no planner is installed',
-    () async {
-      final idle = client(shown: UserService.stopped);
-      await idle.reach();
-      expect(
-        await idle.forgetProject('demo'),
-        'The planner was not reached, so it may still keep the planning of demo and open it again when it starts.',
-      );
-
-      final none = client(shown: UserService.missing);
-      await none.reach();
-      expect(await none.forgetProject('demo'), isNull);
-    },
-  );
 
   // Harm: after the window lets its way to the planner go, as when the planner restarted, planning stays out of reach
   // until the window is restarted.
@@ -310,9 +249,9 @@ void main() {
     await until(local, () => !local.about.contains('asking'));
     expect(local.log, isNull, reason: 'the planner names no log');
 
-    log = {'log': '${runtime.path}/planner.log'};
+    log = {'log': '/run/p/planner.log'};
     await local.refresh();
-    expect(local.log, '${runtime.path}/planner.log');
+    expect(local.log, '/run/p/planner.log');
   });
 
   // Harm: a planner that ended for good leaves planning out of reach until the window is restarted, or the window
@@ -345,6 +284,102 @@ void main() {
     local.dispose();
     await looking;
     expect(services.single.ran, isEmpty);
+  });
+
+  // Harm: a service that keeps leaving has the window ask it again in a loop that never rests.
+  test('a connection the window ends at once is reached again after longer and longer waits', () async {
+    here.serve(await planner());
+    here.flapping = true;
+    final local = client(follow: const Duration(minutes: 1));
+
+    await local.reach();
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+
+    expect(here.connects, lessThan(10), reason: 'each wait is longer than the one before');
+    expect(here.connects, greaterThan(1), reason: 'the planner is asked for again');
+  });
+
+  // Harm: a way the window ends with an error is never noticed, so the board stays on a dead connection and the error
+  // is thrown where nothing catches it.
+  test('a connection whose end is an error counts as lost, and the planner is reached anew', () async {
+    here.serve(await planner());
+    final local = client(follow: const Duration(minutes: 1));
+    await local.reach();
+
+    here.ways.single.loseWith(StateError('the window failed'));
+    await until(local, () => here.ways.length == 2);
+
+    expect(local.notReached, isNull, reason: 'the new way reached the planner');
+  });
+
+  // Harm: a window that refuses for good is asked again every few seconds for as long as it runs, and the person sees
+  // nothing of it.
+  for (final (what, refusal) in <(String, Object)>[
+    ('refused', const BlockConnectRefused(BlockConnectFailure.refused, 'refused', 'This computer does not let it.')),
+    ('not proven', const BlockConnectRefused(BlockConnectFailure.notProven, 'notProven', 'Not the planner\'s.')),
+    ('wrongly used', const BlockConnectRefused(BlockConnectFailure.wrongUse, 'wrongUse', 'The service is wrong.')),
+    ('not offered', const BlockRefusal('NotOffered', 'This window cannot connect.', notOffered: true)),
+  ]) {
+    test('a connect $what after a planner was found is said and asked for no more', () async {
+      here.serve(await planner());
+      final local = client(follow: const Duration(milliseconds: 20));
+      await local.reach();
+
+      here.refusing = refusal;
+      here.drop();
+      await until(local, () => local.notReached?.contains((refusal as BlockRefusal).words) ?? false);
+      final connects = here.connects;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+
+      expect(here.connects, connects, reason: 'a refusal for good is not asked again by the follow');
+      expect(local.providers, isEmpty);
+    });
+  }
+
+  // Harm: the quiet follow hides a refusal that replaced a planner that was only absent, and the place keeps saying
+  // the service is stopped.
+  test('a refusal that follows an absent planner is said, not hidden by the quiet look', () async {
+    final local = client(shown: UserService.stopped, follow: const Duration(milliseconds: 20));
+    await local.reach();
+    expect(local.notReached, plannerServiceStopped);
+
+    here.refusing = const BlockConnectRefused(BlockConnectFailure.notProven, 'notProven', 'Not the planner\'s.');
+    await until(local, () => local.notReached?.contains('Not the planner\'s.') ?? false);
+  });
+
+  // Harm: the person is told about a computer this window never names, or the same words twice over.
+  test('a computer out of reach is said once, by its own name', () async {
+    here.refusing = const BlockConnectRefused(BlockConnectFailure.unreachable, 'unreachable', 'no route');
+    final local = client(machine: 'Build box');
+
+    await local.reach();
+
+    expect(local.notReached, 'Build box cannot be reached: no route');
+  });
+
+  test('another failure is said by the machine\'s name too', () async {
+    here.refusing = const BlockRefusal('Failed', 'it broke');
+    final local = client(machine: 'Build box');
+
+    await local.reach();
+
+    expect(local.notReached, 'the planner on Build box cannot be reached: it broke');
+  });
+
+  // Harm: a level that cannot be told for a reason that is no Exception escapes where nothing catches it.
+  test('a level the planner could not be told for any failure is said, never thrown', () async {
+    here.serve(await planner());
+    final choice = ValueNotifier(BlockLogLevel.debug);
+    final local = client(tell: (_) async => throw StateError('no way'), logLevel: choice);
+
+    await local.reach();
+    for (var wait = 0; wait < 200 && !logged.any((words) => words.contains('no way')); wait++) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    expect(logged.any((words) => words.contains('no way')), isTrue, reason: 'the failure is in the window\'s log');
+    final answer = await local.level(BlockLogLevel.info);
+
+    expect(answer.whyNot, contains('no way'), reason: 'the choice is answered with the failure');
   });
 
   // Harm: the planning screen's waits on the planner follow other limits than this computer's Porelo sets.

@@ -42,6 +42,7 @@ class TaskFollowTest {
     private static TaskRecord record(final String key, final End end) {
         return new TaskRecord(
                 "t1",
+                "t1",
                 "example",
                 null,
                 List.of(),
@@ -84,6 +85,51 @@ class TaskFollowTest {
         assertThat(events()).as("one start").containsExactly(Event.STARTED);
         assertThat(told.getFirst().report().offer()).as("by the key").isEqualTo(KEY);
         assertThat(told.getFirst().report().container()).as("the container").isEqualTo("t1");
+    }
+
+    // Harm: a record names the task by its container, so its work is looked for on a branch and
+    // among the landed work of a name no task has.
+    @Test
+    void aRecordIsToldUnderTheTasksOwnNameAndItsContainerIsKeptBesideIt() {
+        saved.put(KEY, new Standing("OFFERED", false));
+        take(
+                new TaskRecord(
+                        "porelo-ordered_authored",
+                        "authored",
+                        "example",
+                        null,
+                        List.of(),
+                        T0,
+                        null,
+                        null,
+                        List.of(),
+                        KEY));
+        assertThat(told.getFirst().task())
+                .as("the task the run binds is the task's own name")
+                .isEqualTo("authored");
+        assertThat(told.getFirst().report().container())
+                .as("the container stays the container's name")
+                .isEqualTo("porelo-ordered_authored");
+    }
+
+    // Harm: a record whose task identity is gone is told under no name, so the run binds an offer
+    // to a task nobody can name and its work is taken for another's.
+    @Test
+    void aRecordWithNoNameOfItsTaskIsFollowedNoFurtherAndItsOfferWaits() {
+        saved.put(KEY, new Standing("OFFERED", false));
+        take(
+                new TaskRecord(
+                        "porelo-ordered_old",
+                        "",
+                        "example",
+                        null,
+                        List.of(),
+                        T0,
+                        null,
+                        null,
+                        List.of(),
+                        KEY));
+        assertThat(events()).as("no event under no name").isEmpty();
     }
 
     // Harm: a start told on every look makes a second report each time the list changes.
@@ -179,6 +225,7 @@ class TaskFollowTest {
         final TaskRecord none =
                 new TaskRecord(
                         "t1",
+                        "t1",
                         "example",
                         null,
                         List.of(),
@@ -196,7 +243,7 @@ class TaskFollowTest {
     void aTaskOfNoOfferOfTheirsIsNeverFollowed() {
         saved.put(KEY, new Standing("OFFERED", false));
         take(running("22222222-2222-4222-8222-222222222222"), running("by-hand-key"));
-        take(new TaskRecord("t9", "example", null, List.of(), T0, null, null, List.of()));
+        take(new TaskRecord("t9", "t9", "example", null, List.of(), T0, null, null, List.of()));
         assertThat(events()).as("no key of the planner's, no event").isEmpty();
     }
 

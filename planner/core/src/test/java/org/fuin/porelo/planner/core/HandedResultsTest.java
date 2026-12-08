@@ -137,6 +137,7 @@ class HandedResultsTest {
                         List.of(
                                 new TaskRecord(
                                                 "box",
+                                                "box",
                                                 "example",
                                                 null,
                                                 List.of(),
@@ -658,6 +659,264 @@ class HandedResultsTest {
     }
 
     @Test
+    void aResultThatWaitsForTheForgeAccessAsksThePersonOnceAndTheSaveClearsIt() {
+        // Harm: a finished stage's result waits and is asked for again with no word to the person,
+        // who never learns that a token is what the issue lacks.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.store.failure = new StoreException.NoForgeAccess("https://github.com", null);
+        assertThat(catchThrowableOfType(StoreException.class, () -> f.handIn(offer, valid())))
+                .as("the forge's refusal comes back as it did")
+                .isNotNull();
+
+        assertThat(f.reason("AA1"))
+                .as("the issue asks the person for the result's sake")
+                .isEqualTo(WorkRun.RESULT_WAITS);
+        final var asked = f.record.value;
+
+        assertThat(catchThrowableOfType(StoreException.class, () -> f.handIn(offer, valid())))
+                .as("the second try is refused the same way")
+                .isNotNull();
+        assertThat(f.record.value.runs())
+                .as("the ask is recorded once, not again at each try")
+                .isEqualTo(asked.runs());
+
+        f.store.failure = null;
+        f.handIn(offer, valid());
+
+        assertThat(f.reason("AA1"))
+                .as("once the result is saved nothing is asked for it")
+                .isNotEqualTo(WorkRun.RESULT_WAITS);
+    }
+
+    private static Offered waiting(final Stage f) {
+        final Offered offer = f.started();
+        f.store.failure = new StoreException.NoForgeAccess("https://github.com", null);
+        assertThat(catchThrowableOfType(StoreException.class, () -> f.handIn(offer, valid())))
+                .as("the forge's refusal comes back as it did")
+                .isNotNull();
+        assertThat(f.reason("AA1"))
+                .as("the result waits, so the issue asks the person")
+                .isEqualTo(WorkRun.RESULT_WAITS);
+        f.store.failure = null;
+        return offer;
+    }
+
+    @Test
+    void aLaterHandInRefusedForItsTextsEndsTheAskThatItsResultWaits() {
+        // Harm: the issue keeps saying its result waits for the forge, though the result is
+        // refused for good and no access will change that.
+        final Stage f = new Stage();
+        final Offered offer = waiting(f);
+
+        assertThat(
+                        catchThrowableOfType(
+                                WorkRefusal.class,
+                                () ->
+                                        f.handIn(
+                                                offer,
+                                                hand(
+                                                        file(
+                                                                entry(
+                                                                        "AA1",
+                                                                        "x".repeat(20_001),
+                                                                        "M",
+                                                                        "Why.",
+                                                                        null))))))
+                .as("the hand-in is refused")
+                .isNotNull();
+
+        assertThat(f.reason("AA1"))
+                .as("the reason that holds now, not the wait")
+                .isEqualTo("NEXT_STEP_UNAVAILABLE");
+        assertThat(f.told)
+                .as("the text that says why is told, as the other next-step texts are")
+                .anyMatch(
+                        line -> line.startsWith("Issue AA1 of story ST1: its result was refused"));
+    }
+
+    @Test
+    void aLaterHandInThatSaysTheResultIsMissingEndsTheAskThatItsResultWaits() {
+        // Harm: the issue keeps saying its result waits for the forge after the task said it left
+        // none.
+        final Stage f = new Stage();
+        final Offered offer = waiting(f);
+
+        f.handIn(offer, new HandedResults.HandIn(null, "The task left no file.", List.of()));
+
+        assertThat(f.reason("AA1"))
+                .as("the reason that holds now, not the wait")
+                .isEqualTo("NEXT_STEP_UNAVAILABLE");
+        assertThat(f.told)
+                .as("the text that says why is told, as the other next-step texts are")
+                .anyMatch(line -> line.startsWith("Issue AA1 of story ST1: its result is missing"));
+    }
+
+    @Test
+    void aLaterHandInThatTheStoreRefusesForGoodEndsTheAskThatItsResultWaits() {
+        // Harm: the issue keeps saying its result waits for the forge after the store refused it
+        // for another reason.
+        final Stage f = new Stage();
+        final Offered offer = waiting(f);
+        f.store.failure = new StoreException.NotSavable("AA1", "echo marker");
+
+        assertThat(catchThrowable(() -> f.handIn(offer, valid())))
+                .as("the hand-in is refused")
+                .isNotNull();
+
+        assertThat(f.reason("AA1"))
+                .as("the reason that holds now, not the wait")
+                .isEqualTo("NEXT_STEP_UNAVAILABLE");
+        assertThat(f.told)
+                .as("the text that says why is told, as the other next-step texts are")
+                .anyMatch(
+                        line -> line.startsWith("Issue AA1 of story ST1: its result was refused"));
+    }
+
+    private static void finish(
+            final java.util.concurrent.CountDownLatch[] held,
+            final java.util.concurrent.CompletableFuture<Void> starting)
+            throws Exception {
+        held[1].countDown();
+        catchThrowable(() -> starting.get(5, java.util.concurrent.TimeUnit.SECONDS));
+    }
+
+    @Test
+    void aResultThatWaitsForTheForgeWhileAnotherOffersSaveIsInFlightStillAsksOnceThatSaveLands()
+            throws Exception {
+        // Harm: the result's outcome is lost to the save in flight, which settles with the run as
+        // it read it, or the result is left pending for the repair to refuse.
+        final Stage f = new Stage();
+        f.twoRepositories();
+        final var offers = f.order().tasks();
+        final Offered first = offers.get(0);
+        final Offered second = offers.get(1);
+        f.start(first);
+        f.store.failure = new StoreException.NoForgeAccess("https://github.com", null);
+        final var held = f.queue.holdNext();
+
+        final var starting = f.handInBesideAHeldStart(first, second, held, valid(), null);
+        finish(held, starting);
+
+        assertThat(f.record.value.results().get(first.offer()).status())
+                .as(
+                        "the result waits, it is not left pending: %s",
+                        f.record.value.results().get(first.offer()).faults())
+                .isEqualTo(HandedResults.WAITING);
+        assertThat(f.reason("AA1"))
+                .as("the issue asks for the result's sake after the save landed")
+                .isEqualTo(WorkRun.RESULT_WAITS);
+    }
+
+    @Test
+    void aResultSavedWhileAnotherOffersSaveIsInFlightStaysClearedOfItsAskWhenThatSaveLands()
+            throws Exception {
+        // Harm: the ask that the saved result cleared comes back with the save in flight, and
+        // nothing clears it again.
+        final Stage f = new Stage();
+        f.twoRepositories();
+        final var offers = f.order().tasks();
+        final Offered first = offers.get(0);
+        final Offered second = offers.get(1);
+        f.start(first);
+        f.store.failure = new StoreException.NoForgeAccess("https://github.com", null);
+        catchThrowable(() -> f.handIn(first, valid()));
+        assertThat(f.reason("AA1")).as("it waits first").isEqualTo(WorkRun.RESULT_WAITS);
+        f.store.failure = null;
+        final var held = f.queue.holdNext();
+
+        final var starting = f.handInBesideAHeldStart(first, second, held, valid(), null);
+        finish(held, starting);
+
+        assertThat(f.reason("AA1"))
+                .as("nothing is asked after the result saved")
+                .isNotEqualTo(WorkRun.RESULT_WAITS);
+        assertThat(f.run.work("ST1").issues().get("AA1").needsYou()).isFalse();
+    }
+
+    @Test
+    void aSaveInFlightThatHaltsTheRunStaysHaltedOverTheResultsChangeOfAnAsk() throws Exception {
+        // Harm: the run's halt, which must ask the person for every issue, is silenced for the
+        // issue whose result settled meanwhile.
+        final Stage f = new Stage();
+        f.twoRepositories();
+        final var offers = f.order().tasks();
+        final Offered first = offers.get(0);
+        final Offered second = offers.get(1);
+        f.start(first);
+        f.store.failure = new StoreException.NoForgeAccess("https://github.com", null);
+        catchThrowable(() -> f.handIn(first, valid()));
+        f.store.failure = null;
+        final var held = f.queue.holdNext();
+
+        final var starting =
+                f.handInBesideAHeldStart(
+                        first,
+                        second,
+                        held,
+                        valid(),
+                        new StoreException.Unreachable("alpha", "echo marker"));
+        finish(held, starting);
+
+        assertThat(f.run.work("ST1").halted()).as("the run halted").isTrue();
+        assertThat(f.reason("AA1")).as("the halt wins").isEqualTo("SAVE_REFUSED");
+        assertThat(f.reason("AA2")).as("the halt wins here too").isEqualTo("SAVE_REFUSED");
+    }
+
+    @Test
+    void aResultThatWaitsWhileASaveInFlightHaltsTheRunLeavesTheHaltAsTheReason() throws Exception {
+        // Harm: a halted run's issue says its result waits for the forge, which no hand-in can
+        // clear since the halted run takes none.
+        final Stage f = new Stage();
+        f.twoRepositories();
+        final var offers = f.order().tasks();
+        final Offered first = offers.get(0);
+        final Offered second = offers.get(1);
+        f.start(first);
+        f.store.failure = new StoreException.NoForgeAccess("https://github.com", null);
+        final var held = f.queue.holdNext();
+
+        final var starting =
+                f.handInBesideAHeldStart(
+                        first,
+                        second,
+                        held,
+                        valid(),
+                        new StoreException.Unreachable("alpha", "echo marker"));
+        finish(held, starting);
+
+        assertThat(f.reason("AA1")).as("the halt wins").isEqualTo("SAVE_REFUSED");
+    }
+
+    @Test
+    void aSaveInFlightRefusedBeforeWritingKeepsTheResultsChangeOfAnAsk() throws Exception {
+        // Harm: a start the store refused before it wrote anything restores the run as it read it,
+        // and with it the ask the saved result cleared.
+        final Stage f = new Stage();
+        f.twoRepositories();
+        final var offers = f.order().tasks();
+        final Offered first = offers.get(0);
+        final Offered second = offers.get(1);
+        f.start(first);
+        f.store.failure = new StoreException.NoForgeAccess("https://github.com", null);
+        catchThrowable(() -> f.handIn(first, valid()));
+        f.store.failure = null;
+        final var held = f.queue.holdNext();
+
+        f.queue.answer =
+                new org.fuin.porelo.planner.store.CommandOutcome.Held(List.of(), List.of(), "held");
+        final var starting = f.handInBesideAHeldStart(first, second, held, valid(), null);
+        finish(held, starting);
+
+        assertThat(f.run.work("ST1").halted())
+                .as("not halted by a refusal before writing")
+                .isFalse();
+        assertThat(f.reason("AA1"))
+                .as("the cleared ask stays cleared")
+                .isNotEqualTo(WorkRun.RESULT_WAITS);
+    }
+
+    @Test
     void aResultHandedInAgainWhileItsSaveRunsIsRefusedAsInFlightAndWritesNothing() {
         // Harm: a result told lost, and recorded refused for good, while its own save is still
         // at the store.
@@ -1004,12 +1263,98 @@ class HandedResultsTest {
         final ResultStore store = new ResultStore();
         final WorkRunTest.Memory record = new WorkRunTest.Memory();
         final List<String> told = new ArrayList<>();
+        final HeldQueue queue = new HeldQueue(store);
         final WorkRun run =
                 new WorkRun(
                         store,
                         record,
                         Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC),
-                        told::add);
+                        told::add,
+                        queue);
+
+        /** A second issue of the story in a repository of its own, so the story has two offers. */
+        void twoRepositories() {
+            final Board board = store.current;
+            final Story story = board.stories().getFirst();
+            store.current =
+                    new Board(
+                            board.revision(),
+                            board.workflow(),
+                            List.of(
+                                    new Story(
+                                            story.id(),
+                                            story.title(),
+                                            story.state(),
+                                            story.priority(),
+                                            null,
+                                            List.of("AA1", "AA2"),
+                                            "",
+                                            null)),
+                            List.of(
+                                    board.issues().getFirst(),
+                                    new Issue(
+                                            "AA2",
+                                            "beta",
+                                            "Issue",
+                                            "Backlog",
+                                            null,
+                                            List.of(),
+                                            null,
+                                            null,
+                                            "**What must be true.** It works.",
+                                            Worker.AGENT,
+                                            Risk.ORDINARY)),
+                            board.work(),
+                            org.fuin.porelo.planner.store.ProjectRepository.named(
+                                    List.of("alpha", "beta")));
+        }
+
+        /**
+         * Hands the result in with another offer's start held at the store from inside the result's
+         * own save, so the result settles while that run save is in flight; answers the start's
+         * future, to be released through the returned latch first.
+         */
+        java.util.concurrent.CompletableFuture<Void> handInBesideAHeldStart(
+                final Offered offer,
+                final Offered other,
+                final java.util.concurrent.CountDownLatch[] held,
+                final HandedResults.HandIn handIn,
+                final @Nullable Throwable thenFails) {
+            final java.util.concurrent.CompletableFuture<Void>[] starting =
+                    new java.util.concurrent.CompletableFuture[1];
+            store.during =
+                    () -> {
+                        starting[0] =
+                                java.util.concurrent.CompletableFuture.runAsync(
+                                        () ->
+                                                run.report(
+                                                        "other",
+                                                        new Report(
+                                                                other.offer(),
+                                                                Event.STARTED,
+                                                                "box",
+                                                                "workstation",
+                                                                null)));
+                        try {
+                            final boolean there =
+                                    held[0].await(5, java.util.concurrent.TimeUnit.SECONDS);
+                            assertThat(there)
+                                    .as(
+                                            "the other offer's start is at the store, it ended: %s",
+                                            starting[0].isDone()
+                                                    ? starting[0]
+                                                            .handle((v, e) -> String.valueOf(e))
+                                                            .join()
+                                                    : "still running")
+                                    .isTrue();
+                        } catch (final InterruptedException interrupted) {
+                            throw new IllegalStateException(interrupted);
+                        }
+                    };
+            queue.failure = thenFails;
+            catchThrowable(() -> handIn(offer, handIn));
+            return starting[0];
+        }
 
         Order order() {
             return run.order(

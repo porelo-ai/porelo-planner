@@ -59,6 +59,9 @@ final class TaskFollower implements AutoCloseable {
     /** The projects with a pass under way right now, not one that waits to try again. */
     private final Set<String> inPass = new HashSet<>();
 
+    /** The containers whose missing name was said, once each. */
+    private final Set<String> nameless = new HashSet<>();
+
     private boolean closed;
 
     /**
@@ -201,6 +204,12 @@ final class TaskFollower implements AutoCloseable {
             return true;
         }
         for (final TaskRecord record : ((TaskFollow.Seen) seen).records()) {
+            if (record.name().isEmpty()) {
+                // No task name to bind an offer to or to hand a result in under: nothing of it is
+                // taken, and nothing is retried.
+                saidNameless(project, record);
+                continue;
+            }
             try {
                 if (!resultTaken(project, record)) {
                     // The end is taken once its result is, never before.
@@ -224,6 +233,20 @@ final class TaskFollower implements AutoCloseable {
         return waiting;
     }
 
+    private void saidNameless(final String project, final TaskRecord record) {
+        final boolean first;
+        synchronized (this) {
+            first = nameless.add(project + ' ' + record.task());
+        }
+        if (first) {
+            LOG.warn(
+                    "Container {} of project {} has lost the task's own name, so its offer waits and"
+                            + " nothing of it is taken",
+                    LogText.of(record.task()),
+                    LogText.of(project));
+        }
+    }
+
     /**
      * Takes the result of a stage's task that ended before its end is taken; true when it has its
      * outcome or no result is awaited.
@@ -241,7 +264,8 @@ final class TaskFollower implements AutoCloseable {
         if (offer == null || !WorkRun.awaitsResult(snapshot, offer)) {
             return true;
         }
-        return taking.take(project, record.task(), key) == ResultTaking.Outcome.TAKEN;
+        return taking.take(project, record.task(), record.name(), key)
+                == ResultTaking.Outcome.TAKEN;
     }
 
     private static @Nullable Offer offer(final Snapshot snapshot, final String key) {

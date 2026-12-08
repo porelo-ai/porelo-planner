@@ -339,6 +339,21 @@ public final class WorkRun implements RefusedEventResave {
      */
     public static final String STOP_HELD = "STOP_HELD";
 
+    /**
+     * The reason an issue asks the person when its offer found no certified key for one polling
+     * period; the offer is started once a start draws a key, or dropped with its run. Porelo's
+     * refusal of the offer replaces it.
+     */
+    public static final String NO_CERTIFIED_KEY = "NO_CERTIFIED_KEY";
+
+    /**
+     * The reason an issue asks the person when Porelo holds the result of its stage's task but the
+     * planner cannot take it for want of access to the forge; it is taken when the task hands it in
+     * again after access is given. The reason ends with that save, a later hand-in refused or found
+     * missing, a stop, a halt or the person's move.
+     */
+    public static final String RESULT_WAITS = "RESULT_WAITS";
+
     /** The name of the refusal an offer carries while its task holds work Porelo would not stop. */
     public static final String HOLDS_WORK = "HoldsWork";
 
@@ -577,6 +592,19 @@ public final class WorkRun implements RefusedEventResave {
     public @Nullable Run stopHeld(
             final String story, final String offer, final String name, final String detail) {
         return parts.saves.stopHeld(story, offer, name, detail);
+    }
+
+    /**
+     * Records that an offer found no certified key in its plan's stock for one polling period: each
+     * of its issues that asks nobody yet asks the person under {@link #NO_CERTIFIED_KEY}, and the
+     * offer stays offered. A call that finds the record already asking writes nothing.
+     *
+     * @param story the story
+     * @param offer the id of the offer without a key
+     * @return the run as written, or null when nothing was written
+     */
+    public @Nullable Run keyMissing(final String story, final String offer) {
+        return parts.saves.keyMissing(story, offer);
     }
 
     /**

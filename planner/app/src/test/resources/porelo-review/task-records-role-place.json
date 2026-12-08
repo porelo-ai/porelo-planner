@@ -1,6 +1,7 @@
 [
   {
     "task": "porelo-shop_cart",
+    "name": "cart",
     "project": "shop",
     "repository": "shop",
     "parameters": {

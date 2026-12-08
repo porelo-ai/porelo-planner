@@ -32,6 +32,15 @@ class ProjectRuleTest {
     }
 
     @Test
+    void the_rule_has_not_answered_until_porelo_lists_even_an_empty_list() {
+        assertThat(rule.answered()).as("nothing was listed yet").isFalse();
+
+        rule.apply(List.of());
+
+        assertThat(rule.answered()).as("an empty list is Porelo's answer").isTrue();
+    }
+
+    @Test
     void a_project_this_machine_hosts_is_planned_whatever_host_name_the_list_gives() {
         final List<Standing> standing =
                 rule.apply(List.of(project("a", new Host.Named("box"), true, "https://x/a")));

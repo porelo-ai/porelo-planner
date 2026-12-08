@@ -125,10 +125,7 @@ Future<(_RecordedMock, HttpPlanningSource)> _started() async {
   final mock = _RecordedMock();
   await mock.start();
   addTearDown(mock.stop);
-  final source = HttpPlanningSource(
-    mock.open,
-    (project) => PlannerProject('https://example.org/porelo/porelo.git', 'main'),
-  );
+  final source = HttpPlanningSource(mock.open);
   addTearDown(source.close);
   return (mock, source);
 }

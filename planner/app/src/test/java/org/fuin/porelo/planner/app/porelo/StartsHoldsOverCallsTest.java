@@ -156,7 +156,11 @@ class StartsHoldsOverCallsTest {
                         report -> {},
                         "box",
                         new StockEnds(KeyStocks.unavailable()),
-                        new StartsHoldsOverCalls(calls));
+                        new StartsHoldsOverCalls(calls),
+                        new OfferStarts.KeyAsk(
+                                java.time.Duration.ofMinutes(3),
+                                java.time.Clock.systemUTC(),
+                                (project, offer) -> {}));
         final Role author =
                 new Role(
                         "author",

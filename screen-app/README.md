@@ -16,4 +16,4 @@ Run it on Linux from this directory, with the Flutter the screen pins:
 - **Against a planner started with `--mock`**, the source to test the real contract: start the planner with a runtime
   directory of its own, made with `mkdir -m 700 /tmp/porelo-mock`, as
   `porelo-planner --mock --planner.runtime-directory=/tmp/porelo-mock`, and enter that directory. The app refuses the account's own runtime directory and those under `/run/user`, where the person's real
-  planner writes its address and token.
+  planner has its sockets.

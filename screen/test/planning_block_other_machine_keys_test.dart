@@ -1,0 +1,176 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_block/testing.dart';
+import 'package:porelo_planning/src/planning.dart';
+
+import 'support/own_planner.dart';
+
+BlockMachine _machine(String id, String name, {bool here = false}) => BlockMachine(
+  id: id,
+  name: name,
+  kind: here ? 'local' : 'host',
+  isThisComputer: here,
+  current: here,
+  watched: true,
+  reached: true,
+  reach: '',
+  projects: const [BlockProject('demo')],
+);
+
+const _offer = '00000000-0000-4000-8000-000000000001';
+
+Map<String, Object?> _discussion() => {
+  'task': {
+    'offer': _offer,
+    'kind': 'discussion',
+    'opensTerminal': true,
+    'issues': <String>[],
+    'agent': 'claude',
+    'model': 'm',
+    'mode': 'AGENT',
+    'readOnly': true,
+    'allRepositories': true,
+    'rights': ['report'],
+    'readLanded': <String>[],
+    'projectServices': true,
+    'screenGiven': true,
+    'prompt': 'Discuss.',
+  },
+  'start': {'offer': _offer, 'key': _offer, 'state': 'waiting', 'waitsOn': 'noCertifiedKey'},
+};
+
+void main() {
+  late FakeBlockHost host;
+  late OwnPlanner remote;
+  late FakeKeyStock stock;
+
+  setUp(() async {
+    // The widget binding answers every HTTP request 400; the planner of this test is real.
+    HttpOverrides.global = null;
+    host = FakeBlockHost()..limitsAsked = Future.value();
+    stock = FakeKeyStock();
+    host.certifying = stock.certify;
+    host.listing = (machine) async => const BlockAgents([BlockAgent('claude', choice: Text('claude'))]);
+    host.machines.value = [_machine('a-id', 'Laptop', here: true), _machine('b-id', 'Build box')];
+    host.runningOn = (machine, argv) async => const BlockRun(1, '', 'no');
+    remote = await OwnPlanner.start((method, path, _) {
+      if (path == '/projects') {
+        return (
+          HttpStatus.ok,
+          jsonEncode([
+            {'name': 'demo', 'state': 'open', 'needsYou': 0},
+          ]),
+        );
+      }
+      if (path.endsWith('/ideas/discussion')) return (HttpStatus.ok, jsonEncode(_discussion()));
+      return (
+        HttpStatus.ok,
+        jsonEncode(
+          path.endsWith('/workflow')
+              ? {
+                  'revision': 'r1',
+                  'states': <Object>[],
+                  'phases': <Object>[],
+                  'tracker': {'kind': 'github'},
+                }
+              : {'revision': 'r1', 'stories': <Object>[]},
+        ),
+      );
+    });
+    host.connecting = (machine, service) async {
+      if (machine == 'b-id') return PlannerWay(remote);
+      throw const BlockConnectRefused(BlockConnectFailure.refused, 'refused', 'The laptop says no.');
+    };
+  });
+  tearDown(() async {
+    await remote.server.close(force: true);
+    host.dispose();
+  });
+
+  Future<(PlanningBlock, PlanningBoard)> opened(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(900, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final block = PlanningBlock(host);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: block.page(
+            const BlockPlace(machine: 'b-id', place: 'planning?view=board'),
+            const BlockPageFrame(note: SizedBox(), help: SizedBox()),
+          ),
+        ),
+      ),
+    );
+    PlanningBoard? board;
+    for (var turn = 0; turn < 40 && board == null; turn++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(seconds: 1));
+      board = block.boardsOfMachine('b-id')?.sources.firstOrNull;
+    }
+    expect(board, isNotNull, reason: 'the other machine\'s board opened');
+    return (block, board!);
+  }
+
+  Future<void> closed(WidgetTester tester, PlanningBlock block) async {
+    await tester.pumpWidget(const SizedBox());
+    block.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  }
+
+  // Harm: a discussion on another machine's board is refused as no machine, or asks the form of this computer, or
+  // certifies its key on this computer, so the planner of that machine waits for it for ever.
+  testWidgets('a discussion on another machine\'s board asks the form and certifies the key on that machine', (
+    tester,
+  ) async {
+    final (block, board) = await opened(tester);
+
+    final hooks = board.startHooks!;
+    final started = board.discussIdea('An idea', choose: hooks.chooseDiscussion, press: hooks.press);
+    for (var turn = 0; turn < 5; turn++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('On Build box'), findsOneWidget, reason: 'the form names the machine of this board');
+    await tester.tap(find.byKey(const Key('discussion-start')));
+    for (var turn = 0; turn < 5; turn++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final answer = await tester.runAsync(() => started.timeout(const Duration(seconds: 10)));
+
+    expect(answer?.state, PlanningStartState.waiting, reason: 'the planner of that machine took the discussion');
+    expect(board.actionProblem, isNull, reason: 'nothing was refused');
+    expect(stock.held('b-id', 'demo', 'planner/press/$_offer'), 1, reason: 'the key is certified on that machine');
+    expect(stock.held('a-id', 'demo', 'planner/press/$_offer'), 0, reason: 'and not on this computer');
+    await closed(tester, block);
+  });
+
+  // Harm: the keys of a plan released on another machine's board are certified on this computer.
+  testWidgets('the keys of a plan released on another machine\'s board are certified on that machine', (tester) async {
+    final (block, board) = await opened(tester);
+
+    block.keys.released(
+      source: board.backend,
+      project: 'demo',
+      story: 'ST1',
+      until: DateTime.now().add(const Duration(days: 1)),
+      reserve: 0,
+      replaces: null,
+    );
+    block.keys.workSeen(board.backend, 'demo', 'ST1', 'r9');
+    block.keys.keysRead(board.backend, 'demo', const PlanRunKeys(run: 'r9', keysWanted: 2, keysLeft: 0));
+    for (var turn = 0; turn < 5; turn++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(stock.held('b-id', 'demo', 'planner/r9'), 2, reason: 'certified on the machine of the board');
+    expect(block.keys.planOf(board.backend, 'demo', 'r9')?.refusal, isNull, reason: 'the window was not refused');
+    await closed(tester, block);
+  });
+}

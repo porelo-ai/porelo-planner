@@ -140,7 +140,7 @@ class ProjectsOverVarlinkTest {
                         Duration.ofMillis(100));
         follow.start();
 
-        until(() -> list(controller).size() == 3 && opened.size() >= 2);
+        until(() -> listed(controller).size() == 3 && opened.size() >= 2);
 
         final List<String> states = new ArrayList<>();
         list(controller).forEach(r -> states.add(r.name() + " " + r.state().getValue()));
@@ -150,6 +150,14 @@ class ProjectsOverVarlinkTest {
         assertThat(opened).as("the opens asked for").doesNotContain("far");
         final ProjectRow far = list(controller).get(2);
         assertThat(far.host()).as("the host Porelo names").isEqualTo("box");
+    }
+
+    private static List<ProjectRow> listed(final ProjectsController controller) {
+        try {
+            return list(controller);
+        } catch (final Refusal notYet) {
+            return List.of();
+        }
     }
 
     private static List<ProjectRow> list(final ProjectsController controller) {

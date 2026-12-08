@@ -1,0 +1,183 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_block/testing.dart';
+import 'package:porelo_planning/src/planning.dart';
+
+import 'support/own_planner.dart';
+
+BlockMachine _machine(String id, String name, {bool here = false}) => BlockMachine(
+  id: id,
+  name: name,
+  kind: 'host',
+  isThisComputer: here,
+  current: here,
+  watched: true,
+  reached: true,
+  reach: '',
+  projects: const [BlockProject('demo')],
+);
+
+const _offer = '00000000-0000-4000-8000-000000000001';
+
+Map<String, Object?> _discussion() => {
+  'task': {
+    'offer': _offer,
+    'kind': 'discussion',
+    'opensTerminal': true,
+    'issues': <String>[],
+    'agent': 'claude',
+    'model': 'm',
+    'mode': 'AGENT',
+    'readOnly': true,
+    'allRepositories': true,
+    'rights': ['report'],
+    'readLanded': <String>[],
+    'projectServices': true,
+    'screenGiven': true,
+    'prompt': 'Discuss.',
+  },
+  'start': {'offer': _offer, 'key': _offer, 'state': 'waiting', 'waitsOn': 'noCertifiedKey'},
+};
+
+void main() {
+  late FakeBlockHost host;
+  late OwnPlanner remote;
+  late FakeKeyStock stock;
+
+  setUp(() async {
+    // The widget binding answers every HTTP request 400; the planner of this test is real.
+    HttpOverrides.global = null;
+    host = FakeBlockHost()..limitsAsked = Future.value();
+    stock = FakeKeyStock();
+    host.certifying = stock.certify;
+    host.listing = (machine) async => BlockAgents([BlockAgent('agent-of-$machine', choice: Text(machine))]);
+    host.machines.value = [_machine('a-id', 'Laptop', here: true), _machine('b-id', 'Build box')];
+    host.runningOn = (machine, argv) async => const BlockRun(1, '', 'no');
+    remote = await OwnPlanner.start((method, path, _) {
+      if (path == '/projects') {
+        return (
+          HttpStatus.ok,
+          jsonEncode([
+            {'name': 'demo', 'state': 'open', 'needsYou': 0},
+          ]),
+        );
+      }
+      if (path.endsWith('/ideas/discussion')) return (HttpStatus.ok, jsonEncode(_discussion()));
+      return (
+        HttpStatus.ok,
+        jsonEncode(
+          path.endsWith('/workflow')
+              ? {
+                  'revision': 'r1',
+                  'states': <Object>[],
+                  'phases': <Object>[],
+                  'tracker': {'kind': 'github'},
+                }
+              : {'revision': 'r1', 'stories': <Object>[]},
+        ),
+      );
+    });
+    host.connecting = (machine, service) async {
+      if (machine == 'b-id') return PlannerWay(remote);
+      throw const BlockConnectRefused(BlockConnectFailure.refused, 'refused', 'The laptop says no.');
+    };
+  });
+  tearDown(() async {
+    await remote.server.close(force: true);
+    host.dispose();
+  });
+
+  Future<(PlanningBlock, PlanningBoard)> opened(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(900, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final block = PlanningBlock(host);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: block.page(
+            const BlockPlace(machine: 'b-id', place: 'planning?view=board'),
+            const BlockPageFrame(note: SizedBox(), help: SizedBox()),
+          ),
+        ),
+      ),
+    );
+    PlanningBoard? board;
+    for (var turn = 0; turn < 40 && board == null; turn++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(seconds: 1));
+      board = block.boardsOfMachine('b-id')?.sources.firstOrNull;
+    }
+    expect(board, isNotNull, reason: 'the other machine\'s board opened');
+    return (block, board!);
+  }
+
+  Future<void> closed(WidgetTester tester, PlanningBlock block) async {
+    // The requests the open page still has in flight end before the page goes.
+    for (var turn = 0; turn < 5; turn++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpWidget(const SizedBox());
+    block.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  }
+
+  // Harm: a task of another machine's board is looked for among this computer's tasks, so the person is told the
+  // window does not know it, or its terminal opens on the wrong machine.
+  testWidgets('a task of another machine\'s board is opened on that machine', (tester) async {
+    final (block, board) = await opened(tester);
+    host.tasks('b-id').value = [
+      BlockTaskRow(
+        task: const BlockTask(machine: '/run/b.sock', project: 'demo', name: 'demo-1'),
+        name: 'porelo',
+        running: true,
+      ),
+    ];
+
+    expect(board.taskChanges?.unavailable(board, 'demo-1'), isNull, reason: 'the task is listed on that machine');
+    board.taskChanges?.open(board, 'demo-1');
+
+    expect(host.openedTasks.map((task) => task.machine), ['/run/b.sock'], reason: 'opened on that machine');
+    await closed(tester, block);
+  });
+
+  // Harm: a task is opened by its own name, which a later task of the same name shares, so the person's click opens
+  // another run's terminal.
+  testWidgets('a task is opened by its container and never by a name a later task shares', (tester) async {
+    final (block, board) = await opened(tester);
+    host.tasks('b-id').value = [
+      BlockTaskRow(
+        task: const BlockTask(machine: '/run/b.sock', project: 'demo', name: 'porelo-old_porelo'),
+        name: 'porelo',
+        running: false,
+      ),
+      BlockTaskRow(
+        task: const BlockTask(machine: '/run/b.sock', project: 'demo', name: 'porelo-new_porelo'),
+        name: 'porelo',
+        running: true,
+      ),
+    ];
+
+    expect(board.taskChanges?.unavailable(board, 'porelo'), isNotNull, reason: 'a name is no task of the window');
+    board.taskChanges?.open(board, 'porelo-new_porelo');
+
+    expect(host.openedTasks.map((task) => task.name), ['porelo-new_porelo'], reason: 'the run asked for opens');
+    await closed(tester, block);
+  });
+
+  // Harm: the agents offered for another machine's board are those of a machine that carries the same project, which
+  // this computer's client picks.
+  testWidgets('the agents offered for another machine\'s board are that machine\'s', (tester) async {
+    final (block, board) = await opened(tester);
+
+    final offered = await tester.runAsync(() => board.startHooks!.agents.on(board.backend));
+
+    expect(offered?.agents.map((agent) => agent.name), ['agent-of-b-id'], reason: 'the agents of that machine');
+    await closed(tester, block);
+  });
+}

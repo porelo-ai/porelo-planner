@@ -100,6 +100,7 @@ class IdeaReportsTest {
                 List.of(
                         new TaskRecord(
                                 TASK,
+                                TASK,
                                 "alpha",
                                 null,
                                 List.of(),

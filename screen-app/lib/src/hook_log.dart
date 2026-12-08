@@ -11,7 +11,7 @@ class HookCall {
   /// When it came.
   final DateTime at;
 
-  /// What was called, such as `host.go` or `startTask`.
+  /// What was called, such as `host.go` or `press`.
   final String hook;
 
   /// Its arguments, by name, as plain values.

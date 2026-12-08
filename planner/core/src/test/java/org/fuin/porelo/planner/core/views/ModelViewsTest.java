@@ -285,6 +285,7 @@ class ModelViewsTest {
             records.add(
                     new TaskRecord(
                             "t" + i,
+                            "t" + i,
                             "example",
                             "own",
                             List.of(id),

@@ -128,8 +128,11 @@ class _Planner {
   String workflowRevision = 'r1';
   String storiesRevision = 'r1';
 
-  Future<void> start() async {
-    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  /// Listens on loopback, or on [at], such as a Unix socket's address.
+  Future<void> start({InternetAddress? at}) async {
+    _server = at == null
+        ? await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
+        : HttpServer.listenOn(await ServerSocket.bind(at, 0));
     _server.listen((request) async {
       final bytes = [for (final chunk in await request.toList()) ...chunk];
       final body = utf8.decode(bytes, allowMalformed: true);
@@ -170,7 +173,6 @@ class _Planner {
 
   /// The planner's own answer to [route], a method and a path.
   _Reply answer(String route) => switch (route) {
-    'PUT /projects/demo' => _Reply(204),
     'GET /projects/demo/workflow' => _Reply(200, _workflow(workflowRevision)),
     'GET /projects/demo/stories' => _Reply(200, _stories(storiesRevision)),
     'GET /projects/demo/stories/ST1' => _Reply(200, {
@@ -207,7 +209,6 @@ Future<(_Planner, HttpPlanningSource)> _started({
   Duration? writeTimeout,
   Duration loadStale = const Duration(seconds: 20),
   int? maxBody,
-  PlannerProjects? projects,
   Duration silence = const Duration(seconds: 45),
   Duration backoff = const Duration(seconds: 1),
   Duration backoffMost = const Duration(seconds: 30),
@@ -217,7 +218,6 @@ Future<(_Planner, HttpPlanningSource)> _started({
   addTearDown(planner.stop);
   final source = HttpPlanningSource(
     planner.open,
-    projects ?? (project) => PlannerProject('https://example.org/$project.git', 'main'),
     timeout: timeout,
     writeTimeout: writeTimeout ?? timeout,
     loadStale: loadStale,
@@ -337,6 +337,28 @@ Future<PlanningRefusal> _refusal(Future<Object?> call) async {
 }
 
 void main() {
+  // Harm: the screen gives the planner a project it already lists, so a project the planner does not list is created.
+  test('a read and a write go straight to the project with no PUT before them', () async {
+    final (planner, source) = await _started();
+    planner.routes['PUT /projects/demo/stories/ST1/priority'] = () => _Reply(200, {'revision': 'r2'});
+    await source.stories('demo');
+    await source.setPriority('demo', 'ST1', 'High', _seen);
+    expect(planner.targets, [
+      'GET /projects/demo/workflow',
+      'GET /projects/demo/stories',
+      'PUT /projects/demo/stories/ST1/priority',
+    ], reason: 'the first call of the project is its own, nothing gives the project first');
+  });
+
+  test('a project the planner does not list is its refusal, passed on once without a retry', () async {
+    final (planner, source) = await _started();
+    planner.routes['GET /projects/demo/workflow'] = () =>
+        _Reply.problem('NoSuchProject', {'project': 'demo'}, 'The planner does not list project demo', 404);
+    final refusal = await _refusal(source.stories('demo'));
+    expect(refusal.name, 'NoSuchProject', reason: 'the planner\'s answer reaches the screen as it is');
+    expect(planner.targets, ['GET /projects/demo/workflow'], reason: 'nothing tells the planner the project');
+  });
+
   // Harm: later pages are hidden, or stale pages are mixed into the displayed board.
   for (final stories in [true, false]) {
     final path = stories ? 'stories' : 'issues';
@@ -391,32 +413,6 @@ void main() {
             reason: 'workflow restarts with the stories',
           );
         }
-      });
-    }
-
-    // Harm: a pending list read from one repository returns another repository's issues after a retry.
-    for (final changed in [false, true]) {
-      final change = changed ? 'a revision mismatch' : 'PageChanged';
-      test('$path keeps its original project binding after $change', () async {
-        var repository = PlannerProject('https://example.org/first.git', 'main');
-        final (planner, source) = await _started(projects: (_) => repository);
-        var page = 0;
-        planner.routes['GET /projects/demo/$path'] = () {
-          page++;
-          if (page == 2) {
-            repository = PlannerProject('https://example.org/second.git', 'main');
-            planner.workflowRevision = 'r2';
-            if (!changed) return _Reply.problem('PageChanged', {}, 'Read again from the start.', 409);
-          }
-          return _Reply(200, {
-            'revision': page == 1 ? 'r1' : 'r2',
-            path: [stories ? _story('ST$page', 'Backlog') : _issue('PR$page', 'Backlog')],
-            'next': page == 1 ? 'next-page' : null,
-          });
-        };
-        final refusal = await _refusal(stories ? source.stories('demo') : source.listIssues('demo'));
-        expect(refusal.name, 'ProjectChanged', reason: 'a retry cannot adopt another repository');
-        expect(page, 2, reason: 'the pending read cannot continue against the new binding');
       });
     }
 
@@ -489,40 +485,6 @@ void main() {
     expect(snapshot.open?.left, 1, reason: 'the issues left to build');
   });
 
-  // Harm: an old proposal is rebound to another repository that happens to share its revision.
-  test('a known proposal cannot be submitted against a newly read project binding', () async {
-    var repository = const PlannerProject('https://example.org/first.git');
-    final (planner, source) = await _started(projects: (_) => repository);
-    planner.routes['POST /projects/demo/stories/ST1/proposal'] = () => _Reply(200, servedProposal());
-    planner.routes['POST /projects/demo/stories/ST1/work'] = () => _Reply(200, servedOrder());
-    await source.proposeStoryWork('demo', 'ST1', 'Building');
-    repository = const PlannerProject('https://example.org/second.git');
-    await source.stories('demo');
-    final before = planner.calls.length;
-    expect((await _refusal(source.startStoryWork(servedRequest()))).name, 'ProjectChanged');
-    expect(planner.calls, hasLength(before));
-    await source.proposeStoryWork('demo', 'ST1', 'Building');
-    expect((await source.startStoryWork(servedRequest())).tasks, hasLength(2));
-  });
-
-  // Harm: a late order from a former project binding is accepted as tasks for the current project.
-  test('an order answering after the project binding changes is refused whole', () async {
-    var repository = const PlannerProject('https://example.org/first.git');
-    final (planner, source) = await _started(projects: (_) => repository);
-    final received = Completer<void>();
-    final answer = Completer<_Reply>();
-    planner.routes['POST /projects/demo/stories/ST1/work'] = () {
-      received.complete();
-      return answer.future;
-    };
-    final result = _refusal(source.startStoryWork(servedRequest()));
-    await received.future;
-    repository = const PlannerProject('https://example.org/second.git');
-    answer.complete(_Reply(200, servedOrder()));
-    expect((await result).name, 'ProjectChanged');
-    expect(planner.targets, ['PUT /projects/demo', 'POST /projects/demo/stories/ST1/work']);
-  });
-
   // Harm: a move of one issue proposes and starts the work of the whole story, so agents start on issues nobody moved.
   test('a proposal and an order for chosen issues name them, and a proposal for the story is kept apart', () async {
     final (planner, source) = await _started();
@@ -569,7 +531,7 @@ void main() {
     final (planner, source) = await _started();
     planner.routes['POST /projects/demo/stories/ST1/proposal'] = () => _Reply(200, servedProposal());
     final proposal = await source.proposeStoryWork('demo', 'ST1', 'Building');
-    expect(planner.targets, ['PUT /projects/demo', 'POST /projects/demo/stories/ST1/proposal']);
+    expect(planner.targets, ['POST /projects/demo/stories/ST1/proposal']);
     expect(jsonDecode(planner.calls.last.body), {'to': 'Building'});
     expect(proposal.repositories.single.subAgents.single.isHelper, isTrue);
     for (final bad in [
@@ -626,117 +588,6 @@ void main() {
     expect((await _refusal(source.refreshProject('../demo'))).name, 'InvalidName', reason: 'checked before it is sent');
   });
 
-  // Harm: a project the window removed is still opened and polled by the planner after its next start, or the
-  // window's next read of it goes out without telling the planner the project again.
-  test('a removal deletes the project at the planner and tells it again on the next read', () async {
-    final (planner, source) = await _started();
-    await source.stories('demo');
-    planner.routes['DELETE /projects/demo'] = () => _Reply(204);
-    await source.deleteProject('demo');
-    expect(planner.targets.last, 'DELETE /projects/demo', reason: 'the contract names this call');
-    await source.stories('demo');
-    expect(
-      planner.targets.where((target) => target == 'PUT /projects/demo'),
-      hasLength(2),
-      reason: 'the project is told again after its removal',
-    );
-    planner.routes['DELETE /projects/demo'] = () =>
-        _Reply.problem('NoSuchProject', {'project': 'demo'}, 'The planner does not plan project demo', 404);
-    await source.deleteProject('demo');
-    planner.routes['DELETE /projects/demo'] = () =>
-        _Reply.problem('WorkRecordUnavailable', {'project': 'demo'}, 'A save of demo did not end in time.', 503);
-    expect(
-      (await _refusal(source.deleteProject('demo'))).name,
-      'WorkRecordUnavailable',
-      reason: 'a save that goes on alone is said',
-    );
-    final calls = planner.calls.length;
-    expect((await _refusal(source.deleteProject('../demo'))).name, 'InvalidName', reason: 'checked before sent');
-    expect(planner.calls, hasLength(calls), reason: 'nothing reached the planner');
-  });
-
-  // Harm: a removal whose saves take longer than a read to end is told as failed while the planner removes the
-  // project, so the window shows a project as kept that is gone.
-  test('a removal waits as long as a write, for the saves the planner ends first', () async {
-    final (planner, source) = await _started(
-      timeout: const Duration(milliseconds: 200),
-      writeTimeout: const Duration(seconds: 10),
-    );
-    await source.stories('demo');
-    planner.routes['DELETE /projects/demo'] = () async {
-      await Future<void>.delayed(const Duration(milliseconds: 600));
-      return _Reply(204);
-    };
-    await source.deleteProject('demo');
-    expect(planner.targets.last, 'DELETE /projects/demo', reason: 'the removal was answered, not given up');
-  });
-
-  // Harm: a removal overtakes the PUT that gives the project, which then makes the planner keep and poll a project the
-  // person removed.
-  test('a removal waits for the give of the project under way, whatever it answers', () async {
-    final (planner, source) = await _started();
-    final given = Completer<_Reply>();
-    planner.routes['PUT /projects/demo'] = () => given.future;
-    planner.routes['DELETE /projects/demo'] = () => _Reply(204);
-    final reading = _refusal(source.stories('demo'));
-    await _until(() => planner.targets.contains('PUT /projects/demo'), 'the give');
-
-    final removing = source.deleteProject('demo');
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    expect(planner.targets, ['PUT /projects/demo'], reason: 'nothing is sent while the give is under way');
-    given.complete(_Reply.problem('Unreachable', {}, 'The remote cannot be reached.', 504));
-    await removing;
-    expect((await reading).name, 'Unreachable', reason: 'the read is told its own failure');
-    expect(planner.targets, ['PUT /projects/demo', 'DELETE /projects/demo'], reason: 'the removal comes last');
-  });
-
-  // Harm: a read begun before a removal gives the planner the project again once it learns it is gone, so the planner
-  // keeps and polls a project the person removed.
-  test('a read begun before a removal does not give the project again', () async {
-    final (planner, source) = await _started();
-    await source.stories('demo');
-    final asked = Completer<void>();
-    final answer = Completer<_Reply>();
-    planner.routes['GET /projects/demo/stories/ST1'] = () {
-      if (!asked.isCompleted) asked.complete();
-      return answer.future;
-    };
-    planner.routes['DELETE /projects/demo'] = () => _Reply(204);
-    final reading = _refusal(source.getStory('demo', 'ST1'));
-    await asked.future;
-
-    await source.deleteProject('demo');
-    answer.complete(_Reply.problem('NoSuchProject', {'project': 'demo'}, 'The project was not given', 404));
-    expect((await reading).name, 'ProjectChanged', reason: 'the read ends, the project being removed');
-    expect(
-      planner.targets.where((target) => target == 'PUT /projects/demo'),
-      hasLength(1),
-      reason: 'the project is not given again',
-    );
-  });
-
-  // Harm: a board still watched opens its stream again after a removal and gives the planner the project anew, so the
-  // planner keeps and polls a project the person removed.
-  test('a removal ends the watches of the project, which give it no more', () async {
-    final (planner, source) = await _started(backoff: Duration.zero);
-    final streams = _Streams(planner);
-    planner.routes['DELETE /projects/demo'] = () => _Reply(204);
-    final errors = <Object>[];
-    final ended = Completer<void>();
-    source.watchStories('demo').listen((_) {}, onError: errors.add, onDone: ended.complete);
-    await _until(() => streams.opened.isNotEmpty, 'the stream');
-
-    await source.deleteProject('demo');
-    await ended.future.timeout(const Duration(seconds: 5));
-    expect((errors.single as PlanningRefusal).name, 'NoSuchProject', reason: 'the watch says the project is gone');
-    await streams.end();
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    expect(planner.targets.where((target) => target != 'DELETE /projects/demo'), [
-      'PUT /projects/demo',
-      'GET /projects/demo/events',
-    ], reason: 'nothing gives or watches the project after its removal');
-  });
-
   // Harm: a Read anew the planner never got is taken as read, or one sent to another path reads nothing anew.
   test('a read anew posts to the item and answers the revision after it', () async {
     final (planner, source) = await _started();
@@ -749,21 +600,6 @@ void main() {
     final calls = planner.calls.length;
     expect((await _refusal(source.refreshItem('demo', '../I1'))).name, 'InvalidName', reason: 'checked before sent');
     expect(planner.calls, hasLength(calls), reason: 'nothing reached the planner');
-  });
-
-  // Harm: Reload planning, the one way out of a changed project, is refused for the change it should recover from.
-  test('a refresh after the project repository changed tells the planner the new one and fetches it', () async {
-    var repository = const PlannerProject('https://example.org/first.git');
-    final (planner, source) = await _started(projects: (_) => repository);
-    planner.routes['POST /projects/demo/refresh'] = () => _Reply(200, {'revision': 'r2'});
-    await source.stories('demo');
-    repository = const PlannerProject('https://example.org/second.git');
-    final before = planner.targets.length;
-    expect(await source.refreshProject('demo'), 'r2', reason: 'the fetch runs for the repository named now');
-    expect(planner.targets.skip(before), [
-      'PUT /projects/demo',
-      'POST /projects/demo/refresh',
-    ], reason: 'the planner is told the new repository before it fetches');
   });
 
   // Harm: a story's task answered for an idea reaches Start, or a refused idea is taken for an offer.
@@ -882,55 +718,13 @@ void main() {
     }
   });
 
-  // Harm: changing the project's repository redirects a write made against the former board.
-  test('writes refuse a changed project binding until its board has been read again', () async {
-    var repository = const PlannerProject('https://example.org/first.git');
-    final (planner, source) = await _started(projects: (_) => repository);
-    await source.stories('demo');
-    final before = planner.calls.length;
-    repository = const PlannerProject('https://example.org/second.git');
-    for (final call in <Future<Object?> Function()>[
-      () => source.previewMoves('demo', const [PlanningStoryMove('ST1', 'Finished')]),
-      () => source.saveMoves('demo', const [], _seen, digest: _digest),
-      () => source.proposeStoryWork('demo', 'ST1', 'Building'),
-      () => source.startStoryWork(servedRequest()),
-    ]) {
-      expect((await _refusal(call())).name, 'ProjectChanged');
-    }
-    expect(planner.calls, hasLength(before));
-    await source.getStory('demo', 'ST1');
-    final afterDetail = planner.calls.length;
-    expect((await _refusal(source.saveMoves('demo', const [], _seen, digest: _digest))).name, 'ProjectChanged');
-    expect(planner.calls, hasLength(afterDetail), reason: 'a detail read does not replace the board binding');
-  });
-
-  // Harm: a server restart either loses a safe write or causes an unbounded retry loop.
-  test('only an explicit NoSuchProject retells and retries a move save once', () async {
-    final (planner, source) = await _started();
-    var attempts = 0;
-    planner.routes['POST /projects/demo/moves'] = () => ++attempts == 1
-        ? _Reply.problem('NoSuchProject', {'project': 'demo'}, 'No project.', 404)
-        : _Reply(200, {'revision': 'r2', 'moved': <String>[], 'stopped': <Object>[]});
-    await source.saveMoves('demo', const [], _seen, digest: _digest);
-    expect(planner.targets, [
-      'PUT /projects/demo',
-      'POST /projects/demo/moves',
-      'PUT /projects/demo',
-      'POST /projects/demo/moves',
-    ]);
-    planner.routes['POST /projects/demo/moves'] = () => _Reply.problem('NoSuchProject', {}, 'Still unknown.', 404);
-    final count = planner.calls.length;
-    expect((await _refusal(source.saveMoves('demo', const [], _seen, digest: _digest))).name, 'NoSuchProject');
-    expect(planner.calls, hasLength(count + 3));
-  });
-
   // Harm: losing a write's answer sends the same move to the store twice.
   test('a lost connection after a move save never replays the write', () async {
     final (planner, source) = await _started();
     planner.routes['POST /projects/demo/moves'] = () =>
         _Reply.raw(200, [123], headers: {'content-type': 'application/json', 'content-length': 100});
     expect((await _refusal(source.saveMoves('demo', const [], _seen, digest: _digest))).name, 'PlannerUnreachable');
-    expect(planner.targets, ['PUT /projects/demo', 'POST /projects/demo/moves']);
+    expect(planner.targets, ['POST /projects/demo/moves']);
   });
   // Harm: a reviewed mixed batch is saved with different destinations or a different revision.
   test('a move save sends the exact ordered batch and reads the saved envelope', () async {
@@ -955,7 +749,7 @@ void main() {
       digest: _digest,
       confirm: true,
     );
-    expect(planner.targets, ['PUT /projects/demo', 'POST /projects/demo/moves']);
+    expect(planner.targets, ['POST /projects/demo/moves']);
     expect(jsonDecode(planner.calls.last.body), {
       'seen': _seen,
       'moves': [
@@ -1023,7 +817,7 @@ void main() {
 
     final preview = await source.previewMoves('demo', const [PlanningStoryMove('ST1', 'Review')]);
 
-    expect(planner.targets, ['PUT /projects/demo', 'POST /projects/demo/moves/preview']);
+    expect(planner.targets, ['POST /projects/demo/moves/preview']);
     expect(jsonDecode(planner.calls.last.body), {
       'moves': [
         {'story': 'ST1', 'to': 'Review'},
@@ -1100,7 +894,7 @@ void main() {
     final refusal = await _refusal(source.previewMoves('demo', const [PlanningStoryMove('ST9', 'Review')]));
 
     expect(refusal.name, 'NoSuchItem');
-    expect(planner.targets, ['PUT /projects/demo', 'POST /projects/demo/moves/preview']);
+    expect(planner.targets, ['POST /projects/demo/moves/preview']);
   });
 
   // Harm: a new issue sent with another body than the planner reads, or a confirmation without an id, is taken as
@@ -1109,7 +903,7 @@ void main() {
     final (planner, source) = await _started();
     planner.routes['POST /projects/demo/issues'] = () => _Reply(201, {'id': 'PR3', 'revision': 'r2'});
     final added = await source.createIssue('demo', 'porelo-other', 'An idea', 'It holds.', null, _seen);
-    expect(planner.targets, ['PUT /projects/demo', 'POST /projects/demo/issues']);
+    expect(planner.targets, ['POST /projects/demo/issues']);
     expect(jsonDecode(planner.calls.last.body), {
       'repository': 'porelo-other',
       'title': 'An idea',
@@ -1160,7 +954,7 @@ void main() {
     };
     planner.routes['POST /projects/demo/corrections/preview'] = () => _Reply(200, preview);
     final previewed = await source.previewCorrection('demo', correction);
-    expect(planner.targets, ['PUT /projects/demo', 'POST /projects/demo/corrections/preview']);
+    expect(planner.targets, ['POST /projects/demo/corrections/preview']);
     expect(jsonDecode(planner.calls.last.body), {'story': 'ST1', 'warning': 'NoPriority', 'choice': 'High'});
     expect(previewed.targets, _seen, reason: 'the targets the save sends back');
     expect(previewed.to, 'High');
@@ -1328,7 +1122,7 @@ void main() {
     final (planner, source) = await _started();
     planner.routes['PUT /projects/demo/stories/ST1/priority'] = () => _Reply(200, {'revision': 'r2'});
     expect(await source.setPriority('demo', 'ST1', 'Lowest', _seen), 'r2', reason: 'the revision after the save');
-    expect(planner.targets, ['PUT /projects/demo', 'PUT /projects/demo/stories/ST1/priority']);
+    expect(planner.targets, ['PUT /projects/demo/stories/ST1/priority']);
     expect(jsonDecode(planner.calls.last.body), {'priority': 'Lowest', 'seen': _seen}, reason: 'only its members');
     planner.routes['PUT /projects/demo/stories/ST1/priority'] = () => _Reply(200, {'revision': ''});
     expect(
@@ -1382,7 +1176,7 @@ void main() {
     final (planner, source) = await _started();
     planner.routes['PUT /projects/demo/issues/PR1/worker'] = () => _Reply(200, {'revision': 'r2'});
     final saved = await source.setWorker('demo', 'PR1', IssueWorker.manual, _seen);
-    expect(planner.targets, ['PUT /projects/demo', 'PUT /projects/demo/issues/PR1/worker']);
+    expect(planner.targets, ['PUT /projects/demo/issues/PR1/worker']);
     expect(jsonDecode(planner.calls.last.body), {'worker': 'MANUAL', 'seen': _seen}, reason: 'only its members');
     expect(saved.revision, 'r2', reason: 'the revision after the save is read');
     planner.routes['PUT /projects/demo/issues/PR1/worker'] = () => _Reply(200, {'revision': ''});
@@ -1582,45 +1376,6 @@ void main() {
     expect((await source.stories('demo')).revision, 'r1');
   });
 
-  // Harm: a read reaches a planner that does not know the project yet, and the board stays empty.
-  test('the project is named before the first read and once more after the planner forgets it', () async {
-    final (planner, source) = await _started();
-    var forgotten = true;
-    planner.routes['GET /projects/demo/issues/PR1'] = () {
-      if (!forgotten) return planner.answer('GET /projects/demo/issues/PR1');
-      forgotten = false;
-      return _Reply.problem('NoSuchProject', {'project': 'demo'}, 'The project is not known.', 404);
-    };
-
-    await source.getStory('demo', 'ST1');
-    final issue = await source.getIssue('demo', 'PR1');
-
-    expect(planner.targets, [
-      'PUT /projects/demo',
-      'GET /projects/demo/stories/ST1',
-      'GET /projects/demo/issues/PR1',
-      'PUT /projects/demo',
-      'GET /projects/demo/issues/PR1',
-    ], reason: 'the project is named once before reading, and again once after NoSuchProject');
-    expect(jsonDecode(planner.calls.first.body), {
-      'repository': 'https://example.org/demo.git',
-      'branch': 'main',
-    }, reason: 'the planner is told the repository the window names');
-    expect(issue.issue?.id, 'PR1', reason: 'the read retried after naming the project answers');
-  });
-
-  // Harm: a planner that keeps forgetting the project makes the source loop instead of saying so.
-  test('a project the planner forgets again is refused after one retry', () async {
-    final (planner, source) = await _started();
-    planner.routes['GET /projects/demo/stories/ST1'] = () =>
-        _Reply.problem('NoSuchProject', {'project': 'demo'}, 'The project is not known.', 404);
-
-    final refusal = await _refusal(source.getStory('demo', 'ST1'));
-
-    expect(refusal.name, 'NoSuchProject', reason: 'the second refusal reaches the screen');
-    expect(planner.targets.where((target) => target.startsWith('PUT')).length, 2, reason: 'one retry, no loop');
-  });
-
   // Harm: the screen shows a board that is not the planner's, with states, kinds or stories lost on the way.
   test('the workflow and the stories make one snapshot with the planner\'s states, columns and stories', () async {
     final (_, source) = await _started();
@@ -1659,6 +1414,25 @@ void main() {
     );
   });
 
+  // Harm: the window's count of items that ask the person stands while the planner's stream brings new boards.
+  test('the stream tells each new board, so the list of projects is read again', () async {
+    final (planner, source) = await _started();
+    final streams = _Streams(planner);
+    var moved = 0;
+    source.boardsMoved.addListener(() => moved++);
+    final revisions = <String>[];
+    final watching = source.watchStories('demo').listen((reply) => revisions.add(reply.revision));
+    addTearDown(watching.cancel);
+    await _until(() => revisions.isNotEmpty, 'the first board');
+    final first = moved;
+
+    streams.send('r2');
+    await _until(() => revisions.length == 2, 'the second board');
+
+    expect(first, 1, reason: 'the first board moved it');
+    expect(moved, 2, reason: 'the next board moved it again');
+  });
+
   // Harm: a push made elsewhere never reaches the window's board, or one board is drawn twice.
   test('the watch answers the board at once and each new revision once', () async {
     final (planner, source) = await _started();
@@ -1676,7 +1450,6 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
     expect(revisions, ['r1', 'r2', 'r3'], reason: 'the first board, then each new revision once');
-    expect(planner.targets.where((target) => target == 'PUT /projects/demo'), hasLength(1));
   });
 
   // Harm: a board told locked after the vault opened, or told open while it is still locked.
@@ -2217,31 +1990,6 @@ void main() {
     },
   );
 
-  // Harm: a planner that restarted forgets the project, and the board never gets a stream again.
-  test('a stream refused for an unknown project names the project again once and opens again', () async {
-    final (planner, source) = await _started(backoff: Duration.zero);
-    final streams = _Streams(planner);
-    var forgotten = true;
-    final events = planner.routes['GET /projects/demo/events']!;
-    final revisions = <String>[];
-    final watching = source.watchStories('demo').listen((reply) => revisions.add(reply.revision));
-    addTearDown(watching.cancel);
-    await _until(() => revisions.isNotEmpty, 'the first board');
-    planner.routes['GET /projects/demo/events'] = () {
-      if (forgotten) {
-        forgotten = false;
-        return _Reply.problem('NoSuchProject', {'project': 'demo'}, 'no project demo', 404);
-      }
-      return events();
-    };
-    planner.storiesRevision = 'r2';
-
-    await streams.end();
-    await _until(() => revisions.length == 2, 'the board after the project was named again');
-
-    expect(planner.targets.where((target) => target == 'PUT /projects/demo'), hasLength(2));
-  });
-
   // Harm: a refusal the window must show is retried for ever behind a board that looks live.
   test('a refusal or a planner gone before the first board ends the watch with its words', () async {
     final (planner, source) = await _started(backoff: Duration.zero);
@@ -2283,7 +2031,7 @@ void main() {
     expect((errors.single as PlanningRefusal).name, 'Http503', reason: 'the last failure, for the board to show');
   });
 
-  // Harm: a redirect takes the token to another address.
+  // Harm: a redirect takes the call to a planner other than the one the window connected to.
   test('a stream answered with a redirect is not followed', () async {
     final (planner, source) = await _started();
     planner.routes['GET /projects/demo/events'] = () =>
@@ -2839,7 +2587,6 @@ void main() {
     addTearDown(planner.stop);
     final source = HttpPlanningSource(
       planner.open,
-      (project) => PlannerProject('https://example.org/$project.git', 'main'),
       silence: const Duration(milliseconds: 600),
       limits: PlanningLimits(retries: 100),
     );
@@ -2870,11 +2617,7 @@ void main() {
   // Harm: the window's factors never reaching the limits of the planner's calls.
   test('the limits of the source follow their groups\' factors', () async {
     final limits = PlanningLimits(services: 2, retries: 0.5);
-    final source = HttpPlanningSource(
-      () => Completer<Socket>().future,
-      (project) => PlannerProject('https://example.org/$project.git'),
-      limits: limits,
-    );
+    final source = HttpPlanningSource(() => Completer<Socket>().future, limits: limits);
     addTearDown(source.close);
 
     expect(source.limits, limits, reason: 'the factors each board made from it follows');
@@ -2948,6 +2691,154 @@ void main() {
 
     expect(planner.calls.length, calls, reason: 'no reconnect after the cancel');
     expect(streams.opened, hasLength(1));
+  });
+
+  // Harm: a write the caller was told was not sent is sent after all, once the socket the window was slow to open
+  // arrives, and that socket stays open for good.
+  test('a socket that opens after its call timed out gets nothing written and is destroyed', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    final received = <int>[];
+    final ended = Completer<void>();
+    server.listen((socket) {
+      socket.listen(received.addAll, onDone: ended.complete, onError: (Object _) {});
+    });
+    final opening = Completer<Socket>();
+    final source = HttpPlanningSource(() => opening.future, timeout: const Duration(milliseconds: 300));
+    addTearDown(source.close);
+
+    final refusal = await _refusal(
+      source.saveMoves('demo', const [PlanningStoryMove('ST1', 'Finished')], _seen, digest: _digest),
+    );
+    opening.complete(await Socket.connect(server.address, server.port));
+    await ended.future.timeout(const Duration(seconds: 5), onTimeout: () => fail('the late socket stayed open'));
+
+    expect(refusal.name, 'PlannerUnreachable', reason: 'nothing was sent as far as the caller was told');
+    expect(received, isEmpty, reason: 'the late socket carried no request');
+  });
+
+  // Harm: the one call of the planning package sends a request after it said none was sent.
+  test('a call of the planning package whose socket opens late gets nothing written and is destroyed', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    final received = <int>[];
+    final ended = Completer<void>();
+    server.listen((socket) {
+      socket.listen(received.addAll, onDone: ended.complete, onError: (Object _) {});
+    });
+    final opening = Completer<Socket>();
+
+    final refusal = await _refusal(
+      callPlanner(
+        'POST',
+        const ['projects'],
+        json: const {'name': 'x'},
+        open: () => opening.future,
+        timeout: const Duration(milliseconds: 300),
+      ),
+    );
+    opening.complete(await Socket.connect(server.address, server.port));
+    await ended.future.timeout(const Duration(seconds: 5), onTimeout: () => fail('the late socket stayed open'));
+
+    expect(refusal.name, 'PlannerUnreachable');
+    expect(received, isEmpty, reason: 'the late socket carried no request');
+  });
+
+  // Harm: a watch that timed out opening its stream opens it anyway later, and holds an unread stream for good.
+  test('a watch whose socket opens late after its timeout gets nothing written and the socket is destroyed', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    final received = <int>[];
+    final ended = Completer<void>();
+    server.listen((socket) {
+      socket.listen(received.addAll, onDone: ended.complete, onError: (Object _) {});
+    });
+    final opening = Completer<Socket>();
+    final source = HttpPlanningSource(() => opening.future, timeout: const Duration(milliseconds: 300));
+    addTearDown(source.close);
+
+    final refusal = await _refusal(source.watchStories('demo').first);
+    opening.complete(await Socket.connect(server.address, server.port));
+    await ended.future.timeout(const Duration(seconds: 5), onTimeout: () => fail('the late socket stayed open'));
+
+    expect(refusal.name, anyOf('PlannerUnreachable', 'TimedOut'));
+    expect(received, isEmpty, reason: 'the late socket carried no request');
+  });
+
+  // Harm: a window that cannot connect at all leaves the board looking live for the whole silence bound.
+  test('a watch whose stream the window cannot open at all ends at once, after a board too', () async {
+    final (planner, _) = await _started();
+    final streams = _Streams(planner);
+    var offered = true;
+    final refusing = HttpPlanningSource(() async {
+      if (offered) return planner.open();
+      throw const BlockRefusal('NotOffered', 'this window cannot connect', notOffered: true);
+    }, backoff: Duration.zero);
+    addTearDown(refusing.close);
+    final revisions = <String>[];
+    final errors = <Object>[];
+    final ended = Completer<void>();
+    refusing
+        .watchStories('demo')
+        .listen((reply) => revisions.add(reply.revision), onError: errors.add, onDone: ended.complete);
+    await _until(() => revisions.isNotEmpty, 'the first board');
+    offered = false;
+
+    await streams.end();
+    await ended.future.timeout(const Duration(seconds: 5), onTimeout: () => fail('the watch kept retrying'));
+
+    expect((errors.single as PlanningRefusal).notOffered, isTrue, reason: 'the refusal that ended it is the window\'s');
+  });
+
+  // Harm: a source whose connection the window let go keeps its watches retrying on a closed client for the whole
+  // silence bound.
+  test('closing the source ends its open watches at once with the planner unreachable', () async {
+    final (planner, source) = await _started();
+    _Streams(planner);
+    final revisions = <String>[];
+    final errors = <Object>[];
+    final ended = Completer<void>();
+    source
+        .watchStories('demo')
+        .listen((reply) => revisions.add(reply.revision), onError: errors.add, onDone: ended.complete);
+    await _until(() => revisions.isNotEmpty, 'the first board');
+
+    source.close();
+    await ended.future.timeout(const Duration(seconds: 5), onTimeout: () => fail('the watch kept retrying'));
+
+    expect((errors.single as PlanningRefusal).name, 'PlannerUnreachable');
+  });
+
+  // Harm: the one path from the screen to the planner, a Unix socket the window opens, is never driven as it is, so a
+  // difference to loopback TCP breaks the person's board unseen.
+  test('a board, a save and a change stream run over a real Unix socket through a connection of the window', () async {
+    final folder = await Directory.systemTemp.createTemp('planner-socket-');
+    addTearDown(() => folder.delete(recursive: true));
+    final planner = _Planner();
+    await planner.start(at: InternetAddress('${folder.path}/planner.sock', type: InternetAddressType.unix));
+    addTearDown(planner.stop);
+    final way = _UnixWay(planner);
+    final source = HttpPlanningSource(way.open);
+    addTearDown(source.close);
+    final streams = _Streams(planner);
+    planner.routes['POST /projects/demo/moves'] = () => _Reply(200, {
+      'revision': 'r2',
+      'moved': ['PR1'],
+      'stopped': <Object>[],
+    });
+    final revisions = <String>[];
+    final watching = source.watchStories('demo').listen((reply) => revisions.add(reply.revision));
+    addTearDown(watching.cancel);
+
+    await _until(() => revisions.isNotEmpty, 'the board');
+    final saved = await source.saveMoves('demo', const [PlanningStoryMove('ST1', 'Finished')], _seen, digest: _digest);
+    streams.send('r3');
+    await _until(() => revisions.length >= 2, 'the change');
+
+    expect(revisions, ['r1', 'r3'], reason: 'the board, then the change over the stream');
+    expect(saved.moved, ['PR1'], reason: 'the save was answered over the socket');
+    expect(planner.calls.map((call) => call.host), everyElement('localhost'));
+    expect(planner.opened, greaterThanOrEqualTo(2), reason: 'each call on a socket of its own');
   });
 
   // Harm: an item a tracker keeps cannot be opened, or its '#' cuts the path into a fragment the planner never sees.
@@ -3212,7 +3103,7 @@ void main() {
     final (planner, source) = await _started(timeout: const Duration(milliseconds: 300));
     final held = Completer<_Reply>();
     addTearDown(() => held.complete(_Reply(204)));
-    planner.routes['PUT /projects/demo'] = () => held.future;
+    planner.routes['GET /projects/demo/stories/ST1'] = () => held.future;
 
     final refusal = await _refusal(source.getStory('demo', 'ST1'));
 
@@ -3221,11 +3112,7 @@ void main() {
 
   // Harm: a save that never left the window is told as still saving, and the person leaves a lost change behind.
   test('a planner whose socket does not open in time is refused as unreachable, not as unanswered', () async {
-    final source = HttpPlanningSource(
-      () => Completer<Socket>().future,
-      (project) => PlannerProject('https://example.org/$project.git', 'main'),
-      timeout: const Duration(milliseconds: 300),
-    );
+    final source = HttpPlanningSource(() => Completer<Socket>().future, timeout: const Duration(milliseconds: 300));
     addTearDown(source.close);
 
     final refusal = await _refusal(
@@ -3245,7 +3132,6 @@ void main() {
     ]) {
       final source = HttpPlanningSource(
         () async => throw BlockConnectRefused(failure, failure.name, 'the window\'s own words'),
-        (project) => PlannerProject('https://example.org/$project.git', 'main'),
         machine: 'Build box',
       );
       addTearDown(source.close);
@@ -3306,12 +3192,11 @@ void main() {
     final stopped = await source.stopStoryWork('demo', 'ST1');
     expect(stopped.work!.tasks.single.atWork, isTrue);
     expect(planner.targets, [
-      'PUT /projects/demo',
       'GET /projects/demo/stories/ST1/work',
       'GET /projects/demo/stories/ST1/work',
       'POST /projects/demo/stories/ST1/work/stop',
     ]);
-    expect(planner.calls.skip(1).map((call) => call.body), everyElement(isEmpty));
+    expect(planner.calls.map((call) => call.body), everyElement(isEmpty));
   });
 
   // Harm: the window and the planner read a row's Start or Stop differently, so work starts over another run.
@@ -3648,24 +3533,6 @@ void main() {
     }
   });
 
-  // Harm: a run read or report silently retells a project for another repository.
-  test('run calls refuse a changed repository instead of replacing the project', () async {
-    var repository = const PlannerProject('https://example.org/first.git', 'main');
-    final (planner, source) = await _started(projects: (_) => repository);
-    await source.stories('demo');
-    final before = planner.calls.length;
-    repository = const PlannerProject('https://example.org/second.git', 'main');
-    for (final call in <Future<Object?> Function()>[
-      () => source.getStoryWork('demo', 'ST1'),
-      () => source.getPlanningIssue('demo', 'PR1'),
-      () => source.stopStoryWork('demo', 'ST1'),
-      () => source.resolveIssueReading('demo', 'ST1', 'PR1', 2, 'ONE_MORE_ROUND', _seen),
-    ]) {
-      expect((await _refusal(call())).name, 'ProjectChanged');
-    }
-    expect(planner.calls.length, before);
-  });
-
   // Harm: task-only changes at an unchanged Git revision leave the board showing obsolete activity.
   test('watch delivers changed runs at the same revision and suppresses identical repeats', () async {
     final (planner, source) = await _started();
@@ -3770,46 +3637,6 @@ void main() {
     final refusal = await _refusal(source.getStory('demo', 'ST1'));
 
     expect(refusal.name, 'BadAnswer');
-  });
-
-  // Harm: reads refused together each name the project again, and a planner that drops its clones re-clones each time.
-  test('reads refused together for an unknown project share one new PUT', () async {
-    final (planner, source) = await _started();
-    var refusals = 2;
-    final both = Completer<void>();
-    planner.routes['GET /projects/demo/stories/ST1'] = () async {
-      if (refusals-- <= 0) return planner.answer('GET /projects/demo/stories/ST1');
-      // Both reads are refused only once both arrived, however long each connection took to open.
-      if (refusals == 0) both.complete();
-      await both.future;
-      return _Reply.problem('NoSuchProject', {'project': 'demo'}, 'The project is not known.', 404);
-    };
-
-    await Future.wait([source.getStory('demo', 'ST1'), source.getStory('demo', 'ST1')]);
-
-    expect(planner.targets.where((target) => target.startsWith('PUT')).length, 2, reason: 'the first PUT and one more');
-  });
-
-  // Harm: the planner keeps reading the old repository or branch after the window named another.
-  test('a project named with another repository or branch is given again before the next read', () async {
-    var branch = 'main';
-    final (planner, source) = await _started(
-      projects: (project) => PlannerProject('https://example.org/x.git', branch),
-    );
-
-    await source.getStory('demo', 'ST1');
-    await source.getStory('demo', 'ST1');
-    branch = 'next';
-    await source.getStory('demo', 'ST1');
-
-    final puts = [
-      for (final call in planner.calls)
-        if (call.method == 'PUT') jsonDecode(call.body),
-    ];
-    expect(puts, [
-      {'repository': 'https://example.org/x.git', 'branch': 'main'},
-      {'repository': 'https://example.org/x.git', 'branch': 'next'},
-    ], reason: 'named once, and again only when the branch changed');
   });
 
   // Harm: a name such as `..` becomes a path segment and reaches another resource of the planner.
@@ -4125,4 +3952,29 @@ void main() {
       expect(reads(planner).where((target) => target.contains('/issues?story=none')), hasLength(1));
     });
   });
+}
+
+/// The window's way to a planner that listens on a Unix socket, as the window's connect gives it.
+class _UnixWay implements BlockConnection {
+  _UnixWay(this._planner);
+
+  final _Planner _planner;
+  final _done = Completer<void>();
+
+  @override
+  String get machine => 'here';
+
+  @override
+  BlockService get service => plannerService;
+
+  @override
+  Future<Socket> open() => _planner.open();
+
+  @override
+  Future<void> get done => _done.future;
+
+  @override
+  void close() {
+    if (!_done.isCompleted) _done.complete();
+  }
 }

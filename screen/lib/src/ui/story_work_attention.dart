@@ -9,6 +9,7 @@ import '../planning_board.dart';
 import '../run_attention.dart';
 import '../story_work.dart';
 import 'actions.dart';
+import 'plan_keys_notice.dart' show PlanCertifyMore;
 import 'planning_detail_widgets.dart' show planningStartRefusalWords;
 import 'story_work_wizard.dart';
 import 'style.dart';
@@ -188,6 +189,9 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
               if (row.board.workOf(row.story)?.issues.where((item) => item.issue == issue.id).firstOrNull?.startRefusal
                   case final refusal?)
                 Text(planningStartRefusalWords(refusal), key: Key('story-work-start-refused ${issue.id}')),
+              if (row.reason == 'NO_CERTIFIED_KEY' && !widget.resolved)
+                if (row.board.workOf(row.story)?.run case final run?)
+                  PlanCertifyMore(board: row.board, run: run, minutes: row.story.open?.minutes),
               if (widget.onPutAway case final putAway? when !widget.resolved)
                 if (row.putAwayOn(widget.machine) case final kept?)
                   Tooltip(
@@ -278,7 +282,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
         ? 'this source is no longer watched'
         : changes == null
         ? 'the window cannot open tasks here'
-        : changes.unavailable(row.board, task.task);
+        : changes.unavailable(row.board, task.containerId);
     return (task, changes, unavailable);
   }
 
@@ -295,7 +299,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
           message: unavailable ?? 'Open the task that raised this',
           child: TextButton(
             key: Key('story-work-open-task ${issue.id}'),
-            onPressed: unavailable == null ? () => changes!.open(row.board, task.task) : null,
+            onPressed: unavailable == null ? () => changes!.open(row.board, task.containerId) : null,
             child: const Text('Open task'),
           ),
         ),

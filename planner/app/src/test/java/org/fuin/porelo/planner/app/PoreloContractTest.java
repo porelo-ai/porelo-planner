@@ -22,7 +22,7 @@ class PoreloContractTest {
                 + " decisionSince points findings held complete reason version",
         "method VerifySignature,service project bytes signature principal task",
         "method Watch,tasks",
-        "type TaskRecord,task project repository parameters agent model modelFrom effort startedAt"
+        "type TaskRecord,task name project repository parameters agent model modelFrom effort startedAt"
                 + " updatedAt callerKey endedAt end totals toolCallsAsked toolCalls toolCallsNext"
                 + " workspace rights readLanded projectServices place held agentEnded ended landed",
         "type ToolCall,task tool kind start startFrom end endFrom command background subAgent",

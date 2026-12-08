@@ -524,6 +524,7 @@ class ReportTakingTest {
             records.add(
                     new TaskRecord(
                             name,
+                            name,
                             PROJECT,
                             null,
                             List.of(),

@@ -236,9 +236,9 @@ paths:
         be read as a project's, or `vaultLocked` while its open waits for the person's vault, and, once open, its
         `needsYou` count of the items that ask the person, the length of getProjectWork's needsYou. A project another
         host carries answers `elsewhere` and `host`, the name Porelo's list gives that host, and no count. A project
-        whose host Porelo has not said yet answers `unknown` and no count and is not planned until it has. The list is
-        empty until Porelo first answers; once it has, a later silence of Porelo keeps the last list, and nothing is
-        closed. The answer carries an `ETag` of its rows; a request whose `If-None-Match` names it answers 304 with no
+        whose host Porelo has not said yet answers `unknown` and no count and is not planned until it has. Until Porelo
+        first answers the planner answers ProjectsNotAnswered (503), so that a person with no project is told from
+        a list not read yet; once it has, a later silence of Porelo keeps the last list, and nothing is closed. The answer carries an `ETag` of its rows; a request whose `If-None-Match` names it answers 304 with no
         body. The mock mode lists three projects of its own: one open, one elsewhere, one unknown.
       tags: [projects]
       parameters:
@@ -273,6 +273,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/NotForAgents'
+        '503':
+          $ref: '#/components/responses/ProjectsNotAnswered'
 
   /projects/{project}/workflow:
     parameters:
@@ -1959,8 +1961,8 @@ paths:
         in: path
         required: true
         description: >-
-          The task's name within the project, as Start took it and Porelo lists it in a task's task field; never its
-          container, which the body's container names.
+          The task's own name within the project, as Start took it and Porelo's task record gives it in its name field;
+          never its container, which Porelo's record gives in its task field and the body's container names.
         schema:
           $ref: '#/components/schemas/TaskLabel'
     post:
@@ -2854,6 +2856,19 @@ components:
             title: VerifierBusy
             status: 503
             detail: Porelo is verifying as many task calls as it may at once; try again.
+            parameters: {}
+    ProjectsNotAnswered:
+      description: >-
+        The list of projects while Porelo has not answered it once (ProjectsNotAnswered); the caller asks again.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:porelo-planner:ProjectsNotAnswered
+            title: ProjectsNotAnswered
+            status: 503
+            detail: Porelo has not listed the projects yet; ask again.
             parameters: {}
     NotForAgents:
       description: >-
@@ -5877,7 +5892,7 @@ components:
             by a commit or moved by hand beside a run that ended; it is shown, not raised.
         attention:
           type: string
-          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, PLACE_CLOSED, MERGED_OTHER_HEAD]
+          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD]
           description: >-
             Why the person must act, the reason the run reported; NONE when needsYou is false. INVALID_FINDINGS says a
             reader's findings could not be read: its reading stops, readingStopped true, for Read again or Review anyway.
@@ -5890,6 +5905,17 @@ components:
             wholly or in part; nothing moved, and it is read again. START_REFUSED says Porelo refused to start the
             issue's offered task, which stays offered: the refusal stands under Needs you until a Start of it goes
             through.
+            NO_CERTIFIED_KEY says the issue's offered task found no certified key in its plan's stock for one polling
+            period (`planner.poll-interval`, three minutes unless set; the planner counts it from its first pass that
+            finds none, so it begins again after a restart): the offer stays offered with no refusal and is asked for
+            again, and the reason is recorded again at a later pass if a person's move cleared it while no key is
+            drawn. It ends once a start draws a key, Porelo refuses the offer for another reason, which then stands,
+            or the run stops. A task the person pressed draws from the stock of its own press, which Certify more
+            for the plan does not fill, so it asks nobody.
+            RESULT_WAITS says Porelo holds the result of the issue's stage task but the planner cannot take it for want
+            of access to the forge; the planner takes it when the task hands it in again after access is given, which
+            clears the reason. A later hand-in refused or found missing replaces it with NEXT_STEP_UNAVAILABLE, and a
+            stop, a halt or the person's move ends it too.
             PLACE_CLOSED says the pull request there was closed unmerged; MERGED_OTHER_HEAD says it merged, landed or was
             approved at another head than the one a reviewer reviewed there, or with none reviewed. Under a reviewer's
             rule, work merged or landed at the head reviewed, or approved there with nothing open and nothing held,
@@ -7171,7 +7197,7 @@ components:
           $ref: '#/components/schemas/StoryId'
         reason:
           type: string
-          enum: [BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, PLACE_CLOSED, MERGED_OTHER_HEAD]
+          enum: [BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD]
           description: The reason the board gives the issue, the values of an issue's `attention`.
         since:
           type: string
@@ -7413,7 +7439,7 @@ components:
           $ref: '#/components/schemas/IssueId'
         reason:
           type: string
-          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, PLACE_CLOSED, MERGED_OTHER_HEAD, MANUAL]
+          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD, MANUAL]
           description: >-
             Why the issue needs attention, NONE if it does not; MANUAL says a person now works it by hand, so no further
             task of the run takes it, no role is bound to it and it needs nobody's attention; it is shown as the
@@ -7433,6 +7459,16 @@ components:
             offer stays offered and nothing moved. STOP_HELD says Porelo would not stop the issue's started task
             because it holds work that never reached the gate: the task and the issue's lane stay, and `startRefusal`
             carries Porelo's words as its `detail` under the name HoldsWork.
+            NO_CERTIFIED_KEY says the issue's offered task found no certified key in its plan's stock for one polling
+            period (`planner.poll-interval`, three minutes unless set; counted from the planner's first pass that
+            finds none, so it begins again after a restart): the offer stays offered with no refusal, and it starts
+            once a start draws a key, which clears the reason; the run's stop replaces it, and so does START_REFUSED
+            where Porelo refuses the offer for another reason. The person's Certify more for the plan is the way out,
+            and a task the person pressed, which draws from the stock of its own press, asks nobody.
+            RESULT_WAITS says Porelo holds the result of the issue's stage task but the planner cannot take it for want
+            of access to the forge; the planner takes it when the task hands it in again after access is given. A
+            later hand-in refused or found missing replaces it with NEXT_STEP_UNAVAILABLE; a stop, a halt or the
+            person's move ends it too.
             REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, PLACE_CLOSED and MERGED_OTHER_HEAD stop an
             issue whose work waits at a place: rejected with nothing open, its reworks there used up, what is open there
             unreadable, closed unmerged, or merged, landed or approved at another head than the one reviewed;

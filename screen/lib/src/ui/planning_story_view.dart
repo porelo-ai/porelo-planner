@@ -243,8 +243,8 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
               for (final task in story.work!.tasks)
                 PlanningTaskLink(
                   name: task.task,
-                  onOpen: () => onTask(task.task),
-                  unavailable: taskUnavailable(task.task),
+                  onOpen: () => onTask(task.containerId),
+                  unavailable: taskUnavailable(task.containerId),
                   run: task,
                 ),
             ],

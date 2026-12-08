@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
-import 'package:porelo_planning/src/planning.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_log_level.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
@@ -90,7 +89,6 @@ void main() {
       level = ValueNotifier(BlockLogLevel.warn);
       final made = LocalPlanner(
         projects: () => ['demo'],
-        repositories: (project) => PlannerProject('https://example.org/$project.git'),
         service: PlannerService(run: UserService(UserService.missing).run, osRelease: () async => null),
         packagesChangedAt: () async => null,
         connect: () async => PlannerWay(planner),
@@ -198,7 +196,11 @@ void main() {
 
       final first = planning.level(BlockLogLevel.info);
       final second = planning.level(BlockLogLevel.debug);
-      await expectLater(first, throwsStateError);
+      expect(
+        (await first).taken,
+        isNull,
+        reason: 'the failed call is answered, never thrown, and passed by the later choice',
+      );
 
       expect((await second).taken, BlockLogLevel.debug);
       expect(sent, [BlockLogLevel.info, BlockLogLevel.debug]);

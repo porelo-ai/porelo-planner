@@ -10,6 +10,7 @@ extension StoryStarts on PlanningBoard {
   Object? beginStoryStart(PlanStory story, {PlanningPassOver? passOver}) {
     if (startUnavailable(story, passOver: passOver) != null) return null;
     final token = _StoryStart();
+    startWaits.remove(story.id);
     _startsOn(backend)[(project, story.id)] = token;
     _changed();
     return token;
@@ -46,6 +47,7 @@ extension StoryStarts on PlanningBoard {
     final key = (project, story.id);
     final starts = _startsOn(backend);
     final start = starts[key];
+    if (workOf(story)?.atWork == true) startWaits.remove(story.id);
     if (start == null) return;
     // After the order ended, the planner refuses another while a recorded run is active.
     if (!start.pending) {
@@ -220,6 +222,24 @@ extension StoryStarts on PlanningBoard {
     await again();
   }
 
+  /// Says on the board what the starts of [story]'s order wait for in Porelo, which only the person lifts there; a wait
+  /// for the person's key is not said, for the window presses that.
+  void noteStartWaits(String story, Iterable<PlanningStartedTask> starts) {
+    if (_disposed) return;
+    final waits = {
+      for (final start in starts)
+        if (start.state == PlanningStartState.waiting) ?start.waitsOn,
+    };
+    final words = [
+      if (waits.contains(PlanningStartWait.vaultLocked)) 'the Porelo-Vault is locked. Unlock it in Porelo',
+      if (waits.contains(PlanningStartWait.startsHeld))
+        'Porelo holds the starts on this machine. Lift the hold in Porelo',
+    ];
+    if (words.isEmpty) return;
+    startWaits[story] = 'The start of ${planningShown(story, multiline: false)} waits: ${words.join('; ')}.';
+    _changed();
+  }
+
   /// Says why [story]'s start, which goes on after its form closed, was refused or failed.
   ///
   /// With [again], the board offers Certify again for a key the window refused, which runs it once more.
@@ -271,30 +291,12 @@ extension StoryStarts on PlanningBoard {
       _changed();
     }
     if (!current()) return;
-    await _readKeys(source, name, current);
-    if (!current()) return;
     final ids = reply.stories.map((story) => story.id).toSet();
     storyWork.removeWhere((id, _) => !ids.contains(id));
     _workSnapshots.removeWhere((id, _) => !ids.contains(id));
     workProblems.removeWhere((id, _) => !ids.contains(id));
     workUnsupported.removeWhere((id) => !ids.contains(id));
     _changed();
-  }
-
-  /// Tells the keys what the planner says of each run's keys wanted and left, where the source reads them.
-  Future<void> _readKeys(PlanningSource source, String project, bool Function() current) async {
-    final keys = this.keys;
-    final Object reader = source;
-    if (keys == null || reader is! PlanningProjectWork) return;
-    try {
-      final read = await reader.readProjectWork(project);
-      if (!current()) return;
-      for (final each in read.keys) {
-        keys.keysRead(source, project, each);
-      }
-    } catch (_) {
-      // The keys are not said this time; a run's plan then shows no wait, and the next read asks again.
-    }
   }
 
   /// Asks the person through [choose] which agent and model discuss [idea], then the planner for the discussion, which

@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.List;
@@ -13,6 +14,7 @@ import org.fuin.porelo.planner.core.porelo.PoreloProjects.PoreloProject;
 import org.fuin.porelo.planner.core.porelo.ProjectRule;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 /** What the planner plans of Porelo's list with no window, and what GET /projects says of it. */
 class ProjectsListTest {
@@ -74,7 +76,7 @@ class ProjectsListTest {
                         project("far", new Host.Named("box"), false),
                         project("later", new Host.Unknown(), false)));
         follow.start();
-        until(() -> list(controller).size() == 3);
+        until(() -> listed(controller).size() == 3);
 
         assertThat(row("here").orElseThrow().state())
                 .as("a project planned here, its vault locked in this fixture")
@@ -94,15 +96,36 @@ class ProjectsListTest {
     }
 
     @Test
+    void aPersonWithNoProjectIsAnsweredAnEmptyListOncePoreloSaidSo() throws Exception {
+        porelo.set(List.of());
+        follow.start();
+        until(() -> answered(controller));
+
+        assertThat(list(controller)).as("Porelo answered and lists none").isEmpty();
+    }
+
+    @Test
     void aListFollowedAfterPoreloStoppedAnsweringIsTakenAgain() throws Exception {
         porelo.answering(false);
         follow.start();
         Thread.sleep(100);
-        assertThat(list(controller)).as("nothing is listed while Porelo is silent").isEmpty();
+        assertThatThrownBy(() -> list(controller))
+                .as(
+                        "no list is answered while Porelo has never answered, so no one reads it as empty")
+                .isInstanceOfSatisfying(
+                        Refusal.class,
+                        refusal -> {
+                            assertThat(refusal.name())
+                                    .as("its own name")
+                                    .isEqualTo("ProjectsNotAnswered");
+                            assertThat(refusal.status())
+                                    .as("service unavailable")
+                                    .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                        });
 
         porelo.set(List.of(project("here", new Host.None(), true)));
         porelo.answering(true);
-        until(() -> list(controller).size() == 1);
+        until(() -> listed(controller).size() == 1);
 
         assertThat(porelo.watchers()).as("one watch stands, not one per try").isEqualTo(1);
     }
@@ -142,6 +165,19 @@ class ProjectsListTest {
         porelo.answering(true);
         until(() -> porelo.watchers() == 1);
         assertThat(planned.state("here")).as("planned after porelod answers again").isPresent();
+    }
+
+    private static boolean answered(final ProjectsController controller) {
+        try {
+            list(controller);
+            return true;
+        } catch (final Refusal notYet) {
+            return false;
+        }
+    }
+
+    private static List<ProjectRow> listed(final ProjectsController controller) {
+        return answered(controller) ? list(controller) : List.of();
     }
 
     private static List<ProjectRow> list(final ProjectsController controller) {

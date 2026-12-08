@@ -1,6 +1,7 @@
 [
  {
   "task": "porelo-uc-work",
+  "name": "work",
   "project": "uc",
   "repository": "work",
   "parameters": null,
@@ -57,6 +58,7 @@
  },
  {
   "task": "porelo-uc-other",
+  "name": "other",
   "project": "uc",
   "repository": "work",
   "parameters": null,

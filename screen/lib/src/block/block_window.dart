@@ -1,13 +1,13 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:porelo_block/porelo_block.dart';
 
 import '../client.dart';
 import '../hooks.dart';
-import '../http/planner_source.dart' show PlannerProject;
 import '../planning_limits.dart';
 import '../planning_machines.dart';
 import 'block_place.dart';
+import 'machine_planner.dart' show listedMachine;
+import 'planner_project_list.dart';
 
 /// The machine a task the planner orders for a project runs on: one of [machines] that carries the project, its host
 /// where a host carries it, otherwise the one the window shows now; null where that one is not watched.
@@ -54,43 +54,6 @@ List<String> plannedProjects(Iterable<BlockMachine> machines) => {
       if (!project.isDefault) project.name,
 }.toList();
 
-/// Where [project]'s planning is kept, as the watched machines list it, the machine shown first: the upstream of its
-/// own repository, the first remote clone URL, else the first upstream at all, which the planner then refuses in its
-/// own words; refused in words where none is named.
-PlannerProject plannerProjectOf(Iterable<BlockMachine> machines, String project) {
-  final watched = machines.where((machine) => machine.watched);
-  final known = [
-    for (final machine in [
-      ...watched.where((machine) => machine.current),
-      ...watched.where((machine) => !machine.current),
-    ])
-      ...?machine.projects,
-  ];
-  final upstreams = [
-    for (final listed in known.where((each) => each.name == project))
-      if (listed.ownRepository != null) (listed.upstream ?? '').trim(),
-  ].where((upstream) => upstream.isNotEmpty);
-  if ((upstreams.where(isRemoteCloneUrl).firstOrNull ?? upstreams.firstOrNull) case final upstream?) {
-    return PlannerProject(upstream);
-  }
-  final words =
-      'No watched machine names where $project\'s own repository is followed from, so porelo-planner cannot be told '
-      'where its planning is kept.';
-  // In the parameters as well, where the board reads a refusal's words.
-  throw PlanningRefusal('NoRepository', {'project': project, 'detail': words}, words);
-}
-
-/// Whether [upstream] names a repository on another machine: a URL of a scheme other than `file`, or git's
-/// `host:path` form, whose colon comes before any slash.
-bool isRemoteCloneUrl(String upstream) {
-  if (RegExp('^([A-Za-z][A-Za-z0-9+.-]*)://').firstMatch(upstream) case final url?) {
-    return url.group(1)!.toLowerCase() != 'file';
-  }
-  final colon = upstream.indexOf(':');
-  final slash = upstream.indexOf('/');
-  return colon > 0 && (slash < 0 || colon < slash);
-}
-
 /// A refusal of the window in the screen's words, so it reads there as every other refusal does.
 Exception planningRefusalOf(BlockRefusal refused) => refused.notOffered
     ? PlanningUnsupported(refused.words)
@@ -100,11 +63,13 @@ Exception planningRefusalOf(BlockRefusal refused) => refused.notOffered
 /// computer, whose vault is the only one a planner the block reaches uses.
 class BlockPlanningHost implements PlanningHost, PlanningForgeAccess, PlanningVaultUnlock, PlanningMachineProjects {
   /// Asks [window]; [planner] is the provider's name of this computer's planner, null for none.
-  BlockPlanningHost(this.window, {required this.planner, ValueListenable<List<PlanningProjectEntry>?>? listed})
-    : _listed = listed ?? ValueNotifier(null);
+  BlockPlanningHost(this.window, {required this.planner, this.listed, this.machineId});
 
-  /// What this computer's planner lists, null while it does not answer.
-  final ValueListenable<List<PlanningProjectEntry>?> _listed;
+  /// The machine whose planner this host stands for; null for this computer's.
+  final String? machineId;
+
+  /// What this machine's planner lists; null for a client that lists no projects.
+  final PlannerProjectList? listed;
 
   /// The window.
   final BlockHost window;
@@ -121,25 +86,30 @@ class BlockPlanningHost implements PlanningHost, PlanningForgeAccess, PlanningVa
   @override
   void addListener(VoidCallback listener) {
     window.addListener(listener);
-    window.machines.addListener(listener);
-    _listed.addListener(listener);
   }
 
   @override
   void removeListener(VoidCallback listener) {
     window.removeListener(listener);
-    window.machines.removeListener(listener);
-    _listed.removeListener(listener);
   }
 
   @override
-  BlockMachine? get machine => window.machines.value.where((each) => each.isThisComputer).firstOrNull;
+  BlockMachine? get machine => listedMachine(window, machineId);
 
   @override
   List<BlockMachine> get machines => window.machines.value;
 
   @override
-  List<PlanningProjectEntry>? get projects => _listed.value;
+  Listenable get changes => Listenable.merge([window.machines, ?listed]);
+
+  @override
+  bool get listsProjects => listed != null;
+
+  @override
+  List<PlanningProjectEntry>? get projects => listed?.value;
+
+  @override
+  PlanningProjectsGap get gap => listed?.gap ?? PlanningProjectsGap.noAnswer;
 
   @override
   void goTo(BlockMachine machine, String project) => window.go(
@@ -153,7 +123,7 @@ class BlockPlanningHost implements PlanningHost, PlanningForgeAccess, PlanningVa
   PlanningPlace get place => planningPlaceOf((window.place ?? drawn)?.place);
 
   @override
-  void go(PlanningPlace place) => window.go(BlockPlace(place: planningPlaceWritten(place)));
+  void go(PlanningPlace place) => window.go(BlockPlace(place: planningPlaceWritten(place), machine: machineId));
 
   @override
   Future<void> openLink(Uri address) => window.openLink(address);
@@ -217,8 +187,8 @@ String? forgeOrigin(String address) {
 
 /// The agents the machine of a provider offers a start, asked of the window.
 class BlockPlanningAgents implements PlanningAgents {
-  /// Asks [window] for the machine of a provider of [client]; [project] is the one the person plans.
-  const BlockPlanningAgents(this.window, this.client, {required this.project});
+  /// Asks [window] for the agents of the machine [machineOf] names for a source; [project] is the one the person plans.
+  const BlockPlanningAgents(this.window, this.client, {required this.project, required this.machineOf});
 
   /// The window.
   final BlockHost window;
@@ -229,9 +199,12 @@ class BlockPlanningAgents implements PlanningAgents {
   /// The project the person plans, whose machine a planner named as no machine starts on.
   final String? Function() project;
 
+  /// The machine whose planner provides a source, for the project.
+  final BlockMachine? Function(PlanningSource source, String? project) machineOf;
+
   @override
   Future<BlockAgents> on(PlanningSource source) async {
-    final machine = planningMachineOf(window.machines.value, client, source, project: project());
+    final machine = machineOf(source, project());
     if (machine == null) {
       final followed = client.providers.any((provider) => identical(provider.source, source));
       throw StateError(switch ((followed, project() ?? client.chosenProject)) {

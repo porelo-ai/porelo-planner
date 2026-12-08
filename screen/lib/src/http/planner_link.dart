@@ -16,7 +16,7 @@ const plannerService = BlockService(socket: plannerSocket);
 
 /// The refusal that says why the planner of [machine] was not reached, named by the window's [refused]: out of
 /// reach, without a planner, refused, or not proven to be the one named.
-PlanningRefusal plannerRefusalOf(BlockConnectRefused refused, {String machine = 'this computer'}) {
+PlanningRefusal plannerRefusalOf(BlockConnectRefused refused, {required String machine}) {
   final (name, words) = switch (refused.failure) {
     BlockConnectFailure.unreachable => ('PlannerUnreachable', '$machine cannot be reached'),
     BlockConnectFailure.absent => ('NoPlanner', 'no planner runs on $machine'),
@@ -28,7 +28,7 @@ PlanningRefusal plannerRefusalOf(BlockConnectRefused refused, {String machine = 
 
 /// The refusal for [refusal], thrown by the window where it did not connect: [plannerRefusalOf] for a refused
 /// connect, and `PlannerUnreachable`, not offered where the window cannot connect at all, for any other.
-PlanningRefusal plannerRefusalOfBlock(BlockRefusal refusal, {String machine = 'this computer'}) => switch (refusal) {
+PlanningRefusal plannerRefusalOfBlock(BlockRefusal refusal, {required String machine}) => switch (refusal) {
   final BlockConnectRefused refused => plannerRefusalOf(refused, machine: machine),
   _ => PlanningRefusal(
     'PlannerUnreachable',
@@ -75,7 +75,16 @@ class PlannerLink {
     // A refused socket fails before the client listens to it; the client still gets the failure, but it is not
     // reported as uncaught.
     final socket = _open()..ignore();
-    return ConnectionTask.fromSocket(socket, () {});
+    var cancelled = false;
+    // A socket that opens after the client gave the connection up is nobody's: it is destroyed, never used.
+    final guarded = socket.then((opened) {
+      if (cancelled) {
+        opened.destroy();
+        throw const SocketException('the connection was given up before its socket opened');
+      }
+      return opened;
+    })..ignore();
+    return ConnectionTask.fromSocket(guarded, () => cancelled = true);
   }
 
   /// Opens [method] on [uri]'s path and query with [body] of [type] and [headers]; a socket the window cannot open

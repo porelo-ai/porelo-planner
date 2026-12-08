@@ -11,7 +11,9 @@ import org.jspecify.annotations.Nullable;
  * What the velocity reads of Porelo's own record of one task: when it ran, how it ended, the issues
  * it was started for and the issue each of its calls was made for.
  *
- * @param task Porelo's id of the task
+ * @param task Porelo's id of the task, its container's name
+ * @param name the task's own name, the one its branch and its readers' landed work carry; empty for
+ *     a record written before Porelo kept it, whose task identity is gone
  * @param project the project the task belongs to
  * @param repository the repository it ran in, or null when it ran in none
  * @param issues the issues it was started for, each once, in Porelo's order; none when it was
@@ -36,6 +38,7 @@ import org.jspecify.annotations.Nullable;
  */
 public record TaskRecord(
         String task,
+        String name,
         String project,
         @Nullable String repository,
         List<String> issues,
@@ -86,7 +89,8 @@ public record TaskRecord(
     /**
      * A record with no restart noted.
      *
-     * @param task Porelo's id of the task
+     * @param task Porelo's id of the task, its container's name
+     * @param name the task's own name, the one its branch and its readers' landed work carry
      * @param project the project the task belongs to
      * @param repository the repository it ran in, or null
      * @param issues the issues it was started for
@@ -102,6 +106,7 @@ public record TaskRecord(
      */
     public TaskRecord(
             final String task,
+            final String name,
             final String project,
             final @Nullable String repository,
             final List<String> issues,
@@ -116,6 +121,7 @@ public record TaskRecord(
             final @Nullable Closing closing) {
         this(
                 task,
+                name,
                 project,
                 repository,
                 issues,
@@ -153,7 +159,8 @@ public record TaskRecord(
     /**
      * A record whose start was given no caller's key.
      *
-     * @param task Porelo's id of the task
+     * @param task Porelo's id of the task, its container's name
+     * @param name the task's own name, the one its branch and its readers' landed work carry
      * @param project the project the task belongs to
      * @param repository the repository it ran in, or null
      * @param issues the issues it was started for
@@ -164,6 +171,7 @@ public record TaskRecord(
      */
     public TaskRecord(
             final String task,
+            final String name,
             final String project,
             final @Nullable String repository,
             final List<String> issues,
@@ -173,6 +181,7 @@ public record TaskRecord(
             final List<Call> calls) {
         this(
                 task,
+                name,
                 project,
                 repository,
                 issues,
@@ -189,7 +198,8 @@ public record TaskRecord(
     /**
      * A record with no closing.
      *
-     * @param task Porelo's id of the task
+     * @param task Porelo's id of the task, its container's name
+     * @param name the task's own name, the one its branch and its readers' landed work carry
      * @param project the project the task belongs to
      * @param repository the repository it ran in, or null
      * @param issues the issues it was started for
@@ -204,6 +214,7 @@ public record TaskRecord(
      */
     public TaskRecord(
             final String task,
+            final String name,
             final String project,
             final @Nullable String repository,
             final List<String> issues,
@@ -217,6 +228,7 @@ public record TaskRecord(
             final @Nullable String callerKey) {
         this(
                 task,
+                name,
                 project,
                 repository,
                 issues,
@@ -240,6 +252,7 @@ public record TaskRecord(
     public TaskRecord withClosing(final Closing closing) {
         return new TaskRecord(
                 task,
+                name,
                 project,
                 repository,
                 issues,
@@ -271,6 +284,7 @@ public record TaskRecord(
             final @Nullable Instant resumed) {
         return new TaskRecord(
                 task,
+                name,
                 project,
                 repository,
                 issues,
@@ -347,7 +361,8 @@ public record TaskRecord(
     /**
      * A record whose start was given no caller's key.
      *
-     * @param task Porelo's id of the task
+     * @param task Porelo's id of the task, its container's name
+     * @param name the task's own name, the one its branch and its readers' landed work carry
      * @param project the project the task belongs to
      * @param repository the repository it ran in, or null
      * @param issues the issues it was started for
@@ -361,6 +376,7 @@ public record TaskRecord(
      */
     public TaskRecord(
             final String task,
+            final String name,
             final String project,
             final @Nullable String repository,
             final List<String> issues,
@@ -373,6 +389,7 @@ public record TaskRecord(
             final @Nullable Integer held) {
         this(
                 task,
+                name,
                 project,
                 repository,
                 issues,
@@ -390,7 +407,8 @@ public record TaskRecord(
      * A record without a run's role, place or held items, as Porelo kept it before it recorded
      * them.
      *
-     * @param task Porelo's id of the task
+     * @param task Porelo's id of the task, its container's name
+     * @param name the task's own name, the one its branch and its readers' landed work carry
      * @param project the project the task belongs to
      * @param repository the repository it ran in, or null
      * @param issues the issues it was started for
@@ -402,6 +420,7 @@ public record TaskRecord(
      */
     public TaskRecord(
             final String task,
+            final String name,
             final String project,
             final @Nullable String repository,
             final List<String> issues,
@@ -412,6 +431,7 @@ public record TaskRecord(
             final @Nullable String callerKey) {
         this(
                 task,
+                name,
                 project,
                 repository,
                 issues,

@@ -1521,6 +1521,143 @@ class WorkRunTest extends WorkRunSupport {
     }
 
     @Test
+    void anOfferWithoutACertifiedKeyAsksThePersonOnceAndStaysOffered() {
+        // Harm: an offer that waits for a key for ever, which nobody is told, or one dropped as
+        // refused so the person's later certify starts nothing.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+
+        f.run.keyMissing("ST1", build.offer());
+
+        final Run run = java.util.Objects.requireNonNull(f.run.work("ST1"));
+        assertThat(run.issues().get("AA1").reason())
+                .as("the person is asked for a key")
+                .isEqualTo(WorkRun.NO_CERTIFIED_KEY);
+        assertThat(run.issues().get("AA1").needsYou()).as("it needs the person").isTrue();
+        assertThat(run.offers().getFirst().status()).as("still offered").isEqualTo("OFFERED");
+        assertThat(run.offers().getFirst().startRefusal())
+                .as("no refusal stands on it, so it is tried again")
+                .isNull();
+        final int writes = f.record.writes;
+
+        f.run.keyMissing("ST1", build.offer());
+
+        assertThat(f.record.writes).as("the ask is recorded once").isEqualTo(writes);
+    }
+
+    @Test
+    void aStartThatDrawsAKeyClearsTheAskForAKey() {
+        // Harm: the person is asked for a key for ever, after the start drew one.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+        f.run.keyMissing("ST1", build.offer());
+
+        f.start(build);
+
+        assertThat(f.run.work("ST1").issues().get("AA1").reason())
+                .as("nothing is asked any more")
+                .isNotEqualTo(WorkRun.NO_CERTIFIED_KEY);
+        assertThat(f.run.work("ST1").issues().get("AA1").needsYou()).isFalse();
+    }
+
+    @Test
+    void theStopOfARunClearsTheAskForAKeyAndALaterAskChangesNothing() {
+        // Harm: a stopped run's issues ask for a key no start will ever draw.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+        f.run.keyMissing("ST1", build.offer());
+
+        f.run.stop("ST1");
+        final Run stopped = java.util.Objects.requireNonNull(f.run.work("ST1"));
+        f.run.keyMissing("ST1", build.offer());
+
+        assertThat(stopped.issues().get("AA1").reason())
+                .as("the stop replaces the ask")
+                .isNotEqualTo(WorkRun.NO_CERTIFIED_KEY);
+        assertThat(f.run.work("ST1")).as("a late ask records nothing").isEqualTo(stopped);
+    }
+
+    @Test
+    void anIssueThatAsksForAnotherReasonKeepsItWhenAKeyIsMissing() {
+        // Harm: the ask for a key hides the reason the person was asked before.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+        f.run.report("task", refused(build.offer(), "UnknownForge", ""));
+
+        f.run.keyMissing("ST1", build.offer());
+
+        assertThat(f.run.work("ST1").issues().get("AA1").reason())
+                .as("the refusal stands")
+                .isEqualTo(WorkRun.START_REFUSED);
+    }
+
+    @Test
+    void aRefusalOfPoreloAfterTheAskForAKeyIsShownAsTheRefusalNotHiddenBehindIt() {
+        // Harm: the person is told no key is left and offered Certify more, which can never start
+        // the offer Porelo refused for another reason, while Porelo's words are never shown.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+        f.run.keyMissing("ST1", build.offer());
+
+        f.run.report("task", refused(build.offer(), "UnknownForge", "echo marker"));
+
+        final Run run = java.util.Objects.requireNonNull(f.run.work("ST1"));
+        assertThat(run.issues().get("AA1").reason())
+                .as("the refusal replaces the ask for a key")
+                .isEqualTo(WorkRun.START_REFUSED);
+        assertThat(run.offers().getFirst().startRefusal())
+                .as("Porelo's refusal stands on the offer")
+                .isNotNull();
+    }
+
+    @Test
+    void anAskForAKeyWhileASaveOfTheRunIsInFlightWritesNothingAndIsNoFailure() throws Exception {
+        // Harm: the ask written beside a save in flight is written over by that save's settling,
+        // or thrown as a failure of the pass, so the person is never told.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+        final CountDownLatch[] held = f.queue.holdNext();
+        final CompletableFuture<Void> starting = heldStart(f, build, held);
+        final Snapshot before = f.record.value;
+        try {
+            assertThat(f.run.keyMissing("ST1", build.offer()))
+                    .as("nothing is recorded while the run's save is at the store")
+                    .isNull();
+            assertThat(f.record.value).as("the record is as the save left it").isEqualTo(before);
+        } finally {
+            held[1].countDown();
+        }
+        starting.get(5, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void aSaveSettlingKeepsWhatAnotherWriterAskedOfAnIssueItDidNotTouch() throws Exception {
+        // Harm: a save in flight settles with the run as it read it, so an ask recorded for an
+        // issue meanwhile, such as a result that waits for the forge, disappears.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+        final CountDownLatch[] held = f.queue.holdNext();
+        final CompletableFuture<Void> starting = heldStart(f, build, held);
+        try {
+            final Run marked = f.record.value.runs().get("ST1");
+            final Map<String, NextStep.Progress> asked =
+                    new java.util.LinkedHashMap<>(marked.issues());
+            asked.replaceAll((id, p) -> p.attention(WorkRun.RESULT_WAITS));
+            f.record.value =
+                    f.record.value.withRuns(
+                            f.record.value.generation() + 1,
+                            Map.of("ST1", withIssues(marked, asked)));
+        } finally {
+            held[1].countDown();
+        }
+        starting.get(5, TimeUnit.SECONDS);
+
+        assertThat(f.run.work("ST1").issues().get("AA1").reason())
+                .as("the ask recorded during the save stands after it")
+                .isEqualTo(WorkRun.RESULT_WAITS);
+    }
+
+    @Test
     void aStopHeldOfAnOfferNotStartedChangesNothing() {
         // Harm: an offer that never started, or one that ended, asks the person about work that
         // no task holds.

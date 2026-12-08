@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../planning_board.dart';
+import '../run_attention.dart';
 import '../planning_detail.dart';
+import 'plan_keys_notice.dart' show PlanCertifyMore;
 import 'planning_detail_widgets.dart';
 import 'planning_text.dart';
 import 'style.dart';
@@ -419,6 +421,20 @@ class PlanningIssueView extends StatelessWidget {
               if (step.reason == 'MANUAL') Text(planningByHandWords, key: Key('planning-by-hand ${issue.id}')),
               if (step.startRefusal case final refusal?)
                 Text(planningStartRefusalWords(refusal), key: Key('planning-start-refused ${issue.id}')),
+              // The two reasons that ask the person for something no task of the issue can do.
+              if (const {'NO_CERTIFIED_KEY', 'RESULT_WAITS'}.contains(step.reason))
+                Text(planningReasonWords(step.reason), key: Key('planning-attention-reason ${issue.id}')),
+              if (step.reason == 'NO_CERTIFIED_KEY')
+                if (work.run case final run?)
+                  PlanCertifyMore(
+                    board: detail.board,
+                    run: run,
+                    minutes: detail.board.stories
+                        .where((story) => story.id == detail.storyId)
+                        .firstOrNull
+                        ?.open
+                        ?.minutes,
+                  ),
             ],
           ],
         ],

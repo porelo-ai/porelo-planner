@@ -60,6 +60,42 @@ class PoreloTaskRecordsTest {
                         org.assertj.core.groups.Tuple.tuple("porelo-uc-other", null));
     }
 
+    // Harm: the real answer of a Porelo that carries the task's name is refused in some field, or
+    // its
+    // landing is not found under the task's own branch.
+    @Test
+    void thePoreloAnswerWithTheTasksOwnNameIsReadWholeWithItsLanding() throws Exception {
+        try (var in =
+                PoreloTaskRecordsTest.class.getResourceAsStream("/porelo/task-records-name.json")) {
+            answer(JSON.readTree(in));
+        }
+
+        final List<TaskRecord> records =
+                records().since("ordered", Instant.parse("2026-01-01T00:00:00Z"));
+
+        assertThat(records).as("all eight records of the answer").hasSize(8);
+        final TaskRecord authored =
+                records.stream()
+                        .filter(r -> r.closing() != null && !r.closing().landed().isEmpty())
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(List.of(authored.task(), authored.name()))
+                .as("the container, then the task's own name")
+                .containsExactly("porelo-ordered_authored", "authored");
+        assertThat(authored.closing().landed().getFirst().branch())
+                .as("the work landed on the branch of the task's own name")
+                .isEqualTo("porelo/authored");
+        final TaskRecord waiting =
+                records.stream()
+                        .filter(r -> r.task().equals("porelo-ordered_waiting"))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(waiting.name()).as("a task with its own name").isEqualTo("waiting");
+        assertThat(waiting.closing() == null || waiting.closing().landed().isEmpty())
+                .as("a task that did not land has no landing")
+                .isTrue();
+    }
+
     // Harm: a key with a line break or past Porelo's bound forges a log line or a match.
     @Test
     void aCallerKeyPastItsBoundOrWithAControlCharacterIsRefused() throws Exception {
@@ -91,6 +127,7 @@ class PoreloTaskRecordsTest {
                 .as("the one record, mapped")
                 .containsExactly(
                         new TaskRecord(
+                                "t-1",
                                 "t-1",
                                 "porelo-planner",
                                 "porelo-planner",
@@ -387,6 +424,7 @@ class PoreloTaskRecordsTest {
                 new ArrayList<>(
                         List.of(
                                 "task",
+                                "name",
                                 "project",
                                 "parameters.ISSUE.values",
                                 "parameters.ISSUE.origin",
@@ -424,6 +462,8 @@ class PoreloTaskRecordsTest {
     static Stream<Arguments> mistyped() {
         return Stream.of(
                 Arguments.of("task", NODES.numberNode(7)),
+                Arguments.of("name", NODES.numberNode(7)),
+                Arguments.of("name", NODES.textNode("not a task name")),
                 Arguments.of("project", NODES.nullNode()),
                 Arguments.of("repository", NODES.numberNode(7)),
                 Arguments.of("parameters", NODES.textNode("EX12")),
@@ -465,6 +505,35 @@ class PoreloTaskRecordsTest {
                 Arguments.of("toolCalls[0].command", NODES.numberNode(7)),
                 Arguments.of("toolCalls[0].background", NODES.textNode("true")),
                 Arguments.of("toolCalls[0].subAgent", NODES.numberNode(7)));
+    }
+
+    // Harm: a container's name is taken for the task's own, so its branch and its readers' landed
+    // work are looked for under a name no task has.
+    @Test
+    void aRecordKeepsTheContainerAsItsTaskAndTheTasksOwnNameBesideIt() throws Exception {
+        final ObjectNode one = record();
+        one.put("task", "porelo-ordered_authored");
+        one.put("name", "authored");
+        answer(JSON.createArrayNode().add(one));
+
+        final TaskRecord read = records().since("porelo-planner", SINCE).getFirst();
+
+        assertThat(List.of(read.task(), read.name()))
+                .as("the container, then the task's own name")
+                .containsExactly("porelo-ordered_authored", "authored");
+    }
+
+    // Harm: a record written before Porelo kept the task's name is refused, so every task of such a
+    // project is lost to the planner, or its empty name is taken for a task's.
+    @Test
+    void aRecordWithAnEmptyNameIsReadWithItsNameEmpty() throws Exception {
+        final ObjectNode one = record();
+        one.put("name", "");
+        answer(JSON.createArrayNode().add(one));
+
+        assertThat(records().since("porelo-planner", SINCE).getFirst().name())
+                .as("the task identity is gone, so no name is made up")
+                .isEmpty();
     }
 
     // Prevents a value of the wrong type or shape from being read as a time, an end or an issue.
@@ -905,6 +974,7 @@ class PoreloTaskRecordsTest {
                         """
                         {
                           "task": "t-1",
+                          "name": "t-1",
                           "project": "porelo-planner",
                           "repository": "porelo-planner",
                           "parameters": {

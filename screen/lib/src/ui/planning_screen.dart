@@ -6,11 +6,14 @@ import '../hooks.dart';
 import '../items_directory.dart';
 import '../planning_board.dart';
 import '../planning_limits.dart';
+import '../planning_machines.dart';
 import 'actions.dart';
 import 'board_settings.dart';
 import 'planning_detail_view.dart';
+import 'planner_header.dart';
 import 'planning_open_work.dart';
 import 'planning_view.dart';
+import 'style.dart';
 
 final _planningLeaveDialogs = Expando<bool>();
 
@@ -143,30 +146,6 @@ class PlanningScreen extends StatelessWidget {
       final detailBoard = boards.at(place.source, place.project);
       final pinned = place.story != null;
       final board = pinned ? detailBoard : boards.selected;
-      if (board == null) {
-        return Column(
-          children: [
-            Row(
-              children: [
-                TextButton(
-                  key: const Key('planning-crumb 0'),
-                  onPressed: () => host.go(PlanningPlace(view: place.view, filter: place.filter)),
-                  child: const Text('Board'),
-                ),
-                ?pageButton,
-              ],
-            ),
-            ?pageNote,
-            Text(
-              pinned
-                  ? 'The planner supplying this planning item is no longer available.'
-                  : 'No project planning has been read from the planner.',
-            ),
-          ],
-        );
-      }
-      void open(PlanningBoard owner, String story, [String? issue]) =>
-          openPlanningAction(boards, host, owner, story, issue: issue).run();
       // Another project keeps the view and filter, as the window's history keeps them.
       void select(String project) {
         boards.select(project);
@@ -181,26 +160,104 @@ class PlanningScreen extends StatelessWidget {
         );
       }
 
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          Offstage(
-            offstage: place.story != null,
-            child: switch (place.view) {
-              PlanningView.board => BoardView(
-                key: ObjectKey(board),
-                settings: BoardSettings(
-                  // Kept mounted under a detail page, the board leaves the window's widgets to that page, built once.
+      // The machine's header stands over every page, a board or none, so a planner out of reach is said above the
+      // words that no project was read.
+      Widget framed(Widget page) {
+        if (host is! PlanningMachineProjects) return page;
+        final machines = host as PlanningMachineProjects;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ListenableBuilder(
+              listenable: machines.changes,
+              builder: (context, _) {
+                final machine = machines.machine;
+                if (machine == null || !machines.listsProjects) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.wide, Space.small, Space.wide, 0),
+                  child: PlannerHeader(
+                    view: machines,
+                    machine: machine,
+                    project: board?.project,
+                    showable: boards.projects.contains,
+                    choose: (name) => unawaited(_choose(context, boards, name, select)),
+                    leave: () => confirmPlanningLeave(context, boards.sources),
+                  ),
+                );
+              },
+            ),
+            Expanded(child: page),
+          ],
+        );
+      }
+
+      if (board == null) {
+        return framed(
+          Column(
+            children: [
+              Row(
+                children: [
+                  TextButton(
+                    key: const Key('planning-crumb 0'),
+                    onPressed: () => host.go(PlanningPlace(view: place.view, filter: place.filter)),
+                    child: const Text('Board'),
+                  ),
+                  ?pageButton,
+                ],
+              ),
+              ?pageNote,
+              Text(
+                pinned
+                    ? 'The planner supplying this planning item is no longer available.'
+                    : 'No project planning has been read from the planner.',
+              ),
+            ],
+          ),
+        );
+      }
+      void open(PlanningBoard owner, String story, [String? issue]) =>
+          openPlanningAction(boards, host, owner, story, issue: issue).run();
+      return framed(
+        Stack(
+          fit: StackFit.expand,
+          children: [
+            Offstage(
+              offstage: place.story != null,
+              child: switch (place.view) {
+                PlanningView.board => BoardView(
+                  key: ObjectKey(board),
+                  settings: BoardSettings(
+                    // Kept mounted under a detail page, the board leaves the window's widgets to that page, built once.
+                    pageButton: place.story == null ? pageButton : null,
+                    pageNote: place.story == null ? pageNote : null,
+                    board: board,
+                    host: host,
+                    filter: place.filter,
+                    projects: boards.projects,
+                    select: select,
+                    providerProblems: boards.problemsFor(board),
+                    onNeedsYou: host.openNeedsYou,
+                    press: press,
+                    chooseDiscussion: chooseDiscussion,
+                    agents: agents,
+                    wizards: wizards,
+                    unavailableMachines: boards.unavailableMachinesOf(board),
+                    machines: boards.machinesOf(board),
+                    chooseDirectory: chooseDirectory,
+                    onStory: (story) => open(board, story),
+                    onIssue: (story, issue) => open(board, story, issue),
+                  ),
+                ),
+                PlanningView.openWork => PlanningOpenWorkView(
+                  key: ObjectKey(board),
+                  limits: limits ?? board.limits,
                   pageButton: place.story == null ? pageButton : null,
                   pageNote: place.story == null ? pageNote : null,
                   board: board,
                   host: host,
-                  filter: place.filter,
-                  select: select,
                   providerProblems: boards.problemsFor(board),
                   onNeedsYou: host.openNeedsYou,
                   press: press,
-                  chooseDiscussion: chooseDiscussion,
                   agents: agents,
                   wizards: wizards,
                   unavailableMachines: boards.unavailableMachinesOf(board),
@@ -209,58 +266,45 @@ class PlanningScreen extends StatelessWidget {
                   onStory: (story) => open(board, story),
                   onIssue: (story, issue) => open(board, story, issue),
                 ),
-              ),
-              PlanningView.openWork => PlanningOpenWorkView(
-                key: ObjectKey(board),
-                limits: limits ?? board.limits,
-                pageButton: place.story == null ? pageButton : null,
-                pageNote: place.story == null ? pageNote : null,
-                board: board,
-                host: host,
-                providerProblems: boards.problemsFor(board),
-                onNeedsYou: host.openNeedsYou,
+              },
+            ),
+            if (place.story != null && detailBoard != null)
+              PlanningDetailView(
+                key: ValueKey((detailBoard, place.story, place.issue)),
+                pageButton: pageButton,
+                pageNote: pageNote,
                 press: press,
                 agents: agents,
                 wizards: wizards,
-                unavailableMachines: boards.unavailableMachinesOf(board),
-                machines: boards.machinesOf(board),
-                chooseDirectory: chooseDirectory,
-                onStory: (story) => open(board, story),
-                onIssue: (story, issue) => open(board, story, issue),
-              ),
-            },
-          ),
-          if (place.story != null && detailBoard != null)
-            PlanningDetailView(
-              key: ValueKey((detailBoard, place.story, place.issue)),
-              pageButton: pageButton,
-              pageNote: pageNote,
-              press: press,
-              agents: agents,
-              wizards: wizards,
-              machines: boards.machinesOf(detailBoard),
-              unavailableMachines: boards.unavailableMachinesOf(detailBoard),
-              board: detailBoard,
-              story: place.story!,
-              issue: place.issue,
-              onBoard: () => host.go(
-                PlanningPlace(
-                  project: detailBoard.project,
-                  source: boards.sourceOf(detailBoard),
-                  view: place.view,
-                  filter: place.filter,
+                machines: boards.machinesOf(detailBoard),
+                unavailableMachines: boards.unavailableMachinesOf(detailBoard),
+                board: detailBoard,
+                story: place.story!,
+                issue: place.issue,
+                onBoard: () => host.go(
+                  PlanningPlace(
+                    project: detailBoard.project,
+                    source: boards.sourceOf(detailBoard),
+                    view: place.view,
+                    filter: place.filter,
+                  ),
                 ),
+                onParent: () => open(detailBoard, place.story!),
+                onStory: (story) => open(detailBoard, story),
+                onIssue: (issue) => open(detailBoard, place.story!, issue),
+                onIssueOf: (story, issue) => open(detailBoard, story, issue),
+                onTask: (task) => taskChanges.open(detailBoard, task),
+                taskUnavailable: (task) => taskChanges.unavailable(detailBoard, task),
+                openLink: host.openLink,
               ),
-              onParent: () => open(detailBoard, place.story!),
-              onStory: (story) => open(detailBoard, story),
-              onIssue: (issue) => open(detailBoard, place.story!, issue),
-              onIssueOf: (story, issue) => open(detailBoard, story, issue),
-              onTask: (task) => taskChanges.open(detailBoard, task),
-              taskUnavailable: (task) => taskChanges.unavailable(detailBoard, task),
-              openLink: host.openLink,
-            ),
-        ],
+          ],
+        ),
       );
     },
   );
+}
+
+/// Shows [name]'s board once nothing is left unsaved on the one shown, or after the person chose to leave it.
+Future<void> _choose(BuildContext context, PlanningBoards boards, String name, void Function(String) select) async {
+  if (await confirmPlanningLeave(context, [?boards.selected]) && context.mounted) select(name);
 }

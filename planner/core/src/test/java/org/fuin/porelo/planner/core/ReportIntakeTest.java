@@ -581,6 +581,7 @@ class ReportIntakeTest extends WorkRunSupport {
                         List.of(
                                 new TaskRecord(
                                                 "box",
+                                                "box",
                                                 "example",
                                                 null,
                                                 List.of(),

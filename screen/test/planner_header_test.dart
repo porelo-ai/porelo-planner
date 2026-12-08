@@ -28,6 +28,9 @@ Map<String, dynamic> _board() => {
   'revision': 'r1',
 };
 
+late PlanningBoards _boards;
+late MockPlanningSource _source;
+
 Future<MachineHost> _show(
   WidgetTester tester,
   List<PlanningProjectEntry>? projects, {
@@ -46,6 +49,8 @@ Future<MachineHost> _show(
       PlanningProvider(name: 'local', connected: true, projects: ['checkout', 'other'], source: source),
     ]),
   );
+  _boards = boards;
+  _source = source;
   addTearDown(() async {
     boards.dispose();
     await source.end();
@@ -92,6 +97,20 @@ void main() {
     expect(find.text('Needs you: 3'), findsOneWidget, reason: 'each project says what needs the person');
     expect(find.text('Needs you: 0'), findsOneWidget, reason: 'a count of none is shown, not left out');
     expect(find.byKey(const Key('planning-project-item far')), findsNothing, reason: 'no other machine\'s project');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('planning-project-item-count checkout'))).data,
+      '3',
+      reason: 'each project\'s own count stands beside its name',
+    );
+  });
+
+  // Harm: a project whose count is unknown shows a count of its own, as if none needed the person.
+  testWidgets('a project planned elsewhere has no count beside its name', (tester) async {
+    await _show(tester, [_open('checkout', 1), _elsewhere]);
+    await _openMenu(tester);
+
+    expect(find.byKey(const Key('planning-project-item-count checkout')), findsOneWidget, reason: 'planned here');
+    expect(find.byKey(const Key('planning-project-item-count far')), findsNothing, reason: 'its count is unknown');
   });
 
   // Harm: a project of another machine stands in the switcher as if this planner plans it, or leads nowhere.
@@ -191,4 +210,220 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'the menu does not overflow either');
     });
   }
+
+  // Harm: one row the contract allows without a count turns the whole list into a planner that does not answer.
+  test('reads every row the planner may answer, a count only where its board is read', () {
+    final rows = [
+      {'name': 'a', 'state': 'open', 'needsYou': 2},
+      {'name': 'b', 'state': 'open'},
+      {'name': 'c', 'state': 'opening'},
+      {'name': 'd', 'state': 'unreadable'},
+      {'name': 'e', 'state': 'vaultLocked'},
+      {'name': 'f', 'state': 'elsewhere', 'host': 'buildbox'},
+      {'name': 'g', 'state': 'unknown'},
+    ];
+
+    final entries = [for (final row in rows) PlanningProjectEntry.fromJson(row)];
+
+    expect(entries.map((entry) => entry.needsYou), [2, null, null, null, null, null, null], reason: 'as listed');
+    expect(
+      () => PlanningProjectEntry.fromJson({'name': 'h', 'state': 'elsewhere', 'host': 'x', 'needsYou': 1}),
+      throwsArgumentError,
+      reason: 'a project planned elsewhere has no count of this planner',
+    );
+  });
+
+  // Harm: a missing count reads as none needing the person.
+  testWidgets('a project without a count says it is not known yet, never 0', (tester) async {
+    await _show(tester, [
+      PlanningProjectEntry.fromJson({'name': 'checkout', 'state': 'opening'}),
+      PlanningProjectEntry.fromJson({'name': 'other', 'state': 'vaultLocked'}),
+    ]);
+
+    expect(find.byKey(const Key('planning-project-count')), findsNothing, reason: 'no number for the shown project');
+    await _openMenu(tester);
+
+    expect(find.text('Opening, needs you: not known yet'), findsOneWidget, reason: 'said in words');
+    expect(find.text('Porelo-Vault locked, needs you: not known yet'), findsOneWidget, reason: 'said in words');
+    expect(find.textContaining('needs you: 0'), findsNothing, reason: 'unknown is not none');
+  });
+
+  // Harm: a screen reader says "1 need you".
+  testWidgets('a count of one is read as needing the person in the singular', (tester) async {
+    await _show(tester, [_open('checkout', 1), _open('other', 5)]);
+    await _openMenu(tester);
+
+    Finder labelled(String label) =>
+        find.byWidgetPredicate((widget) => widget is Text && widget.semanticsLabel == label);
+    expect(labelled('1 needs you'), findsWidgets, reason: 'one needs');
+    expect(labelled('5 need you'), findsWidgets, reason: 'five need');
+  });
+
+  // Harm: the host with the name of this computer leads to this computer itself.
+  testWidgets('a project leads to another machine, never to this one that carries the same host name', (tester) async {
+    final here = BlockMachine(
+      id: 'm1',
+      name: 'Laptop',
+      kind: 'local',
+      isThisComputer: true,
+      current: true,
+      watched: true,
+      reached: true,
+      reach: '',
+      host: 'buildbox',
+    );
+    final host = await _show(tester, [_open('checkout', 1), _elsewhere], machines: [here, _build]);
+
+    await _openMenu(tester);
+    await tester.tap(find.byKey(const Key('planning-project-item far')));
+    await settle(tester);
+
+    expect(host.led, [(_build, 'far')], reason: 'the machine of that name, not this computer');
+  });
+
+  // Harm: leading to another machine drops a save that is still out without asking.
+  testWidgets('leading to another machine asks first while a save is unanswered, and Stay leads nowhere', (
+    tester,
+  ) async {
+    final host = await _show(tester, [_open('checkout', 1), _elsewhere]);
+    _source.moveFailure = mockRefusal('TimedOut', const {});
+    _source.boards['checkout']!['stories'] = [
+      {'id': 'StoryOne', 'title': 'A story', 'state': 'Ready', 'issues': <Map<String, dynamic>>[]},
+    ];
+    _source.push('checkout', _source.boards['checkout']!);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(tester);
+    await tester.runAsync(() => _boards.selected!.move('StoryOne', 'Done'));
+    await settle(tester);
+    expect(_boards.selected!.pending['StoryOne']?.unanswered, isTrue, reason: 'the planner did not answer the save');
+
+    await _openMenu(tester);
+    await tester.tap(find.byKey(const Key('planning-project-item far')));
+    await settle(tester);
+    expect(find.byType(AlertDialog), findsOneWidget, reason: 'the person is asked');
+    await tester.tap(find.byKey(const Key('planning-stay')));
+    await settle(tester);
+    expect(host.led, isEmpty, reason: 'Keep editing leads nowhere');
+
+    await _openMenu(tester);
+    await tester.tap(find.byKey(const Key('planning-project-item far')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('planning-leave')));
+    await settle(tester);
+    expect(host.led, [(_build, 'far')], reason: 'Leave anyway leads there');
+  });
+
+  // Harm: a project this planner lists but the window shows no board of is offered, and choosing it changes nothing.
+  testWidgets('a listed project no board can show is not offered as a choice', (tester) async {
+    await _show(tester, [_open('checkout', 1), _open('ghost', 0)]);
+
+    await _openMenu(tester);
+    await tester.tap(find.byKey(const Key('planning-project-item ghost')), warnIfMissed: false);
+    await settle(tester);
+
+    expect(find.text('No board of it is shown in this window'), findsOneWidget, reason: 'said in words');
+    expect(
+      find.descendant(of: find.byKey(const Key('planning-project')), matching: find.text('checkout')),
+      findsOneWidget,
+      reason: 'the choice did nothing, and says so above',
+    );
+  });
+
+  // Harm: where the header is not shown the person cannot switch projects at all.
+  testWidgets('a host that gives no machine view keeps the project choice', (tester) async {
+    tester.view
+      ..physicalSize = const Size(1280, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final source = MockPlanningSource()
+      ..boards['checkout'] = _board()
+      ..boards['other'] = _board();
+    final boards = PlanningBoards(
+      FakePlanningClient([
+        PlanningProvider(name: 'local', connected: true, projects: ['checkout', 'other'], source: source),
+      ]),
+    );
+    addTearDown(() async {
+      boards.dispose();
+      await source.end();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: planningView(boards: boards, host: TestHost()),
+        ),
+      ),
+    );
+    await settle(tester);
+
+    expect(find.byKey(const Key('planning-planner-unknown')), findsNothing, reason: 'no header, no false unknown');
+    await tester.tap(find.byKey(const Key('planning-project')));
+    await settle(tester);
+    await tester.tap(find.text('other').last);
+    await settle(tester);
+
+    expect(boards.selected?.project, 'other', reason: 'the choice switches the board');
+  });
+
+  // Harm: while the window lists no machine that is this computer there is no way to switch projects.
+  testWidgets('a machine view without a machine for this computer keeps the project choice', (tester) async {
+    tester.view
+      ..physicalSize = const Size(1280, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final source = MockPlanningSource()
+      ..boards['checkout'] = _board()
+      ..boards['other'] = _board();
+    final boards = PlanningBoards(
+      FakePlanningClient([
+        PlanningProvider(name: 'local', connected: true, projects: ['checkout', 'other'], source: source),
+      ]),
+    );
+    addTearDown(() async {
+      boards.dispose();
+      await source.end();
+    });
+    final host = MachineHost(machine: null, machines: [_build], projects: [_open('checkout', 1), _open('other', 0)]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: planningView(boards: boards, host: host),
+        ),
+      ),
+    );
+    await settle(tester);
+
+    expect(find.byKey(const Key('planning-project')), findsOneWidget, reason: 'the old choice stands');
+  });
+
+  // Harm: with no board to show the header is gone, so a machine out of reach never reads as unknown.
+  testWidgets('the header stands where no board is shown', (tester) async {
+    tester.view
+      ..physicalSize = const Size(1280, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final boards = PlanningBoards(FakePlanningClient([]));
+    addTearDown(boards.dispose);
+    final host = MachineHost(machine: _laptop, machines: [_laptop], projects: null);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: planningView(boards: boards, host: host),
+        ),
+      ),
+    );
+    await settle(tester);
+
+    expect(find.byKey(const Key('planning-planner-unknown')), findsOneWidget, reason: 'unknown, said above');
+    expect(find.text('Laptop'), findsOneWidget, reason: 'the machine is named');
+  });
+
+  // Harm: the open-work page and the story pages carry no word on which machine's planner they are from.
+  testWidgets('the header stands over the open work page too', (tester) async {
+    final host = await _show(tester, [_open('checkout', 1)]);
+    host.go(const PlanningPlace(project: 'checkout', view: PlanningView.openWork));
+    await settle(tester);
+
+    expect(find.byKey(const Key('planning-header')), findsOneWidget, reason: 'over the open work');
+  });
 }

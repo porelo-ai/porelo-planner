@@ -83,10 +83,12 @@ What it answers:
   a run also stops the tasks the run started, by the key their offers started them with; a task that holds work stays,
   and its issue asks the person with `STOP_HELD` and Porelo's words.
 - **The block reaches this account's planner over the window's connection**: it asks the window to connect to
-  `porelo-planner/planner.sock` of this computer, opens each call's socket through that connection, connects again
-  once the window lets it go, and until one answers says whether the unit is missing, stopped, failed or coming up. It starts or restarts the unit
-  through the window's `runHere`, a start only after the person confirmed it, and has the install line typed into the
-  window's terminal, never run. It gives the planner's version, log file and log level to the window.
+  `porelo-planner/planner.sock` of the machine the planner is of, opens each call's socket through that connection,
+  connects again with a growing wait once the window lets it go, stops asking where the machine refuses for good or is
+  gone, and until one answers says whether the unit is missing, stopped, failed or coming up. It reads, starts or
+  restarts the unit through the window's `run` for that machine, a start only after the person confirmed it, and has
+  the install line typed into the window's `terminal` for that machine, never run; the user and the distribution are
+  read on that machine through `run`. It gives the planner's version, log file and log level to the window.
 - **On Linux it is the system's service, not the window's.** The packages install the systemd user unit
   `/usr/lib/systemd/user/porelo-planner.service`, enabled for no account; once the person opts in, it runs always, the
   window uses it and starts none of its own, and closing the window leaves it running. The unit starts the planner

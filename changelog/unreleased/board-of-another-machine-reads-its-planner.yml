@@ -1,0 +1,2 @@
+title: A board opened from another machine's row in the planning block is read from that machine's planner, with its own projects and calls, and this computer's board stays as it is.
+type: fixed

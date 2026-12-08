@@ -161,28 +161,36 @@ final class StageResults {
                             if (!faults.isEmpty()) {
                                 write(
                                         session,
-                                        HandedResults.with(
-                                                snapshot,
+                                        waitEnded(
+                                                HandedResults.with(
+                                                        snapshot,
+                                                        offer,
+                                                        HandedResults.REFUSED,
+                                                        task,
+                                                        binding.issues(),
+                                                        faults,
+                                                        ""),
                                                 offer,
-                                                HandedResults.REFUSED,
-                                                task,
                                                 binding.issues(),
-                                                faults,
-                                                ""));
+                                                "its result was refused: " + faults.getFirst()));
                                 throw HandedResults.refused(faults);
                             }
                             final String missing = handIn.missing();
                             if (missing != null) {
                                 write(
                                         session,
-                                        HandedResults.with(
-                                                snapshot,
+                                        waitEnded(
+                                                HandedResults.with(
+                                                        snapshot,
+                                                        offer,
+                                                        HandedResults.MISSING,
+                                                        task,
+                                                        binding.issues(),
+                                                        List.of(),
+                                                        missing),
                                                 offer,
-                                                HandedResults.MISSING,
-                                                task,
                                                 binding.issues(),
-                                                List.of(),
-                                                missing));
+                                                "its result is missing: " + missing));
                                 final HandedResults.Answer missed =
                                         new HandedResults.Answer(
                                                 HandedResults.MISSING, board, binding.issues());
@@ -303,14 +311,18 @@ final class StageResults {
                             settleResult(
                                     flight,
                                     now ->
-                                            HandedResults.with(
-                                                    now,
+                                            asking(
+                                                    HandedResults.with(
+                                                            now,
+                                                            offer,
+                                                            HandedResults.WAITING,
+                                                            task,
+                                                            issues,
+                                                            List.of(),
+                                                            ""),
                                                     offer,
-                                                    HandedResults.WAITING,
-                                                    task,
                                                     issues,
-                                                    List.of(),
-                                                    "")));
+                                                    WorkRun.RESULT_WAITS)));
         } catch (final StoreException.Busy | StoreException.StaleRevision notStarted) {
             // The store refuses these before it writes anything, so the result is taken again
             // later.
@@ -335,21 +347,125 @@ final class StageResults {
                             settleResult(
                                     flight,
                                     now ->
-                                            HandedResults.with(
-                                                    now,
+                                            waitEnded(
+                                                    HandedResults.with(
+                                                            now,
+                                                            offer,
+                                                            HandedResults.REFUSED,
+                                                            task,
+                                                            issues,
+                                                            said,
+                                                            ""),
                                                     offer,
-                                                    HandedResults.REFUSED,
-                                                    task,
                                                     issues,
-                                                    said,
-                                                    "")));
+                                                    "its result was refused: " + said.getFirst())));
         }
         settleResult(
                 flight,
                 now ->
-                        HandedResults.with(
-                                now, offer, HandedResults.SAVED, task, issues, List.of(), ""));
+                        unasked(
+                                HandedResults.with(
+                                        now,
+                                        offer,
+                                        HandedResults.SAVED,
+                                        task,
+                                        issues,
+                                        List.of(),
+                                        ""),
+                                offer,
+                                issues,
+                                WorkRun.RESULT_WAITS));
         return new HandedResults.Answer(HandedResults.SAVED, saved, issues);
+    }
+
+    /** The issues of the story that ask nobody yet, asking the person under the reason. */
+    private Snapshot asking(
+            final Snapshot snapshot,
+            final String offer,
+            final List<String> issues,
+            final String reason) {
+        return progressed(
+                snapshot,
+                offer,
+                draft ->
+                        issues.forEach(
+                                id ->
+                                        draft.progress.computeIfPresent(
+                                                id,
+                                                (key, p) ->
+                                                        p.needsYou() ? p : p.attention(reason))));
+    }
+
+    /** The issues that ask under the reason, asking nothing any more. */
+    private Snapshot unasked(
+            final Snapshot snapshot,
+            final String offer,
+            final List<String> issues,
+            final String reason) {
+        return progressed(
+                snapshot,
+                offer,
+                draft ->
+                        issues.forEach(
+                                id ->
+                                        draft.progress.computeIfPresent(
+                                                id,
+                                                (key, p) ->
+                                                        p.reason().equals(reason)
+                                                                ? new NextStep.Progress(
+                                                                        p.rounds(),
+                                                                        p.findings(),
+                                                                        false,
+                                                                        "NONE",
+                                                                        p.answer())
+                                                                : p)));
+    }
+
+    /**
+     * The issues that wait for their result's save, asking the person under the reason that holds
+     * once the result is refused or missing: its next step is not available.
+     */
+    private Snapshot waitEnded(
+            final Snapshot snapshot,
+            final String offer,
+            final List<String> issues,
+            final String why) {
+        return progressed(
+                snapshot,
+                offer,
+                draft ->
+                        issues.forEach(
+                                id -> {
+                                    final NextStep.Progress p = draft.progress.get(id);
+                                    if (p != null && p.reason().equals(WorkRun.RESULT_WAITS)) {
+                                        draft.unavailable(id, p, why);
+                                    }
+                                }));
+    }
+
+    private Snapshot progressed(
+            final Snapshot snapshot,
+            final String offer,
+            final java.util.function.Consumer<Draft> change) {
+        Snapshot next = snapshot;
+        for (final Run run : snapshot.runs().values()) {
+            if (run.offers().stream().noneMatch(o -> o.id().equals(offer))) {
+                continue;
+            }
+            final Draft draft = new Draft(run);
+            change.accept(draft);
+            final Run frozen = draft.freeze();
+            if (!frozen.equals(run)) {
+                // A flight of another issue of the story may be at the store: its settling keeps
+                // this outcome.
+                next =
+                        run.pending() == null
+                                ? RunSaves.replace(next, frozen)
+                                : RunSaves.restated(next, frozen);
+                saves.tell(draft);
+            }
+        }
+        return next;
     }
 
     /**

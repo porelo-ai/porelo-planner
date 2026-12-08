@@ -161,21 +161,36 @@ abstract interface class PlanningProjectWork {
 /// A project's running work, read again each time the project's change stream tells of a change and never polled; it
 /// says when it is not known. It keeps nothing beyond its own life.
 class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkState> {
-  /// Follows [project] of [source] once [start] is called; a lost stream is opened again after [again].
-  ProjectWork(this._source, this.project, {this.again = const Duration(seconds: 5)});
+  /// Follows [project] of [source] once [start] is called; a lost stream is opened again after [again], and after
+  /// twice as long for each further loss in a row, up to [againMost].
+  ProjectWork(
+    this._source,
+    this.project, {
+    this.again = const Duration(seconds: 5),
+    this.againMost = const Duration(minutes: 5),
+  });
 
   final PlanningSource _source;
+
+  /// The source whose project is followed.
+  PlanningSource get source => _source;
 
   /// The project followed.
   final String project;
 
-  /// How long a lost stream waits before it is opened again.
+  /// How long a lost stream waits before it is opened again, the first time.
   final Duration again;
+
+  /// The longest a lost stream waits before it is opened again.
+  final Duration againMost;
 
   ProjectWorkState _value = const ProjectWorkUnknown('The running work was not read yet.');
 
   StreamSubscription<PlanningSnapshot>? _changes;
+  Listenable? _reconnects;
+  VoidCallback? _reconnectListener;
   Timer? _again;
+  Duration _wait = Duration.zero;
   bool _disposed = false;
 
   /// Counts the reads begun, so an answer older than the newest read is dropped.
@@ -188,7 +203,8 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
   void start() {
     final source = _source;
     if (source is! PlanningProjectWork) {
-      _set(const ProjectWorkUnknown('This planner reads no running work.'));
+      // Unknown already, so a listener that is building is told nothing.
+      _value = const ProjectWorkUnknown('This planner reads no running work.');
       return;
     }
     _follow(source as PlanningProjectWork);
@@ -197,14 +213,46 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
   void _follow(PlanningProjectWork reader) {
     if (_disposed) return;
     // The stream answers the board at once and again on each change, so each answer is a reason to read.
-    _changes = _source
-        .watchStories(project)
-        .listen(
-          (_) => unawaited(_read(reader)),
-          onError: (Object error) => _lost(reader, error),
-          onDone: () => _lost(reader, null),
-          cancelOnError: true,
-        );
+    final watch = _source.watchStories(project);
+    final source = _source;
+    final reconnect = source is PlanningReconnect ? source as PlanningReconnect : null;
+    // A stream that reconnects inside itself neither fails nor ends meanwhile, so its own word on it is followed.
+    final (Listenable?, bool Function()) own = switch (watch) {
+      PlanningWatch(:final reconnecting) => (reconnecting, () => reconnecting.value),
+      _ when reconnect != null => (reconnect, () => reconnect.isReconnecting(project)),
+      _ => (null, () => false),
+    };
+    final (told, reconnecting) = own;
+    if (told != null) {
+      void changed() {
+        if (_disposed || !reconnecting()) return;
+        // A read under way answers for a connection that is gone.
+        _reads++;
+        _set(const ProjectWorkUnknown('The connection to the planner was lost and is being opened again.'));
+      }
+
+      told.addListener(changed);
+      _reconnects = told;
+      _reconnectListener = changed;
+    }
+    _changes = watch.listen(
+      (_) {
+        _wait = Duration.zero;
+        unawaited(_read(reader));
+      },
+      onError: (Object error) => _lost(reader, error),
+      onDone: () => _lost(reader, null),
+      cancelOnError: true,
+    );
+  }
+
+  void _unfollow() {
+    if (_reconnectListener case final listener?) _reconnects?.removeListener(listener);
+    _reconnects = null;
+    _reconnectListener = null;
+    final changes = _changes;
+    _changes = null;
+    if (changes != null) unawaited(changes.cancel());
   }
 
   Future<void> _read(PlanningProjectWork reader) async {
@@ -216,6 +264,9 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
       now = ProjectWorkUnknown(refusal.description.isEmpty ? refusal.name : refusal.description);
     } on FormatException catch (error) {
       now = ProjectWorkUnknown('The planner answered running work that cannot be read: ${error.message}');
+    } on Object catch (error) {
+      // Whatever else went wrong, the work is not what an earlier read said.
+      now = ProjectWorkUnknown('The running work could not be read: $error');
     }
     if (_disposed || read != _reads) return;
     _set(now);
@@ -223,7 +274,7 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
 
   void _lost(PlanningProjectWork reader, Object? error) {
     if (_disposed) return;
-    _changes = null;
+    _unfollow();
     // A read under way answers for a stream that is gone.
     _reads++;
     _set(
@@ -233,7 +284,9 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
         _ => 'The planner\'s stream of changes was lost: $error',
       }),
     );
-    _again = Timer(again, () => _follow(reader));
+    // Each loss in a row waits twice as long, so a project the planner will not serve is not asked for at a fixed pace.
+    _wait = _wait == Duration.zero ? again : (_wait * 2 > againMost ? againMost : _wait * 2);
+    _again = Timer(_wait, () => _follow(reader));
   }
 
   void _set(ProjectWorkState now) {
@@ -245,7 +298,7 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
   void dispose() {
     _disposed = true;
     _again?.cancel();
-    unawaited(_changes?.cancel());
+    _unfollow();
     super.dispose();
   }
 }

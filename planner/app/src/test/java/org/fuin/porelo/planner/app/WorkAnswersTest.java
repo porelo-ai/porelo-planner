@@ -502,6 +502,7 @@ class WorkAnswersTest {
             final String task, final Integer held) {
         return new org.fuin.porelo.planner.core.TaskRecord(
                 task,
+                task,
                 "project",
                 "alpha",
                 List.of(),

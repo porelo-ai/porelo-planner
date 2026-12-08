@@ -6,10 +6,12 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import org.fuin.porelo.planner.app.answers.ProjectRow;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.core.porelo.ProjectRule;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.WebRequest;
@@ -59,6 +61,7 @@ public class ProjectsController {
      *
      * @param request the request, which tells whether the caller's rows are still the current ones
      * @return one row each, or null when the caller's are current
+     * @throws Refusal ProjectsNotAnswered while Porelo has not listed the projects yet
      */
     @GetMapping("/projects")
     public @Nullable List<ProjectRow> getProjects(final WebRequest request) {
@@ -66,6 +69,13 @@ public class ProjectsController {
         if (mock != null) {
             rows.addAll(MOCK_ROWS);
         } else {
+            if (!rule.answered()) {
+                throw new Refusal(
+                        "ProjectsNotAnswered",
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "Porelo has not listed the projects yet; ask again.",
+                        Map.of());
+            }
             for (final ProjectRule.Standing standing : rule.standings()) {
                 rows.add(row(standing));
             }

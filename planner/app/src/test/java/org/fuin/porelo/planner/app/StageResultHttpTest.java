@@ -254,6 +254,62 @@ class StageResultHttpTest {
         }
     }
 
+    // Harm: the result is handed in under the container's name, which no offer is bound to, so a
+    // stage whose task runs in a container named otherwise never has its outcome taken.
+    @Test
+    void aResultIsAskedForByTheContainerAndTakenForTheTaskBoundUnderItsOwnName() throws Exception {
+        final String offer = ordered("In analysis");
+        call(
+                "/tasks/authored/events",
+                startedEvent(offer).replace("\"box\"", "\"porelo-ordered_authored\""),
+                200);
+        porelo.script().then(new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Missing());
+
+        follower(
+                        offer,
+                        org.fuin.porelo.planner.core.TaskRecord.End.DONE,
+                        new java.util.concurrent.atomic.AtomicInteger(),
+                        "porelo-ordered_authored",
+                        "authored")
+                .changed("project");
+
+        awaitStatus(offer, "ENDED");
+        assertThat(porelo.script().calls())
+                .as("Porelo is asked for the container's result")
+                .containsExactly(java.util.List.of("project", "porelo-ordered_authored"));
+        assertThat(projects.work("project").snapshot().results().get(offer))
+                .as("the outcome is kept for the offer, bound to the task's own name")
+                .isNotNull();
+    }
+
+    // Harm: a record whose task identity is gone has its result asked of Porelo on every pass and
+    // refused, a retry loop with no end.
+    @Test
+    void aRecordWithNoNameIsNeitherAskedForItsResultNorRetried() throws Exception {
+        final String offer = ordered("In analysis");
+        call(
+                "/tasks/authored/events",
+                startedEvent(offer).replace("\"box\"", "\"porelo-ordered_authored\""),
+                200);
+        final TaskFollower follower =
+                follower(
+                        offer,
+                        org.fuin.porelo.planner.core.TaskRecord.End.DONE,
+                        new java.util.concurrent.atomic.AtomicInteger(),
+                        "porelo-ordered_authored",
+                        "");
+
+        follower.changed("project");
+        follower.changed("project");
+        Thread.sleep(1000);
+        follower.close();
+
+        assertThat(porelo.script().calls())
+                .as("Porelo is not asked for the result of a task with no name")
+                .isEmpty();
+        assertThat(status(offer)).as("the offer waits as it was").isEqualTo("STARTED");
+    }
+
     // Harm: a result Porelo did not answer taken as missing, or the end told without it, so a
     // result that is there is lost.
     @Test
@@ -311,7 +367,7 @@ class StageResultHttpTest {
             porelo.script()
                     .then(new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Missing());
 
-            final var outcome = taking.take("project", "analyze", offer);
+            final var outcome = taking.take("project", "analyze", "analyze", offer);
 
             assertThat(outcome)
                     .as("the save in flight is no outcome: the result is asked again")
@@ -391,10 +447,20 @@ class StageResultHttpTest {
             final String offer,
             final org.fuin.porelo.planner.core.TaskRecord.End end,
             final java.util.concurrent.atomic.AtomicInteger looks) {
+        return follower(offer, end, looks, "box", "box");
+    }
+
+    private TaskFollower follower(
+            final String offer,
+            final org.fuin.porelo.planner.core.TaskRecord.End end,
+            final java.util.concurrent.atomic.AtomicInteger looks,
+            final String container,
+            final String name) {
         final java.time.Instant began = java.time.Instant.parse("2026-11-10T08:00:00Z");
         final var record =
                 new org.fuin.porelo.planner.core.TaskRecord(
-                                "box",
+                                container,
+                                name,
                                 "project",
                                 null,
                                 List.of(),
@@ -945,7 +1011,7 @@ class StageResultHttpTest {
             porelo.script()
                     .then(new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Missing());
         }
-        assertThat(taking.take("project", task, offer))
+        assertThat(taking.take("project", task, task, offer))
                 .as("the offer has its outcome")
                 .isEqualTo(org.fuin.porelo.planner.core.ResultTaking.Outcome.TAKEN);
         final var kept = projects.work("project").snapshot().results().get(offer);

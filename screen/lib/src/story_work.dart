@@ -689,6 +689,7 @@ class StoryWork extends ChangeNotifier {
         tasks = started;
         _changed();
       }
+      origin.noteStartWaits(id, [for (final task in started) task.start]);
       await _pressWaiting(origin, source, name, id, run, epoch, started);
       return true;
     } catch (error) {

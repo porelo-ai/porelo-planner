@@ -2,7 +2,11 @@ package org.fuin.porelo.planner.core.porelo;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.planner.core.WorkOrder;
@@ -51,8 +55,40 @@ class OfferStartsTest {
     private final List<Report> refused = new ArrayList<>();
     private final FakeKeyStocks stocks = new FakeKeyStocks();
     private final FakeStartsHolds holds = new FakeStartsHolds();
+    private final MutableClock clock = new MutableClock();
+    private final List<String> asked = new ArrayList<>();
+    private final OfferStarts.KeyAsk keyAsk =
+            new OfferStarts.KeyAsk(
+                    Duration.ofMinutes(3),
+                    clock,
+                    (project, offer) -> asked.add(project + "/" + offer));
     private final OfferStarts rule =
-            new OfferStarts(starts, lookup, refused::add, "box", new StockEnds(stocks), holds);
+            new OfferStarts(
+                    starts, lookup, refused::add, "box", new StockEnds(stocks), holds, keyAsk);
+
+    /** A clock the test moves. */
+    private static final class MutableClock extends Clock {
+        private Instant now = Instant.parse("2026-01-01T00:00:00Z");
+
+        void advance(final Duration by) {
+            now = now.plus(by);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(final ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
 
     private static Candidate candidate(final String key, final String mode, final Role role) {
         return new Candidate(
@@ -336,7 +372,7 @@ class OfferStartsTest {
         rule.pass("p", List.of(unattended("k1")));
 
         final FakePoreloStarts second = new FakePoreloStarts();
-        new OfferStarts(second, lookup, refused::add, "box", new StockEnds(stocks), holds)
+        new OfferStarts(second, lookup, refused::add, "box", new StockEnds(stocks), holds, keyAsk)
                 .pass("p", List.of(unattended("k1")));
 
         assertThat(second.script().calls())
@@ -450,6 +486,146 @@ class OfferStartsTest {
         assertThat(rule.result("p", "k1"))
                 .as("an empty stock")
                 .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.NO_CERTIFIED_KEY));
+    }
+
+    private void noKey(final int times) {
+        final List<PoreloStarts.Outcome> outcomes = new ArrayList<>();
+        for (int at = 0; at < times; at++) {
+            outcomes.add(
+                    new PoreloStarts.Outcome.Refused(
+                            new PoreloStarts.Refusal.NoCertifiedKey("p", "planner/r1")));
+        }
+        starts.script().then(outcomes.toArray(new PoreloStarts.Outcome[0]));
+    }
+
+    @Test
+    void an_offer_without_a_key_asks_at_each_pass_once_one_polling_period_is_over() {
+        // Harm: an offer waits for a key for ever and nobody is told, or, once told, never told
+        // again after the record's ask was cleared by a person's move.
+        noKey(5);
+        rule.pass("p", List.of(unattended("k1")));
+        clock.advance(Duration.ofMinutes(2));
+        rule.pass("p", List.of(unattended("k1")));
+
+        assertThat(asked).as("not yet, the period is not over").isEmpty();
+
+        clock.advance(Duration.ofMinutes(1));
+        rule.pass("p", List.of(unattended("k1")));
+        rule.pass("p", List.of(unattended("k1")));
+        rule.pass("p", List.of(unattended("k1")));
+
+        assertThat(asked)
+                .as("asked at every pass after the period, which the record answers by itself")
+                .containsExactly("p/k1", "p/k1", "p/k1");
+    }
+
+    @Test
+    void a_start_that_draws_a_key_asks_nobody_and_a_later_wait_counts_its_own_period() {
+        // Harm: an offer that got its key after a short wait asks the person for a key it has, or
+        // a later wait is counted from the first.
+        noKey(1);
+        rule.pass("p", List.of(unattended("k1")));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        clock.advance(Duration.ofMinutes(10));
+        rule.pass("p", List.of(unattended("k1")));
+
+        assertThat(asked).as("it started, so nobody is asked").isEmpty();
+
+        final OfferStarts again =
+                new OfferStarts(
+                        starts, lookup, refused::add, "box", new StockEnds(stocks), holds, keyAsk);
+        noKey(3);
+        again.pass("p", List.of(unattended("k2")));
+        clock.advance(Duration.ofMinutes(2));
+        again.pass("p", List.of(unattended("k2")));
+
+        assertThat(asked).as("the new wait has not lasted a period").isEmpty();
+
+        clock.advance(Duration.ofMinutes(1));
+        again.pass("p", List.of(unattended("k2")));
+
+        assertThat(asked).as("the new wait asks after its own period").containsExactly("p/k2");
+    }
+
+    @Test
+    void a_pressed_offer_without_a_key_asks_nobody_for_the_plans_keys() {
+        // Harm: the person is sent to certify the plan's stock, which gives the pressed start no
+        // key, since it draws from the stock of its own press.
+        final Candidate pressed =
+                new Candidate(candidate("k9", "AGENT", AUTHOR).offered(), null, "r1", true);
+        noKey(3);
+        rule.pass("p", List.of(pressed));
+        clock.advance(Duration.ofMinutes(10));
+        rule.pass("p", List.of(pressed));
+        rule.pass("p", List.of(pressed));
+
+        assertThat(asked).as("nobody is asked for the plan's keys").isEmpty();
+        assertThat(rule.result("p", "k9"))
+                .as("the press's own answer says it waits for a key")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.NO_CERTIFIED_KEY));
+    }
+
+    @Test
+    void a_hold_between_two_missing_keys_does_not_count_as_waiting_for_a_key() {
+        // Harm: the time an offer was held back is taken as time without a key.
+        noKey(1);
+        rule.pass("p", List.of(unattended("k1")));
+        clock.advance(Duration.ofMinutes(2));
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.StartsHeld(List.of())));
+        rule.pass("p", List.of(unattended("k1")));
+        clock.advance(Duration.ofMinutes(2));
+        noKey(1);
+        rule.pass("p", List.of(unattended("k1")));
+
+        assertThat(asked).as("less than a period without a key since the hold").isEmpty();
+    }
+
+    @Test
+    void an_ask_that_throws_is_made_again_at_the_next_pass() {
+        // Harm: one failed record loses the person's ask for good.
+        final int[] failures = {1};
+        final OfferStarts failing =
+                new OfferStarts(
+                        starts,
+                        lookup,
+                        refused::add,
+                        "box",
+                        new StockEnds(stocks),
+                        holds,
+                        new OfferStarts.KeyAsk(
+                                Duration.ofMinutes(3),
+                                clock,
+                                (project, offer) -> {
+                                    if (failures[0]-- > 0) {
+                                        throw new IllegalStateException("echo marker");
+                                    }
+                                    asked.add(project + "/" + offer);
+                                }));
+        noKey(4);
+        failing.pass("p", List.of(unattended("k1")));
+        clock.advance(Duration.ofMinutes(4));
+
+        assertThat(failing.pass("p", List.of(unattended("k1"))))
+                .as("the pass comes back after the failed ask")
+                .isEqualTo(Next.AGAIN);
+        failing.pass("p", List.of(unattended("k1")));
+
+        assertThat(asked).as("made at the next pass, once").containsExactly("p/k1");
+    }
+
+    @Test
+    void a_run_that_ends_forgets_the_wait_of_its_offers() {
+        // Harm: a wait kept for an offer whose run is over asks for a key nobody will draw.
+        noKey(3);
+        rule.pass("p", List.of(unattended("k1")));
+        rule.runsEnded("p", List.of("r1"));
+        clock.advance(Duration.ofMinutes(4));
+        rule.pass("p", List.of(unattended("k1")));
+
+        assertThat(asked).as("the wait began again with the new pass").isEmpty();
     }
 
     @Test
@@ -592,7 +768,8 @@ class OfferStartsTest {
                         },
                         "box",
                         new StockEnds(stocks),
-                        holds);
+                        holds,
+                        keyAsk);
         starts.script()
                 .then(
                         new PoreloStarts.Outcome.Refused(
@@ -635,7 +812,8 @@ class OfferStartsTest {
                         refused::add,
                         "box",
                         new StockEnds(stocks),
-                        holds);
+                        holds,
+                        keyAsk);
 
         assertThat(throwing.pass("p", List.of(unattended("k1"), unattended("k2"))))
                 .as("asked again")

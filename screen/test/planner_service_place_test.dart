@@ -47,11 +47,10 @@ void main() {
   }) => LocalPlanner(
     limitsAsked: limitsAsked,
     projects: () => ['demo'],
-    repositories: (project) => PlannerProject('https://example.org/$project.git'),
     connect: connect ?? here.connect,
     service: PlannerService(run: service.run, osRelease: () async => osRelease, user: 'person'),
     packagesChangedAt: packagesChangedAt ?? () async => null,
-    open: open ?? (projects, {required open}) => HttpPlanningSource(open, projects),
+    open: open ?? ({required open}) => HttpPlanningSource(open),
     ask: () async => PlannerBuild(version: runningVersion?.call()),
     wait: const Duration(milliseconds: 400),
     poll: const Duration(milliseconds: 20),

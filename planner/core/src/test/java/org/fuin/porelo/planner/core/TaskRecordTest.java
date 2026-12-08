@@ -20,6 +20,7 @@ class TaskRecordTest {
                         () ->
                                 new TaskRecord(
                                         "t1",
+                                        "t1",
                                         "example",
                                         null,
                                         List.of(),
@@ -38,13 +39,14 @@ class TaskRecordTest {
         assertThatThrownBy(
                         () ->
                                 new TaskRecord(
-                                        "t1", "example", null, List.of(), T0, T0, null, List.of()))
+                                        "t1", "t1", "example", null, List.of(), T0, T0, null,
+                                        List.of()))
                 .as("an end time alone refused")
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(
                         () ->
                                 new TaskRecord(
-                                        "t1", "example", null, List.of(), T0, null, End.DONE,
+                                        "t1", "t1", "example", null, List.of(), T0, null, End.DONE,
                                         List.of()))
                 .as("how it ended alone refused")
                 .isInstanceOf(IllegalArgumentException.class);
@@ -64,6 +66,7 @@ class TaskRecordTest {
         assertThatThrownBy(
                         () ->
                                 new TaskRecord(
+                                        "t1",
                                         "t1",
                                         "example",
                                         null,

@@ -8,7 +8,6 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/planning.dart';
 import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/block/block_window.dart';
-import 'package:porelo_planning/src/block/local_planner.dart';
 
 import 'support/answering_source.dart';
 import 'support/fake_planning.dart';
@@ -28,7 +27,7 @@ class _Window extends StatelessWidget {
       body: Column(
         children: [
           ValueListenableBuilder(
-            valueListenable: block.entries(null),
+            valueListenable: block.entries('here'),
             builder: (context, entries, _) => Wrap(
               children: [
                 for (final entry in entries)
@@ -53,22 +52,6 @@ class _Window extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// A planner that answered a board and is not reached any more, its board still kept.
-class _NotReached extends FakePlanningClient implements PlanningReach {
-  _NotReached(super.providers);
-
-  @override
-  String? notReached;
-
-  @override
-  Future<void> reach() async {}
-
-  void gone(String words) {
-    notReached = words;
-    notifyListeners();
-  }
 }
 
 /// A provider whose saves wait until a test lets them answer.
@@ -187,12 +170,21 @@ BlockMachine _machine(
 PlanningBlock _block(FakeBlockHost host, PlanningClient client, {String? planner}) =>
     PlanningBlock(host, client: client, planner: planner);
 
+/// The agents of [client]'s machines, as the block resolves a source of this computer's client.
+BlockPlanningAgents _agentsOf(BlockHost host, PlanningClient client, String? Function() project) => BlockPlanningAgents(
+  host,
+  client,
+  project: project,
+  machineOf: (source, project) => planningMachineOf(host.machines.value, client, source, project: project),
+);
+
 void main() {
   late FakeBlockHost host;
   late MockPlanningSource source;
 
   setUp(() {
     host = FakeBlockHost();
+    host.machines.value = [_machine('here', here: true)];
     source = MockPlanningSource();
     addTearDown(host.dispose);
   });
@@ -209,44 +201,22 @@ void main() {
     expect(told, 1, reason: 'a board that is open must follow the choice');
   });
 
-  // Harm: an unknown figure shown as "nothing left to do".
-  testWidgets('the count of open work is unknown until a board answers, and never 0 in its place', (tester) async {
-    final silentOne = PlanningProvider(name: 'mock', connected: false, projects: const ['demo'], source: source);
-    final silent = MockPlanningClient(() => [silentOne], currentProvider: () => 'mock');
-    final unknown = _block(host, silent);
-    addTearDown(unknown.dispose);
-    expect(unknown.entries(null).value.singleWhere((entry) => entry.id == 'openWork').count, isNull);
-    expect(unknown.entries(null).value.singleWhere((entry) => entry.id == 'planning').count, isNull);
-    expect(unknown.entries(null).value.singleWhere((entry) => entry.id == 'planning').countWords, isNull);
-
+  // Harm: an unknown figure shown as "nothing needs you".
+  testWidgets('the rows of this computer carry no count where no planner lists its projects', (tester) async {
     final answering = FakePlanningSource(_figures(review: 2, left: 3));
     final block = _block(host, FakePlanningClient([provider('local', answering)]));
     addTearDown(block.dispose);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(block.entries(null).value.singleWhere((entry) => entry.id == 'openWork').count, 3);
-    final row = block.entries(null).value.singleWhere((entry) => entry.id == 'planning');
-    expect((row.count, row.countWords), (2, '2 stories wait for your review'));
-    expect(planningPlaceOf(row.place).filter, PlanningFilter.review);
-    final board = block.entries(null).value.singleWhere((entry) => entry.id == 'board');
+
+    final rows = block.entries('here').value;
+    expect(rows.map((entry) => entry.id), ['planning', 'board', 'openWork'], reason: 'the three rows');
+    expect(rows.map((entry) => (entry.count, entry.countWords)), everyElement((null, null)), reason: 'never 0');
+    expect(planningPlaceOf(rows.first.place).filter, PlanningFilter.review, reason: 'the row opens the reviews');
+    final board = rows.singleWhere((entry) => entry.id == 'board');
     expect(planningPlaceOf(board.place).filter, isNull, reason: 'the Board row opens the plain board');
-    expect(block.entries('a machine').value, isEmpty);
-  });
-
-  // Harm: the counts of a planner that is gone stand as what is left to do now.
-  testWidgets('a planner not reached any more counts nothing', (tester) async {
-    final client = _NotReached([provider('local', FakePlanningSource(_figures(review: 2, left: 3)))]);
-    final block = _block(host, client);
-    addTearDown(block.dispose);
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    int? count() => block.entries(null).value.singleWhere((entry) => entry.id == 'openWork').count;
-    BlockEntry planning() => block.entries(null).value.singleWhere((entry) => entry.id == 'planning');
-    expect((count(), planning().count), (3, 2));
-
-    client.gone('gone');
-    expect((count(), planning().count, planning().countWords), (null, null, null));
-    expect(planningPlaceOf(planning().place).filter, isNull);
+    expect(block.entries(null).value, isEmpty, reason: 'nothing of planning stands at the top');
+    expect(block.entries('a machine').value, isEmpty, reason: 'a machine the window does not list has none');
   });
 
   // Harm: a place of another version breaks the start of the window.
@@ -299,12 +269,12 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     final at = planningPlaceOf(host.place!.place);
     expect((at.story, at.issue), (story.id, null));
-    expect(block.entries(null).value.map((entry) => entry.id), contains('story'));
+    expect(block.entries('here').value.map((entry) => entry.id), contains('story'));
 
     host.go(block.above(host.place!)!);
     await tester.pump(const Duration(seconds: 1));
     expect(block.above(host.place!), isNull);
-    expect(block.entries(null).value.map((entry) => entry.id), isNot(contains('story')));
+    expect(block.entries('here').value.map((entry) => entry.id), isNot(contains('story')));
     expect(tester.takeException(), isNull);
 
     // Harm: the list of the review count stands under no row, so the window selects and unfolds none.
@@ -328,7 +298,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(block.boards.selected!.project, 'first');
 
-    host.go(BlockPlace(place: block.entries(null).value.singleWhere((entry) => entry.id == 'planning').place));
+    host.go(BlockPlace(place: block.entries('here').value.singleWhere((entry) => entry.id == 'planning').place));
     await tester.pump(const Duration(seconds: 1));
     expect(block.boards.selected!.project, 'second');
 
@@ -353,7 +323,7 @@ void main() {
     await tester.pumpWidget(_Window(block, host));
     await tester.pump(const Duration(seconds: 1));
     PlanningPlace row() =>
-        planningPlaceOf(block.entries(null).value.singleWhere((entry) => entry.id == 'planning').place);
+        planningPlaceOf(block.entries('here').value.singleWhere((entry) => entry.id == 'planning').place);
     expect(block.boards.selected!.project, 'first');
     expect((row().project, row().filter), ('first', PlanningFilter.review));
 
@@ -601,17 +571,17 @@ void main() {
     final block = _block(planned, FakePlanningClient([provider('planner', reporting)]));
     addTearDown(block.dispose);
     final board = block.boards.sources.single;
-    expect(block.work.unavailable(board, 'porelo'), contains('does not know task porelo on laptop'));
+    expect(block.work.unavailable(board, 'porelo-demo-1'), contains('does not know task porelo-demo-1 on laptop'));
 
     planned.list({'project': 'demo', 'name': 'porelo-demo-1', 'task': 'porelo', 'running': true});
-    expect(block.work.unavailable(board, 'porelo'), isNull);
-    block.work.open(board, 'porelo');
+    expect(block.work.unavailable(board, 'porelo-demo-1'), isNull);
+    block.work.open(board, 'porelo-demo-1');
     expect(
       planned.openedTasks.single,
       BlockTask(machine: PlannedWindow.laptop, project: 'demo', name: 'porelo-demo-1'),
     );
     planned.notOpen[planned.openedTasks.single] = 'It is being removed.';
-    expect(block.work.unavailable(board, 'porelo'), 'It is being removed.');
+    expect(block.work.unavailable(board, 'porelo-demo-1'), 'It is being removed.');
   });
 
   // Harm: a start on a machine that does not carry the project, or with another machine's agents.
@@ -628,11 +598,11 @@ void main() {
       return const BlockAgents([]);
     };
     final client = MockPlanningClient.of(source, name: 'planner');
-    await BlockPlanningAgents(host, client, project: () => 'demo').on(source);
+    await _agentsOf(host, client, () => 'demo').on(source);
     expect(asked, ['server']);
 
     host.machines.value = [_machine('shown', current: true), _machine('planner', watched: false)];
-    await BlockPlanningAgents(host, client, project: () => null).on(source);
+    await _agentsOf(host, client, () => null).on(source);
     expect(asked.last, 'planner', reason: 'a provider named as a machine stands for it');
 
     // Harm: with no project chosen, the agents of a machine that plans nothing of this planner are offered.
@@ -641,13 +611,13 @@ void main() {
       _machine('laptop', projects: [BlockProject(client.providers.single.projects.first)]),
     ];
     final unnamed = MockPlanningClient.of(source, name: 'planner on the path');
-    await BlockPlanningAgents(host, unnamed, project: () => null).on(source);
+    await _agentsOf(host, unnamed, () => null).on(source);
     expect(asked.last, 'laptop', reason: 'it carries a project the provider lists');
   });
 
   test('a window that lists no agents is said as not offering them, its refusal with its name', () async {
     host.machines.value = [_machine('mock')];
-    final agents = BlockPlanningAgents(host, MockPlanningClient.of(source), project: () => 'demo');
+    final agents = _agentsOf(host, MockPlanningClient.of(source), () => 'demo');
     await expectLater(agents.on(source), throwsA(isA<PlanningUnsupported>()));
     host.listing = (_) => throw const BlockRefusal('Gone', 'It is gone.', parameters: {'why': 'x'});
     await expectLater(
@@ -665,12 +635,12 @@ void main() {
     final client = MockPlanningClient.of(source, name: 'planner on the path');
     final listing = MockPlanningClient.of(source, name: 'planner on the path', projects: const []);
     await expectLater(
-      BlockPlanningAgents(host, listing, project: () => null).on(source),
+      _agentsOf(host, listing, () => null).on(source),
       throwsA(isA<StateError>().having((error) => error.message, 'message', contains('does not know which project'))),
     );
     host.machines.value = const [];
     await expectLater(
-      BlockPlanningAgents(host, client, project: () => 'demo').on(source),
+      _agentsOf(host, client, () => 'demo').on(source),
       throwsA(isA<StateError>().having((error) => error.message, 'message', contains('no longer knows the machine'))),
     );
   });
@@ -730,46 +700,9 @@ void main() {
     expect(host.logged.map((entry) => entry.$2).join(), isNot(contains('secret words')));
   });
 
-  // Harm: a project planned from a repository only one machine can reach, or from none.
-  test('a project is planned from the first remote upstream of its own repository', () {
-    const local = BlockProject('p', ownRepository: 'r', upstream: 'file:///srv/r.git');
-    const remote = BlockProject('p', ownRepository: 'r', upstream: ' https://forge.example/r.git ');
-    final machines = [
-      _machine('a', projects: const [remote]),
-      _machine('b', current: true, projects: const [local]),
-    ];
-    expect(plannerProjectOf(machines, 'p').repository, 'https://forge.example/r.git');
-    expect(plannerProjectOf([machines[1]], 'p').repository, 'file:///srv/r.git');
-    const another = BlockProject('p', upstream: 'https://forge.example/another.git');
-    const other = BlockProject('q', ownRepository: 'q', upstream: 'https://forge.example/q.git');
-    const scp = BlockProject('p', ownRepository: 'r', upstream: 'git@forge.example:r.git');
-    expect(
-      plannerProjectOf([
-        _machine('a', projects: const [another, other, local]),
-      ], 'p').repository,
-      'file:///srv/r.git',
-      reason: 'neither a repository it only uses nor another project\'s',
-    );
-    expect(
-      plannerProjectOf([
-        _machine('a', projects: const [remote]),
-        _machine('b', current: true, projects: const [scp]),
-      ], 'p').repository,
-      'git@forge.example:r.git',
-      reason: 'the machine shown first',
-    );
-    expect(
-      () => plannerProjectOf([
-        _machine('a', projects: const [another]),
-      ], 'p'),
-      throwsA(isA<PlanningRefusal>().having((each) => each.description, 'words', contains('repository'))),
-    );
-    expect(
-      () => plannerProjectOf([
-        _machine('c', watched: false, projects: const [remote]),
-      ], 'p'),
-      throwsA(isA<PlanningRefusal>()),
-    );
+  // Harm: a project planned from a machine the person does not watch, or the default one.
+  test('the projects to plan are those of watched machines, the default one left out', () {
+    const remote = BlockProject('p', ownRepository: 'r', upstream: 'https://forge.example/r.git');
     expect(
       plannedProjects([
         _machine('a', projects: const [BlockProject('own', isDefault: true), remote]),
@@ -828,8 +761,10 @@ void main() {
     expect(block.asksToLeave, isFalse);
   });
 
-  // Harm: one story's count reads as a plural, or a count shows where nothing waits.
-  testWidgets('the Planning row says one story waits in the singular and nothing where none waits', (tester) async {
+  // Harm: the row opens the reviews where none wait, or the plain board where some do.
+  testWidgets('the Planning row opens the reviews where stories wait and the plain board where none waits', (
+    tester,
+  ) async {
     final block = _block(
       host,
       FakePlanningClient([provider('local', FakePlanningSource(_figures(review: 1, left: 1)))]),
@@ -837,8 +772,7 @@ void main() {
     addTearDown(block.dispose);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    final row = block.entries(null).value.singleWhere((entry) => entry.id == 'planning');
-    expect((row.count, row.countWords), (1, '1 story waits for your review'));
+    expect(planningPlaceOf(block.entries('here').value.first.place).filter, PlanningFilter.review);
 
     final none = _block(
       host,
@@ -847,9 +781,7 @@ void main() {
     addTearDown(none.dispose);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    final plain = none.entries(null).value.singleWhere((entry) => entry.id == 'planning');
-    expect((plain.count, plain.countWords), (null, null));
-    expect(planningPlaceOf(plain.place).filter, isNull);
+    expect(planningPlaceOf(none.entries('here').value.first.place).filter, isNull);
   });
 
   // Harm: the window's closing is asked as a move to another page.

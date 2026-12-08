@@ -7,14 +7,15 @@ import '../ui/style.dart';
 import 'local_planner.dart';
 import 'planner_service.dart';
 
-/// The planning place over this computer's planner: the screen once it is reached, with the offer to restart an older
+/// The planning place over a machine's planner: the screen once it is reached, with the offer to restart an older
 /// one above it; until then where its service stands, with the service's own commands.
 class PlannerServicePage extends StatelessWidget {
-  /// Shows where [service] stands, its commands asked of it and of [host], or [screen] once it is reached.
+  /// Shows where [service] stands, its commands asked of it and of [host] for [machine], or [screen] once it is reached.
   const PlannerServicePage({
     super.key,
     required this.service,
     required this.host,
+    required this.machine,
     required this.title,
     required this.frame,
     required this.screen,
@@ -25,6 +26,9 @@ class PlannerServicePage extends StatelessWidget {
 
   /// The window.
   final BlockHost host;
+
+  /// The id of the machine the service is of, null where the window lists none.
+  final String? Function() machine;
 
   /// The head of the page where no screen draws one.
   final String title;
@@ -163,11 +167,17 @@ class PlannerServicePage extends StatelessWidget {
     await service.startService();
   }
 
-  /// Opens the window's terminal on this computer with [line] typed in and not run; once it ended, the planner is
+  /// Opens the window's terminal on the machine with [line] typed in and not run; once it ended, the planner is
   /// looked for again, which the install may have brought.
   Future<void> _openInstallTerminal(BuildContext context, String line) async {
+    final id = machine();
+    if (id == null) {
+      host.say('The window lists no machine to open a terminal on.');
+      return;
+    }
     try {
-      await host.terminalHere(
+      await host.terminal(
+        id,
         typedLine: line,
         title: 'Install porelo-planner',
         explanation:

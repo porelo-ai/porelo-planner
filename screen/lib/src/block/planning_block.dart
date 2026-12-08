@@ -5,10 +5,10 @@ import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
 
 import '../client.dart';
-import '../http/planner_source.dart' show plannerService;
 import '../hooks.dart';
 import '../plan_keys.dart';
 import '../project_work.dart';
+import '../planning_machines.dart';
 import '../planning_board.dart';
 import '../models.dart';
 import '../ui/actions.dart';
@@ -24,11 +24,13 @@ import 'needs_you.dart';
 import 'seen_marks.dart';
 import 'task_role_field.dart';
 import 'local_planner.dart';
-import 'planner_service.dart';
+import 'machine_needs.dart';
+import 'machine_planner.dart';
 import 'planner_service_page.dart';
 
-/// The planning screen as one building block of the window: its pages, its entry at the rail's top with its counts,
-/// the count of reviews on its own row, its place and its commands. It asks the window through [BlockHost] alone.
+/// The planning screen as one building block of the window: its pages, its rows under each watched machine with that
+/// machine's count of items that ask the person, its place and its commands. It asks the window through [BlockHost]
+/// alone.
 class PlanningBlock implements Block {
   /// Draws the boards of [client] and asks [host]; [planner] is the provider's name of this computer's planner, the
   /// only one the window unlocks a vault or hands a token on for. Without a [client] the block reaches this account's
@@ -36,16 +38,22 @@ class PlanningBlock implements Block {
   PlanningBlock(BlockHost host, {PlanningClient? client, String? planner})
     : this._(
         host,
-        client ?? _ownPlanner(host),
+        client ?? plannerOfMachine(host),
         own: client == null,
         planner: planner ?? (client == null ? LocalPlanner.name : null),
       );
 
   PlanningBlock._(this.host, this.client, {required this._own, required String? planner})
-    : _planning = BlockPlanningHost(host, planner: planner) {
+    : _planning = BlockPlanningHost(
+        host,
+        planner: planner,
+        listed: client is LocalPlanner ? client.projectList : null,
+      ) {
     boards.addListener(_changed);
     boards.review.addListener(_changed);
-    boards.open.addListener(_changed);
+    host.machines.addListener(_changed);
+    _needs.addListener(_changed);
+    if (client case final LocalPlanner local) local.projectList.addListener(_changed);
     host.addListener(_changed);
     host.machines.addListener(_tasksChanged);
     _needsYou;
@@ -53,30 +61,6 @@ class PlanningBlock implements Block {
     _changed();
     if (_own) unawaited(_reach());
   }
-
-  /// This account's planner, reached through [host] alone.
-  static LocalPlanner _ownPlanner(BlockHost host) => LocalPlanner(
-    projects: () => plannedProjects(host.machines.value),
-    repositories: (project) => plannerProjectOf(host.machines.value, project),
-    changes: Listenable.merge([host.machines, host.chosenProject]),
-    chosen: () => host.chosenProject.value,
-    service: PlannerService(run: host.runHere),
-    connect: () async {
-      final here = host.machines.value.where((machine) => machine.isThisComputer).firstOrNull;
-      if (here == null) {
-        throw const BlockConnectRefused(
-          BlockConnectFailure.unreachable,
-          'unreachable',
-          'The window lists no machine for this computer.',
-        );
-      }
-      return host.connect(here.id, plannerService);
-    },
-    limits: () => limitsOf(host, host.machines.value.where((machine) => machine.isThisComputer).firstOrNull),
-    limitsAsked: () => host.limitsAsked,
-    logLevel: host.logLevel,
-    log: host.log,
-  );
 
   /// Looks for the planner where none is reached; a look that fails is said in the window's log.
   Future<void> _reach() async {
@@ -90,7 +74,7 @@ class PlanningBlock implements Block {
   /// Whether the block made [client] itself.
   final bool _own;
 
-  /// Whether a planner is reached, so its counts can be said.
+  /// Whether a planner is reached, so what the boards say can be relied on.
   bool get _reached => switch (client) {
     PlanningReach(notReached: _?) => false,
     _ => true,
@@ -103,7 +87,7 @@ class PlanningBlock implements Block {
   final PlanningClient client;
 
   /// Opens the tasks the planner started through the window.
-  late final work = BlockWork(host, client);
+  late final work = BlockWork(host, _machineOf);
 
   /// What the person marked seen in Needs you.
   late final seen = SeenMarks(host.store, onProblem: _logged);
@@ -112,11 +96,22 @@ class PlanningBlock implements Block {
 
   late final _needsYou = NeedsYou(host, boards, seen);
 
+  /// How many items ask the person on each machine, from its planner's list of projects.
+  late final _needs = MachineNeeds(
+    host,
+    here: client is LocalPlanner ? (client as LocalPlanner).projectList : null,
+    limits: () => limitsOf(host, host.machines.value.where((machine) => machine.isThisComputer).firstOrNull),
+  );
+
   void _logged(String words) => host.log(BlockLogLevel.warn, words);
 
   final BlockPlanningHost _planning;
 
-  late final _agents = BlockPlanningAgents(host, client, project: () => _planning.place.project);
+  /// What the header reads of the machines and their planner's projects.
+  @visibleForTesting
+  PlanningMachineProjects get machineProjects => _planning;
+
+  late final _agents = BlockPlanningAgents(host, client, project: () => _planning.place.project, machineOf: _machineOf);
   late final _wizards = BlockPlanningWizards(host);
 
   /// The keys of the plans and presses, certified through the window.
@@ -128,7 +123,7 @@ class PlanningBlock implements Block {
         host.machines.value.where((machine) => machine.isThisComputer).firstOrNull,
       ).machinesOf(const Duration(minutes: 10)),
     ),
-    machineOf: (source, project) => planningMachineOf(host.machines.value, client, source, project: project)?.id,
+    machineOf: (source, project) => _machineOf(source, project)?.id,
   );
 
   /// Certifies the key of a start the person pressed once the planner's answer names it; the planner starts it.
@@ -150,7 +145,7 @@ class PlanningBlock implements Block {
   /// The page's context, where a form the person asked for on it is shown.
   BuildContext? _page;
 
-  final _entries = ValueNotifier<List<BlockEntry>>(const []);
+  final _byMachine = <String, ValueNotifier<List<BlockEntry>>>{};
   final _none = ValueNotifier<List<BlockEntry>>(const []);
   final _about = ValueNotifier<List<String>>(const []);
   final _tasks = ValueNotifier<int>(0);
@@ -166,7 +161,8 @@ class PlanningBlock implements Block {
   String get name => 'Planning';
 
   @override
-  ValueListenable<List<BlockEntry>> entries(String? machine) => machine == null ? _entries : _none;
+  ValueListenable<List<BlockEntry>> entries(String? machine) =>
+      machine == null ? _none : _byMachine.putIfAbsent(machine, () => ValueNotifier(const []));
 
   void _tasksChanged() => _tasks.value++;
 
@@ -184,24 +180,50 @@ class PlanningBlock implements Block {
       _selectedAt = at;
       if (project != null && place.story == null && boards.selected?.project != project) boards.select(project);
     }
-    // Nothing waiting shows no count, as no planner reached does.
-    final waiting = _reached ? boards.review.value : null;
-    final review = waiting != null && waiting > 0 ? waiting : null;
-    final entries = [
+    _needs.follow(host.machines.value);
+    _followWorks();
+    final machines = host.machines.value;
+    // A machine the window no longer lists has no planner to ask.
+    _others.removeWhere((id, other) {
+      final gone = machines.every((machine) => machine.id != id);
+      if (gone) other.dispose();
+      return gone;
+    });
+    for (final machine in machines) {
+      final shown = machine.watched ? _entriesOf(machine, place, project) : const <BlockEntry>[];
+      final notifier = _byMachine.putIfAbsent(machine.id, () => ValueNotifier(const []));
+      // The boards notify on every step of a read; the window draws its rail anew only where a row changed.
+      if (!listEquals(notifier.value.map(_row).toList(), shown.map(_row).toList())) notifier.value = shown;
+    }
+    for (final (id, notifier) in [for (final each in _byMachine.entries) (each.key, each.value)]) {
+      if (machines.every((machine) => machine.id != id) && notifier.value.isNotEmpty) notifier.value = const [];
+    }
+  }
+
+  /// The rows under [machine]: Planning with its Board and Open work, each with the count of items that ask the person
+  /// on that machine. No count stands where its planner does not answer and where none waits: the rail cannot tell the
+  /// two apart, the header does, and an unknown count is never 0.
+  List<BlockEntry> _entriesOf(BlockMachine machine, PlanningPlace place, String? project) {
+    final waiting = _needs.countOf(machine);
+    final count = waiting != null && waiting > 0 ? waiting : null;
+    final words = switch (count) {
+      null => null,
+      1 => '1 item needs you',
+      _ => '$count items need you',
+    };
+    // The place shown is this computer's board; another machine's rows open its own, with no project chosen yet.
+    final shown = machine.isThisComputer;
+    return [
       BlockEntry(
         id: 'planning',
-        // While stories wait for review the row opens them; else a text of its own, since of two rows with one place
-        // the window leaves the second out.
-        place: review != null
+        // While stories wait for review the row of this computer opens them; else a text of its own, since of two rows
+        // with one place the window leaves the second out.
+        place: shown && _reached && (boards.review.value ?? 0) > 0
             ? planningPlaceWritten(_reviewPlace())
             : '${planningPlaceWritten(const PlanningPlace())}?view=board',
         label: name,
-        count: review,
-        countWords: switch (review) {
-          null => null,
-          1 => '1 story waits for your review',
-          _ => '$review stories wait for your review',
-        },
+        count: count,
+        countWords: words,
         icon: Icons.view_kanban_outlined,
         startsOpen: true,
       ),
@@ -209,15 +231,18 @@ class PlanningBlock implements Block {
         BlockEntry(
           id: view.name,
           parent: 'planning',
-          place: planningPlaceWritten(PlanningPlace(project: project, source: place.source, view: view)),
+          place: planningPlaceWritten(
+            PlanningPlace(project: shown ? project : null, source: shown ? place.source : null, view: view),
+          ),
           label: _viewName(view),
           icon: switch (view) {
             PlanningView.board => Icons.view_column_outlined,
             PlanningView.openWork => Icons.checklist_outlined,
           },
-          count: view == PlanningView.openWork && _reached ? boards.open.value : null,
+          count: count,
+          countWords: words,
         ),
-        if (host.place != null && place.story != null && place.view == view)
+        if (shown && host.place != null && place.story != null && place.view == view)
           BlockEntry(
             id: 'story',
             parent: view.name,
@@ -227,8 +252,6 @@ class PlanningBlock implements Block {
           ),
       ],
     ];
-    // The boards notify on every step of a read; the window draws its rail anew only where a row changed.
-    if (!listEquals(_entries.value.map(_row).toList(), entries.map(_row).toList())) _entries.value = entries;
   }
 
   static Object _row(BlockEntry entry) =>
@@ -270,26 +293,30 @@ class PlanningBlock implements Block {
 
   @override
   Widget page(BlockPlace place, BlockPageFrame frame) {
-    _planning.drawn = place;
+    final other = _otherOf(place);
+    final planning = other?.planning ?? _planning;
+    planning.drawn = place;
     return Builder(
       builder: (context) {
         _page = context;
+        final shown = other?.boards ?? boards;
         Widget screen() => PlanningScreen(
-          boards: boards,
-          host: _planning,
+          boards: shown,
+          host: planning,
           press: _press,
           chooseDiscussion: _chooseDiscussion,
           taskChanges: work,
-          agents: _agents,
+          agents: other?.agents ?? _agents,
           wizards: _wizards,
           pageButton: frame.help,
           pageNote: frame.note,
           chooseDirectory: _chooseDirectory,
         );
-        return switch (client) {
+        return switch (other?.planner ?? client) {
           final OffersThePlannerService service => PlannerServicePage(
             service: service,
             host: host,
+            machine: () => listedMachine(host, other?.machine)?.id,
             title: name,
             frame: frame,
             screen: screen,
@@ -300,11 +327,36 @@ class PlanningBlock implements Block {
     );
   }
 
+  /// The planner and boards of the machine [place] names where it is not this computer; null for this computer's.
+  _MachineBoards? _otherOf(BlockPlace place) {
+    final machine = place.machine;
+    if (machine == null || machine == listedMachine(host, null)?.id) return null;
+    return _others.putIfAbsent(machine, () => _MachineBoards(this, machine));
+  }
+
+  /// The boards of [machine]'s planner where a page was opened for it, else null.
+  @visibleForTesting
+  PlanningBoards? boardsOfMachine(String machine) => _others[machine]?.boards;
+
+  /// Another machine's planner, reached for the boards opened from that machine's rows.
+  final _others = <String, _MachineBoards>{};
+
+  /// The machine whose planner provides [source]: the machine of the board's own page where another machine's planner
+  /// does, else the one this computer's client names for it.
+  BlockMachine? _machineOf(PlanningSource source, String? project) {
+    for (final other in _others.values) {
+      if (other.planner.providers.any((provider) => identical(provider.source, source))) {
+        return listedMachine(host, other.machine);
+      }
+    }
+    return planningMachineOf(host.machines.value, client, source, project: project);
+  }
+
   /// The form for a discussion, shown over the page it was asked for on before the planner is asked; without a page or
   /// a machine the person is not asked, so nothing is ordered.
   Future<PlanningDiscussionChoice?> _chooseDiscussion(PlanningSource source, String project) async {
     final page = _page;
-    final machine = planningMachineOf(host.machines.value, client, source, project: project);
+    final machine = _machineOf(source, project);
     // Said on the board, never a silent turn-away, which only the person's own cancel of the form is.
     if (machine == null) {
       throw PlanningRefusal('NoMachine', const {}, 'This window knows no machine that carries $project.');
@@ -369,11 +421,58 @@ class PlanningBlock implements Block {
     };
   }
 
-  /// The running work of each project a task asks about, by its source, read while the block lives.
+  /// The running work of each project a board shows or a task asks about, by its source, read while the block lives.
   final _works = <(PlanningSource, String), ProjectWork>{};
 
+  /// The running work of [project] of [source], started where the planner plans the project; null where it does not,
+  /// since a project it never plans would be asked for again and again.
+  ProjectWork? _workOf(PlanningSource source, String project) {
+    final planned = client.providers.any(
+      (each) => each.connected && identical(each.source, source) && each.projects.contains(project),
+    );
+    if (!planned) return null;
+    return _works.putIfAbsent((source, project), () {
+      final work = ProjectWork(source, project);
+      work
+        ..addListener(() => _workChanged(work))
+        ..start();
+      return work;
+    });
+  }
+
+  /// Lets go of the work of a planner reached again, and of a project its planner no longer plans.
+  void _sweepWorks() {
+    _works.removeWhere((key, work) {
+      final (source, project) = key;
+      final gone = !client.providers.any(
+        (each) => each.connected && identical(each.source, source) && each.projects.contains(project),
+      );
+      if (gone) work.dispose();
+      return gone;
+    });
+  }
+
+  /// Follows the work of each project a board shows, so the keys its plans want are told from the one read.
+  void _followWorks() {
+    _sweepWorks();
+    for (final board in boards.sources) {
+      _workOf(board.backend, board.project);
+    }
+  }
+
+  void _workChanged(ProjectWork work) {
+    if (_disposed) return;
+    if (work.value case ProjectWorkKnown(:final read)) {
+      for (final each in read.keys) {
+        keys.keysRead(work.source, work.project, each);
+      }
+    }
+    _tasksChanged();
+  }
+
   /// What the planner's running work says of [task], found by the key its row says it was started by; null where the
-  /// work is not known, its machine has no planner reached, or no task of the work has that key.
+  /// work is not known, its machine has no planner reached, or no task of the work has that key. A machine is matched
+  /// to its planner by its name, which the window keeps unique.
   ProjectWorkTask? _plannedOf(BlockTask task) {
     final machine = host.machines.value.where((each) => each.id == task.machine).firstOrNull;
     if (machine == null) return null;
@@ -385,21 +484,10 @@ class PlanningBlock implements Block {
                 (machine.isThisComputer ? providers.where((each) => each.name == LocalPlanner.name).firstOrNull : null))
             ?.source;
     if (source == null) return null;
-    // A planner reached again is a new source; the work read from the one before is let go.
-    _works.removeWhere((key, work) {
-      final gone = !providers.any((each) => identical(each.source, key.$1));
-      if (gone) work.dispose();
-      return gone;
-    });
-    final work = _works.putIfAbsent(
-      (source, task.project),
-      () => ProjectWork(source, task.project)
-        ..addListener(_tasksChanged)
-        ..start(),
-    );
-    return switch (work.value) {
+    _sweepWorks();
+    return switch (_workOf(source, task.project)?.value) {
       ProjectWorkKnown(:final read) => read.taskOf(row.callerKey),
-      ProjectWorkUnknown() => null,
+      _ => null,
     };
   }
 
@@ -452,13 +540,8 @@ class PlanningBlock implements Block {
 
   @override
   Future<String?> forgetProject(String machine, String project) async {
-    // The planner keeps planning a project another watched machine still lists.
-    final others = host.machines.value.where((each) => each.id != machine);
-    if (plannedProjects(others).contains(project)) return null;
-    return switch (client) {
-      final LocalPlanner planner => await planner.forgetProject(project),
-      _ => null,
-    };
+    // The planner lists the projects itself; there is nothing to take from it.
+    return null;
   }
 
   @override
@@ -476,20 +559,86 @@ class PlanningBlock implements Block {
     _preferences.keep();
     host.removeListener(_changed);
     host.machines.removeListener(_tasksChanged);
+    host.machines.removeListener(_changed);
     _needsYou.dispose();
+    _needs.dispose();
     client.removeListener(_changed);
     boards.removeListener(_changed);
     boards.dispose();
     keys.dispose();
     seen.dispose();
     work.dispose();
-    if (client case final LocalPlanner planner when _own) planner.dispose();
+    if (client case final LocalPlanner planner) {
+      planner.projectList.removeListener(_changed);
+      if (_own) planner.dispose();
+    }
     for (final work in _works.values) {
       work.dispose();
     }
     _works.clear();
-    for (final each in [_entries, _none, _about, _tasks]) {
+    for (final other in _others.values) {
+      other.dispose();
+    }
+    _others.clear();
+    for (final each in [..._byMachine.values, _none, _about, _tasks]) {
       each.dispose();
     }
+  }
+}
+
+/// The planner of another machine and the boards of its projects. What the person marked, the keys and the board
+/// preferences stay the block's, so nothing kept is told twice.
+class _MachineBoards {
+  _MachineBoards(PlanningBlock block, this.machine)
+    : planner = plannerOfMachine(block.host, machine: machine),
+      _block = block {
+    planning = BlockPlanningHost(block.host, planner: null, listed: planner.projectList, machineId: machine);
+    agents = BlockPlanningAgents(
+      block.host,
+      planner,
+      project: () => planning.place.project,
+      machineOf: block._machineOf,
+    );
+    boards = PlanningBoards(
+      planner,
+      press: block._press,
+      chooseDiscussion: block._chooseDiscussion,
+      keys: block.keys,
+      agents: agents,
+      wizards: block._wizards,
+      seen: block.seen,
+      taskChanges: block.work,
+      preferencesOf: block._preferences.of,
+    );
+    unawaited(_reach());
+  }
+
+  final PlanningBlock _block;
+
+  /// The machine's id in the window.
+  final String machine;
+
+  /// Its planner, reached through the window alone.
+  final LocalPlanner planner;
+
+  /// What the screen reads of the window for this machine.
+  late final BlockPlanningHost planning;
+
+  late final BlockPlanningAgents agents;
+
+  /// The boards of its projects.
+  late final PlanningBoards boards;
+
+  Future<void> _reach() async {
+    try {
+      if (planner.notReached != null) await planner.reach();
+    } on Object catch (error) {
+      if (!_block._disposed) _block.host.log(BlockLogLevel.error, 'The planner could not be looked for: $error');
+    }
+  }
+
+  void dispose() {
+    boards.dispose();
+    planner.dispose();
   }
 }

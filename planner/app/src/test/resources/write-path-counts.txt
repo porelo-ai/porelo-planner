@@ -149,6 +149,10 @@ stopStoryWork
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
 
+the ask for a missing key
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+
 proposeStoryWork
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -

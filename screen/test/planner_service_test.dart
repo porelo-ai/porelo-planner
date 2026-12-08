@@ -216,4 +216,42 @@ void main() {
       expect(plannerInstallLine(null), isNull);
     });
   });
+
+  group('on the machine its commands run on', () {
+    // Harm: the person is offered this computer's package manager for another machine's missing service.
+    test('the install line is that of the distribution the commands run on, read through them', () async {
+      final commands = _Commands(
+        (program, arguments) => program == 'cat' ? _ok('NAME="Fedora Linux"\nID=fedora\n') : _ok(),
+      );
+
+      expect(await PlannerService(run: commands.call).installLine(), 'sudo dnf install porelo-planner');
+      expect(commands.ran, ['cat /etc/os-release'], reason: 'read on the machine, never from this computer\'s files');
+    });
+
+    // Harm: a distribution file this machine lacks hides the other place the distribution names itself in.
+    test('the other place is read where the first one is not there', () async {
+      final commands = _Commands(
+        (program, arguments) =>
+            arguments.contains('/usr/lib/os-release') ? _ok('ID=debian\n') : BlockRun(1, '', 'none'),
+      );
+
+      expect(await PlannerService(run: commands.call).installLine(), 'sudo apt install porelo-planner');
+    });
+
+    // Harm: the account asked about its lingering is this computer's user, so the other machine's account is never
+    // asked, or one that does not exist there.
+    test('the account lingering is asked of the user the commands run as', () async {
+      final commands = _Commands(
+        (program, arguments) => switch (program) {
+          'id' => _ok('remote\n'),
+          'loginctl' when arguments.contains('Linger') => _ok('Linger=yes\n'),
+          _ => _ok(),
+        },
+      );
+
+      expect(await PlannerService(run: commands.call).start(), isNull);
+      expect(commands.ran, contains('loginctl show-user remote -p Linger'));
+      expect(commands.ran, contains('id -un'), reason: 'the user is read on the machine');
+    });
+  });
 }

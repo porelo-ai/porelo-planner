@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning_app/src/mock_address.dart';
 
 void main() {
-  // Harm: the app reads the real planner's address and token and works on the person's own projects.
+  // Harm: the app reaches the real planner's sockets and works on the person's own projects.
   test('the account\'s own runtime directory is refused, however it is written', () {
     const environment = {'XDG_RUNTIME_DIR': '/srv/someone/run'};
     for (final entered in ['/srv/someone/run', '/srv/someone/run/', '/srv/someone/./run', ' /srv/someone/run ']) {

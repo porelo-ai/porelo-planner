@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.app;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -81,6 +82,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     /** Orders' answers that wait for the next pass of a project to end. */
     private final Map<String, List<CompletableFuture<Void>>> waiters = new HashMap<>();
 
+    private final Duration keyWait;
+
     private final Duration firstPass;
 
     private final Duration retry;
@@ -96,6 +99,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
      * @param lookup finds a task by the key of its offer
      * @param stockEnds ends the stocks of runs that are over
      * @param holds what Porelo says keeps the starts back
+     * @param keyWait how long an offer waits for a certified key before its issues ask the person,
+     *     one polling period
      */
     OfferStarter(
             final Projects projects,
@@ -103,8 +108,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             final PoreloStarts starts,
             final TaskLookup lookup,
             final StockEnds stockEnds,
-            final StartsHolds holds) {
-        this(projects, service, starts, lookup, stockEnds, holds, FIRST_PASS, RETRY);
+            final StartsHolds holds,
+            final Duration keyWait) {
+        this(projects, service, starts, lookup, stockEnds, holds, keyWait, FIRST_PASS, RETRY);
     }
 
     /**
@@ -116,6 +122,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
      * @param lookup finds a task by the key of its offer
      * @param stockEnds ends the stocks of runs that are over
      * @param holds what Porelo says keeps the starts back
+     * @param keyWait how long an offer waits for a certified key before its issues ask the person
      * @param firstPass how long an order's answer waits for the first pass over its offers
      * @param retry how long an offer Porelo holds back waits before it is asked again
      */
@@ -126,9 +133,11 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             final TaskLookup lookup,
             final StockEnds stockEnds,
             final StartsHolds holds,
+            final Duration keyWait,
             final Duration firstPass,
             final Duration retry) {
         this.holds = holds;
+        this.keyWait = keyWait;
         this.firstPass = firstPass;
         this.retry = retry;
         this.projects = projects;
@@ -400,7 +409,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                     report -> refused(name, report),
                                     machine,
                                     stockEnds,
-                                    holds));
+                                    holds,
+                                    new OfferStarts.KeyAsk(
+                                            keyWait, Clock.systemUTC(), service::asksForKey)));
         }
     }
 

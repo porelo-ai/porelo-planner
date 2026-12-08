@@ -491,6 +491,7 @@ class WorkServiceTest {
                 List.of(
                         new org.fuin.porelo.planner.core.TaskRecord(
                                         "box-" + offer,
+                                        "box-" + offer,
                                         "project",
                                         null,
                                         List.of(),
@@ -560,6 +561,7 @@ class WorkServiceTest {
             final String offer, final Instant began, final Instant ended) {
         final var record =
                 new org.fuin.porelo.planner.core.TaskRecord(
+                        "box-" + offer,
                         "box-" + offer,
                         "project",
                         null,
@@ -640,6 +642,7 @@ class WorkServiceTest {
         final int before = asked.size();
         record.set(
                 new org.fuin.porelo.planner.core.TaskRecord(
+                                "box-" + offer,
                                 "box-" + offer,
                                 "project",
                                 null,

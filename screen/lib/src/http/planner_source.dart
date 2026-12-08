@@ -7,6 +7,7 @@ import '../client.dart';
 import '../models.dart';
 import '../planning_limits.dart';
 import '../project_work.dart';
+import '../planning_machines.dart';
 import '../story_work_order.dart';
 import '../task_runs.dart';
 import '../work_reply.dart';
@@ -18,26 +19,28 @@ import 'planner_http.dart';
 
 export 'planner_link.dart'
     show PlannerLink, PlannerOpen, plannerRefusalOf, plannerRefusalOfBlock, plannerService, plannerSocket;
-export 'project_calls.dart' show PlannerProject, PlannerProjects;
 export 'planner_http.dart' show PlannerAnswer, callPlanner;
+
+class _Moves extends ChangeNotifier {
+  void moved() => notifyListeners();
+}
 
 /// The planner's board reads over HTTP, as its REST description gives them.
 ///
-/// Before its first read of a project it tells the planner the project's repository (`PUT /projects/{project}`),
-/// and again once when a read answers `NoSuchProject`, such as after the planner restarted. An
-/// `application/problem+json` answer arrives as a [PlanningRefusal] named after `urn:porelo-planner:`; what the
-/// planner does not offer yet - run reads, stops and reading decisions - as [PlanningUnsupported].
+/// Each call goes straight to `projects/{project}/...`: the planner lists the projects itself, and a project it does
+/// not list is its `NoSuchProject` answer. An `application/problem+json` answer arrives as a [PlanningRefusal] named
+/// after `urn:porelo-planner:`; what the planner does not offer yet - run reads, stops and reading decisions - as
+/// [PlanningUnsupported].
 class HttpPlanningSource extends ChangeNotifier
     implements PlanningSource, PlanningReconnect, PlanningLimited, PlanningProjectWork {
   /// Calls the planner over the sockets [open] gives, such as the window's [BlockConnection.open] to the planner's
-  /// socket of [machine]; [projects] names each project's repository.
+  /// socket of [machine].
   ///
   /// Each limit not given is its default times its group's factor in [limits]: [timeout] and [writeTimeout] follow
   /// `services`, [backoff] and [backoffMost] follow `retries`. [loadStale] and [silence] are built on the planner's
   /// own fixed intervals and follow none.
   HttpPlanningSource(
-    PlannerOpen open,
-    this.projects, {
+    PlannerOpen open, {
     this.label = 'planner',
     this.machine = 'this computer',
     this.limits = PlanningLimits.ones,
@@ -57,7 +60,7 @@ class HttpPlanningSource extends ChangeNotifier
       timeout: this.timeout,
       maxBody: maxBody,
     );
-    _calls = ProjectCalls(http: _http, projects: projects, writeTimeout: this.writeTimeout, base: () => base);
+    _calls = ProjectCalls(http: _http, writeTimeout: this.writeTimeout, base: () => base);
     _watches = PlannerWatches(
       calls: _calls,
       http: _http,
@@ -66,6 +69,7 @@ class HttpPlanningSource extends ChangeNotifier
       backoff: this.backoff,
       backoffMost: this.backoffMost,
       changed: notifyListeners,
+      boardMoved: _boardsMoved.moved,
     );
   }
 
@@ -78,9 +82,6 @@ class HttpPlanningSource extends ChangeNotifier
 
   /// The planner's base URI, its host `localhost` on whichever socket the window opens.
   Uri get base => PlannerLink.base;
-
-  /// Where each project's planning is kept.
-  final PlannerProjects projects;
 
   @override
   final String label;
@@ -113,7 +114,12 @@ class HttpPlanningSource extends ChangeNotifier
   late final PlannerHttp _http;
   late final ProjectCalls _calls;
   late final PlannerWatches _watches;
-  final Map<(String, String, String, String), (PlannerProject, StoryWorkProposal)> _proposals = {};
+  final _boardsMoved = _Moves();
+
+  /// Tells when the planner's stream of a project brought a new board, so what it counts of the person's items may
+  /// have changed.
+  Listenable get boardsMoved => _boardsMoved;
+  final Map<(String, String, String, String), StoryWorkProposal> _proposals = {};
 
   @override
   bool isReconnecting(String project) => _watches.isReconnecting(project);
@@ -121,6 +127,8 @@ class HttpPlanningSource extends ChangeNotifier
   /// Closes the connections it holds; calls after it fail.
   void close() {
     _closed = true;
+    // The watches end first, so none opens its stream again on the client that is closed.
+    _watches.close(const PlanningRefusal('PlannerUnreachable', {}, 'the connection to the planner was closed'));
     _http.link.close();
   }
 
@@ -148,10 +156,11 @@ class HttpPlanningSource extends ChangeNotifier
   @override
   Future<PlanningSnapshot> stories(String project) => _snapshot(project);
 
-  /// Reads `GET /projects/{project}/work`; an answer that cannot be read is the planner's `BadAnswer`.
+  /// Reads `GET /projects/{project}/work`, which answers no revision; an answer that cannot be read is the planner's
+  /// `BadAnswer`.
   @override
   Future<ProjectWorkRead> readProjectWork(String project) async {
-    final answer = await _calls.read(project, ['work']);
+    final answer = await _calls.read(project, ['work'], revision: false);
     try {
       return ProjectWorkRead.from(answer);
     } on FormatException catch (error) {
@@ -191,12 +200,9 @@ class HttpPlanningSource extends ChangeNotifier
 
   @override
   Future<PlanIssueList> listIssues(String project) async {
-    final given = await _calls.told(project);
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        final list = PlanIssueList.from(
-          await _calls.pages(project, ['issues'], 'issues', given: given, query: {'story': 'none'}),
-        );
+        final list = PlanIssueList.from(await _calls.pages(project, ['issues'], 'issues', query: {'story': 'none'}));
         PlanningJson.workersNamed(list.issues);
         return list;
       } on PlanningRefusal catch (refusal) {
@@ -240,25 +246,26 @@ class HttpPlanningSource extends ChangeNotifier
     return answer['revision'] as String;
   }
 
-  /// Removes [project] from the planner, so it no longer opens or polls it, not even after its next start, and
-  /// forgets what this source told or read of it. A project the planner does not know counts as removed. A save of
-  /// it that did not end in time throws [PlanningRefusal] `WorkRecordUnavailable`; the project is removed all the
-  /// same and the save goes on alone. The same refusal for a planner that cannot write its kept projects leaves the
-  /// project at the planner as it was.
-  ///
-  /// The planner ends the project's queued saves first, so the call waits as long as a write. A give of the project
-  /// under way is awaited first, the project's watches end with `NoSuchProject`, and a call begun before the removal
-  /// is refused as `ProjectChanged` where it would give the planner the project again.
-  Future<void> deleteProject(String project) async {
-    PlanningJson.checked('project', project, PlanningJson.projectName);
-    await _calls.remove(
-      project,
-      forget: () {
-        _proposals.removeWhere((key, _) => key.$1 == project);
-        _watches.removed(project);
-      },
-    );
+  /// The projects the planner lists, in its order.
+  Future<List<PlanningProjectEntry>> listProjects() async {
+    final rows = await _http.array(base.replace(pathSegments: ['projects']));
+    try {
+      return [
+        for (final row in rows)
+          if (row is Map<String, dynamic>)
+            PlanningProjectEntry.fromJson(row)
+          else
+            throw const FormatException('The planner listed a project that is no object'),
+      ];
+    } on FormatException catch (error) {
+      throw _unreadableProjects(error.message);
+    } on ArgumentError catch (error) {
+      throw _unreadableProjects('${error.message}');
+    }
   }
+
+  PlanningRefusal _unreadableProjects(String why) =>
+      PlanningRefusal('BadAnswer', const {}, 'the planner answered projects that cannot be read: $why');
 
   @override
   Future<void> dropSave(String project, String save) async {
@@ -511,7 +518,7 @@ class HttpPlanningSource extends ChangeNotifier
     );
     try {
       final proposal = StoryWorkOrder.readProposal(answer);
-      _proposals[(project, story, to, PlanningJson.chosen(issues))] = (_calls.givens[project]!.source, proposal);
+      _proposals[(project, story, to, PlanningJson.chosen(issues))] = proposal;
       // The expected defaults must not be changeable through a proposal handed to a caller.
       return StoryWorkOrder.readProposal(answer);
     } on FormatException catch (error) {
@@ -535,14 +542,10 @@ class HttpPlanningSource extends ChangeNotifier
     );
     final project = request.project;
     PlanningJson.checked('story', request.story, PlanningJson.storyId);
-    final given = await _calls.bound(project);
     var saved = _proposals[(project, request.story, request.to, PlanningJson.chosen(request.issues))];
-    if (saved != null && saved.$1 != given.source) {
-      throw const PlanningRefusal('ProjectChanged', {}, 'The proposal belongs to a different project repository.');
-    }
     if (saved == null) {
       if (supplied.repositories.isNotEmpty) {
-        saved = (given.source, supplied);
+        saved = supplied;
       } else {
         await proposeStoryWork(project, request.story, request.to, issues: request.issues);
         saved = _proposals[(project, request.story, request.to, PlanningJson.chosen(request.issues))]!;
@@ -561,7 +564,7 @@ class HttpPlanningSource extends ChangeNotifier
     );
     final answer = await _calls.write(project, ['stories', request.story, 'work'], body);
     try {
-      return StoryWorkOrder.from(answer, request: captured, proposal: saved.$2);
+      return StoryWorkOrder.from(answer, request: captured, proposal: saved);
     } on FormatException catch (error) {
       throw PlanningRefusal('BadAnswer', const {}, error.message);
     }
@@ -569,20 +572,9 @@ class HttpPlanningSource extends ChangeNotifier
 
   @override
   Future<String?> refreshProject(String project) async {
-    // A fetch changes no state, so it follows a changed repository as a read does; Reload depends on that.
-    final given = await _calls.told(project);
-    final uri = _calls.uri(project, const ['refresh']);
-    Map<String, dynamic> answer;
     // Its revision is checked here: null only for a tracked project that holds no board yet, whose read goes on and
     // whose board comes on the watch.
-    try {
-      answer = await _calls.http.call('POST', uri, null, revision: false);
-    } on PlanningRefusal catch (refusal) {
-      if (refusal.name != 'NoSuchProject') rethrow;
-      await _calls.retell(project, given);
-      answer = await _calls.http.call('POST', uri, null, revision: false);
-    }
-    await _calls.stillBound(project, given);
+    final answer = await _calls.http.call('POST', _calls.uri(project, const ['refresh']), null, revision: false);
     final revision = answer['revision'];
     if (!answer.containsKey('revision') || revision != null && (revision is! String || revision.trim().isEmpty)) {
       throw const PlanningRefusal('BadAnswer', {}, 'the planner\'s answer is not a JSON object with a revision');
@@ -592,20 +584,10 @@ class HttpPlanningSource extends ChangeNotifier
 
   @override
   Future<String> refreshItem(String project, String item) async {
-    // A read anew changes no state, so it follows a changed repository as a read does, as refreshProject does.
-    final given = await _calls.told(project);
     final uri = _calls.uri(project, ['items', PlanningJson.checked('item', item, PlanningJson.itemId), 'refresh']);
-    Map<String, dynamic> answer;
     // It may read the whole project first, when no board is held yet or the project's files changed: it waits as
     // long as a write does.
-    try {
-      answer = await _calls.http.call('POST', uri, null, wait: writeTimeout);
-    } on PlanningRefusal catch (refusal) {
-      if (refusal.name != 'NoSuchProject') rethrow;
-      await _calls.retell(project, given);
-      answer = await _calls.http.call('POST', uri, null, wait: writeTimeout);
-    }
-    await _calls.stillBound(project, given);
+    final answer = await _calls.http.call('POST', uri, null, wait: writeTimeout);
     return answer['revision'] as String;
   }
 
@@ -629,11 +611,11 @@ class HttpPlanningSource extends ChangeNotifier
 
   @override
   Future<StoryWorkStatus> getStoryWork(String project, String story) async {
-    final answer = await _calls.runRead(project, [
+    final answer = await _calls.read(project, [
       'stories',
       PlanningJson.checked('story', story, PlanningJson.storyId),
       'work',
-    ]);
+    ], revision: false);
     final status = _status(answer, nullable: true);
     PlanningRun.on(this, project, story).observe(status.work);
     return status;
@@ -668,7 +650,7 @@ class HttpPlanningSource extends ChangeNotifier
 
   @override
   Future<PlanningIssueDetail> getPlanningIssue(String project, String issue) async {
-    final answer = await _calls.runRead(project, [
+    final answer = await _calls.read(project, [
       'issues',
       PlanningJson.checked('issue', issue, PlanningJson.issueId),
     ], revision: true);
@@ -721,7 +703,6 @@ class HttpPlanningSource extends ChangeNotifier
 
   /// The workflow and the stories read at one revision, read once more when the store moved between the two.
   Future<PlanningSnapshot> _snapshot(String project) async {
-    final given = await _calls.told(project);
     Map<String, dynamic>? workflow;
     Map<String, dynamic>? board;
     PlanningLoad? told;
@@ -729,7 +710,7 @@ class HttpPlanningSource extends ChangeNotifier
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
         final readWorkflow = await _calls.read(project, ['workflow']);
-        final readBoard = await _calls.pages(project, ['stories'], 'stories', given: given);
+        final readBoard = await _calls.pages(project, ['stories'], 'stories');
         if (readWorkflow['revision'] != readBoard['revision']) continue;
         workflow = readWorkflow;
         board = readBoard;
@@ -757,8 +738,6 @@ class HttpPlanningSource extends ChangeNotifier
     if (workflow == null || board == null) {
       throw const PlanningRefusal('RevisionMoved', {}, 'the board changed while it was read; read it again');
     }
-    await _calls.stillBound(project, given);
-    _calls.readSources[project] = given.source;
     final PlanningSnapshot snapshot;
     try {
       snapshot = PlanningSnapshot.from({...workflow, 'stories': board['stories'], 'open': board['open']});

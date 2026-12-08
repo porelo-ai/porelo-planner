@@ -161,6 +161,8 @@ public class PoreloConfiguration {
      * @param projects the projects the planner plans
      * @param work takes the report of a refused start and shares the stock ends
      * @param changes announces each save of a project, with a window or none
+     * @param pollInterval the polling period, which an offer without a certified key waits before
+     *     its issues ask the person
      * @param limits the factors
      * @return the starter
      */
@@ -170,6 +172,7 @@ public class PoreloConfiguration {
             final Projects projects,
             final WorkService work,
             final ChangesRegistry changes,
+            @Value("${planner.poll-interval:3m}") final Duration pollInterval,
             final ObjectProvider<LimitFactors> limits) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         final OfferStarter starter =
@@ -179,7 +182,10 @@ public class PoreloConfiguration {
                         new StartsOverCalls(calls),
                         new PoreloTaskLookup(calls, new PoreloTaskRecords(calls, factors)),
                         work.stockEnds(),
-                        new StartsHoldsOverCalls(calls));
+                        new StartsHoldsOverCalls(calls),
+                        factors.polling(
+                                StoreConfiguration.positive(
+                                        "planner.poll-interval", pollInterval)));
         // Every save that can add offers is announced, a task's event and a freed issue too.
         changes.onAnnounced(starter::changed);
         work.handingOver(starter);

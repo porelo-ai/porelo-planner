@@ -1,0 +1,215 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/block/local_planner.dart';
+import 'package:porelo_planning/src/block/planner_project_list.dart';
+import 'package:porelo_planning/src/block/planner_service.dart';
+import 'package:porelo_planning/src/client.dart';
+import 'package:porelo_planning/src/planning_machines.dart';
+
+import 'support/own_planner.dart';
+
+const _rows = [
+  {'name': 'demo', 'state': 'open', 'needsYou': 2},
+  {'name': 'far', 'state': 'elsewhere', 'host': 'build'},
+];
+
+PlanningProjectEntry _entry(String name, int needsYou) =>
+    PlanningProjectEntry(name: name, state: PlanningProjectState.open, needsYou: needsYou);
+
+Future<void> _until(bool Function() done, [String what = 'the condition']) async {
+  for (var wait = 0; wait < 200; wait++) {
+    if (done()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+  }
+  fail('$what did not come within 5 s');
+}
+
+void main() {
+  group('the list of one planner', () {
+    // Harm: a planner not reached shows as one that lists no project, and the header says nothing is planned.
+    test('is null until a planner answers, and null again when it is let go or fails', () async {
+      final list = PlannerProjectList(period: () => Duration.zero);
+      addTearDown(list.dispose);
+      expect(list.value, isNull, reason: 'no planner is reached yet');
+
+      list.use(() async => [_entry('demo', 1)]);
+      await _until(() => list.value != null, 'the first list');
+      expect(list.value, [_entry('demo', 1)], reason: 'what the planner listed');
+
+      list.use(() async => throw StateError('the planner is gone'));
+      await _until(() => list.value == null, 'the lost list');
+      expect(list.value, isNull, reason: 'a failed read is no empty list');
+
+      list.use(() async => [_entry('demo', 1)]);
+      await _until(() => list.value != null, 'the list again');
+      list.use(null);
+      expect(list.value, isNull, reason: 'no planner is reached any more');
+    });
+
+    // Harm: a planner Porelo has not told its projects yet reads as one that does not answer, or as a person with no
+    // project, and the list is never asked again.
+    test('says it is being read while the planner answers that Porelo has not listed yet, and asks again', () async {
+      var reads = 0;
+      final third = Completer<List<PlanningProjectEntry>>();
+      final list = PlannerProjectList(period: () => Duration.zero);
+      addTearDown(list.dispose);
+      list.use(() async {
+        if (++reads < 3) throw const PlanningRefusal('ProjectsNotAnswered', {}, 'Porelo has not listed yet.');
+        return third.future;
+      });
+      await _until(() => reads == 3, 'the third read, after two refused ones');
+      expect(list.value, isNull, reason: 'no list is known yet');
+      expect(list.gap, PlanningProjectsGap.notRead, reason: 'it is being read, not silent');
+
+      third.complete(const []);
+      await _until(() => list.value != null, 'the list once Porelo answered');
+      expect(list.value, isEmpty, reason: 'then the person has no project');
+    });
+
+    // Harm: an empty answer of a planner that lists nothing is taken for one not reached.
+    test('is empty, not null, where the planner answers with no project', () async {
+      final list = PlannerProjectList(period: () => Duration.zero);
+      addTearDown(list.dispose);
+      list.use(() async => const []);
+      await _until(() => list.value != null, 'the empty list');
+      expect(list.value, isEmpty, reason: 'an answer without a project');
+    });
+
+    // Harm: every change event of a busy planner makes a read, which loads the planner it listens to.
+    test('is read at once and then at most once for all the asks made within one period', () async {
+      var reads = 0;
+      final list = PlannerProjectList(period: () => const Duration(milliseconds: 300));
+      addTearDown(list.dispose);
+      list.use(() async => [_entry('demo', ++reads)]);
+      await _until(() => list.value != null, 'the first list');
+      for (var ask = 0; ask < 6; ask++) {
+        list.renew();
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(reads, 1, reason: 'asks within the period wait for its end');
+      await _until(() => reads == 2, 'the read at the period\'s end');
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(reads, 2, reason: 'six asks made one read');
+      expect(list.value, [_entry('demo', 2)], reason: 'the later list stands');
+    });
+
+    // Harm: the answer of a planner already let go overwrites the list of the one reached now.
+    test('drops the answer of a planner it no longer reads', () async {
+      final slow = Completer<List<PlanningProjectEntry>>();
+      final list = PlannerProjectList(period: () => Duration.zero);
+      addTearDown(list.dispose);
+      list.use(() => slow.future);
+      list.use(() async => [_entry('new', 1)]);
+      await _until(() => list.value != null, 'the new list');
+      slow.complete([_entry('old', 9)]);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(list.value, [_entry('new', 1)], reason: 'the old planner no longer speaks for the list');
+    });
+  });
+
+  group('the list of this computer\'s planner', () {
+    late PlannerPlace here;
+    final planners = <OwnPlanner>[];
+    final clients = <LocalPlanner>[];
+
+    setUp(() => here = PlannerPlace());
+    tearDown(() async {
+      for (final client in clients) {
+        client.dispose();
+      }
+      clients.clear();
+      for (final planner in planners) {
+        await planner.server.close(force: true);
+      }
+      planners.clear();
+    });
+
+    Future<OwnPlanner> planner(Object? rows) async {
+      final made = await OwnPlanner.start((method, path, _) {
+        if (method == 'GET' && path == '/projects') return (HttpStatus.ok, jsonEncode(rows));
+        return (HttpStatus.ok, jsonEncode({'revision': 'r1', 'stories': <Object>[]}));
+      });
+      planners.add(made);
+      return made;
+    }
+
+    LocalPlanner client({Duration period = const Duration(milliseconds: 30)}) {
+      final made = LocalPlanner(
+        service: PlannerService(run: UserService(UserService.missing).run, osRelease: () async => null),
+        packagesChangedAt: () async => null,
+        projects: () => ['demo'],
+        connect: here.connect,
+        listPeriod: period,
+        wait: const Duration(seconds: 5),
+        poll: const Duration(milliseconds: 20),
+        follow: const Duration(milliseconds: 40),
+      );
+      clients.add(made);
+      return made;
+    }
+
+    // Harm: the header names no project of the planner it asked, or shows rows the planner did not list.
+    test('reaches the header as the planner listed it, each row with its state, count and host', () async {
+      here.serve(await planner(_rows));
+      final local = client();
+      await local.reach();
+      await _until(() => local.projectList.value != null, 'the list');
+
+      expect(local.projectList.value, [
+        PlanningProjectEntry(name: 'demo', state: PlanningProjectState.open, needsYou: 2),
+        PlanningProjectEntry(name: 'far', state: PlanningProjectState.elsewhere, host: 'build'),
+      ], reason: 'the rows in the planner\'s order');
+    });
+
+    // Harm: the header goes on showing the projects of a planner that is gone, or an empty list for it.
+    test('is null where the planner is lost', () async {
+      final served = await planner(_rows);
+      here.serve(served);
+      final local = client();
+      await local.reach();
+      await _until(() => local.projectList.value != null, 'the list');
+
+      here.drop();
+      await _until(() => local.projectList.value == null, 'the list of the lost planner');
+
+      expect(local.projectList.value, isNull, reason: 'a planner not reached lists nothing, not even an empty list');
+    });
+
+    // Harm: a planner that restarted, or answered no list at first, never shows its projects until the window restarts.
+    test('is read again at each reach of the planner', () async {
+      final served = await planner(_rows);
+      here.serve(served);
+      final local = client();
+      await local.reach();
+      await _until(() => local.projectList.value != null, 'the first list');
+      final before = served.calls.where((call) => call.$2 == '/projects').length;
+
+      here.drop();
+      await _until(() => local.projectList.value == null, 'the lost planner');
+      here.serve(served);
+      await _until(
+        () => served.calls.where((call) => call.$2 == '/projects').length > before && local.projectList.value != null,
+        'the list read at the new reach',
+      );
+
+      expect(local.projectList.value, hasLength(2), reason: 'the list of the planner reached again');
+    });
+
+    // Harm: a planner whose list cannot be read is shown with a list of rows the screen invented.
+    test('is null where the planner answers rows it cannot read', () async {
+      here.serve(
+        await planner([
+          {'name': 'demo', 'state': 'nonsense'},
+        ]),
+      );
+      final local = client();
+      await local.reach();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      expect(local.projectList.value, isNull, reason: 'a state this screen does not know makes no list');
+    });
+  });
+}

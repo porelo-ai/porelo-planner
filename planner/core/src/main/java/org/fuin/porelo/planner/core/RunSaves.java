@@ -342,6 +342,62 @@ final class RunSaves {
                 .orElse(null);
     }
 
+    /**
+     * Records that an offer found no certified key for one polling period: each issue of the offer
+     * that asks nobody yet asks the person under {@link WorkRun#NO_CERTIFIED_KEY}, and the offer
+     * stays offered with no refusal, so it is started once a start draws a key.
+     *
+     * @param story the story
+     * @param offer the id of the offer without a key
+     * @return the run as written, or null when nothing was written: no run, an offer no longer
+     *     offered, a run stopped, halted or with a save in flight, or every issue asking already
+     */
+    @Nullable Run keyMissing(final String story, final String offer) {
+        Ids.story(story);
+        return record.locked(
+                        session -> {
+                            final Snapshot snapshot = read(session);
+                            final Run run = snapshot.runs().get(story);
+                            final Offer known =
+                                    run == null
+                                            ? null
+                                            : run.offers().stream()
+                                                    .filter(o -> o.id().equals(offer))
+                                                    .findFirst()
+                                                    .orElse(null);
+                            if (run == null
+                                    || known == null
+                                    || run.stopped()
+                                    || run.halted()
+                                    || run.pending() != null
+                                    || !known.status().equals("OFFERED")) {
+                                // A run whose save is in flight is settled by that save alone,
+                                // so the ask waits for the next pass.
+                                return java.util.Optional.<Run>empty();
+                            }
+                            final Draft draft = new Draft(run);
+                            known.binding()
+                                    .issues()
+                                    .forEach(
+                                            id ->
+                                                    draft.progress.computeIfPresent(
+                                                            id,
+                                                            (key, p) ->
+                                                                    p.needsYou()
+                                                                            ? p
+                                                                            : p.attention(
+                                                                                    WorkRun
+                                                                                            .NO_CERTIFIED_KEY)));
+                            final Run frozen = draft.freeze();
+                            if (frozen.equals(run)) {
+                                return java.util.Optional.<Run>empty();
+                            }
+                            session.write(replace(snapshot, frozen));
+                            return java.util.Optional.of(frozen);
+                        })
+                .orElse(null);
+    }
+
     /** Porelo's words as a refusal keeps them: no control but a line break, at most 1000 points. */
     private static String words(final String detail) {
         final StringBuilder clean = new StringBuilder();
@@ -405,6 +461,7 @@ final class RunSaves {
      * @param draft the run as the save leaves it once written
      * @param eventOffer the offer whose event or choice the save writes, or null for a save no
      *     offer's event or choice asked for, which a refusal changes no offer of
+     * @param marked the run as the record holds it while the save is in flight
      */
     record Flight(
             Mark mark,
@@ -414,7 +471,8 @@ final class RunSaves {
             Snapshot before,
             Snapshot snapshot,
             Draft draft,
-            @Nullable String eventOffer)
+            @Nullable String eventOffer,
+            Run marked)
             implements Planned {}
 
     /** The run a plan answers once its writing ended, landing a flight first. */
@@ -510,7 +568,7 @@ final class RunSaves {
         preflight(session, replace(snapshot, marked), planned, issue);
         final Mark mark = record.mark(group.id(), now -> replace(now, marked));
         draft.pending = null;
-        return new Flight(mark, pending, group, owner, before, snapshot, draft, eventOffer);
+        return new Flight(mark, pending, group, owner, before, snapshot, draft, eventOffer, marked);
     }
 
     /** Whether a refusal is the record's being full. */
@@ -781,11 +839,48 @@ final class RunSaves {
         if (run == null) {
             runs.remove(story);
         } else {
-            runs.put(story, run);
+            runs.put(story, keepingAsks(run, standing, flight.marked()));
         }
         return now.withRuns(now.generation() + 1, runs)
                 .withResults(
                         now.generation() + 1, results.apply(new LinkedHashMap<>(now.results())));
+    }
+
+    /**
+     * The run a flight settles, with the change of reason a result's save made to an issue while
+     * the flight was at the store put on it: an ask for the result is made only where the settled
+     * issue asks nobody, and ended only where it still asks for the result, so a halt, a stop or a
+     * refused event of the flight always wins over it.
+     */
+    private static Run keepingAsks(final Run settling, final Run standing, final Run marked) {
+        final Draft draft = new Draft(settling);
+        boolean kept = false;
+        for (final Map.Entry<String, NextStep.Progress> each : settling.issues().entrySet()) {
+            final NextStep.Progress then = marked.issues().get(each.getKey());
+            final NextStep.Progress now = standing.issues().get(each.getKey());
+            if (now == null || then == null || now.equals(then)) {
+                continue;
+            }
+            final NextStep.Progress p = each.getValue();
+            if (now.reason().equals(WorkRun.RESULT_WAITS)
+                    && !then.reason().equals(WorkRun.RESULT_WAITS)) {
+                if (!p.needsYou()) {
+                    draft.progress.put(each.getKey(), p.attention(WorkRun.RESULT_WAITS));
+                    kept = true;
+                }
+            } else if (then.reason().equals(WorkRun.RESULT_WAITS)
+                    && !now.reason().equals(WorkRun.RESULT_WAITS)
+                    && p.reason().equals(WorkRun.RESULT_WAITS)) {
+                draft.progress.put(
+                        each.getKey(),
+                        now.needsYou()
+                                ? p.attention(now.reason())
+                                : new NextStep.Progress(
+                                        p.rounds(), p.findings(), false, "NONE", p.answer()));
+                kept = true;
+            }
+        }
+        return kept ? draft.freeze() : settling;
     }
 
     /**
@@ -839,7 +934,7 @@ final class RunSaves {
      * Says why each issue of a saved run could not take its next step, one line each; a line that
      * cannot be told is dropped, since the run it speaks of is already saved.
      */
-    private void tell(final Draft draft) {
+    void tell(final Draft draft) {
         draft.unavailable.forEach(
                 (issue, why) -> {
                     try {
@@ -1163,6 +1258,23 @@ final class RunSaves {
         if (standing != null && standing.pending() != null) {
             throw WorkRefusal.runChanged(run.story(), "The run's save is still in flight.");
         }
+        return put(snapshot, run);
+    }
+
+    /**
+     * The record with one run put, a run whose save is in flight too: only a result's outcome asks
+     * so, to end or make an ask of an issue, which the flight's settling keeps.
+     */
+    static Snapshot restated(final Snapshot snapshot, final Run run) {
+        final Run standing = snapshot.runs().get(run.story());
+        if (standing == null || standing.pending() == null) {
+            throw new IllegalStateException(
+                    "A run is put over its flight only where its save is in flight");
+        }
+        return put(snapshot, run);
+    }
+
+    private static Snapshot put(final Snapshot snapshot, final Run run) {
         final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
         runs.put(run.story(), run);
         if (snapshot.generation() == Long.MAX_VALUE) {

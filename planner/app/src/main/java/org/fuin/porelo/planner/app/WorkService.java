@@ -497,6 +497,27 @@ public class WorkService {
         }
     }
 
+    /**
+     * Records that an offer found no certified key for one polling period, so its issues ask the
+     * person.
+     *
+     * @param project the project's name
+     * @param offer the offer's id
+     */
+    void asksForKey(final String project, final String offer) {
+        final WorkRun work = projects.work(project);
+        for (final Run run : work.snapshot().runs().values()) {
+            for (final Offer each : run.offers()) {
+                if (each.id().equals(offer)) {
+                    if (work.keyMissing(run.story(), offer) != null) {
+                        changes.saved(project);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
     /** One log line each time the reason an offer's result waits changes, not each try. */
     private ResultTaking.Taken unavailable(
             final String task, final String offer, final String why) {

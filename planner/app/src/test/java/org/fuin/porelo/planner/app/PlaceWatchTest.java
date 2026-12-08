@@ -233,6 +233,7 @@ class PlaceWatchTest {
                                 List.of(
                                         new TaskRecord(
                                                 "box-held",
+                                                "box-held",
                                                 "project",
                                                 "alpha",
                                                 List.of("AA1"),
@@ -927,6 +928,7 @@ class PlaceWatchTest {
     private static TaskRecord heldRecord(final String container, final int held) {
         return new TaskRecord(
                 container,
+                container,
                 "other",
                 "alpha",
                 List.of("AA1"),
@@ -941,6 +943,7 @@ class PlaceWatchTest {
 
     private static TaskRecord record(final String container) {
         return new TaskRecord(
+                container,
                 container,
                 "project",
                 "alpha",

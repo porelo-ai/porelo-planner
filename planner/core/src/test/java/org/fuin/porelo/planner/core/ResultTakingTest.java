@@ -19,6 +19,8 @@ class ResultTakingTest {
 
     private final List<HandedResults.HandIn> handed = new ArrayList<>();
 
+    private final List<String> handedFor = new ArrayList<>();
+
     private Taken answer = Taken.TAKEN;
 
     private final ResultTaking taking =
@@ -30,6 +32,7 @@ class ResultTakingTest {
                                     null,
                                     List.of(new String(bytes))),
                     (project, task, offer, handIn) -> {
+                        handedFor.add(task);
                         handed.add(handIn);
                         return answer;
                     });
@@ -38,7 +41,7 @@ class ResultTakingTest {
     @Test
     void aHandedResultIsReadAndTakenForItsOffer() {
         porelo.script().then(new Result.Handed("body".getBytes()));
-        assertThat(taking.take("example", "t1", OFFER)).as("taken").isEqualTo(Outcome.TAKEN);
+        assertThat(taking.take("example", "t1", "t1", OFFER)).as("taken").isEqualTo(Outcome.TAKEN);
         assertThat(handed).as("one hand-in").hasSize(1);
         assertThat(handed.getFirst().shape())
                 .as("read from Porelo's bytes")
@@ -46,6 +49,22 @@ class ResultTakingTest {
         assertThat(porelo.script().calls())
                 .as("asked for the task's container")
                 .containsExactly(List.of("example", "t1"));
+    }
+
+    // Harm: the result is handed in under the container's name, which no offer is bound to, so
+    // the stage's issues never move.
+    @Test
+    void aResultIsAskedForByTheContainerAndHandedInUnderTheTasksOwnName() {
+        porelo.script().then(new Result.Handed("body".getBytes()));
+        assertThat(taking.take("example", "porelo-ordered_t1", "t1", OFFER))
+                .as("taken")
+                .isEqualTo(Outcome.TAKEN);
+        assertThat(porelo.script().calls())
+                .as("Porelo is asked for the container's result")
+                .containsExactly(List.of("example", "porelo-ordered_t1"));
+        assertThat(handedFor)
+                .as("the hand-in is of the task's own name, as the task's own hand-in is")
+                .containsExactly("t1");
     }
 
     // Harm: a missing, oversized or unreadable result is no outcome, so the run waits for ever.
@@ -58,7 +77,7 @@ class ResultTakingTest {
                         new Result.Unreadable(),
                         new Result.NoResultNamed())) {
             porelo.script().then(kept);
-            assertThat(taking.take("example", "t1", OFFER))
+            assertThat(taking.take("example", "t1", "t1", OFFER))
                     .as("%s taken", kept)
                     .isEqualTo(Outcome.TAKEN);
         }
@@ -80,7 +99,9 @@ class ResultTakingTest {
     @Test
     void anAnswerNotReadIsAskedAgainAndNoMissingResultIsTaken() {
         porelo.script().then(new Result.NoAnswer());
-        assertThat(taking.take("example", "t1", OFFER)).as("asked again").isEqualTo(Outcome.AGAIN);
+        assertThat(taking.take("example", "t1", "t1", OFFER))
+                .as("asked again")
+                .isEqualTo(Outcome.AGAIN);
         assertThat(handed).as("nothing handed in").isEmpty();
     }
 
@@ -89,7 +110,9 @@ class ResultTakingTest {
     void aHandInThatCannotBeRecordedNowIsAskedAgain() {
         porelo.script().then(new Result.Handed("body".getBytes()));
         answer = Taken.UNAVAILABLE;
-        assertThat(taking.take("example", "t1", OFFER)).as("asked again").isEqualTo(Outcome.AGAIN);
+        assertThat(taking.take("example", "t1", "t1", OFFER))
+                .as("asked again")
+                .isEqualTo(Outcome.AGAIN);
     }
 
     // Harm: a result whose texts a person must confirm is saved on a guess, or stalls the run.
@@ -105,7 +128,9 @@ class ResultTakingTest {
                             handed.add(handIn);
                             return answers.removeFirst();
                         });
-        assertThat(refusing.take("example", "t1", OFFER)).as("taken").isEqualTo(Outcome.TAKEN);
+        assertThat(refusing.take("example", "t1", "t1", OFFER))
+                .as("taken")
+                .isEqualTo(Outcome.TAKEN);
         assertThat(handed.getLast().missing())
                 .as("with its word")
                 .isEqualTo(ResultTaking.TEXTS_REFUSED);

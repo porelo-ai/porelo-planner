@@ -12,8 +12,8 @@ class MockDirectoryRefused implements Exception {
   String toString() => words;
 }
 
-/// The directory to read a `--mock` planner's address from: [entered] with every link resolved, so the address is
-/// read from the very path checked. Refused, as [mockDirectoryRefusal] says, for the path as entered and as resolved,
+/// The directory of a `--mock` planner's sockets: [entered] with every link resolved, so the sockets are
+/// reached by the very path checked. Refused, as [mockDirectoryRefusal] says, for the path as entered and as resolved,
 /// and refused when the path, the account's own runtime directory or [runUser] cannot be resolved: a link anywhere
 /// above it, such as `/var/run` to `/run`, would otherwise lead the app to the real planner's socket.
 Future<String> mockDirectory(String entered, {Map<String, String>? environment, String runUser = '/run/user'}) async {
@@ -42,7 +42,7 @@ Future<String> _resolved(String path, String what) async {
 
 /// Why [entered] cannot be the runtime directory of a planner started with `--mock`, or null when it can.
 ///
-/// The account's own runtime directory holds the address and token of the person's real planner, which the mock
+/// The account's own runtime directory holds the sockets of the person's real planner, which the mock
 /// mode refuses to use; reading it here would point the app at the person's projects. So it is refused, as are the
 /// directories under [runUser], and a directory that is not absolute.
 String? mockDirectoryRefusal(String entered, {Map<String, String>? environment, String runUser = '/run/user'}) {
@@ -50,7 +50,7 @@ String? mockDirectoryRefusal(String entered, {Map<String, String>? environment, 
   if (!directory.startsWith('/')) return 'Enter the absolute runtime directory the --mock planner was started with.';
   final own = (environment ?? Platform.environment)['XDG_RUNTIME_DIR']?.trim() ?? '';
   if (own.isNotEmpty && _plain(own) == directory) {
-    return 'That is this account\'s own runtime directory, where the real planner writes its address.';
+    return 'That is this account\'s own runtime directory, where the real planner has its sockets.';
   }
   final users = _plain(runUser);
   if (directory == users || directory.startsWith('$users/')) {

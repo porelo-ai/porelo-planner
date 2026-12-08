@@ -245,6 +245,7 @@ class TaskWatchTest {
     private static TaskRecord ended() {
         return new TaskRecord(
                 "a",
+                "a",
                 "one",
                 "one",
                 List.of(),

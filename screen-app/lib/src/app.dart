@@ -201,12 +201,7 @@ class _WindowFormState extends State<_WindowForm> {
         '${await mockDirectory(directory.text)}/$plannerSocket',
         type: InternetAddressType.unix,
       );
-      // The mock serves its own board for any repository, so no real one is ever named.
-      final source = HttpPlanningSource(
-        () => Socket.connect(socket, 0),
-        (project) => const PlannerProject('https://example.org/porelo/mock.git'),
-        label: 'mock planner',
-      );
+      final source = HttpPlanningSource(() => Socket.connect(socket, 0), label: 'mock planner');
       if (!mounted) {
         source.close();
         return;

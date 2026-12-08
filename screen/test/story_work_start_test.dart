@@ -411,4 +411,85 @@ void main() {
 
     expect(board.actionProblem, isNull, reason: 'the board shows another project now');
   });
+
+  // Harm: a start that waits for the vault or a lifted hold closes its dialog and says nothing, so the person never
+  // learns why nothing runs.
+  for (final (wait, words) in [('vaultLocked', 'Porelo-Vault is locked'), ('startsHeld', 'holds the starts')]) {
+    test('an order whose start waits on $wait is said on the board', () async {
+      source.answers = [
+        {'state': 'waiting', 'waitsOn': wait},
+        {'state': 'started', 'container': 'c', 'machine': 'here'},
+      ];
+      final work = await form(mode: 'AGENT');
+
+      expect(await work.start(), isTrue, reason: 'the planner took the order');
+
+      expect(board.startWaits.keys, ['ST1'], reason: 'one line for the story whose order waits');
+      expect(board.startWaits['ST1'], contains(words), reason: 'the line says what the start waits for');
+    });
+  }
+
+  // Harm: the person is told to unlock the vault for a start that waits for the key the window pressed.
+  test('an order whose start waits for a key says nothing on the board', () async {
+    source.states = ['waiting'];
+    final work = await form(press: (source, project, story, task) async {});
+
+    expect(await work.start(), isTrue, reason: 'the planner took the order');
+
+    expect(board.startWaits, isEmpty, reason: 'the window pressed that key');
+  });
+
+  // Harm: the line stays on the board after the task runs, and tells the person a lie.
+  test('the line of a waiting order goes once the board shows the story at work', () async {
+    source.answers = [
+      {'state': 'waiting', 'waitsOn': 'vaultLocked'},
+      {'state': 'waiting', 'waitsOn': 'vaultLocked'},
+    ];
+    final work = await form();
+    expect(await work.start(), isTrue);
+    source.push('demo', {...source.boards['demo']!, 'revision': 'r1'});
+    await pumpEventQueue();
+    expect(board.startWaits, isNotEmpty, reason: 'a new board that shows nothing at work leaves the line');
+
+    source.push('demo', {
+      ...source.boards['demo']!,
+      'revision': 'r1',
+      'stories': [
+        {
+          'id': 'ST1',
+          'state': 'Backlog',
+          'issues': <Map<String, dynamic>>[],
+          'work': {
+            'atWork': true,
+            'tasks': [
+              {'task': 'main', 'atWork': true, 'role': mockRole('author'), 'readLanded': <String>[]},
+            ],
+          },
+        },
+      ],
+    });
+    await pumpEventQueue();
+
+    expect(board.startWaits, isEmpty, reason: 'the task runs');
+  });
+
+  // Harm: the old line stands beside a new order whose start does not wait.
+  test('the line of a waiting order goes when the person starts anew', () async {
+    source.answers = [
+      {'state': 'waiting', 'waitsOn': 'startsHeld'},
+      {'state': 'waiting', 'waitsOn': 'startsHeld'},
+    ];
+    final first = await form();
+    expect(await first.start(), isTrue);
+    source.push('demo', {...source.boards['demo']!, 'revision': 'r1'});
+    await pumpEventQueue();
+    expect(board.startWaits, isNotEmpty);
+
+    source.answers = const [];
+    expect(board.startUnavailable(board.stories.single), isNull, reason: 'the order is no longer awaited');
+    final second = await form();
+    expect(await second.start(), isTrue, reason: 'the hold on the story ended with the board read');
+
+    expect(board.startWaits, isEmpty, reason: 'the new order started everything');
+  });
 }

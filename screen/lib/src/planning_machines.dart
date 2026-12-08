@@ -39,10 +39,11 @@ enum PlanningProjectState {
 /// One project of the list a planner answers.
 @immutable
 class PlanningProjectEntry {
-  /// Takes the entry; a project planned here carries its [needsYou] count, one planned elsewhere its [host].
+  /// Takes the entry; a project planned elsewhere carries its [host] and never a count, and a project planned here
+  /// its [needsYou] count only once its board is read.
   PlanningProjectEntry({required this.name, required this.state, this.needsYou, this.host}) {
-    if (state.plannedHere != (needsYou != null)) {
-      throw ArgumentError.value(needsYou, 'needsYou', 'Only a project planned here has a count, and it must');
+    if (!state.plannedHere && needsYou != null) {
+      throw ArgumentError.value(needsYou, 'needsYou', 'A project planned elsewhere has no count of this planner');
     }
     if ((state == PlanningProjectState.elsewhere) != (host != null)) {
       throw ArgumentError.value(host, 'host', 'Only a project planned elsewhere names its host, and it must');
@@ -52,14 +53,20 @@ class PlanningProjectEntry {
   /// Reads one entry of GET /projects: `name`, `state`, `needsYou` and `host`.
   factory PlanningProjectEntry.fromJson(Map<String, dynamic> json) {
     final state = PlanningProjectState.named(json['state']);
-    if (json['name'] is! String || state == null) {
+    final needsYou = json['needsYou'];
+    final host = json['host'];
+    // A number of another kind, a negative count or a host that is no text is no answer this screen takes in.
+    if (json['name'] is! String ||
+        state == null ||
+        (needsYou != null && (needsYou is! int || needsYou < 0)) ||
+        (host != null && host is! String)) {
       throw FormatException('The planner listed a project this screen cannot read', json);
     }
     return PlanningProjectEntry(
       name: json['name'] as String,
       state: state,
-      needsYou: json['needsYou'] as int?,
-      host: json['host'] as String?,
+      needsYou: needsYou as int?,
+      host: host as String?,
     );
   }
 
@@ -69,7 +76,7 @@ class PlanningProjectEntry {
   /// What the planner says of it.
   final PlanningProjectState state;
 
-  /// How many items need the person, for a project planned here.
+  /// How many items need the person, for a project planned here whose board is read; null where it is not known.
   final int? needsYou;
 
   /// The host that plans it, as the organization's list names it, for a project planned elsewhere.
@@ -87,12 +94,33 @@ class PlanningProjectEntry {
   int get hashCode => Object.hash(name, state, needsYou, host);
 }
 
+/// Why the projects of a planner are not known.
+enum PlanningProjectsGap {
+  /// The list is being read.
+  notRead,
+
+  /// The planner answered a list this screen cannot read.
+  unreadable,
+
+  /// The planner does not answer.
+  noAnswer,
+}
+
 /// What a window may also give the screen: the machine the screen shows, the machines it knows and the projects of
 /// that machine's planner alone.
 ///
-/// Optional: the screen finds it by `host is PlanningMachineProjects` and shows no machine header to a host without it.
-/// It notifies its listeners when the machines or the planner's list change.
-abstract interface class PlanningMachineProjects implements Listenable {
+/// Optional: the screen finds it by `host is PlanningMachineProjects` and shows no machine header to a host without it,
+/// or whose planner lists no projects.
+abstract interface class PlanningMachineProjects {
+  /// Notifies when the machines or the planner's list change, so the header alone is drawn again.
+  Listenable get changes;
+
+  /// Whether this machine's planner lists projects at all; where it does not, no header is shown.
+  bool get listsProjects;
+
+  /// Why [projects] is null.
+  PlanningProjectsGap get gap;
+
   /// The machine whose planner the screen shows, or null while the window lists none that is this computer.
   BlockMachine? get machine;
 

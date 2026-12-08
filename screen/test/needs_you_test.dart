@@ -82,6 +82,16 @@ class _Planning extends MockPlanningSource {
   }
   StoryWorkStatus status = StoryWorkStatus.from({});
   Object? workError;
+
+  /// How many reads of the running work were made.
+  int reads = 0;
+
+  @override
+  Future<ProjectWorkRead> readProjectWork(String project) {
+    reads++;
+    return super.readProjectWork(project);
+  }
+
   @override
   Future<StoryWorkStatus> getStoryWork(String project, String story) async {
     if (workError case final error?) throw error;
@@ -124,14 +134,20 @@ class _TwoStories extends _Planning {
 
 class _HeldWatch extends _Planning {
   _HeldWatch(super.snapshot);
-  final waiting = StreamController<PlanningSnapshot>();
+  final waiting = StreamController<PlanningSnapshot>.broadcast();
+  PlanningSnapshot? _sent;
+
+  // The board and the running work each watch; a watch that opens later is told the board sent last.
   @override
-  Stream<PlanningSnapshot> watchStories(String project) => waiting.stream;
+  Stream<PlanningSnapshot> watchStories(String project) async* {
+    if (_sent case final sent?) yield sent;
+    yield* waiting.stream;
+  }
 
   /// Sends [snapshot] as the board the planner now holds, so its other reads answer the same revision.
   void send(Map<String, dynamic> snapshot) {
     boards['demo'] = snapshot;
-    waiting.add(PlanningSnapshot.from(snapshot));
+    waiting.add(_sent = PlanningSnapshot.from(snapshot));
   }
 }
 
@@ -160,12 +176,13 @@ class _Environment {
   _Planning planning;
   final window = PlannedWindow();
   late final client = MockPlanningClient(
-    () => [
-      if (provided) PlanningProvider(name: provider, connected: true, projects: const ['demo'], source: planning),
-    ],
+    () => [if (provided) PlanningProvider(name: provider, connected: true, projects: projects, source: planning)],
     currentProvider: () => provider,
   );
   bool provided = true;
+
+  /// The projects the provider plans.
+  List<String> projects = const ['demo'];
   late PlanningBlock block;
 
   void open() => block = PlanningBlock(window, client: client);
@@ -617,5 +634,113 @@ void main() {
     expect(again.priority, PlanningPriority.high);
     expect(again.foldedPhases, contains('Build'));
     expect(again.search, isEmpty);
+  });
+
+  Map<String, dynamic> workOf(String key) => {
+    'runs': [
+      {
+        'story': 'story',
+        'run': 'run-1',
+        'since': '2026-12-07T19:00:00Z',
+        'keysWanted': 3,
+        'keysLeft': 1,
+        'tasks': [
+          {
+            'key': key,
+            'task': 'repo',
+            'issues': ['item'],
+            'role': 'Reader',
+            'state': 'In analysis',
+            'since': '2026-12-07T19:10:00Z',
+            'atWork': true,
+          },
+        ],
+      },
+    ],
+    'needsYou': <dynamic>[],
+  };
+
+  BlockTaskRow builderRow(String key, String project) => rowOf({
+    'name': 'porelo-$project-repo',
+    'task': 'repo',
+    'project': project,
+    'running': true,
+    'callerKey': key,
+  }, on: '/run/builder.sock');
+
+  // Harm: a project the planner does not plan is asked for its work again and again for the life of the window.
+  test('a project the planner does not plan has its work asked for never', () async {
+    final env = _Environment(_Planning(_snapshot('initial')));
+    addTearDown(env.close);
+    env.window.tasks('/run/builder.sock').value = [builderRow('k1', 'other')];
+    await _turn();
+    final before = env.planning.watchers;
+
+    env.block.decorate(BlockTask(machine: '/run/builder.sock', project: 'other', name: 'porelo-other-repo'));
+    await _turn();
+
+    expect(env.planning.watchers, before, reason: 'no watch of a project the provider does not list');
+  });
+
+  // Harm: a project that goes keeps a watch of its work, and a request on every retry.
+  test('a project\'s work is closed when its project goes from the planner', () async {
+    final env = _Environment(_Planning(_snapshot('initial')));
+    addTearDown(env.close);
+    env.planning.projectWork['demo'] = workOf('k1');
+    env.window.tasks('/run/builder.sock').value = [builderRow('k1', 'demo')];
+    final task = BlockTask(machine: '/run/builder.sock', project: 'demo', name: 'porelo-demo-repo');
+    env.block.decorate(task);
+    await _turn();
+    final following = env.planning.watchers;
+
+    env.projects = const [];
+    env.client.notifyListeners();
+    await _turn();
+
+    expect(env.planning.watchers, lessThan(following), reason: 'its watch of the work is cancelled');
+    expect(env.block.decorate(task), isEmpty, reason: 'a project that is gone names no task');
+  });
+
+  // Harm: the work of a window that is closed keeps its watch of the planner.
+  test('the work of every project is closed with the block', () async {
+    final env = _Environment(_Planning(_snapshot('initial')));
+    addTearDown(env.close);
+    env.planning.projectWork['demo'] = workOf('k1');
+    env.window.tasks('/run/builder.sock').value = [builderRow('k1', 'demo')];
+    env.block.decorate(BlockTask(machine: '/run/builder.sock', project: 'demo', name: 'porelo-demo-repo'));
+    await _turn();
+    expect(env.planning.watchers, greaterThan(1), reason: 'the board and the work each watch');
+
+    env.block.dispose();
+    await _turn();
+
+    expect(env.planning.watchers, 0, reason: 'nothing of the block watches the planner');
+  });
+
+  // Harm: the keys a run wants come from a read of their own beside the class that reads the work.
+  test('the keys of a run are told from the same read of the running work', () async {
+    final env = _Environment(_Planning(_snapshot('initial')));
+    addTearDown(env.close);
+    env.planning.projectWork['demo'] = workOf('k1');
+    await _turn();
+
+    expect(env.block.keys.keysOf(env.planning, 'demo', 'run-1')?.keysWanted, 3, reason: 'wanted, as the planner says');
+    expect(env.block.keys.keysOf(env.planning, 'demo', 'run-1')?.keysLeft, 1, reason: 'left, as the planner says');
+  });
+
+  // Harm: the one-off read of the keys is a second path to an answer the class reads.
+  test('a board makes no read of the running work of its own', () async {
+    final env = _Environment(_Planning(_snapshot('initial')));
+    addTearDown(env.close);
+    env.planning.projectWork['demo'] = workOf('k1');
+    env.window.tasks('/run/builder.sock').value = [builderRow('k1', 'demo')];
+    env.block.decorate(BlockTask(machine: '/run/builder.sock', project: 'demo', name: 'porelo-demo-repo'));
+    await _turn();
+    env.planning.reads = 0;
+
+    env.planning.push('demo', _snapshot('later'));
+    await _turn();
+
+    expect(env.planning.reads, 1, reason: 'one read for the change, by the class alone');
   });
 }

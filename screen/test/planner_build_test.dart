@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
-import 'package:porelo_planning/src/planning.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_build.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
@@ -117,7 +116,6 @@ void main() {
     LocalPlanner local({required AskPlannerBuild askBuild}) {
       final made = LocalPlanner(
         projects: () => ['demo'],
-        repositories: (project) => PlannerProject('https://example.org/$project.git'),
         connect: () async => PlannerWay(planner),
         service: PlannerService(run: UserService(UserService.missing).run, osRelease: () async => null),
         packagesChangedAt: () async => null,

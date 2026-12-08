@@ -113,7 +113,7 @@ public final class TaskFollow {
     /**
      * An event of a task, to be reported to its run.
      *
-     * @param task the task's container name
+     * @param task the task's own name, which the run binds its offer to
      * @param report the report, whose offer is the task's key
      */
     public record Followed(String task, Report report) {}
@@ -141,7 +141,8 @@ public final class TaskFollow {
             final TaskRecord.Closing closing = record.closing();
             final List<NextStep.Landing> landed = closing == null ? List.of() : closing.landed();
             final String key = record.callerKey();
-            if (key == null || !own.test(key)) {
+            if (key == null || !own.test(key) || record.name().isEmpty()) {
+                // A record whose task identity is gone names no task to bind, so its offer waits.
                 continue;
             }
             final Standing standing = saves.standing(key);
@@ -259,7 +260,7 @@ public final class TaskFollow {
             final @Nullable Ended ended,
             final List<NextStep.Landing> landed) {
         return new Followed(
-                record.task(),
+                record.name(),
                 new Report(
                         String.valueOf(record.callerKey()),
                         event,

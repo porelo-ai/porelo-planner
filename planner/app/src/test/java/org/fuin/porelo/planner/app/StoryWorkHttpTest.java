@@ -314,6 +314,7 @@ class StoryWorkHttpTest {
                                 List.of(
                                         new org.fuin.porelo.planner.core.TaskRecord(
                                                 "porelo-project_talk",
+                                                "porelo-project_talk",
                                                 "project",
                                                 null,
                                                 List.of(),

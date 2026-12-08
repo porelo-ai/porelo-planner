@@ -66,6 +66,9 @@ class BoardViewModel {
   /// Whether the search field is open; it opens on its button, and stands open while a search is kept.
   late bool searchOpen;
 
+  /// The project choice's key, replaced to put the choice back where it was after a refused leave.
+  Key projectKey = UniqueKey();
+
   /// Whether the board's faults are listed in full.
   bool faultsOpen = false;
 

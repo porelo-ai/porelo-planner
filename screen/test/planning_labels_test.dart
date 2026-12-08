@@ -542,10 +542,7 @@ void main() {
     for (final name in ['needs-design', 'Größe 🙂', 'a${String.fromCharCode(0xe0080)}b']) {
       expect(planningLabelName(name), isTrue, reason: name);
     }
-    final source = HttpPlanningSource(
-      () async => fail('no planner may be called'),
-      (project) => PlannerProject('https://example.org/$project.git', 'main'),
-    );
+    final source = HttpPlanningSource(() async => fail('no planner may be called'));
     addTearDown(source.close);
     try {
       await source.setLabels('demo', 'repo#7', ['a${String.fromCharCode(0xe0041)}b'], const {}, story: false);

@@ -69,6 +69,7 @@ public final class ProjectRule {
 
     private final Plans plans;
     private List<Standing> standings = List.of();
+    private boolean answered;
 
     /**
      * @param plans told what to plan and what to stop
@@ -106,6 +107,7 @@ public final class ProjectRule {
             }
         }
         standings = List.copyOf(now);
+        answered = true;
         return standings;
     }
 
@@ -138,6 +140,14 @@ public final class ProjectRule {
             }
         }
         return planned;
+    }
+
+    /**
+     * @return whether Porelo has listed the projects at least once, so that an empty standing is
+     *     the person's own and no silence
+     */
+    public synchronized boolean answered() {
+        return answered;
     }
 
     /**

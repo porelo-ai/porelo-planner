@@ -202,13 +202,13 @@ void main() {
   }
 
   // Harm: a person sent to a failed or unpushed task's row cannot reach its result, or reaches another task's.
-  for (final (issue, task) in [('Broken', 'build-broken'), ('Unpushed', 'build-unpushed')]) {
+  for (final (issue, task) in [('Broken', 'box-build-broken'), ('Unpushed', 'box-build-unpushed')]) {
     testWidgets('the row of $issue opens the task that raised it', (tester) async {
       final opened = _Opened();
       await show(tester, row('Held', issue), changes: opened);
       await tester.tap(find.byKey(Key('story-work-open-task $issue')));
       await settle(tester);
-      expect(opened.tasks, [task], reason: 'the row opens exactly the task whose end raised it');
+      expect(opened.tasks, [task], reason: 'the row opens the container of exactly the task whose end raised it');
     });
   }
 

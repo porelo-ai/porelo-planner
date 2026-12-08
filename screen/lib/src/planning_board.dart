@@ -7,7 +7,6 @@ import 'issue_filter.dart';
 import 'open_work_filter.dart';
 import 'models.dart';
 import 'plan_keys.dart';
-import 'project_work.dart';
 import 'planning_limits.dart';
 import 'hooks.dart';
 import 'run_attention.dart';
@@ -731,6 +730,10 @@ class PlanningBoard extends ChangeNotifier {
 
   /// Failures to read story work, retained in the daemon’s words.
   final Map<String, String> workProblems = {};
+
+  /// Per story, why its order's start waits for something the person does in Porelo, until the story is at work or
+  /// the person starts anew.
+  final Map<String, String> startWaits = {};
 
   /// The last story action’s refusal, when one was reported.
   String? actionProblem;

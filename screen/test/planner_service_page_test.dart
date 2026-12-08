@@ -14,9 +14,9 @@ class _Host extends FakeBlockHost {
   Object? terminalRefused;
 
   @override
-  Future<void> terminalHere({String? typedLine, String? title, String? explanation}) async {
+  Future<void> terminal(String machine, {String? typedLine, String? title, String? explanation}) async {
     if (terminalRefused case final refused?) throw refused;
-    await super.terminalHere(typedLine: typedLine, title: title, explanation: explanation);
+    await super.terminal(machine, typedLine: typedLine, title: title, explanation: explanation);
   }
 }
 
@@ -24,7 +24,11 @@ void main() {
   late _Host host;
 
   setUp(() {
-    host = _Host()..running = (argv) async => fail('the page itself runs nothing: $argv');
+    host = _Host()
+      ..running = ((argv) async => fail('nothing is run on this computer by the window\'s runHere: $argv'))
+      ..runningOn = ((machine, argv) async => fail('the page itself runs nothing: $machine $argv'))
+      // A window that offers terminals opens them; what it was asked is in terminalsOn.
+      ..opening = ((machine) async {});
     // This computer, on which no planner listens until a test says so.
     host.machines.value = const [
       BlockMachine(
@@ -161,7 +165,10 @@ void main() {
     expect(find.byKey(const Key('planning-start-service')), findsNothing);
     await tap(tester, 'planning-install-planner');
 
-    expect(host.terminals, ['sudo apt install porelo-planner'], reason: 'typed once, without a line end');
+    expect(host.terminalsOn.map((each) => (each.$1, each.$2)), [
+      ('here', 'sudo apt install porelo-planner'),
+    ], reason: 'typed once, without a line end, on the machine the page stands for');
+    expect(host.terminals, isEmpty, reason: 'this computer\'s own terminal is not the way');
     expect(service.reaches, 1);
   });
 
@@ -294,7 +301,7 @@ void main() {
     // Harm: a person whose planner is installed but does not run is told to install it, and not offered its start.
     testWidgets('of a unit that does not run is said to be stopped, not missing', (tester) async {
       final service = UserService(UserService.stopped);
-      host.running = service.run;
+      host.runningOn = (machine, argv) => service.run(argv);
       final block = own();
       await pumped(tester, block);
       await looked(tester);
@@ -303,8 +310,8 @@ void main() {
       expect(find.text(plannerNotInstalled), findsNothing);
       expect(find.byKey(const Key('planning-start-service')), findsOneWidget);
       expect(find.byType(PlanningScreen), findsNothing);
-      expect(block.entries(null).value.map((entry) => entry.count), everyElement(isNull));
-      expect(block.entries(null).value.singleWhere((entry) => entry.id == 'planning').countWords, isNull);
+      expect(block.entries('here').value.map((entry) => entry.count), everyElement(isNull));
+      expect(block.entries('here').value.singleWhere((entry) => entry.id == 'planning').countWords, isNull);
       expect(service.changes, isEmpty, reason: 'nothing is started by itself');
       expect(block.about.value, ['planner: not reached']);
       expect(block.logFiles, isEmpty);
@@ -315,7 +322,7 @@ void main() {
     // Harm: the planner's commands run beside the window, where nobody sees or bounds them.
     testWidgets('is started through the window alone, once the person said yes', (tester) async {
       final service = UserService(UserService.stopped, answer: (program, _) => const BlockRun(1, '', 'Access denied'));
-      host.running = service.run;
+      host.runningOn = (machine, argv) => service.run(argv);
       final block = own();
       await pumped(tester, block);
       await looked(tester);
@@ -331,7 +338,7 @@ void main() {
     // Harm: a board waits on a planner looked for with other limits than the person set, or never says it waits.
     testWidgets('is looked for once the window was asked for its factors', (tester) async {
       final service = UserService(UserService.stopped);
-      host.running = service.run;
+      host.runningOn = (machine, argv) => service.run(argv);
       final asked = Future<void>.delayed(const Duration(seconds: 5));
       host.limitsAsked = asked;
       final block = PlanningBlock(host);
@@ -346,7 +353,7 @@ void main() {
 
     // Harm: a look goes on after the window let go of the block, or a planner that is another's is ended with it.
     testWidgets('is let go of with the block, and a planner given is not', (tester) async {
-      host.running = UserService(UserService.stopped).run;
+      host.runningOn = (machine, argv) => UserService(UserService.stopped).run(argv);
       final block = own();
       await tester.pump(const Duration(seconds: 1));
       await looked(tester);
@@ -356,38 +363,12 @@ void main() {
 
       final given = LocalPlanner(
         projects: () => const [],
-        repositories: (project) => throw StateError('no project is read'),
         service: PlannerService(run: UserService(UserService.missing).run),
         connect: () async => throw StateError('no planner is reached'),
       );
       PlanningBlock(host, client: given).dispose();
       given.addListener(() {});
       given.dispose();
-    });
-
-    // Harm: a project removed on one machine leaves the planning of another, or is planned on though none lists it.
-    testWidgets('keeps a project another machine lists, and says where it may still keep one', (tester) async {
-      BlockMachine machine(String id, {bool watched = true}) => BlockMachine(
-        id: id,
-        name: id,
-        kind: 'local',
-        isThisComputer: false,
-        current: false,
-        watched: watched,
-        reached: watched,
-        reach: '',
-        projects: const [BlockProject('demo')],
-      );
-      host.running = UserService(UserService.stopped).run;
-      final block = own();
-      await tester.pump(const Duration(seconds: 1));
-      await looked(tester);
-
-      host.machines.value = [machine('one'), machine('two')];
-      expect(await block.forgetProject('one', 'demo'), isNull);
-      host.machines.value = [machine('one'), machine('two', watched: false)];
-      expect(await block.forgetProject('one', 'demo'), contains('may still keep the planning of demo'));
-      block.dispose();
     });
   });
 }

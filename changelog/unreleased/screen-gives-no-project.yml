@@ -1,0 +1,2 @@
+title: The planning screen no longer gives the planner a project before its first call or removes one when the window drops it, since the planner plans the projects Porelo lists, and a project the planner does not list is its own refusal.
+type: changed

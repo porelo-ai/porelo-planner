@@ -1,6 +1,7 @@
 [
   {
     "task": "porelo-default_a1",
+    "name": "a1",
     "project": "default",
     "repository": "r1",
     "parameters": null,
@@ -56,6 +57,7 @@
   },
   {
     "task": "porelo-default_rd1",
+    "name": "rd1",
     "project": "default",
     "repository": "r1",
     "parameters": null,
@@ -106,6 +108,7 @@
   },
   {
     "task": "porelo-default_np1",
+    "name": "np1",
     "project": "default",
     "repository": "r1",
     "parameters": null,
