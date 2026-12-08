@@ -140,6 +140,76 @@ class OfferCandidatesTest extends WorkRunSupport {
         return snapshot.withRuns(snapshot.generation(), runs);
     }
 
+    private static org.fuin.porelo.planner.core.work.Snapshot withOnlyOfferAndNoPlace(
+            final org.fuin.porelo.planner.core.work.Snapshot snapshot, final String offer) {
+        final Map<String, org.fuin.porelo.planner.core.work.Run> runs = new java.util.HashMap<>();
+        snapshot.runs()
+                .forEach(
+                        (story, run) ->
+                                runs.put(
+                                        story,
+                                        new org.fuin.porelo.planner.core.work.Run(
+                                                run.id(),
+                                                run.story(),
+                                                run.to(),
+                                                run.mode(),
+                                                run.comment(),
+                                                run.coordinator(),
+                                                run.readingRounds(),
+                                                run.issueReadingRounds(),
+                                                run.repositories(),
+                                                run.since(),
+                                                run.offers().stream()
+                                                        .filter(o -> o.id().equals(offer))
+                                                        .toList(),
+                                                run.issues(),
+                                                run.stopped(),
+                                                run.halted(),
+                                                run.pending(),
+                                                Map.of(),
+                                                List.of(),
+                                                run.heldBack())));
+        return snapshot.withRuns(snapshot.generation(), runs);
+    }
+
+    // Harm: the keys of a run whose last offer was settled as never landing stay drawable for as
+    // long as the planner runs.
+    @Test
+    void aRunWhoseLastOfferWasSettledAsNeverLandingIsOverForItsStock() {
+        final Fixture f = new Fixture();
+        final var offered = f.order().tasks().getFirst();
+        final String id = offered.offer();
+        final String run = f.run.snapshot().runs().values().iterator().next().id();
+        f.start(offered);
+        f.run.report(
+                "task",
+                new org.fuin.porelo.planner.core.work.Report(
+                        id,
+                        org.fuin.porelo.planner.core.work.Event.ENDED,
+                        "box",
+                        "workstation",
+                        unlanded("Built")));
+        f.store.current = moved(f.store.current, "AA1", "Finished");
+
+        assertThat(
+                        OfferStarts.waiting(
+                                        withOnlyOfferAndNoPlace(f.run.snapshot(), id),
+                                        f.store.board())
+                                .ended())
+                .as("an ended offer whose work may still land keeps the stock")
+                .isEmpty();
+
+        f.run.neverLands("ST1", id, "Its task ended failed, so its work never lands.");
+
+        assertThat(
+                        OfferStarts.waiting(
+                                        withOnlyOfferAndNoPlace(f.run.snapshot(), id),
+                                        f.store.board())
+                                .ended())
+                .as("its last offer will never land, so nothing is left to draw a key for")
+                .containsExactly(run);
+    }
+
     // Harm: keys certified for work that is over stay drawable for as long as the planner runs.
     @Test
     void aRunWithNoOfferLeftAndNoIssueItsRuleStartsFromIsOverForItsStockAlone() {

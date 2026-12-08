@@ -166,7 +166,8 @@ public final class OfferStarts {
                     || status.equals("ENDED")
                             && ended != null
                             && ended.finished()
-                            && ended.landed().isEmpty()) {
+                            && ended.landed().isEmpty()
+                            && ended.neverLands() == null) {
                 return false;
             }
         }
