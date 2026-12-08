@@ -134,29 +134,34 @@
 
     <build>
 
-        <plugins>
+        <!-- Managed, not declared: a test that waits longer than its limit fails by its name instead of holding its
+             fork, and the modules' own plugins keep their order in each phase. -->
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <configuration>
+                        <properties>
+                            <configurationParameters>junit.jupiter.execution.timeout.default = ${planner.test.timeout}
+junit.jupiter.execution.timeout.thread.mode.default = SEPARATE_THREAD</configurationParameters>
+                        </properties>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-failsafe-plugin</artifactId>
+                    <configuration>
+                        <properties>
+                            <configurationParameters>junit.jupiter.execution.timeout.default = ${planner.test.timeout}
+junit.jupiter.execution.timeout.thread.mode.default = SEPARATE_THREAD</configurationParameters>
+                        </properties>
+                    </configuration>
+                </plugin>
+            </plugins>
+        </pluginManagement>
 
-            <!-- A test that waits longer than its limit fails by its name instead of holding its fork. -->
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <configuration>
-                    <properties>
-                        <configurationParameters>junit.jupiter.execution.timeout.default = ${planner.test.timeout}
-junit.jupiter.execution.timeout.thread.mode.default = SEPARATE_THREAD</configurationParameters>
-                    </properties>
-                </configuration>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-failsafe-plugin</artifactId>
-                <configuration>
-                    <properties>
-                        <configurationParameters>junit.jupiter.execution.timeout.default = ${planner.test.timeout}
-junit.jupiter.execution.timeout.thread.mode.default = SEPARATE_THREAD</configurationParameters>
-                    </properties>
-                </configuration>
-            </plugin>
+        <plugins>
 
             <!-- The shared code style, from porelo-parent: google-java-format (AOSP) and shfmt, checked in validate.
                  'spotless:apply' formats; the formatting commit is in .git-blame-ignore-revs. -->
