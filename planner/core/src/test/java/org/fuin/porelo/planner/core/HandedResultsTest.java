@@ -712,6 +712,24 @@ class HandedResultsTest {
     }
 
     @Test
+    void aResultHandedInAfterAnEndTheStoreRefusedBeforeWritingIsSaved() {
+        // Harm: a finished analysis lost as not at work because the save of its task's end was
+        // refused before the store wrote anything, though the result could still be saved.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.end(offer);
+        f.endRefusedBeforeWriting(offer, new StoreException.Busy("alpha"));
+
+        final HandedResults.Answer answer = f.handIn(offer, valid());
+
+        assertThat(answer.outcome())
+                .as("the outcome of the hand-in after the refused end")
+                .isEqualTo(HandedResults.SAVED);
+        assertThat(f.store.results).as("saved once, by the later hand-in").hasSize(1);
+        assertThat(f.store.state("AA1")).as("the issue in its done state").isEqualTo(DONE);
+    }
+
+    @Test
     void aResultThatWaitsForTheForgeAccessAsksThePersonOnceAndTheSaveClearsIt() {
         // Harm: a finished stage's result waits and is asked for again with no word to the person,
         // who never learns that a token is what the issue lacks.
@@ -1445,6 +1463,56 @@ class HandedResultsTest {
                             "box",
                             "workstation",
                             new Ended("2026-01-01T00:00:00Z", true, "", "Done", 0)));
+        }
+
+        /**
+         * Leaves the ended offer as a save of its end refused before writing leaves it: the event
+         * recorded with the store's refusal on the offer, its issues under Needs you, the run not
+         * halted and the offer's result as before the end. An end writes to the store only when it
+         * resumes a deferred parent, so the store refusing that save is set here on the record.
+         */
+        void endRefusedBeforeWriting(final Offered offer, final StoreException refused) {
+            final Snapshot snapshot = record.value;
+            final Run before = java.util.Objects.requireNonNull(snapshot.runs().get("ST1"));
+            final Draft draft = new Draft(before);
+            final org.fuin.porelo.planner.core.work.Offer ended =
+                    before.offers().stream()
+                            .filter(o -> o.id().equals(offer.offer()))
+                            .findFirst()
+                            .orElseThrow();
+            assertThat(ended.status()).as("the offer's task ended").isEqualTo("ENDED");
+            draft.set(
+                    new org.fuin.porelo.planner.core.work.Offer(
+                            ended.id(),
+                            ended.arguments(),
+                            ended.binding(),
+                            ended.status(),
+                            ended.task(),
+                            ended.containerId(),
+                            ended.machine(),
+                            ended.since(),
+                            ended.ended(),
+                            ended.fingerprint(),
+                            List.of(),
+                            List.of(),
+                            org.fuin.porelo.planner.core.work.SaveFailure.of(refused)
+                                    .naming("group"),
+                            ended.reviewAnyway(),
+                            ended.reworkComment(),
+                            ended.rework(),
+                            ended.startRefusal()));
+            ended.binding()
+                    .issues()
+                    .forEach(
+                            id ->
+                                    draft.progress.computeIfPresent(
+                                            id, (key, p) -> p.attention("SAVE_REFUSED")));
+            final Snapshot replaced = RunSaves.replace(snapshot, draft.freeze());
+            // The offer's result stands as before the end, which marked it missing.
+            final Map<String, HandedResults.Handed> results =
+                    new java.util.LinkedHashMap<>(replaced.results());
+            results.remove(offer.offer());
+            record.value = replaced.withResults(replaced.generation(), results);
         }
 
         String reason(final String issue) {
