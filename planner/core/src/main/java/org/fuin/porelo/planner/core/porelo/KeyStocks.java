@@ -4,6 +4,25 @@ package org.fuin.porelo.planner.core.porelo;
 public interface KeyStocks {
 
     /**
+     * Stocks that read nothing and end nothing, for a planner whose Porelo gives no stock.
+     *
+     * @return stocks answering not readable and failed
+     */
+    static KeyStocks unavailable() {
+        return new KeyStocks() {
+            @Override
+            public StockLeft left(final String project, final String purpose) {
+                return new StockLeft.NotReadable();
+            }
+
+            @Override
+            public EndStock end(final String project, final String purpose) {
+                return new EndStock.Failed("This Porelo keeps no key stock.");
+            }
+        };
+    }
+
+    /**
      * Counts the certified keys left in a stock.
      *
      * @param project the project's name

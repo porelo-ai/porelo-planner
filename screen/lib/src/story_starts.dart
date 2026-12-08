@@ -263,12 +263,30 @@ extension StoryStarts on PlanningBoard {
       _changed();
     }
     if (!current()) return;
+    await _readKeys(source, name, current);
+    if (!current()) return;
     final ids = reply.stories.map((story) => story.id).toSet();
     storyWork.removeWhere((id, _) => !ids.contains(id));
     _workSnapshots.removeWhere((id, _) => !ids.contains(id));
     workProblems.removeWhere((id, _) => !ids.contains(id));
     workUnsupported.removeWhere((id) => !ids.contains(id));
     _changed();
+  }
+
+  /// Tells the keys what the planner says of each run's keys wanted and left, where the source reads them.
+  Future<void> _readKeys(PlanningSource source, String project, bool Function() current) async {
+    final keys = this.keys;
+    final Object reader = source;
+    if (keys == null || reader is! PlanningProjectWork) return;
+    try {
+      final read = await reader.readProjectWork(project);
+      if (!current()) return;
+      for (final each in read) {
+        keys.keysRead(project, each);
+      }
+    } catch (_) {
+      // The keys are not said this time; a run's plan then shows no wait, and the next read asks again.
+    }
   }
 
   /// Asks the planner for a discussion of [idea] and hands its order to [start] with an empty story.

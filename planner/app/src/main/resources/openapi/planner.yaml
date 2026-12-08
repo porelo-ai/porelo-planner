@@ -946,13 +946,14 @@ paths:
       x-mcp: true
       summary: Read the running work of the project
       description: >-
-        Answers every run of the project that has a task at work or an issue asking the person, with its tasks, in
-        one answer: a task is named by the key its offer was started by, with its story, issues, role, state, since
+        Answers every run of the project that has a task at work, an issue asking the person or an unattended offer
+        waiting for a key, with its tasks, in one answer: a task is named by the key its offer was started by, with its story, issues, role, state, since
         when, the time its end was reported, where it works and its open threads. A task that ended stays named for as
         long as an item of `needsYou` names an issue it worked; a task no run of this planner started is never
         named. `needsYou` holds each open item that asks the person, with the reason the board gives the issue, and
-        `keys` the certified keys the runs still want, by purpose: one for each task offered and not started yet, each
-        started task lowering the number and each rework raising it. Two reads with no change between them are equal.
+        each run its `run` id, its `keysWanted` (the unattended offers not started yet, each started task lowering
+        the number and each rework raising it) and its `keysLeft` (the certified keys left in the run's stock, absent
+        where Porelo did not say). Two reads with no change between them are equal.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
       tags: [work]
@@ -7110,7 +7111,7 @@ components:
             - type: 'null'
     ProjectWorkReply:
       type: object
-      required: [runs, needsYou, keys]
+      required: [runs, needsYou]
       properties:
         runs:
           type: array
@@ -7122,22 +7123,17 @@ components:
           description: Each open item that asks the person, by story and issue.
           items:
             $ref: '#/components/schemas/ProjectWorkNeed'
-        keys:
-          type: array
-          description: >-
-            The certified keys the runs still want, one entry for each purpose, the number 0 where none is wanted.
-          items:
-            $ref: '#/components/schemas/ProjectWorkKey'
     ProjectWorkRun:
       type: object
-      required: [story, since, tasks]
+      required: [story, run, since, tasks, keysWanted]
       properties:
         story:
           $ref: '#/components/schemas/StoryId'
-        plan:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+        run:
           type: string
-          description: The plan the run follows; absent where no plan runs, as it is for every run now.
+          description: >-
+            The planner's id of the ordered run, as `getStoryWork` answers it; the stock of the run's certified keys
+            has the purpose `planner/<run>`.
         since:
           type: string
           description: When the run started.
@@ -7145,6 +7141,20 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProjectWorkTask'
+        keysWanted:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: >-
+            How many of the run's unattended offers are not started yet, so how many certified keys its stock is to
+            hold; 0 for a stopped or halted run.
+        keysLeft:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: >-
+            The certified keys left in the run's stock; absent where Porelo did not say, which is never none.
     ProjectWorkTask:
       type: object
       required: [key, task, issues, role, state, since, atWork]
@@ -7204,25 +7214,6 @@ components:
         since:
           type: string
           description: When the last task that worked the issue ended, else when its run started.
-    ProjectWorkKey:
-      type: object
-      required: [purpose, wanted]
-      properties:
-        purpose:
-          type: string
-          enum: [BUILDING, READING, REWORK]
-          description: >-
-            What the key is for: the building of a group not started yet, the reading of work, or an author sent
-            back to rework it.
-        wanted:
-          type: integer
-          minimum: 0
-          maximum: 2147483647
-          description: How many tasks of this purpose are offered and not started yet.
-        until:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          type: string
-          description: Until when the key is wanted; absent, since the planner keeps no time limit for an offer.
     StageResultRequest:
       description: >-
         A stage task's offer and either the result file it wrote, handed on unchanged, or one line why it left none;

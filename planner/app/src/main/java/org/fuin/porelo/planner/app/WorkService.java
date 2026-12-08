@@ -27,6 +27,7 @@ import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Order;
@@ -53,6 +54,7 @@ public class WorkService {
     private final ReportReading reading;
     private final TaskHelds helds;
     private final RunStops stops;
+    private final KeyStocks stocks;
 
     /** Makes the use cases over the supplied projects and announcements. */
     public WorkService(final Projects projects, final ChangesRegistry changes) {
@@ -76,6 +78,18 @@ public class WorkService {
             final ReportReading reading,
             final TaskHelds helds,
             final RunStops stops) {
+        this(projects, changes, reading, helds, stops, KeyStocks.unavailable());
+    }
+
+    /** Makes the use cases with the key stocks the person certified ahead, read for each run. */
+    public WorkService(
+            final Projects projects,
+            final ChangesRegistry changes,
+            final ReportReading reading,
+            final TaskHelds helds,
+            final RunStops stops,
+            final KeyStocks stocks) {
+        this.stocks = stocks;
         this.projects = projects;
         this.changes = changes;
         this.reading = reading;
@@ -434,10 +448,16 @@ public class WorkService {
                         });
     }
 
-    /** Reads every run of the project that is at work or asks the person, with the keys wanted. */
+    /**
+     * Reads every run of the project that is at work or asks the person, with its keys wanted and
+     * left.
+     */
     public ProjectWorkReply getProjectWork(final String project) {
         return projects.work(project)
-                .view((board, snapshot) -> ProjectWorks.of(board, snapshot, helds.in(project)));
+                .view(
+                        (board, snapshot) ->
+                                ProjectWorks.of(
+                                        board, snapshot, helds.in(project), stocks, project));
     }
 
     /** Stops follow-ups against the named run. */

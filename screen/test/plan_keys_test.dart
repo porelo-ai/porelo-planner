@@ -401,4 +401,45 @@ void main() {
       expect(keys.planOf('demo', 'r2')?.refusal, contains('does not know the machine laptop'), reason: 'said');
     });
   });
+
+  // Prevents an unread number from being taken for none, which would show a plan as short of keys or as fine.
+  test('reads each run\'s keys from the project\'s work, an unreadable number as unread', () {
+    final read = planRunKeysOf({
+      'runs': [
+        {'story': 'ST1', 'run': 'r1', 'keysWanted': 2, 'keysLeft': 0},
+        {'story': 'ST2', 'run': 'r2', 'keysWanted': 1},
+        {'story': 'ST3', 'run': 'r3', 'keysWanted': -1, 'keysLeft': 'many'},
+        {'story': 'ST4', 'keysWanted': 1},
+      ],
+    });
+    expect(read.map((each) => each.run), ['r1', 'r2', 'r3'], reason: 'a run without an id is left out');
+    expect([read[0].keysWanted, read[0].keysLeft], [2, 0], reason: 'no keys left is a number');
+    expect(read[1].keysLeft, isNull, reason: 'an absent number is unread');
+    expect([read[2].keysWanted, read[2].keysLeft], [null, null], reason: 'a bad number is unread');
+    expect(read[0].waiting, isTrue, reason: 'fewer left than wanted');
+    expect(read[1].waiting, isFalse, reason: 'with none left unread the plan does not wait');
+  });
+
+  testWidgets('a board tells the keys what the source says of its runs at each read', (tester) async {
+    final source = _KeysSource()..boards['demo'] = _board();
+    final keys = _keys(FakeKeyCertifier());
+    final board = PlanningBoard(source, 'demo')..keys = keys;
+    addTearDown(() async {
+      board.dispose();
+      await tester.runAsync(source.end);
+    });
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    source.push('demo', _board()..['revision'] = 'r2');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    expect(keys.keysOf('demo', 'r2')?.keysWanted, 3, reason: 'the planner said three keys wanted');
+    expect(keys.waiting('demo', 'r2'), isTrue, reason: 'one left of three wanted');
+  });
+}
+
+/// A source that also tells a project's work.
+class _KeysSource extends MockPlanningSource implements PlanningProjectWork {
+  @override
+  Future<List<PlanRunKeys>> readProjectWork(String project) async => const [
+    PlanRunKeys(run: 'r2', keysWanted: 3, keysLeft: 1),
+  ];
 }

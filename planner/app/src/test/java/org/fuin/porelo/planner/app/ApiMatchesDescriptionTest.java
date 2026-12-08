@@ -185,9 +185,6 @@ class ApiMatchesDescriptionTest {
                     Map.entry(
                             "ProjectWorkNeed",
                             org.fuin.porelo.planner.app.answers.ProjectWorkNeed.class),
-                    Map.entry(
-                            "ProjectWorkKey",
-                            org.fuin.porelo.planner.app.answers.ProjectWorkKey.class),
                     Map.entry("PlanWork", org.fuin.porelo.planner.app.answers.PlanWork.class),
                     Map.entry(
                             "PlanWorkTask", org.fuin.porelo.planner.app.answers.PlanWorkTask.class),

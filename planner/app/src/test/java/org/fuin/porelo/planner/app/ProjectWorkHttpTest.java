@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Report;
@@ -41,6 +42,7 @@ class ProjectWorkHttpTest {
     private Projects projects;
     private ChangesRegistry changes;
     private WorkService service;
+    private final Map<String, Integer> stocked = new java.util.HashMap<>();
     private MockMvc mvc;
 
     @BeforeEach
@@ -53,9 +55,37 @@ class ProjectWorkHttpTest {
                         projects,
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
-        service = new WorkService(projects, changes);
+        service =
+                new WorkService(
+                        projects,
+                        changes,
+                        ReportReading.idle(),
+                        new TaskHelds(),
+                        org.fuin.porelo.planner.core.RunStops.unavailable(),
+                        new KeyStocks() {
+                            @Override
+                            public StockLeft left(final String project, final String purpose) {
+                                final Integer keys = stocked.get(purpose);
+                                return keys == null
+                                        ? new StockLeft.NotReadable()
+                                        : new StockLeft.Count(keys);
+                            }
+
+                            @Override
+                            public EndStock end(final String project, final String purpose) {
+                                return new EndStock.Done();
+                            }
+                        });
         mvc =
-                MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(
+                                        BoardService.of(
+                                                projects,
+                                                changes,
+                                                CommandQueues.DIRECT,
+                                                Problems.ITEMS,
+                                                CallBudget.DEFAULT),
+                                        service))
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
@@ -91,25 +121,49 @@ class ProjectWorkHttpTest {
                 .isEqualTo("build-2");
         assertThat(task.path("issues").get(0).asString()).as("its issue").isEqualTo("BB1");
         assertThat(task.path("state").asString()).as("its working state").isEqualTo("Building");
-        assertThat(task.has("plan")).as("no plan runs").isFalse();
         assertThat(answer.path("needsYou")).as("nothing asks the person").isEmpty();
     }
 
     // Harm: the window offers a start the stock cannot serve, or hides one still to start.
     @Test
-    void theKeysWantedFallWithEachStart() throws Exception {
+    void eachRunsKeysWantedFallWithEachStart() throws Exception {
         final String first = order("ST1");
         final String second = order("ST2");
         final JsonNode before = read();
-        assertThat(wanted(before, "BUILDING")).as("two groups not started").isEqualTo(2);
-        assertThat(before.path("runs")).as("an offer not started is no work").isEmpty();
+        assertThat(wanted(before, "ST1")).as("the first group not started").isEqualTo(1);
+        assertThat(wanted(before, "ST2")).as("the second group not started").isEqualTo(1);
         assertThat(read()).as("a second read with nothing changed").isEqualTo(before);
 
         service.taskEvent("project", "build-1", started(first));
-        assertThat(wanted(read(), "BUILDING")).as("one group started").isEqualTo(1);
+        assertThat(wanted(read(), "ST1")).as("the first group started").isZero();
+        assertThat(wanted(read(), "ST2")).as("the second still waits").isEqualTo(1);
 
         service.taskEvent("project", "build-2", started(second));
-        assertThat(wanted(read(), "BUILDING")).as("every group started").isZero();
+        assertThat(wanted(read(), "ST2")).as("every group started").isZero();
+    }
+
+    // Harm: the window shows a plan as short of keys, or as fine, from a number nobody read.
+    @Test
+    void eachRunNamesItsIdAndTheKeysLeftOfItsStockAbsentWhereNoneWasRead() throws Exception {
+        order("ST1");
+        final String run = projects.work("project").snapshot().runs().get("ST1").id();
+
+        final JsonNode unread = run(read(), "ST1");
+        assertThat(unread.path("run").asString())
+                .as("the id the stock's purpose names")
+                .isEqualTo(run);
+        assertThat(unread.has("keysLeft")).as("a stock Porelo did not answer").isFalse();
+
+        stocked.put("planner/" + run, 0);
+        assertThat(run(read(), "ST1").path("keysLeft").asInt(-1))
+                .as("an empty stock is none, not absent")
+                .isZero();
+        stocked.put("planner/" + run, 3);
+        assertThat(run(read(), "ST1").path("keysLeft").asInt(-1)).as("the keys left").isEqualTo(3);
+        stocked.put("planner/other", 9);
+        assertThat(run(read(), "ST1").path("keysLeft").asInt(-1))
+                .as("another purpose's keys are never this plan's")
+                .isEqualTo(3);
     }
 
     // Harm: a task that failed vanishes from the board while the person is still asked about it.
@@ -157,13 +211,8 @@ class ProjectWorkHttpTest {
         throw new AssertionError("no run of " + story);
     }
 
-    private static int wanted(final JsonNode answer, final String purpose) {
-        for (final JsonNode key : answer.path("keys")) {
-            if (key.path("purpose").asString().equals(purpose)) {
-                return key.path("wanted").asInt();
-            }
-        }
-        throw new AssertionError("no key for " + purpose);
+    private int wanted(final JsonNode answer, final String story) {
+        return run(answer, story).path("keysWanted").asInt(-1);
     }
 
     private JsonNode read() throws Exception {
