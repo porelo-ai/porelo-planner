@@ -2361,7 +2361,8 @@ class WorkEnded {
       unpushed = map['unpushed'] is int ? map['unpushed'] as int : null,
       why = _planText(map, 'why'),
       answer = _planText(map, 'answer'),
-      outcome = map['outcome'] is String ? map['outcome'] as String : null;
+      outcome = map['outcome'] is String ? map['outcome'] as String : null,
+      neverLands = map['neverLands'] is String ? map['neverLands'] as String : null;
 
   /// The original end record, without mapping the agent’s result.
   final String at, why, answer;
@@ -2370,6 +2371,9 @@ class WorkEnded {
 
   /// The outcome the task declared, absent when it declared none.
   final String? outcome;
+
+  /// Why the planner settled that the task's work never lands, absent while it may still land.
+  final String? neverLands;
 
   /// Whether the task declared its work blocked or failed, which no finished run overrides.
   bool get declaredStop => outcome == 'BLOCKED' || outcome == 'FAILED';

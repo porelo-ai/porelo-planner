@@ -209,6 +209,8 @@ public final class WorkRequests {
      *     the gate
      * @param outcome the outcome the task declared, copied from Porelo's end record; absent when it
      *     declared none
+     * @param neverLands why the planner settled that the work never lands; set by the planner
+     *     alone, so a report that names it is refused
      */
     public record TaskEnded(
             String at,
@@ -217,7 +219,8 @@ public final class WorkRequests {
             String answer,
             int unpushed,
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable List<NextStep.Landing> landed,
-            @JsonInclude(JsonInclude.Include.NON_NULL) WorkEnds.@Nullable Declared outcome) {}
+            @JsonInclude(JsonInclude.Include.NON_NULL) WorkEnds.@Nullable Declared outcome,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String neverLands) {}
 
     /**
      * One choice against a completed, stopped reading.

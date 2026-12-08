@@ -170,4 +170,54 @@ class OfferCandidatesTest extends WorkRunSupport {
                 .as("an offer that waits is a start still to come")
                 .isEmpty();
     }
+
+    private static org.fuin.porelo.planner.core.work.Offer offerOf(
+            final Fixture f, final String id) {
+        return f.run.snapshot().runs().get("ST1").offers().stream()
+                .filter(o -> o.id().equals(id))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    // Harm: a settled offer is read back for again after every restart, since its reason was only
+    // kept in memory.
+    @Test
+    void aReasonAnEndedOfferNeverLandsIsKeptInItsRecordOnceAndCutToOneLine() {
+        final Fixture f = new Fixture();
+        final var offered = f.order().tasks().getFirst();
+        final String id = offered.offer();
+        f.start(offered);
+        f.run.report(
+                "task",
+                new org.fuin.porelo.planner.core.work.Report(
+                        id,
+                        org.fuin.porelo.planner.core.work.Event.ENDED,
+                        "box",
+                        "workstation",
+                        unlanded("Built")));
+
+        final var written = f.run.neverLands("ST1", id, "no push\nleft " + "x".repeat(500));
+
+        assertThat(written).as("the run as written").isNotNull();
+        assertThat(offerOf(f, id).ended().neverLands())
+                .as("kept on the offer, in one line of at most 400 characters")
+                .hasSize(org.fuin.porelo.planner.core.work.Ended.MOST_REASON)
+                .doesNotContain("\n")
+                .startsWith("no push left");
+        assertThat(f.run.neverLands("ST1", id, "again")).as("settled once").isNull();
+        assertThat(offerOf(f, id).ended().neverLands())
+                .as("the first reason stands")
+                .startsWith("no push left");
+    }
+
+    // Harm: an offer settled as never landing that is not ended, or whose work landed, gets a
+    // reason that hides its real state.
+    @Test
+    void anOfferThatIsNotEndedOrAlreadyLandedGetsNoReason() {
+        final Fixture f = new Fixture();
+        final String id = f.order().tasks().getFirst().offer();
+
+        assertThat(f.run.neverLands("ST1", id, "why")).as("not started").isNull();
+        assertThat(offerOf(f, id).ended()).as("nothing written").isNull();
+    }
 }

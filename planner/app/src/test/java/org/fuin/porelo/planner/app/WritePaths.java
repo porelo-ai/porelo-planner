@@ -621,6 +621,21 @@ final class WritePaths {
                         }));
         all.add(
                 path(
+                        "the settling of an offer whose work never lands",
+                        "",
+                        "RunSaves.neverLands",
+                        (rig, n) -> {
+                            final String offer = started(rig, "Building", n);
+                            report(rig, "build", unlanded(offer));
+                            return () ->
+                                    rig.work()
+                                            .neverLands(
+                                                    WritePathRig.story(storyOf(n)),
+                                                    offer,
+                                                    "Its task ended failed.");
+                        }));
+        all.add(
+                path(
                         "proposeStoryWork",
                         "proposeStoryWork",
                         "StartOrders.propose",

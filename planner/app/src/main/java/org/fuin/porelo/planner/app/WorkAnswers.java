@@ -702,7 +702,7 @@ public final class WorkAnswers {
                                 .map(l -> new Landing(l.branch(), l.ref(), l.remote(), l.commit()))
                                 .toList(),
                 outcome == null ? null : TaskEnded.OutcomeEnum.fromValue(outcome.name()),
-                null);
+                ended.neverLands());
     }
 
     private static PlanRepositoryWork repository(final WorkProposal.Repository repository) {

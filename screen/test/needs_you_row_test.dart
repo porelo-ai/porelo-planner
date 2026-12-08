@@ -212,6 +212,34 @@ void main() {
     });
   }
 
+  // Harm: a task whose work the planner settled as never landing reads as one still waiting for its landing.
+  testWidgets('an ended task settled as never landing says why on its row', (tester) async {
+    const why = 'Its task ended failed, so its work never lands.';
+    final snapshot = _board();
+    final held = (snapshot['stories'] as List).cast<Map<String, dynamic>>().first;
+    final tasks = ((held['work'] as Map<String, dynamic>)['tasks'] as List).cast<Map<String, dynamic>>();
+    (tasks.last['ended'] as Map<String, dynamic>)['neverLands'] = why;
+    final source = MockPlanningSource()..boards['checkout'] = snapshot;
+    final settled = PlanningBoard(source, 'checkout');
+    addTearDown(() async {
+      settled.dispose();
+      await source.end();
+    });
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await show(
+      tester,
+      PlanningBoards.storyAttention(
+        settled,
+        settled.stories.firstWhere((each) => each.id == 'Held'),
+      ).firstWhere((each) => each.issue?.id == 'Nameless'),
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('story-work-never-lands Held'))).data,
+      why,
+      reason: 'the row says why the work never lands',
+    );
+  });
+
   // Harm: a row offers to open a task that did not raise its reason.
   for (final (story, issue) in [('Held', 'Nameless')]) {
     testWidgets('the row of $issue, with no task to tell, says its reason instead', (tester) async {

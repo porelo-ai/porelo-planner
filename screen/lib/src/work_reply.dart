@@ -42,7 +42,8 @@ PlanWork readWork(Object? value) {
           ended['finished'] is! bool ||
           ended['why'] is! String ||
           ended['answer'] is! String ||
-          ended['unpushed'] is! int) {
+          ended['unpushed'] is! int ||
+          ended['neverLands'] != null && ended['neverLands'] is! String) {
         _bad('ended');
       }
     }

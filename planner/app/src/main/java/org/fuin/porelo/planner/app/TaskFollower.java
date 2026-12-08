@@ -72,9 +72,6 @@ final class TaskFollower implements AutoCloseable {
     /** The containers whose missing name was said, once each. */
     private final Set<String> nameless = new HashSet<>();
 
-    /** The ended offers of each project whose work never lands, by offer id, with why. */
-    private final Map<String, Map<String, String>> unlanded = new HashMap<>();
-
     private boolean closed;
 
     /**
@@ -232,11 +229,7 @@ final class TaskFollower implements AutoCloseable {
         // A stop the person pressed and Porelo did not answer is asked again here.
         boolean waiting = service.stopsOwed(project);
         final Snapshot waitingOn = projects.work(project).snapshot();
-        final Map<String, String> settled;
-        synchronized (this) {
-            settled = unlanded.computeIfAbsent(project, name -> new HashMap<>());
-        }
-        final Instant since = since(waitingOn, settled.keySet());
+        final Instant since = since(waitingOn);
         if (since == null) {
             // No offer waits on a task, so nothing of Porelo's is read.
             return waiting;
@@ -261,7 +254,7 @@ final class TaskFollower implements AutoCloseable {
                     LogText.of(unread.why()));
             return true;
         }
-        settle(project, waitingOn, ((TaskFollow.Seen) seen).records(), since, settled);
+        settle(project, waitingOn, ((TaskFollow.Seen) seen).records(), since);
         for (final TaskRecord record : ((TaskFollow.Seen) seen).records()) {
             if (record.name().isEmpty()) {
                 // No task name to bind an offer to or to hand a result in under: nothing of it is
@@ -293,18 +286,17 @@ final class TaskFollower implements AutoCloseable {
     }
 
     /**
-     * Settles each ended offer waiting to land whose work never will, once, so the next read of
-     * Porelo's records no longer reaches back for it.
+     * Settles each ended offer waiting to land whose work never will, once, in the run's record, so
+     * no later read of Porelo's records, a restart's included, reaches back for it.
      */
     private void settle(
             final String project,
             final Snapshot snapshot,
             final List<TaskRecord> records,
-            final Instant readSince,
-            final Map<String, String> settled) {
+            final Instant readSince) {
         for (final Run run : snapshot.runs().values()) {
             for (final Offer offer : run.offers()) {
-                if (!landingWaits(offer) || settled.containsKey(offer.id())) {
+                if (!landingWaits(offer)) {
                     continue;
                 }
                 final TaskRecord record =
@@ -319,7 +311,7 @@ final class TaskFollower implements AutoCloseable {
                 final String why =
                         start == null ? null : NeverLands.why(record, atGate, readSince, start);
                 if (why != null) {
-                    settled.put(offer.id(), why);
+                    service.neverLands(project, offer.id(), why);
                     LOG.info(
                             "The work of offer {} of project {} will not land: {}",
                             LogText.of(offer.id()),
@@ -413,11 +405,11 @@ final class TaskFollower implements AutoCloseable {
     }
 
     /** The earliest time an offer waiting on a task began, or null when none waits. */
-    private static @Nullable Instant since(final Snapshot snapshot, final Set<String> settled) {
+    private static @Nullable Instant since(final Snapshot snapshot) {
         Instant earliest = null;
         for (final Run run : snapshot.runs().values()) {
             for (final Offer offer : run.offers()) {
-                if (!waits(offer) || settled.contains(offer.id())) {
+                if (!waits(offer)) {
                     continue;
                 }
                 // A task that started is read from before its start, whatever was saved or failed
@@ -450,7 +442,8 @@ final class TaskFollower implements AutoCloseable {
         return offer.status().equals("ENDED")
                 && ended != null
                 && ended.finished()
-                && ended.landed().isEmpty();
+                && ended.landed().isEmpty()
+                && ended.neverLands() == null;
     }
 
     private static @Nullable Instant instant(final String text) {

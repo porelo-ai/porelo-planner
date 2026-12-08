@@ -696,6 +696,51 @@ class WorkAnswersTest {
                 .isFalse();
     }
 
+    // Harm: the reason an ended task's work never lands stays in the record, and the window shows
+    // the offer as waiting for a landing for ever.
+    @Test
+    void anEndedTasksReasonItsWorkNeverLandsIsServedAndAbsentWhileItMayLand() {
+        final Offer base = offer("ENDED");
+        for (final String reason : java.util.Arrays.asList("its task ended failed", null)) {
+            final Offer ended =
+                    new Offer(
+                            base.id(),
+                            base.arguments(),
+                            base.binding(),
+                            "ENDED",
+                            "task",
+                            "box",
+                            "workstation",
+                            null,
+                            new Ended(
+                                    "2026-01-01T00:00:00Z",
+                                    true,
+                                    "",
+                                    "Built",
+                                    0,
+                                    List.of(),
+                                    null,
+                                    reason),
+                            "",
+                            List.of(),
+                            List.of(),
+                            null);
+            final var work =
+                    WorkAnswers.knownWork(
+                            run(
+                                            new NextStep.Progress(
+                                                    rounds(), List.of(), false, "NONE", ""),
+                                            List.of(ended))
+                                    .runs()
+                                    .get("ST1"),
+                            issue -> false);
+
+            assertThat(work.tasks().getFirst().ended().neverLands())
+                    .as("the reason, or none")
+                    .isEqualTo(reason);
+        }
+    }
+
     // Harm: a run the person started by hand in the author's task after a Reject, working at the
     // place the issue waits at, reads as nobody at work.
     @Test

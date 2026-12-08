@@ -143,6 +143,8 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
                 overflow: TextOverflow.ellipsis,
               ),
               if (ended.at.isNotEmpty) Text(planningShown(ended.at, multiline: false)),
+              if (ended.neverLands case final why?)
+                Text(planningShown(why, multiline: false), key: Key('story-work-never-lands ${row.story.id}')),
               if (widget.openStory)
                 _openStoryButton(
                   context,

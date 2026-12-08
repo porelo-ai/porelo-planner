@@ -768,6 +768,65 @@ class WorkServiceTest {
                 .isEqualTo(1);
     }
 
+    @Test
+    void aSettledOffersReasonSurvivesARestartWithNoSecondSettleAndNoReadBackForIt()
+            throws Exception {
+        // Harm: a restarted planner reads Porelo's records back for an offer whose work never
+        // lands, and settles it again, since its reason was only kept in memory.
+        final String offer = offer();
+        service.taskEvent("project", "build", started(offer));
+        service.taskEvent("project", "build", ended(offer, "Built", false));
+        final TaskFollower first = followerOver(service, (project, since) -> List.of());
+
+        first.changed("project");
+        until(
+                () ->
+                        projects.work("project")
+                                        .snapshot()
+                                        .runs()
+                                        .get("ST1")
+                                        .offers()
+                                        .getFirst()
+                                        .ended()
+                                        .neverLands()
+                                != null);
+        first.close();
+        final String reason =
+                projects.work("project")
+                        .snapshot()
+                        .runs()
+                        .get("ST1")
+                        .offers()
+                        .getFirst()
+                        .ended()
+                        .neverLands();
+        final AtomicInteger looks = new AtomicInteger();
+        final TaskFollower restarted =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            looks.incrementAndGet();
+                            return List.of();
+                        });
+
+        restarted.changed("project");
+        Thread.sleep(300);
+        restarted.close();
+
+        assertThat(looks.get()).as("no read of Porelo's records for a settled offer").isZero();
+        assertThat(
+                        projects.work("project")
+                                .snapshot()
+                                .runs()
+                                .get("ST1")
+                                .offers()
+                                .getFirst()
+                                .ended()
+                                .neverLands())
+                .as("the reason of the first settle stands")
+                .isEqualTo(reason);
+    }
+
     private boolean landed(final String offer) {
         return projects.work("project").snapshot().runs().get("ST1").offers().stream()
                 .filter(o -> o.id().equals(offer))

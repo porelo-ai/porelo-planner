@@ -398,6 +398,82 @@ final class RunSaves {
                 .orElse(null);
     }
 
+    /**
+     * Keeps on an ended offer that its work never lands: the reason joins its end in the record, so
+     * the planner settles it once and reads for it no more, a restart included. Nothing is written
+     * for an offer that is not ended and waiting to land, that landed or is settled, nor while its
+     * run's save is in flight.
+     */
+    @Nullable Run neverLands(final String story, final String offer, final String why) {
+        Ids.story(story);
+        final String one = oneLine(why, Ended.MOST_REASON);
+        return record.locked(
+                        session -> {
+                            final Snapshot snapshot = read(session);
+                            final Run run = snapshot.runs().get(story);
+                            final Offer known =
+                                    run == null
+                                            ? null
+                                            : run.offers().stream()
+                                                    .filter(o -> o.id().equals(offer))
+                                                    .findFirst()
+                                                    .orElse(null);
+                            final Ended end = known == null ? null : known.ended();
+                            if (run == null
+                                    || known == null
+                                    || run.pending() != null
+                                    || end == null
+                                    || !known.status().equals("ENDED")
+                                    || !end.landed().isEmpty()
+                                    || end.neverLands() != null) {
+                                return java.util.Optional.<Run>empty();
+                            }
+                            final Draft draft = new Draft(run);
+                            draft.set(
+                                    new Offer(
+                                            known.id(),
+                                            known.arguments(),
+                                            known.binding(),
+                                            known.status(),
+                                            known.task(),
+                                            known.containerId(),
+                                            known.machine(),
+                                            known.since(),
+                                            end.neverLanding(one),
+                                            known.fingerprint(),
+                                            known.following(),
+                                            known.deferred(),
+                                            known.refusal(),
+                                            known.reviewAnyway(),
+                                            known.reworkComment(),
+                                            known.rework(),
+                                            known.startRefusal()));
+                            final Run frozen = draft.freeze();
+                            session.write(replace(snapshot, frozen));
+                            return java.util.Optional.of(frozen);
+                        })
+                .orElse(null);
+    }
+
+    /**
+     * Words as one line of at most {@code most} points: a control or line break becomes a space.
+     */
+    private static String oneLine(final String words, final int most) {
+        final StringBuilder line = new StringBuilder();
+        words.codePoints()
+                .map(
+                        point ->
+                                Character.isISOControl(point)
+                                                || Character.getType(point) == Character.FORMAT
+                                                || point == 0x2028
+                                                || point == 0x2029
+                                        ? ' '
+                                        : point)
+                .limit(most)
+                .forEach(line::appendCodePoint);
+        return line.toString();
+    }
+
     /** Porelo's words as a refusal keeps them: no control but a line break, at most 1000 points. */
     private static String words(final String detail) {
         final StringBuilder clean = new StringBuilder();

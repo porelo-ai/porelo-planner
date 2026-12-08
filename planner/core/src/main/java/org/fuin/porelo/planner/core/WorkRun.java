@@ -8,6 +8,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.work.Answer;
+import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.MoveSaved;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
@@ -592,6 +593,20 @@ public final class WorkRun implements RefusedEventResave {
     public @Nullable Run stopHeld(
             final String story, final String offer, final String name, final String detail) {
         return parts.saves.stopHeld(story, offer, name, detail);
+    }
+
+    /**
+     * Records on an ended offer that its work never will land, with the reason, so the follower
+     * reads Porelo's records no more for it, a restart included. A call for an offer that is not
+     * ended and waiting to land, or that is settled already, writes nothing.
+     *
+     * @param story the story
+     * @param offer the id of the offer
+     * @param why why its work never lands; cut to one line of at most {@link Ended#MOST_REASON}
+     * @return the run as written, or null when nothing was written
+     */
+    public @Nullable Run neverLands(final String story, final String offer, final String why) {
+        return parts.saves.neverLands(story, offer, why);
     }
 
     /**

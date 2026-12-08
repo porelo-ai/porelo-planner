@@ -533,6 +533,27 @@ public class WorkService {
         }
     }
 
+    /**
+     * Keeps on an ended offer why its work never lands, once.
+     *
+     * @param project the project's name
+     * @param offer the offer's id
+     * @param why the reason
+     */
+    void neverLands(final String project, final String offer, final String why) {
+        final WorkRun work = projects.work(project);
+        for (final Run run : work.snapshot().runs().values()) {
+            for (final Offer each : run.offers()) {
+                if (each.id().equals(offer)) {
+                    if (work.neverLands(run.story(), offer, why) != null) {
+                        changes.saved(project);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
     /** One log line each time the reason an offer's result waits changes, not each try. */
     private ResultTaking.Taken unavailable(
             final String task, final String offer, final String why) {
