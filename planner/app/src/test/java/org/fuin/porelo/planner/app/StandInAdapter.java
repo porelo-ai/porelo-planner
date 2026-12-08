@@ -114,6 +114,7 @@ final class StandInAdapter implements IssuesReader {
     private volatile @Nullable Consumer<Request> gate;
     private boolean comingTwice;
     private volatile java.util.function.Predicate<Link> refusedLink = link -> false;
+    private volatile @Nullable String refusedIssue;
 
     /**
      * Makes a tracker with the project's board and its fields.
@@ -357,6 +358,14 @@ final class StandInAdapter implements IssuesReader {
         refusedLink = refused;
     }
 
+    /**
+     * Refuses the issue of this id at its read, as a tracker that will not hold its change answers,
+     * so a save of it is refused before anything is written.
+     */
+    void refuseIssue(final String id) {
+        refusedIssue = held(id).reference();
+    }
+
     /** Notes each write twice, as a save that asks the tracker once too often would. */
     void sendEachWriteTwice() {
         comingTwice = true;
@@ -408,7 +417,14 @@ final class StandInAdapter implements IssuesReader {
 
     @Override
     public TrackerIssue issue(final ForgeAccess access, final String reference) {
-        return read("issue", () -> fake.issue(access, reference));
+        return read(
+                "issue",
+                () -> {
+                    if (reference.equals(refusedIssue)) {
+                        throw ForgeIssuesRefused.refused(FieldNames.STATUS, reference);
+                    }
+                    return fake.issue(access, reference);
+                });
     }
 
     @Override

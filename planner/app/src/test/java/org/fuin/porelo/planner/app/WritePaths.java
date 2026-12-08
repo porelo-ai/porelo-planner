@@ -119,6 +119,24 @@ final class WritePaths {
                         }));
         all.add(
                 path(
+                        "moveIssues, one the store cannot hold",
+                        "moveIssues",
+                        "WorkRecordGate.afterFlight",
+                        (rig, n) -> {
+                            final List<String> asked = frees(n);
+                            // The first: the store writes each alone after a refusal before
+                            // writing, so a later one would find the earlier ones written.
+                            final String refused = asked.getFirst();
+                            rig.tracker.refuseIssue(refused);
+                            final String body = moves(asked);
+                            return () ->
+                                    refusedAlone(
+                                            rig.call("POST", "/states", List.of(), body),
+                                            asked,
+                                            refused);
+                        }));
+        all.add(
+                path(
                         "applyBoardChange, creates",
                         "applyBoardChange",
                         "WorkRecordGate.withRuns",
@@ -992,6 +1010,27 @@ final class WritePaths {
     }
 
     // ---- bodies ----
+
+    /**
+     * Fails unless the answer refused the item named alone and saved every other, so the row is
+     * never of another branch.
+     */
+    private static void refusedAlone(
+            final JsonNode answer, final List<String> asked, final String refused) {
+        final JsonNode results = answer.path("results");
+        if (results.size() != asked.size()) {
+            throw new AssertionError("expected " + asked.size() + " results, answered " + answer);
+        }
+        for (int at = 0; at < asked.size(); at++) {
+            final String outcome = results.path(at).path("outcome").asText();
+            final String expected = asked.get(at).equals(refused) ? "REFUSED" : "SAVED";
+            if (!results.path(at).path("item").asText().equals(asked.get(at))
+                    || !outcome.equals(expected)) {
+                throw new AssertionError(
+                        "expected " + asked.get(at) + " " + expected + ", answered " + answer);
+            }
+        }
+    }
 
     static List<String> frees(final int n) {
         final List<String> ids = new ArrayList<>();

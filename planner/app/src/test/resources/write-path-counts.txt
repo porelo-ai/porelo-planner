@@ -17,6 +17,10 @@ moveIssues
   one:  saves 1 | before boardIssues 2, issue 1 | writes boardWrite 1 | after board 1, boardIssues 1 | helpers files 1, token 1 | in lock 6 | 2750 ms | looks -
   four: saves 1 | before boardIssues 2, issue 4 | writes boardWrite 1 | after board 1, boardIssues 1 | helpers files 1, token 1 | in lock 9 | 3650 ms | looks -
 
+moveIssues, one the store cannot hold
+  one:  saves 1 | before boardIssues 2, issue 1 | writes - | after - | helpers files 1, token 1 | in lock 3 | 1650 ms | looks -
+  four: saves 2 | before boardIssues 5, issue 5 | writes boardWrite 1 | after board 1, boardIssues 1 | helpers files 1, token 1 | in lock 13 | 4850 ms | looks -
+
 applyBoardChange, creates
   one:  saves 1 | before - | writes create 1 | after board 64 | helpers files 1, token 1 | in lock 65 | 20450 ms | looks -
   four: saves 4 | before - | writes create 4 | after board 256 | helpers files 3, token 3 | in lock 260 | 81050 ms | looks -

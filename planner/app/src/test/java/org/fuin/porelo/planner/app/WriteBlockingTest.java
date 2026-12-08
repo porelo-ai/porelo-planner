@@ -358,6 +358,7 @@ class WriteBlockingTest {
                     "the ask for a missing key",
                     "the settling of an offer whose work never lands",
                     "moveIssues",
+                    "moveIssues, one the store cannot hold",
                     "orderStoryWork",
                     "previewCorrection, a priority (four: 4 calls)",
                     "previewCorrection, labels (four: 4 calls)",
