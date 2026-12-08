@@ -7058,6 +7058,16 @@ components:
             BLOCKED and FAILED leave the task's issues in their state under Needs you, whatever finished says, and why
             carries the task's reason; DONE and an absent outcome are judged by finished and unpushed, and the end of
             a task whose role reports findings by finished and its findings alone, since it delivers only its answer.
+        neverLands:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          minLength: 1
+          maxLength: 400
+          description: >-
+            Why the task's work will never land, one line in the planner's words, such as "The task ended FAILED, so
+            its work never lands."; present once the planner has settled it, absent while the work may still land. The
+            planner keeps it in the run's record, so it is settled once and no longer read from Porelo's records, a
+            restart included; the screen shows it on the offer's row in place of waiting for its landing.
     ReadingRequest:
       type: object
       additionalProperties: false

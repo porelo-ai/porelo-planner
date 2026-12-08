@@ -701,7 +701,8 @@ public final class WorkAnswers {
                         : ended.landed().stream()
                                 .map(l -> new Landing(l.branch(), l.ref(), l.remote(), l.commit()))
                                 .toList(),
-                outcome == null ? null : TaskEnded.OutcomeEnum.fromValue(outcome.name()));
+                outcome == null ? null : TaskEnded.OutcomeEnum.fromValue(outcome.name()),
+                null);
     }
 
     private static PlanRepositoryWork repository(final WorkProposal.Repository repository) {
