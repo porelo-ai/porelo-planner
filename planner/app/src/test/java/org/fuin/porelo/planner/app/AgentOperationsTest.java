@@ -25,11 +25,10 @@ class AgentOperationsTest {
 
     @Test
     void everyOtherOperationIsClosed() {
-        // Harm: a task that may name a repository, save the window's moves, hand in a stage's
-        // result or reach the mock could act as the person, or as the planner's own flow.
+        // Harm: a task that may name a repository, save the window's moves or reach the mock could
+        // act as the person, or as the planner's own flow.
         assertThat(operations.open("PUT", "/projects/walk357")).as("putProject").isFalse();
         assertThat(operations.open("POST", "/projects/walk357/moves")).as("saveMoves").isFalse();
-        assertThat(operations.open("POST", "/projects/walk357/tasks/t1/result")).isFalse();
         assertThat(operations.open("GET", "/projects/walk357/events")).isFalse();
         assertThat(operations.open("GET", "/health")).isFalse();
         assertThat(operations.open("PUT", "/log/level")).isFalse();

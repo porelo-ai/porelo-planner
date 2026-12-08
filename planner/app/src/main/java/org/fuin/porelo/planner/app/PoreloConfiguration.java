@@ -7,7 +7,9 @@ import java.util.function.Predicate;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLook;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLookup;
+import org.fuin.porelo.planner.app.porelo.PoreloTaskResults;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskStops;
+import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
@@ -124,7 +126,13 @@ public class PoreloConfiguration {
             final ObjectProvider<LimitFactors> limits) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         return new TaskFollower(
-                projects, work, new PoreloTaskLook(new PoreloTaskRecords(calls, factors)));
+                projects,
+                work,
+                new PoreloTaskLook(new PoreloTaskRecords(calls, factors)),
+                new ResultTaking(
+                        new PoreloTaskResults(calls),
+                        WorkRequests::resultFromBytes,
+                        work::takeStageResult));
     }
 
     /**

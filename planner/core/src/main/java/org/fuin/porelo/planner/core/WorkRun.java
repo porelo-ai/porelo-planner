@@ -349,6 +349,22 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * Whether a started offer's task hands back a result that no outcome is recorded for yet, so
+     * its result is to be taken before its end.
+     *
+     * @param snapshot the run record
+     * @param offer an offer
+     * @return true while the offer awaits its result's outcome
+     */
+    public static boolean awaitsResult(final Snapshot snapshot, final Offer offer) {
+        final HandedResults.Handed kept = snapshot.results().get(offer.id());
+        return offer.status().equals("STARTED")
+                && RunSaves.staged(offer.binding())
+                && offer.binding().rule().result() != null
+                && (kept == null || HandedResults.WAITING.equals(kept.status()));
+    }
+
+    /**
      * Whether an offer of a run is at work: started, or the ended author's offer whose task the
      * person started again by hand at the place its work still waits at, until that run ends.
      *

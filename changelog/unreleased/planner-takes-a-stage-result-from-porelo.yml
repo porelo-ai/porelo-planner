@@ -1,0 +1,2 @@
+title: The planner takes a stage task's result from Porelo when the task ends, once per offer, and the endpoint a task handed its result to is removed.
+type: removed

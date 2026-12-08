@@ -77,20 +77,10 @@ public final class AccessFilter implements Filter {
     static final int MOST_LARGE_BODY = 1048576;
 
     /**
-     * The largest body of a stage's result: a result file of {@value #MOST_LARGE_BODY} bytes and
-     * its envelope.
-     */
-    static final int MOST_RESULT = MOST_LARGE_BODY + ENVELOPE;
-
-    /**
      * The largest body of any request: the largest of the three bounds {@link #most} gives, so a
      * body larger than any request is refused before it is read.
      */
-    static final int MOST_BODY = Math.max(MOST_RESULT, Math.max(MOST_LARGE_BODY, MOST_TEXT_BODY));
-
-    /** The raw path a stage's result is handed in on. */
-    private static final Pattern RESULT_PATH =
-            Pattern.compile("/projects/[^/?#;%]+/tasks/[^/?#;%]+/result");
+    static final int MOST_BODY = Math.max(MOST_LARGE_BODY, MOST_TEXT_BODY);
 
     /** The raw paths that create a story or an issue, or several issues in one board change. */
     private static final Pattern CREATION_PATH =
@@ -423,16 +413,13 @@ public final class AccessFilter implements Filter {
     }
 
     /**
-     * The most bytes the request's operation can legally carry, by its method and raw path: a
-     * stage's result {@link #MOST_RESULT}, a new story or issue {@link #MOST_LARGE_BODY}, every
-     * other request {@link #MOST_TEXT_BODY}; never more than {@link #MOST_BODY}.
+     * The most bytes the request's operation can legally carry, by its method and raw path: a new
+     * story or issue {@link #MOST_LARGE_BODY}, every other request {@link #MOST_TEXT_BODY}; never
+     * more than {@link #MOST_BODY}.
      */
     static int most(final HttpServletRequest request) {
         if (!"POST".equals(request.getMethod())) {
             return MOST_TEXT_BODY;
-        }
-        if (RESULT_PATH.matcher(request.getRequestURI()).matches()) {
-            return MOST_RESULT;
         }
         return CREATION_PATH.matcher(request.getRequestURI()).matches()
                 ? MOST_LARGE_BODY

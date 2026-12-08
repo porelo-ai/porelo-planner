@@ -447,7 +447,11 @@ class WorkServiceTest {
                         projects,
                         service,
                         new org.fuin.porelo.planner.app.porelo.PoreloTaskLook(
-                                (project, since) -> records.get()));
+                                (project, since) -> records.get()),
+                        new org.fuin.porelo.planner.core.ResultTaking(
+                                new org.fuin.porelo.planner.core.porelo.FakeTaskResults(),
+                                WorkRequests::resultFromBytes,
+                                service::takeStageResult));
         records.set(
                 List.of(
                         new org.fuin.porelo.planner.core.TaskRecord(
@@ -534,17 +538,17 @@ class WorkServiceTest {
     }
 
     @Test
-    void aForeignStageResultIsRefusedAndWritesNothing() {
+    void aForeignStageResultIsTakenForNoOfferAndWritesNothing() {
         // Harm: a result of another project's task would write this project's issues.
-        final var handIn =
-                new WorkRequests.ResultHandIn(
+        final var taken =
+                service.takeStageResult(
+                        "project",
+                        "build",
                         java.util.UUID.randomUUID().toString(),
-                        new HandedResults.HandIn(null, "No result.", List.of()),
-                        false);
-        final WorkRefusal refusal =
-                (WorkRefusal)
-                        catchThrowable(() -> service.handStageResult("project", "build", handIn));
-        assertThat(refusal.name()).as("the offer is foreign").isEqualTo("TaskNotAnswered");
+                        new HandedResults.HandIn(null, "No result.", List.of()));
+        assertThat(taken)
+                .as("the offer is foreign, so there is no outcome to take")
+                .isEqualTo(org.fuin.porelo.planner.core.ResultTaking.Taken.TAKEN);
         assertThat(store.saves).as("no planning write").isEqualTo(1);
     }
 
@@ -633,14 +637,11 @@ class WorkServiceTest {
                                 service.chooseReading(
                                         "project", "AA1", choice(1, Basis.of(store.board()))),
                         () ->
-                                service.handStageResult(
+                                service.takeStageResult(
                                         "project",
                                         "build",
-                                        new WorkRequests.ResultHandIn(
-                                                offer,
-                                                new HandedResults.HandIn(
-                                                        null, "No result.", List.of()),
-                                                false)));
+                                        offer,
+                                        new HandedResults.HandIn(null, "No result.", List.of())));
         for (final Runnable writer : writers) {
             final CountDownLatch held = new CountDownLatch(1);
             final CountDownLatch release = new CountDownLatch(1);
@@ -731,28 +732,25 @@ class WorkServiceTest {
                 .offer();
     }
 
-    private WorkRequests.ResultHandIn result(final String offer, final String size) {
-        return new WorkRequests.ResultHandIn(
-                offer,
-                new HandedResults.HandIn(
-                        new HandedResults.File(
-                                "porelo-stage-result-1",
-                                "ANALYSIS",
-                                List.of(
-                                        new HandedResults.Entry(
-                                                "AA1",
-                                                "Read it.\nChange it.",
-                                                size,
-                                                "One module.",
-                                                null,
-                                                List.of("The bound."),
-                                                null,
-                                                null,
-                                                null,
-                                                null))),
-                        null,
-                        List.of()),
-                false);
+    private HandedResults.HandIn result(final String size) {
+        return new HandedResults.HandIn(
+                new HandedResults.File(
+                        "porelo-stage-result-1",
+                        "ANALYSIS",
+                        List.of(
+                                new HandedResults.Entry(
+                                        "AA1",
+                                        "Read it.\nChange it.",
+                                        size,
+                                        "One module.",
+                                        null,
+                                        List.of("The bound."),
+                                        null,
+                                        null,
+                                        null,
+                                        null))),
+                null,
+                List.of());
     }
 
     @Test
@@ -763,8 +761,8 @@ class WorkServiceTest {
         final String offer = stageOffer(stages);
         service.taskEvent("project", "analyze", started(offer));
         try (var window = changes.subscribe("project")) {
-            final var saved = service.handStageResult("project", "analyze", result(offer, "M"));
-            final var again = service.handStageResult("project", "analyze", result(offer, "XL"));
+            final var saved = service.takeStageResult("project", "analyze", offer, result("M"));
+            final var again = service.takeStageResult("project", "analyze", offer, result("XL"));
             assertThat(stages.results).as("one result was saved").hasSize(1);
             assertThat(stages.results.getFirst().issues().getFirst().plan())
                     .as("the plan reached the store")
@@ -772,7 +770,9 @@ class WorkServiceTest {
             assertThat(stages.results.getFirst().issues().getFirst().size())
                     .as("the first result stands")
                     .isEqualTo("M");
-            assertThat(again).as("replay returns the first saved result").isEqualTo(saved);
+            assertThat(List.of(saved, again))
+                    .as("each is taken, the second answered from the first outcome")
+                    .containsOnly(org.fuin.porelo.planner.core.ResultTaking.Taken.TAKEN);
             assertThat(announced(window).board().issue("AA1").orElseThrow().state())
                     .as("the stage's saved state reaches the window")
                     .isEqualTo("Analyzed");
@@ -780,27 +780,19 @@ class WorkServiceTest {
     }
 
     @Test
-    void theCoreRefusesAStageResultBeforeStartOrWithInvalidFields() {
+    void aStageResultBeforeStartOrWithInvalidFieldsSavesNothing() {
         // Harm: an unstarted task or a malformed result would count an issue analyzed.
         final AnalysisStore stages = analysis();
         final String offer = stageOffer(stages);
-        final WorkRefusal notStarted =
-                (WorkRefusal)
-                        catchThrowable(
-                                () ->
-                                        service.handStageResult(
-                                                "project", "analyze", result(offer, "M")));
-        assertThat(notStarted.name()).as("a task must have started").isEqualTo("ResultRefused");
+        service.takeStageResult("project", "analyze", offer, result("M"));
+        assertThat(projects.work("project").snapshot().results())
+                .as("a task that has not started leaves no outcome")
+                .isEmpty();
         service.taskEvent("project", "analyze", started(offer));
-        final WorkRefusal invalid =
-                (WorkRefusal)
-                        catchThrowable(
-                                () ->
-                                        service.handStageResult(
-                                                "project", "analyze", result(offer, "XXL")));
-        assertThat(invalid.name())
-                .as("the size is outside the accepted sizes")
-                .isEqualTo("ResultRefused");
+        service.takeStageResult("project", "analyze", offer, result("XXL"));
+        assertThat(projects.work("project").snapshot().results().get(offer).status())
+                .as("the size is outside the accepted sizes, recorded as the offer's outcome")
+                .isEqualTo(HandedResults.REFUSED);
         assertThat(stages.results).as("no result saved after either refusal").isEmpty();
     }
 
@@ -850,8 +842,7 @@ class WorkServiceTest {
                                         "project", "ST1", java.util.UUID.randomUUID().toString()),
                         () ->
                                 service.chooseReading(
-                                        "project", "AA1", choice(1, Basis.of(store.board()))),
-                        () -> service.handStageResult("project", "build", result(offer, "M")));
+                                        "project", "AA1", choice(1, Basis.of(store.board()))));
         int revision = 10;
         for (final Runnable write : refused) {
             try (var window = changes.subscribe("project")) {

@@ -133,7 +133,7 @@ chooseReading (four: 4 calls)
   one:  saves 1 | before boardIssues 1, issue 1 | writes boardWrite 1 | after board 1, boardIssues 1 | helpers files 1, token 1 | in lock 0 | 2450 ms | looks -
   four: saves 4 | before boardIssues 4, issue 4 | writes boardWrite 4 | after board 4, boardIssues 8 | helpers files 1, token 1 | in lock 0 | 8750 ms | looks -
 
-handStageResult
+takeStageResult
   one:  saves 1 | before boardIssues 2, issue 1 | writes boardWrite 1, edit 1 | after board 1, boardIssues 1 | helpers files 1, token 1 | in lock 0 | 3250 ms | looks -
   four: saves 1 | before boardIssues 2, issue 4 | writes boardWrite 1, edit 4 | after board 1, boardIssues 1 | helpers files 1, token 1 | in lock 0 | 5650 ms | looks -
 

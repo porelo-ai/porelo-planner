@@ -14,6 +14,7 @@ import org.fuin.porelo.planner.core.NewIssues;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.ReportTaking;
+import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
@@ -414,97 +415,25 @@ public final class WorkRequests {
     }
 
     /**
-     * A stage's hand-in as the description names it: the offer and either the result file or why it
-     * is missing.
+     * Reads the bytes of a stage's result file Porelo handed as a hand-in, strictly: one JSON
+     * object, a member of the wrong type arriving as an empty text or zero and a member the format
+     * does not name as a fault of its shape, so the core names every fault by its field and nothing
+     * handed is repeated. Bytes that are no JSON object are a missing result, unreadable.
      *
-     * @param offer the offer of the stage's task
-     * @param result the result file, or null when missing
-     * @param missing why the result is missing, or null when it is handed in
-     * @param confirm true when the caller confirmed the lines that name who asked for them, null
-     *     when it did not
-     */
-    public record StageResultRequest(
-            String offer,
-            @JsonInclude(JsonInclude.Include.NON_NULL) HandedResults.@Nullable File result,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String missing,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Boolean confirm) {}
-
-    /**
-     * A stage's hand-in as read: its offer and what the core checks.
-     *
-     * @param offer the offer
-     * @param handIn the result or why it is missing, with the faults of its shape
-     * @param confirm whether the caller confirmed the lines that name who asked for them
-     */
-    record ResultHandIn(String offer, HandedResults.HandIn handIn, boolean confirm) {}
-
-    /** The most bytes of a stage's hand-in: a result file of 1048576 bytes and its envelope. */
-    static final int MOST_RESULT = AccessFilter.MOST_RESULT;
-
-    private static final String NO_RESULT = "body: The body is no hand-in of a stage's result.";
-
-    /**
-     * Reads a stage's hand-in strictly: at most {@value #MOST_RESULT} bytes, one JSON object with
-     * an offer and exactly one of a result object and a missing line; a member of the result of the
-     * wrong type arrives as an empty text or zero, and a member the format does not name as a fault
-     * of its shape, so the core names every fault by its field and nothing sent is repeated.
-     *
-     * @param request the request
+     * @param bytes the file's bytes
      * @return the hand-in
-     * @throws WorkRefusal {@code ResultRefused} for a body that is no hand-in
      */
-    static ResultHandIn stageResult(final HttpServletRequest request) {
+    static HandedResults.HandIn resultFromBytes(final byte[] bytes) {
         final JsonNode body;
         try {
-            body = read(request, MOST_RESULT);
+            body = object(bytes);
         } catch (final WorkRefusal invalid) {
-            throw WorkRefusal.resultRefused(NOT_HANDED, List.of(NO_RESULT));
-        }
-        if (!Set.of("offer", "result", "missing", "confirm").containsAll(body.propertyNames())
-                || !body.has("offer")) {
-            throw WorkRefusal.resultRefused(
-                    NOT_HANDED,
-                    List.of(
-                            "body: The body must hold an offer and a result or why it is missing."));
-        }
-        final JsonNode offer = body.get("offer");
-        if (!offer.isString()) {
-            throw WorkRefusal.resultRefused(
-                    NOT_HANDED, List.of("offer: The offer must be a lowercase UUID."));
-        }
-        HandedResults.offer(offer.asString());
-        // An envelope that is no hand-in is refused before the offer's outcome is recorded.
-        if (body.has("result") == body.has("missing")) {
-            throw WorkRefusal.resultRefused(
-                    NOT_HANDED,
-                    List.of("body: The body must hold either a result or why it is missing."));
-        }
-        if (body.has("result") && !body.get("result").isObject()) {
-            throw WorkRefusal.resultRefused(
-                    NOT_HANDED, List.of("result: The result must be an object."));
+            return new HandedResults.HandIn(null, ResultTaking.UNREADABLE, List.of());
         }
         final List<String> shape = new ArrayList<>();
-        HandedResults.File file = null;
-        if (body.has("result")) {
-            file = resultFile(body.get("result"), shape);
-        }
-        String missing = null;
-        if (body.has("missing")) {
-            final JsonNode reason = body.get("missing");
-            missing = reason.isString() ? reason.asString() : "";
-        }
-        final JsonNode confirm = body.get("confirm");
-        if (confirm != null && !confirm.isBoolean()) {
-            throw WorkRefusal.resultRefused(
-                    NOT_HANDED, List.of("confirm: The member confirm must be a boolean."));
-        }
-        return new ResultHandIn(
-                offer.asString(),
-                new HandedResults.HandIn(file, missing, shape),
-                confirm != null && confirm.asBoolean());
+        final HandedResults.File file = resultFile(body, shape);
+        return new HandedResults.HandIn(file, null, shape);
     }
-
-    private static final String NOT_HANDED = "The hand-in is refused.";
 
     private static HandedResults.File resultFile(final JsonNode result, final List<String> shape) {
         if (!Set.of("format", "kind", "issues").containsAll(result.propertyNames())) {

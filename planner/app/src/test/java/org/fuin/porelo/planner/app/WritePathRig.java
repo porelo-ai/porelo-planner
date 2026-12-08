@@ -350,6 +350,12 @@ final class WritePathRig implements AutoCloseable {
 
     // ---- the calls ----
 
+    /** Takes the result a task handed back, as the planner does at the task's end. */
+    void takeResult(final String task, final String offer, final byte[] bytes) {
+        new WorkService(projects, changes, ReportReading.idle(), new TaskHelds(), HOLDING)
+                .takeStageResult(PROJECT, task, offer, WorkRequests.resultFromBytes(bytes));
+    }
+
     JsonNode call(final String method, final String path, final List<String> ids, final String body)
             throws Exception {
         final MockHttpServletResponse answer = send(method, path, ids, body, null);

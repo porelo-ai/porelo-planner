@@ -307,7 +307,6 @@ class AccessFilterTest {
             strings = {
                 "POST /projects/p/stories 1048576",
                 "POST /projects/p/issues 1048576",
-                "POST /projects/p/tasks/analyze/result 1052672",
                 "POST /projects/p/issues/I1/comments 267264",
                 "PUT /projects/p/issues/I1/text 267264",
                 "PUT /projects/p/stories/S1/text 267264"

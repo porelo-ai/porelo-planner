@@ -118,8 +118,7 @@ What it answers:
   - **Refused with `401`**, an empty body and one line in the log: a call over `tasks.sock` without one valid task's
     signature, with an `Authorization` header or another `Host`, more than 60 s off the planner's clock, with a nonce
     already taken, and a call over either socket with a body larger than 267264 bytes. That is the longest title and
-    body GitHub takes with their JSON; the bounds are 1048576 bytes for a new idea, story or issue and 1052672 bytes
-    for a stage's result. `GET /run` over `planner.sock` answers `404`.
+    body GitHub takes with their JSON; the bound is 1048576 bytes for a new idea, story or issue. `GET /run` over `planner.sock` answers `404`.
   - **The run is new on every start**, the mock mode's too.
 
 - **`GET /health` names the planner the window talks to**: its status, the package version (`x.y.z` or

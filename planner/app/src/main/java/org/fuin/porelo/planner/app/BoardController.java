@@ -20,7 +20,6 @@ import org.fuin.porelo.planner.app.answers.PlanningStartTask;
 import org.fuin.porelo.planner.app.answers.PrioritySaved;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
-import org.fuin.porelo.planner.app.answers.StageResultReply;
 import org.fuin.porelo.planner.app.answers.StoryList;
 import org.fuin.porelo.planner.app.answers.StoryReply;
 import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
@@ -875,26 +874,6 @@ public class BoardController {
         final Report report = WorkRequests.event(WorkRequests.read(request, 131072));
         WorkInputs.checkedReport(task, report);
         return work.taskEvent(name, task, report);
-    }
-
-    /**
-     * Takes the result a stage's task wrote, or why it left none, once per offer: a sound result is
-     * saved and moves its issues to the rule's done state, those a readiness check found not ready
-     * back to the rule's from state.
-     *
-     * @param project the project's name
-     * @param task the task's name
-     * @param request the request, whose body is the offer and the result or why it is missing
-     * @return the offer's outcome and its issues as they stand
-     */
-    @PostMapping("/projects/{project}/tasks/{task}/result")
-    public StageResultReply handStageResult(
-            @PathVariable("project") final String project,
-            @PathVariable("task") final String task,
-            final HttpServletRequest request) {
-        final String name = name(project);
-        final WorkRequests.ResultHandIn handIn = WorkRequests.stageResult(request);
-        return work.handStageResult(name, task, handIn);
     }
 
     /** Reads every run of the project at work or asking the person, in one answer. */

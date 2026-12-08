@@ -544,14 +544,12 @@ final class WritePaths {
                         }));
         all.add(
                 path(
-                        "handStageResult",
-                        "handStageResult",
+                        "takeStageResult",
+                        "",
                         "StageResults.result",
                         (rig, n) -> {
                             final String offer = started(rig, "In analysis", n);
-                            final ObjectNode body =
-                                    WritePathRig.JSON.createObjectNode().put("offer", offer);
-                            final ObjectNode result = body.putObject("result");
+                            final ObjectNode result = WritePathRig.JSON.createObjectNode();
                             result.put("format", "porelo-stage-result-1").put("kind", "ANALYSIS");
                             for (final String id : rig.issuesOf(storyOf(n))) {
                                 final ObjectNode issue = result.withArray("issues").addObject();
@@ -560,12 +558,10 @@ final class WritePaths {
                                         .putArray("toBeChecked")
                                         .add("The bound.");
                             }
-                            return () ->
-                                    rig.call(
-                                            "POST",
-                                            "/tasks/build/result",
-                                            List.of(),
-                                            body.toString());
+                            final byte[] bytes =
+                                    result.toString()
+                                            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                            return () -> rig.takeResult("build", offer, bytes);
                         }));
         all.add(
                 path(

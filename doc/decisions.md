@@ -135,7 +135,7 @@ Accepted risks:
 - **Every program of the account is the person.** A program running as the account reaches `planner.sock` and acts
   as the person, as it could read the person's files and clones anyway; a task, which runs apart from the account,
   reaches only `tasks.sock`. A task given the account's own runtime directory would change the answer.
-- **A slow body holds a thread.** The planner reads a body of up to 1052672 bytes before it checks a task's
+- **A slow body holds a thread.** The planner reads a body of up to 1048576 bytes before it checks a task's
   signature, so a program of the account can hold a thread per slow connection; the exposure is the planner's
   availability to its own account.
 

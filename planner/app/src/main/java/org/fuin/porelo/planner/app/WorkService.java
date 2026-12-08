@@ -1,6 +1,5 @@
 package org.fuin.porelo.planner.app;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -10,7 +9,6 @@ import org.fuin.porelo.planner.app.answers.ItemRefreshed;
 import org.fuin.porelo.planner.app.answers.PlanningStartTask;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
-import org.fuin.porelo.planner.app.answers.StageResultReply;
 import org.fuin.porelo.planner.app.answers.StoryReply;
 import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
 import org.fuin.porelo.planner.app.answers.StoryWorkProposal;
@@ -21,6 +19,7 @@ import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.OpenWork;
 import org.fuin.porelo.planner.core.ReadingCycle;
+import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.WorkOrder;
@@ -391,44 +390,56 @@ public class WorkService {
         }
     }
 
-    /** Checks and saves a stage result once for its offer. */
-    public StageResultReply handStageResult(
-            final String project, final String task, final WorkRequests.ResultHandIn handIn) {
+    /**
+     * Takes the result a stage's task handed back for its offer, once per offer, on the path any
+     * result takes: judged against the board under the record's lock, saved through the store, its
+     * outcome recorded. A result needing a person's confirmation is never confirmed here.
+     *
+     * @param project the project's name
+     * @param task the task's name
+     * @param offer the offer
+     * @param handIn the result or why it is missing
+     * @return whether the offer has its outcome, or its texts are refused, or it is asked again
+     */
+    public ResultTaking.Taken takeStageResult(
+            final String project,
+            final String task,
+            final String offer,
+            final HandedResults.HandIn handIn) {
         try {
             final WorkRun work = projects.given(project).work();
-            // The result's texts are judged under the record's lock against the board read there,
-            // once the offer is known to take this result and before it records any outcome, so a
-            // result refused for its texts may be sent again, repaired or confirmed.
             final HandedResults.Answer answer =
                     work.result(
                             task,
-                            handIn.offer(),
-                            handIn.handIn(),
+                            offer,
+                            handIn,
                             board ->
                                     BoardTextChecks.judge(
-                                            BoardTextChecks.result(board, handIn.handIn().result()),
-                                            handIn.confirm()));
+                                            BoardTextChecks.result(board, handIn.result()), false));
             LOG.info(
                     "Task {} of project {} handed in its result: {}",
                     LogText.of(task),
                     LogText.of(project),
                     answer.outcome());
-            final Snapshot snapshot = work.snapshot();
-            final List<org.fuin.porelo.planner.app.answers.Issue> issues = new ArrayList<>();
-            for (final String id : answer.issues()) {
-                answer.board()
-                        .issue(id)
-                        .ifPresent(
-                                issue ->
-                                        issues.add(
-                                                WorkViews.issue(answer.board(), issue, snapshot)));
-            }
-            return new StageResultReply(
-                    StageResultReply.OutcomeEnum.fromValue(answer.outcome()),
-                    answer.board().revision().value(),
-                    issues);
-        } catch (final UnsupportedOperationException unavailable) {
-            throw WorkRefusal.notOffered(project, "This planner does not save a stage's result.");
+            return ResultTaking.Taken.TAKEN;
+        } catch (final WorkRefusal refused) {
+            // A result refused for its faults is recorded as the offer's outcome; an offer that is
+            // unknown, void or no longer at work has none to take.
+            LOG.warn(
+                    "The result of task {} of project {} was refused: {}",
+                    LogText.of(task),
+                    LogText.of(project),
+                    refused.name());
+            return ResultTaking.Taken.TAKEN;
+        } catch (final Refusal texts) {
+            return ResultTaking.Taken.TEXTS_REFUSED;
+        } catch (final RuntimeException other) {
+            LOG.warn(
+                    "The result of task {} of project {} could not be taken now: {}",
+                    LogText.of(task),
+                    LogText.of(project),
+                    LogText.of(String.valueOf(other.getMessage())));
+            return ResultTaking.Taken.UNAVAILABLE;
         } finally {
             changes.saved(project);
         }

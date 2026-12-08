@@ -203,11 +203,7 @@ class ApiMatchesDescriptionTest {
                     Map.entry("PassOver", PassOver.class),
                     Map.entry("StopRequest", WorkRequests.StopRequest.class),
                     Map.entry("TaskEventRequest", WorkRequests.TaskEventRequest.class),
-                    Map.entry("ReadingRequest", WorkRequests.ReadingRequest.class),
-                    Map.entry(
-                            "StageResultReply",
-                            org.fuin.porelo.planner.app.answers.StageResultReply.class),
-                    Map.entry("StageResultRequest", WorkRequests.StageResultRequest.class));
+                    Map.entry("ReadingRequest", WorkRequests.ReadingRequest.class));
 
     /** The bodies' own records of schemas an answer carries too, each read by hand. */
     private static final Map<String, Class<?>> READ_BY_HAND =
@@ -486,8 +482,7 @@ class ApiMatchesDescriptionTest {
         final List<String> bounds =
                 List.of(
                         "larger than " + AccessFilter.MOST_TEXT_BODY + " bytes",
-                        AccessFilter.MOST_LARGE_BODY + " bytes for",
-                        AccessFilter.MOST_RESULT + " bytes for");
+                        AccessFilter.MOST_LARGE_BODY + " bytes for");
         assertThat(description.at("/info/description").asText().replaceAll("\\s+", " "))
                 .as("the description's own words")
                 .contains(bounds);
@@ -1040,34 +1035,8 @@ class ApiMatchesDescriptionTest {
     }
 
     @Test
-    void theHandInOfAStageResultDescribesItsBodyItsAnswerAndEveryRefusal() {
-        // A refusal or a member missing from the contract lets the window take a refused result
-        // as saved, or hand in a result the planner reads otherwise.
-        final JsonNode operation =
-                description
-                        .path("paths")
-                        .path("/projects/{project}/tasks/{task}/result")
-                        .path("post");
-        assertThat(operation.at("/requestBody/content/application~1json/schema/$ref").asText())
-                .as("the hand-in's body")
-                .isEqualTo("#/components/schemas/StageResultRequest");
-        assertThat(operation.at("/responses/200/content/application~1json/schema/$ref").asText())
-                .as("the hand-in's answer")
-                .isEqualTo("#/components/schemas/StageResultReply");
-        final Set<String> statuses = new TreeSet<>();
-        operation.path("responses").fieldNames().forEachRemaining(statuses::add);
-        assertThat(statuses)
-                .as("every answer of the hand-in")
-                .isEqualTo(
-                        Set.of(
-                                "200", "400", "401", "403", "404", "409", "422", "501", "502",
-                                "503"));
-        assertThat(operation.at("/responses/422/$ref").asText())
-                .as("a refused result's answer")
-                .isEqualTo("#/components/responses/ResultRefused");
-        assertThat(operation.path("description").asText())
-                .as("the body's bound the planner reads")
-                .contains("at most " + AccessFilter.MOST_RESULT + " bytes");
+    void theResultFormatDescribesExactlyTheMembersThePlannerReads() {
+        // A member missing from the format lets a task write a result the planner reads otherwise.
         final JsonNode schemas = description.path("components").path("schemas");
         for (final Map.Entry<String, Class<?>> format :
                 Map.<String, Class<?>>of(

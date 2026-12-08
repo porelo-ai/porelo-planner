@@ -354,7 +354,7 @@ class WriteBlockingTest {
                     "createStory, from issues",
                     "createStory, with new issues",
                     "discussIdea (four: 4 calls)",
-                    "handStageResult",
+                    "takeStageResult",
                     "moveIssues",
                     "orderStoryWork",
                     "previewCorrection, a priority (four: 4 calls)",

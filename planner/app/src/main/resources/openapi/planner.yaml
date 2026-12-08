@@ -12,8 +12,7 @@ info:
     /run without a signature and, with a task's signature, the operations marked `x-mcp: true` and GET /openapi;
     every other call there answers 401 with an empty body, as does a call over either socket whose body is larger
     than 267264 bytes, the longest title and body GitHub takes with their JSON, 1048576 bytes for POST
-    /projects/{project}/stories and /projects/{project}/issues, or 1052672 bytes for POST
-    /projects/{project}/tasks/{task}/result. Every call sends `Host: localhost`, the one value taken.
+    /projects/{project}/stories and /projects/{project}/issues. Every call sends `Host: localhost`, the one value taken.
     A Porelo task calls in the task form:
     `Porelo-Task-Signature: porelo-service-planner-task-request-1;t=<time>;n=<nonce>;s=<sshsig>`: the UTC time in
     seconds in decimal, no leading zero, at most 60 s off the planner's clock; 16 random bytes as nonce, each taken
@@ -2036,76 +2035,6 @@ paths:
         '504':
           $ref: '#/components/responses/Unreachable'
 
-  /projects/{project}/tasks/{task}/result:
-    parameters:
-      - $ref: '#/components/parameters/Project'
-      - name: task
-        in: path
-        required: true
-        schema:
-          $ref: '#/components/schemas/TaskLabel'
-    post:
-      operationId: handStageResult
-      x-mcp: false the window hands in a task's result
-      summary: Hand in the result a stage's task wrote
-      description: >-
-        Takes the result file an analysis, estimation or readiness task wrote, which the window hands in unchanged
-        with the task's offer while the task is at work, before its ENDED; or, when the task left no readable file, one line
-        why it is missing. Only a started offer of the project's run, bound to this task, whose rule hands back a
-        result is taken; an unknown, void or foreign offer is refused as TaskNotAnswered, and an offer whose task
-        hands back no result (a reader's, or one of work that pushes) or is not at work as ResultRefused, both
-        recording nothing. The result is checked before anything is saved: its format and kind match the rule, it
-        names exactly the offer's issues, each once, every member follows the result format, and no text holds a
-        control or direction character but a newline in a plan. Each issue must still belong to the offer, stand in
-        the state the stage works in and be worked by an agent. A sound result is saved through the store in one save
-        on the store as it stands, each issue moving from that state to the rule's done state, and for a readiness
-        check each issue not ready back to the rule's one from state instead, with why kept beside it; a result
-        refused, or
-        one missing, saves nothing and its issues stay where they stand, under Needs you once the task ended. One
-        offer has one outcome: the first hand-in's - saved, missing, or the refusal with its faults - is recorded,
-        and a second hand-in of the same offer answers it again and writes nothing, whatever it holds; a save that
-        failed or did not end is recorded as a refusal, but for a store that refuses before it writes anything: busy
-        or moved, which records nothing, so the same result is handed in again later; or without the person's access
-        to the forge (NoForgeAccess), which keeps the result waiting, so the same result is handed in again once a
-        token is handed on, even after the task's ENDED. A stage task's ENDED never moves its issues; an ENDED of an
-        offer with no hand-in records its result as missing. Before the offer records anything, each line a result
-        adds to an issue's plan, findings or, for an analysis, lines to be checked is checked against the part the
-        issue holds: a dated line is refused (TextDated), and one naming who asked for it is refused until the body
-        carries `confirm: true` (TextNeedsConfirm); neither records an outcome. The JSON body is at most 1052672
-        bytes. The changes stream announces the new board after a save.
-      tags: [work]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/StageResultRequest'
-      responses:
-        '200':
-          description: The offer's outcome, by this hand-in or an earlier one of the same offer.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StageResultReply'
-        '400':
-          $ref: '#/components/responses/WorkRefused'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/NotForAgents'
-        '404':
-          $ref: '#/components/responses/NoSuchItem'
-        '409':
-          $ref: '#/components/responses/TextConflict'
-        '422':
-          $ref: '#/components/responses/ResultRefused'
-        '501':
-          $ref: '#/components/responses/NotOffered'
-        '502':
-          $ref: '#/components/responses/SaveRefused'
-        '503':
-          $ref: '#/components/responses/RecordUnavailable'
-
   /projects/{project}/stories/{story}/work/stop:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -2882,7 +2811,7 @@ components:
       description: >-
         A call over tasks.sock carries no one valid task's signature, carries an Authorization header or a Host other
         than localhost, or a call over either socket has a body larger than 267264 bytes (1048576 bytes for POST on
-        new stories and new issues, 1052672 bytes for a stage's result); the body is empty. A task's signature that is well formed and in
+        new stories and new issues); the body is empty. A task's signature that is well formed and in
         time, but whose key is no user certificate with one principal `task:<project>:<task>` of the project in the
         path (for GET /openapi, of any project), that Porelo does not certify for that project, or that Porelo cannot
         judge, answers the problem NotCertified instead, its reason Porelo's own on one line, or the planner's own
@@ -3672,45 +3601,6 @@ components:
                   part: Plan
                   line: 2
                   text: Measured on 2026-11-26.
-    ResultRefused:
-      description: >-
-        A stage's hand-in is refused (ResultRefused), with fixed words; what was sent is never repeated. The body is
-        no hand-in - larger than 1052672 bytes, not JSON, not an object, a member unknown, offer no lowercase UUID, or
-        neither or both of result and missing - with one fault; or the offer takes no result now, with one fault
-        starting with offer; or the result breaks the result format, at most 10 faults, each starting with the field
-        it names (format, kind, issues, issues[0].plan, issues[0].toBeChecked[1], missing, counted from 0); or an
-        issue no longer belongs to the offer, stands in another state or is worked by a person, with one fault
-        starting with issues; or the store did not save it, or its save did not end, with one fault starting with
-        result. Every refusal of an offer that takes a result is its recorded outcome, answered again to a second
-        hand-in of the offer. A line of an issue's plan, findings or, for an analysis, lines to be checked that the
-        result adds and that carries a date is refused before the offer records anything (TextDated, item, part, line
-        and text, as the TextDated response says); a line the issue's part held already is not checked.
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            Malformed:
-              value:
-                type: urn:porelo-planner:ResultRefused
-                title: ResultRefused
-                status: 422
-                detail: The result does not follow the result format.
-                parameters:
-                  faults:
-                    - 'issues[0].size: The size must be one of XS, S, M, L, XL.'
-                    - 'issues[0].plan: An analysis needs a plan.'
-            TextDated:
-              value:
-                type: urn:porelo-planner:TextDated
-                title: TextDated
-                status: 422
-                detail: A line the write adds or changes carries a date.
-                parameters:
-                  item: PL3
-                  part: Findings
-                  line: 1
-                  text: '- Measured on 2026-11-26.'
     PriorityRefused:
       description: >-
         A project name or story id was refused (InvalidName), or the body is no priority change (PriorityNotAllowed,
@@ -7214,38 +7104,10 @@ components:
         since:
           type: string
           description: When the last task that worked the issue ended, else when its run started.
-    StageResultRequest:
-      description: >-
-        A stage task's offer and either the result file it wrote, handed on unchanged, or one line why it left none;
-        exactly one of result and missing, and no other member.
-      type: object
-      additionalProperties: false
-      required: [offer]
-      properties:
-        offer:
-          type: string
-          format: uuid
-          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-          description: The offer of the stage's task, as the planner offered it.
-        result:
-          $ref: '#/components/schemas/StageResultFile'
-        missing:
-          type: string
-          minLength: 1
-          maxLength: 300
-          description: >-
-            One line why the task left no result: no file, one too large or one unreadable. Length in code points.
-        confirm:
-          type: boolean
-          default: false
-          description: >-
-            Whether the caller confirms the lines the write adds or changes that name who asked for them; without it
-            such a line refuses the hand-in (TextNeedsConfirm). A dated line is refused either way (TextDated). Either
-            refusal records no outcome for the offer, so the hand-in may be sent again.
     StageResultFile:
       description: >-
         The result format porelo-stage-result-1, as the task wrote it to analysis.json, estimate.json or readiness.json,
-        within a hand-in of at most 1052672 bytes including its envelope: one entry per issue the order named. ANALYSIS
+        of at most 1048576 bytes, as Porelo's Result hands it: one entry per issue the order named. ANALYSIS
         needs plan, size and sizeWhy and takes no estimateMinutes; ESTIMATE needs size, sizeWhy and estimateMinutes, and
         plan corrects the plan; neither takes ready, lacks or why. READINESS needs ready and takes nothing else for a
         ready issue, and lacks and why for an issue not ready, never a member of the other kinds. No text holds a
@@ -7322,23 +7184,6 @@ components:
           minLength: 1
           maxLength: 200
           description: One line why the issue is not ready, kept beside it.
-    StageResultReply:
-      description: >-
-        The offer's outcome - SAVED, its issues moved to the rule's done state, those a readiness check found not ready
-        back to the rule's from state, or MISSING, its issues left where they stand - and the offer's issues as the
-        board shows them now.
-      type: object
-      required: [outcome, revision, issues]
-      properties:
-        outcome:
-          type: string
-          enum: [SAVED, MISSING]
-        revision:
-          $ref: '#/components/schemas/Revision'
-        issues:
-          type: array
-          items:
-            $ref: '#/components/schemas/Issue'
     TaskEventReply:
       type: object
       required: [revision, work, tasks]

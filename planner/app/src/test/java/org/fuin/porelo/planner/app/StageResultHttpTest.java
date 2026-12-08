@@ -47,16 +47,36 @@ class StageResultHttpTest {
 
     private Store store;
 
+    private Projects projects;
+
+    private final org.fuin.porelo.planner.core.porelo.FakeTaskResults porelo =
+            new org.fuin.porelo.planner.core.porelo.FakeTaskResults();
+
+    private org.fuin.porelo.planner.core.ResultTaking taking;
+
+    private WorkService service;
+
+    /** What each hand-in found the offer's status to be when it was taken. */
+    private final List<String> statusAtHandIn = new java.util.concurrent.CopyOnWriteArrayList<>();
+
     @BeforeEach
     void serveARealRunOverAFakeStore() {
         store = new Store();
-        final Projects projects = new Projects((p, r, b) -> store);
+        serve();
+    }
+
+    private void serve() {
+        projects = new Projects((p, r, b) -> store);
         projects.put("project", "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
                         projects,
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
+        service = new WorkService(projects, changes);
+        taking =
+                new org.fuin.porelo.planner.core.ResultTaking(
+                        porelo, WorkRequests::resultFromBytes, service::takeStageResult);
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
@@ -75,27 +95,6 @@ class StageResultHttpTest {
     @AfterEach
     void closeTheFollower() {
         changes.close();
-    }
-
-    @Test
-    void aStageResultAtOneMiBIsSavedAndOneByteMoreIsRefused() throws Exception {
-        // Harm: a task's stage result is refused although a forge accepts its size.
-        final String offer = started();
-        final String body = handIn(offer, "M");
-        // A result file of 1 MiB with its envelope.
-        final String bounded = body + " ".repeat(1048576 + 4096 - body.length());
-        final JsonNode refused = call("/tasks/analyze/result", bounded + " ", 422);
-        assertThat(refused.path("type").asString())
-                .as("a size refusal")
-                .isEqualTo("urn:porelo-planner:ResultRefused");
-        assertThat(store.results).as("the oversized request saves nothing").isEmpty();
-        assertThat(call("/tasks/analyze/result", bounded, 200).path("outcome").asString())
-                .as("a result at the bound is saved")
-                .isEqualTo("SAVED");
-        assertThat(store.results).as("one saved result").hasSize(1);
-        assertThat(store.results.getFirst().issues().getFirst().plan())
-                .as("the result reaches the store unchanged")
-                .isEqualTo("Read it.\nChange it.");
     }
 
     @Test
@@ -223,71 +222,161 @@ class StageResultHttpTest {
     private void readinessStore() {
         changes.close();
         store = Store.readiness();
-        final Projects projects = new Projects((p, r, b) -> store);
-        projects.put("project", "https://example.org/store.git", null);
-        changes =
-                new ChangesRegistry(
-                        projects,
-                        Duration.ofHours(1),
-                        Executors.newSingleThreadScheduledExecutor());
-        mvc =
-                MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
-                                new EditsController(
-                                        BoardService.of(
-                                                projects,
-                                                changes,
-                                                CommandQueues.DIRECT,
-                                                Problems.ITEMS,
-                                                CallBudget.DEFAULT)),
-                                new FieldsOfManyController(projects, changes))
-                        .setControllerAdvice(new Problems(projects))
-                        .build();
+        serve();
     }
 
     // Prevents a malformed envelope from being recorded as the offer's outcome, so the window's
     // proper hand-in afterwards would be refused for good.
+    // Harm: a stage's end taken before its result, so the run goes on with no outcome and the
+    // issues never move; or a failed task's result never read.
     @Test
-    void anEnvelopeWithNeitherBothOrAWrongResultIsRefusedAloneAndRecordsNothing() throws Exception {
-        final String offer = started();
-        final ObjectNode both = (ObjectNode) JSON.readTree(handIn(offer, "M"));
-        both.put("missing", "no file");
-        for (final String body :
+    void aTaskEndingDoneOrFailedHasItsResultTakenBeforeItsEndIsTold() throws Exception {
+        for (final var end :
                 List.of(
-                        "{\"offer\":\"" + offer + "\"}",
-                        both.toString(),
-                        "{\"offer\":\"" + offer + "\",\"result\":1}")) {
-            final JsonNode refused = call("/tasks/analyze/result", body, 422);
-            assertThat(refused.at("/parameters/faults"))
-                    .as("one fault for the envelope %s", body)
-                    .hasSize(1);
+                        org.fuin.porelo.planner.core.TaskRecord.End.DONE,
+                        org.fuin.porelo.planner.core.TaskRecord.End.FAILED)) {
+            statusAtHandIn.clear();
+            store = new Store();
+            serve();
+            final String offer = started("In analysis", "box");
+            porelo.script()
+                    .then(new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Missing());
+
+            follow(offer, end).changed("project");
+
+            awaitStatus(offer, "ENDED");
+            assertThat(statusAtHandIn)
+                    .as("%s: the result was taken while the offer still worked", end)
+                    .containsExactly("STARTED");
+            assertThat(projects.work("project").snapshot().results().get(offer))
+                    .as("%s: the outcome is kept", end)
+                    .isNotNull();
         }
-        assertThat(
-                        call("/tasks/analyze/result", handIn(offer, "M"), 200)
-                                .path("outcome")
-                                .asString())
-                .as("the proper hand-in afterwards is saved")
-                .isEqualTo("SAVED");
     }
 
+    // Harm: a result Porelo did not answer taken as missing, or the end told without it, so a
+    // result that is there is lost.
     @Test
-    void aBodyThatIsNoHandInAndAnUnknownOfferAreRefused() throws Exception {
-        // Prevents a hand-in for work this task was never given moving an issue.
-        started();
+    void anUnansweredResultIsAskedAgainAfterTheWaitAndTheEndIsNotTakenMeanwhile() throws Exception {
+        final String offer = started("In analysis", "box");
+        final var records = new java.util.concurrent.atomic.AtomicInteger();
+        final TaskFollower follower =
+                follower(offer, org.fuin.porelo.planner.core.TaskRecord.End.DONE, records);
+        porelo.script()
+                .then(
+                        new org.fuin.porelo.planner.core.porelo.TaskResults.Result.NoAnswer(),
+                        new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Missing());
 
-        assertThat(call("/tasks/analyze/result", "[1]", 422).path("type").asString())
-                .as("a body that is no object")
-                .isEqualTo("urn:porelo-planner:ResultRefused");
-        assertThat(
-                        call(
-                                        "/tasks/analyze/result",
-                                        handIn("0b1d6f0e-6c43-4e8e-9a51-6f5cbb5b3a11", "M"),
-                                        404)
-                                .path("type")
-                                .asString())
-                .as("an unknown offer")
-                .isEqualTo("urn:porelo-planner:TaskNotAnswered");
-        assertThat(store.results).as("nothing is saved").isEmpty();
+        follower.changed("project");
+
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (porelo.script().calls().isEmpty() && System.nanoTime() < until) {
+            Thread.sleep(20);
+        }
+        Thread.sleep(500);
+        assertThat(porelo.script().calls()).as("asked once so far").hasSize(1);
+        assertThat(status(offer)).as("the end is not told yet").isEqualTo("STARTED");
+        assertThat(projects.work("project").snapshot().results().get(offer))
+                .as("no outcome is kept for an unanswered result")
+                .isNull();
+
+        awaitStatus(offer, "ENDED");
+        follower.close();
+        assertThat(porelo.script().calls()).as("asked again once").hasSize(2);
+        assertThat(projects.work("project").snapshot().results().get(offer))
+                .as("the outcome is kept")
+                .isNotNull();
+    }
+
+    // Harm: a result asked for on every pass, so the person's confirmation is overwritten, or
+    // Porelo is asked for ever.
+    @Test
+    void aResultIsTakenOncePerOfferAlsoAcrossASecondPass() throws Exception {
+        final String offer = started("In analysis", "box");
+        final TaskFollower follower =
+                follower(
+                        offer,
+                        org.fuin.porelo.planner.core.TaskRecord.End.DONE,
+                        new java.util.concurrent.atomic.AtomicInteger());
+        porelo.script().then(new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Missing());
+
+        follower.changed("project");
+        awaitStatus(offer, "ENDED");
+        follower.changed("project");
+        follower.changed("project");
+        Thread.sleep(1000);
+        follower.close();
+
+        assertThat(porelo.script().calls()).as("Porelo was asked once").hasSize(1);
+        assertThat(statusAtHandIn).as("one hand-in").hasSize(1);
+    }
+
+    private TaskFollower follow(
+            final String offer, final org.fuin.porelo.planner.core.TaskRecord.End end) {
+        return follower(offer, end, new java.util.concurrent.atomic.AtomicInteger());
+    }
+
+    private TaskFollower follower(
+            final String offer,
+            final org.fuin.porelo.planner.core.TaskRecord.End end,
+            final java.util.concurrent.atomic.AtomicInteger looks) {
+        final java.time.Instant began = java.time.Instant.parse("2026-11-10T08:00:00Z");
+        final var record =
+                new org.fuin.porelo.planner.core.TaskRecord(
+                                "box",
+                                "project",
+                                null,
+                                List.of(),
+                                began,
+                                began.plusSeconds(60),
+                                end,
+                                List.of(),
+                                offer)
+                        .withClosing(
+                                new org.fuin.porelo.planner.core.TaskRecord.Closing(
+                                        new org.fuin.porelo.planner.core.work.Ended(
+                                                began.plusSeconds(60).toString(),
+                                                end
+                                                        == org.fuin.porelo.planner.core.TaskRecord
+                                                                .End.DONE,
+                                                "",
+                                                "Done",
+                                                0),
+                                        List.of()));
+        return new TaskFollower(
+                projects,
+                service,
+                new org.fuin.porelo.planner.app.porelo.PoreloTaskLook(
+                        (project, since) -> {
+                            looks.incrementAndGet();
+                            return List.of(record);
+                        }),
+                new org.fuin.porelo.planner.core.ResultTaking(
+                        porelo,
+                        WorkRequests::resultFromBytes,
+                        (project, task, key, handIn) -> {
+                            statusAtHandIn.add(status(key));
+                            return service.takeStageResult(project, task, key, handIn);
+                        }));
+    }
+
+    private String status(final String offer) {
+        for (final var run : projects.work("project").snapshot().runs().values()) {
+            for (final var each : run.offers()) {
+                if (each.id().equals(offer)) {
+                    return each.status();
+                }
+            }
+        }
+        return "none";
+    }
+
+    private void awaitStatus(final String offer, final String wanted) throws Exception {
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (!wanted.equals(status(offer)) && System.nanoTime() < until) {
+            Thread.sleep(50);
+        }
+        assertThat(status(offer)).as("the offer's status").isEqualTo(wanted);
     }
 
     private String started() throws Exception {
@@ -342,77 +431,50 @@ class StageResultHttpTest {
     }
 
     @Test
-    void aResultAddingADatedLineIsRefusedRecordingNothingAndAnUnchangedOneIsSaved()
-            throws Exception {
-        // Harm: a stage's plan writes history into the board, or an old dated line blocks it.
+    void aResultAddingADatedLineIsAMissingResultWithItsWordAndNothingIsSaved() throws Exception {
+        // Harm: a stage's plan writes history into the board.
         store.text("**What must be true.** It works.\n\n## Plan\n\nMeasured on 2026-11-26.\n");
         final String offer = started();
 
-        final JsonNode refused =
+        final JsonNode taken =
                 call(
                         "/tasks/analyze/result",
                         planHandIn(offer, "Measured on 2026-11-26.\\nChecked on November 27."),
-                        422);
+                        200);
 
-        assertThat(
-                        List.of(
-                                refused.path("title").asString(),
-                                refused.at("/parameters/item").asString(),
-                                refused.at("/parameters/part").asString(),
-                                refused.at("/parameters/line").asString(),
-                                refused.at("/parameters/text").asString()))
-                .as("the dated line named")
-                .containsExactly("TextDated", "AA1", "Plan", "2", "Checked on November 27.");
+        assertThat(taken.path("outcome").asString()).as("a missing result").isEqualTo("MISSING");
         assertThat(store.results).as("nothing is saved").isEmpty();
-        assertThat(
-                        call(
-                                        "/tasks/analyze/result",
-                                        planHandIn(offer, "Measured on 2026-11-26.\\nChange it."),
-                                        200)
-                                .path("outcome")
-                                .asString())
-                .as("the refusal recorded no outcome, and an unchanged dated line is saved")
-                .isEqualTo("SAVED");
-        assertThat(store.results).as("one saved result").hasSize(1);
     }
 
     @Test
-    void aHandInOnAnUnknownOfferIsRefusedAsSuchWhateverItsPlanAdds() throws Exception {
-        // Harm: a task told its line is dated repairs and sends again a result for work it was
-        // never given, instead of learning that the offer is unknown.
-        started();
+    void aResultKeepingADatedLineTheIssueHeldAlreadyIsSaved() throws Exception {
+        // Harm: an old dated line blocks a result that only repeats it.
+        store.text("**What must be true.** It works.\n\n## Plan\n\nMeasured on 2026-11-26.\n");
+        final String offer = started();
 
-        final JsonNode refused =
+        final JsonNode taken =
                 call(
                         "/tasks/analyze/result",
-                        planHandIn(
-                                "0b1d6f0e-6c43-4e8e-9a51-6f5cbb5b3a11", "Checked on 2026-11-27."),
-                        404);
+                        planHandIn(offer, "Measured on 2026-11-26.\\nChange it."),
+                        200);
 
-        assertThat(refused.path("title").asString())
-                .as("the unknown offer refused before its texts are judged")
-                .isEqualTo("TaskNotAnswered");
-        assertThat(store.results).as("nothing is saved").isEmpty();
+        assertThat(taken.path("outcome").asString()).as("saved").isEqualTo("SAVED");
+        assertThat(store.results).as("one saved result").hasSize(1);
     }
 
     @Test
-    void aResultNamingWhoAskedIsRefusedUntilConfirmedAndThenSaved() throws Exception {
-        // Harm: a stage writes who asked into the board without the caller seeing the warning.
+    void aResultNamingWhoAskedIsAMissingResultSinceNobodyConfirmsIt() throws Exception {
+        // Harm: a stage writes who asked into the board without a person seeing the warning.
         final String offer = started();
-        final String body = planHandIn(offer, "Built at the request of a reviewer.");
 
-        final JsonNode refused = call("/tasks/analyze/result", body, 409);
+        final JsonNode taken =
+                call(
+                        "/tasks/analyze/result",
+                        planHandIn(offer, "Built at the request of a reviewer."),
+                        200);
 
-        assertThat(refused.path("title").asString()).isEqualTo("TextNeedsConfirm");
-        assertThat(refused.at("/parameters/warnings/0").asString())
-                .as("the line named with its part")
-                .isEqualTo("Plan line 1: Built at the request of a reviewer.");
+        assertThat(taken.path("outcome").asString()).as("a missing result").isEqualTo("MISSING");
         assertThat(store.results).as("nothing is saved unconfirmed").isEmpty();
-        final String confirmed = body.substring(0, body.length() - 1) + ",\"confirm\":true}";
-        assertThat(call("/tasks/analyze/result", confirmed, 200).path("outcome").asString())
-                .as("the confirmed result saved")
-                .isEqualTo("SAVED");
-        assertThat(store.results).as("one saved result").hasSize(1);
     }
 
     @Test
@@ -797,7 +859,51 @@ class StageResultHttpTest {
                 + "\",\"sizeWhy\":\"One module.\",\"toBeChecked\":[\"The bound.\"]}]}}";
     }
 
+    /** Hands a task's result to the planner as Porelo would at its end and answers the outcome. */
+    private JsonNode taken(final String path, final String body, final int status)
+            throws Exception {
+        final JsonNode in = JSON.readTree(body);
+        final String offer = in.path("offer").asString();
+        final String task = path.split("/")[2];
+        if (in.has("result")) {
+            porelo.script()
+                    .then(
+                            new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Handed(
+                                    JSON.writeValueAsBytes(in.get("result"))));
+        } else {
+            porelo.script()
+                    .then(new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Missing());
+        }
+        assertThat(taking.take("project", task, offer))
+                .as("the offer has its outcome")
+                .isEqualTo(org.fuin.porelo.planner.core.ResultTaking.Outcome.TAKEN);
+        final var kept = projects.work("project").snapshot().results().get(offer);
+        assertThat(kept).as("the outcome is recorded").isNotNull();
+        final ObjectNode answer = JSON.createObjectNode();
+        if (kept.status().equals("REFUSED")) {
+            answer.put("type", "urn:porelo-planner:ResultRefused");
+            answer.put("title", "ResultRefused");
+            final var faults = answer.putObject("parameters").putArray("faults");
+            kept.faults().forEach(faults::add);
+            assertThat(status).as("a refused result").isEqualTo(422);
+            return answer;
+        }
+        assertThat(status).as("a taken result").isEqualTo(200);
+        answer.put("outcome", kept.status());
+        answer.put("revision", store.board().revision().value());
+        final var issues = answer.putArray("issues");
+        for (final String id : kept.issues()) {
+            issues.addObject()
+                    .put("id", id)
+                    .put("state", store.board().issue(id).orElseThrow().state());
+        }
+        return answer;
+    }
+
     private JsonNode call(final String path, final String body, final int status) throws Exception {
+        if (path.endsWith("/result")) {
+            return taken(path, body, status);
+        }
         final var response =
                 mvc.perform(
                                 post("/projects/project" + path)
