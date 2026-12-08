@@ -3,8 +3,6 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -182,8 +180,7 @@ class AdapterTrackerHttpTest {
                 MockMvcBuilders.standaloneSetup(new BoardController(projects, changes, queues))
                         .setControllerAdvice(new Problems(projects))
                         .build();
-        mvc.perform(put("/projects/alpha").contentType(MediaType.APPLICATION_JSON).content(SOURCE))
-                .andExpect(status().isNoContent());
+        GivenInTests.give(projects, "alpha", SOURCE);
     }
 
     private JsonNode read(final String path, final Object... variables) throws Exception {

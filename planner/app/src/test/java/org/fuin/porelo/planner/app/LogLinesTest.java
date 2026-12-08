@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ch.qos.logback.classic.Level;
@@ -114,12 +113,7 @@ class LogLinesTest {
                 MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
                         .setControllerAdvice(new Problems(projects))
                         .build();
-        mvc.perform(
-                        put("/projects/" + PROJECT)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(
-                                        "{\"repository\": \"git@example.org:a/porelo-store.git\"}"))
-                .andExpect(status().isNoContent());
+        projects.put(PROJECT, "git@example.org:a/porelo-store.git", null);
     }
 
     @AfterEach

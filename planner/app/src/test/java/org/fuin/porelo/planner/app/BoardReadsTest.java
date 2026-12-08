@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -48,6 +47,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The board reads as the window calls them, over a store that answers what a test gives it. */
 class BoardReadsTest {
+
+    private Projects projects;
 
     private static final String SOURCE = "{\"repository\": \"git@example.org:a/porelo-store.git\"}";
 
@@ -166,7 +167,7 @@ class BoardReadsTest {
                         return TextFormat.MARKDOWN;
                     }
                 };
-        final Projects projects =
+        projects =
                 new Projects(
                         (project, repository, branch) -> {
                             if (repository.startsWith("/")) {
@@ -204,8 +205,7 @@ class BoardReadsTest {
     }
 
     private void given() throws Exception {
-        mvc.perform(put("/projects/alpha").contentType(MediaType.APPLICATION_JSON).content(SOURCE))
-                .andExpect(status().isNoContent());
+        GivenInTests.give(projects, "alpha", SOURCE);
     }
 
     @Test
@@ -895,17 +895,6 @@ class BoardReadsTest {
     }
 
     @Test
-    void aRefusedSourceIsNotACloneUrlAndLeavesNoProject() throws Exception {
-        mvc.perform(
-                        put("/projects/alpha")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"repository\": \"/home/person/git/p\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:NotACloneUrl"));
-        mvc.perform(get("/projects/alpha/workflow")).andExpect(status().isNotFound());
-    }
-
-    @Test
     void eachStoreRefusalIsItsProblemNamingTheRepository() throws Exception {
         // The window offers Try again on these and shows the planner's words.
         given();
@@ -946,25 +935,5 @@ class BoardReadsTest {
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.parameters.address").value("https://github.com"))
                 .andExpect(jsonPath("$.parameters.right").doesNotExist());
-    }
-
-    @Test
-    void aBodyThatIsNoSourceIsAProblemTheWindowCanRead() throws Exception {
-        // The window shows the planner's words; an answer of another shape would show none.
-        mvc.perform(
-                        put("/projects/alpha")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"repository\": [1]"))
-                .andExpect(status().isBadRequest())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:NotACloneUrl"))
-                .andExpect(jsonPath("$.parameters.project").value("alpha"));
-        mvc.perform(
-                        put("/projects/Bad..Name")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content("{}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:InvalidName"))
-                .andExpect(jsonPath("$.parameters.project").doesNotExist());
     }
 }

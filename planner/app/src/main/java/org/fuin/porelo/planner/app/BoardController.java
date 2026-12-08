@@ -92,7 +92,7 @@ public class BoardController {
     /**
      * Makes the controller, its saves written by calling each project's store directly.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      */
     public BoardController(final Projects projects, final ChangesRegistry changes) {
@@ -102,7 +102,7 @@ public class BoardController {
     /**
      * Makes the controller, which reads no task's reports.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      * @param queues gives each project's saves the queue that writes their commands
      */
@@ -114,7 +114,7 @@ public class BoardController {
     /**
      * Makes the controller.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      * @param queues gives each project's saves the queue that writes their commands
      * @param reading reads a project's task reports soon after one of its tasks' events
@@ -132,7 +132,7 @@ public class BoardController {
     /**
      * Makes the controller.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      * @param queues gives each project's saves the queue that writes their commands
      * @param reading reads a project's task reports soon after one of its tasks' events
@@ -557,38 +557,6 @@ public class BoardController {
         parameters.put("to", to);
         parameters.put("reason", reason);
         return new Refusal("MoveNotAllowed", HttpStatus.UNPROCESSABLE_CONTENT, reason, parameters);
-    }
-
-    /**
-     * The project's own repository, as the window reads it from Porelo.
-     *
-     * @param repository its clone URL
-     * @param branch its branch, or null for the remote's default
-     */
-    public record ProjectSource(@Nullable String repository, @Nullable String branch) {}
-
-    /**
-     * Gives the planner a project.
-     *
-     * @param project the project's name
-     * @param source its own repository
-     * @return no content
-     */
-    @PutMapping("/projects/{project}")
-    public ResponseEntity<Void> putProject(
-            @PathVariable("project") final String project,
-            @RequestBody final ProjectSource source) {
-        final String name = name(project);
-        final String repository = source.repository();
-        if (repository == null) {
-            throw new Refusal(
-                    "NotACloneUrl",
-                    HttpStatus.BAD_REQUEST,
-                    "The body names no repository",
-                    Map.of("project", name));
-        }
-        boardService.giveProject(name, repository, source.branch());
-        return ResponseEntity.noContent().build();
     }
 
     /**

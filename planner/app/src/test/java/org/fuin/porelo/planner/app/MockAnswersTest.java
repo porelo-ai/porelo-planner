@@ -38,9 +38,6 @@ class MockAnswersTest {
     /** How long a call may wait for the mock's answer before the test fails instead of hanging. */
     private static final java.time.Duration WAIT = java.time.Duration.ofSeconds(20);
 
-    private static final String SOURCE =
-            "{\"repository\": \"https://example.org/porelo/porelo.git\", \"branch\": \"main\"}";
-
     private static Path runtime;
 
     private static ConfigurableApplicationContext mock;
@@ -129,9 +126,6 @@ class MockAnswersTest {
      */
     private static Map<String, String> answers() throws Exception {
         final Map<String, String> answers = new LinkedHashMap<>();
-        assertThat(call("PUT", "/projects/demo", SOURCE).statusCode())
-                .as("the project given, as the screen gives it")
-                .isEqualTo(204);
         answers.put("workflow.json", body(call("GET", "/projects/demo/workflow", null)));
         String page = body(call("GET", "/projects/demo/stories", null));
         answers.put("stories.json", page);

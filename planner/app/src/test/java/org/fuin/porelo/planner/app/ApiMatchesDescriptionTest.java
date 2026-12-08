@@ -192,7 +192,7 @@ class ApiMatchesDescriptionTest {
                             "PlanWorkIssue",
                             org.fuin.porelo.planner.app.answers.PlanWorkIssue.class),
                     Map.entry("Finding", org.fuin.porelo.planner.app.answers.Finding.class),
-                    Map.entry("ProjectSource", BoardController.ProjectSource.class),
+                    Map.entry("ProjectRow", org.fuin.porelo.planner.app.answers.ProjectRow.class),
                     Map.entry("Level", org.fuin.porelo.planner.app.answers.Level.class),
                     Map.entry("Idea", NewIdeas.Idea.class),
                     Map.entry("IdeaStory", NewIdeas.Story.class),
@@ -400,7 +400,7 @@ class ApiMatchesDescriptionTest {
                 .isNotEmpty()
                 .containsKeys(
                         "GET /health",
-                        "PUT /projects/{project}",
+                        "GET /projects",
                         "POST /projects/{project}/stories/{story}/proposal",
                         "POST /projects/{project}/stories/{story}/work",
                         "POST /projects/{project}/stories",
@@ -466,13 +466,11 @@ class ApiMatchesDescriptionTest {
                     always.add(AnswerRecordsTest.wireName(component));
                 }
             }
-            if (!entry.getKey().equals("ProjectSource")) {
-                assertThat(always)
-                        .as(
-                                "the fields %s always writes, against those its schema requires",
-                                entry.getValue().getSimpleName())
-                        .isEqualTo(required);
-            }
+            assertThat(always)
+                    .as(
+                            "the fields %s always writes, against those its schema requires",
+                            entry.getValue().getSimpleName())
+                    .isEqualTo(required);
         }
     }
 

@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Duration;
@@ -136,8 +135,7 @@ class FreedBlockersHttpTest {
                 MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
                         .setControllerAdvice(new Problems(projects))
                         .build();
-        mvc.perform(put("/projects/alpha").contentType(MediaType.APPLICATION_JSON).content(SOURCE))
-                .andExpect(status().isNoContent());
+        GivenInTests.give(projects, "alpha", SOURCE);
     }
 
     @AfterEach

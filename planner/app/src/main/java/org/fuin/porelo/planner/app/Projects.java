@@ -24,7 +24,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 
-/** The projects the window has given the planner, each with its store, while the planner runs. */
+/** The projects the planner plans, each with its store, while the planner runs. */
 public final class Projects {
 
     private static final Logger LOG = LoggerFactory.getLogger(Projects.class);
@@ -71,8 +71,6 @@ public final class Projects {
 
     private final List<Consumer<String>> saved = new CopyOnWriteArrayList<>();
 
-    private final List<GivenListener> given = new CopyOnWriteArrayList<>();
-
     /**
      * The queues of projects no longer given whose drain did not end in time, drained again before
      * the project's next outbox opens; changed only under the project's lock.
@@ -84,6 +82,8 @@ public final class Projects {
     private final Opener opener;
 
     private final WorkRecord records;
+
+    private volatile @Nullable Source opensUnknown;
 
     /**
      * Makes a registry that keeps every project it is given.
@@ -116,8 +116,7 @@ public final class Projects {
     /**
      * Gives the planner a project; the same source again changes nothing, another replaces it,
      * retiring the old one first once its save in flight ended, so a failure leaves the project
-     * unknown, a listener's failure to keep it included. Projects are given one at a time each,
-     * never waiting on another.
+     * unknown. Projects are given one at a time each, never waiting on another.
      *
      * @param project the project's name, already checked
      * @param repository its own repository's clone URL
@@ -130,23 +129,13 @@ public final class Projects {
             if (known == null || !known.source().equals(source)) {
                 replace(project, source, known);
             }
-            // Told also for the same source, so a project given before it was kept is kept now.
-            try {
-                for (final GivenListener listener : given) {
-                    listener.given(project, repository, branch);
-                }
-            } catch (final RuntimeException | Error notKept) {
-                unknownAfter(project, notKept);
-                throw notKept;
-            }
         }
     }
 
     /**
      * Opens a project the planner kept, unless it is no longer wanted once the project's lock is
      * held: a removal or a give of another source that ended before wins, and none comes between
-     * the check and the open. A project a window gave from the same source meanwhile stays as it
-     * is. No listener is told, since the project is kept already.
+     * the check and the open. A project given from the same source meanwhile stays as it is.
      *
      * @param project the project's name, already checked
      * @param repository its own repository's clone URL
@@ -198,31 +187,6 @@ public final class Projects {
         }
     }
 
-    /** Told each project given, under the project's lock, once its store is open. */
-    @FunctionalInterface
-    public interface GivenListener {
-
-        /**
-         * A project was given.
-         *
-         * @param project the project's name
-         * @param repository its own repository's clone URL
-         * @param branch its branch, or null for the remote's default
-         * @throws org.fuin.porelo.planner.core.WorkRefusal when what it keeps cannot be written;
-         *     the project is made unknown and the call answers the refusal
-         */
-        void given(String project, String repository, @Nullable String branch);
-    }
-
-    /**
-     * Tells a listener each project given, the same source again included.
-     *
-     * @param listener the listener
-     */
-    public void onGiven(final GivenListener listener) {
-        given.add(listener);
-    }
-
     /**
      * Answers whether the planner was given the project.
      *
@@ -242,7 +206,7 @@ public final class Projects {
      * @param project the project's name, already checked
      * @param change the change, made before the old store is retired; a change that fails leaves
      *     the project as it was
-     * @throws Refusal {@code NoSuchProject} when the planner was not given it
+     * @throws Refusal {@code NoSuchProject} when the planner does not plan it
      */
     public void reopen(final String project, final Runnable change) {
         synchronized (locks.computeIfAbsent(project, any -> new Object())) {
@@ -564,7 +528,7 @@ public final class Projects {
      * @param project the project's name
      * @param store the store the caller read the project's board from
      * @return the queue
-     * @throws Refusal {@code NoSuchProject} when the planner was not given it
+     * @throws Refusal {@code NoSuchProject} when the planner does not plan it
      * @throws StoreException.Busy when the project was given anew since the caller read its store,
      *     so the caller's judgment is not handed to the new project's queue
      */
@@ -593,14 +557,35 @@ public final class Projects {
             String repository, @Nullable String branch, PlanningStore store, WorkRun work) {}
 
     /**
+     * Makes the registry open a project it is asked for and does not plan, from one source: the
+     * mock mode, where any name has a board and no Porelo lists projects.
+     *
+     * @param repository the clone URL every such project is opened from
+     * @param branch its branch
+     */
+    public void opensUnknown(final String repository, final String branch) {
+        opensUnknown = new Source(repository, branch);
+    }
+
+    private @Nullable Entry entry(final String project) {
+        final Entry entry = projects.get(project);
+        final Source from = opensUnknown;
+        if (entry != null || from == null) {
+            return entry;
+        }
+        put(project, from.repository(), from.branch());
+        return projects.get(project);
+    }
+
+    /**
      * Answers a known project's source, store and work from one entry.
      *
      * @param project the project's name
      * @return the project as given
-     * @throws Refusal {@code NoSuchProject} when the planner was not given it
+     * @throws Refusal {@code NoSuchProject} when the planner does not plan it
      */
     public Given given(final String project) {
-        final Entry entry = projects.get(project);
+        final Entry entry = entry(project);
         if (entry == null) {
             store(project);
             throw new IllegalStateException("The project was retired");
@@ -611,7 +596,7 @@ public final class Projects {
 
     /** Answers a known project's work service with the same lifetime as its store. */
     public WorkRun work(final String project) {
-        final Entry entry = projects.get(project);
+        final Entry entry = entry(project);
         if (entry == null) {
             store(project);
             throw new IllegalStateException("The project was retired");
@@ -626,12 +611,12 @@ public final class Projects {
      * @return its store
      */
     public PlanningStore store(final String project) {
-        final Entry entry = projects.get(project);
+        final Entry entry = entry(project);
         if (entry == null) {
             throw new Refusal(
                     "NoSuchProject",
                     HttpStatus.NOT_FOUND,
-                    "The planner was not given project " + project,
+                    "The planner does not plan project " + project,
                     Map.of("project", project));
         }
         return entry.store();

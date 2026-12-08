@@ -1,8 +1,6 @@
 package org.fuin.porelo.planner.app;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -11,8 +9,6 @@ import java.time.Duration;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -44,16 +40,7 @@ class RealProjectReadTest {
                     MockMvcBuilders.standaloneSetup(controller(projects))
                             .setControllerAdvice(new Problems(projects))
                             .build();
-            final MockHttpServletResponse given =
-                    mvc.perform(
-                                    put("/projects/" + FixtureProject.NAME)
-                                            .contentType(MediaType.APPLICATION_JSON)
-                                            .content(project.source()))
-                            .andReturn()
-                            .getResponse();
-            assertThat(given.getStatus())
-                    .as("the PUT's status; the planner answered %s", given.getContentAsString())
-                    .isEqualTo(204);
+            GivenInTests.give(projects, FixtureProject.NAME, project.source());
             mvc.perform(get("/projects/alpha/workflow"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.states[1].kind").value("WORKING"))

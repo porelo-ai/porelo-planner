@@ -30,8 +30,10 @@ public interface PoreloProjects {
      * @param host which host carries it
      * @param hostedHere whether this machine is that host, as Porelo says; never read from the
      *     host's state
+     * @param repository the project's own repository's clone URL, or blank when Porelo names none
+     *     yet
      */
-    record PoreloProject(String name, Host host, boolean hostedHere) {
+    record PoreloProject(String name, Host host, boolean hostedHere, String repository) {
         /** Refuses a blank name. */
         public PoreloProject {
             if (name.isBlank()) {

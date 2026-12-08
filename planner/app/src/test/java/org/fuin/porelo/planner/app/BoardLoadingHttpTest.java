@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -127,8 +126,7 @@ class BoardLoadingHttpTest {
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(new BoardWaits())
                         .build();
-        mvc.perform(put("/projects/alpha").contentType(MediaType.APPLICATION_JSON).content(SOURCE))
-                .andExpect(status().isNoContent());
+        GivenInTests.give(projects, "alpha", SOURCE);
         return mvc;
     }
 

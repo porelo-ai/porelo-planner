@@ -701,21 +701,6 @@ class StoryWorkHttpTest {
         assertThat(privatePath.getContentAsString())
                 .as("invalid story text never enters the full problem")
                 .doesNotContain("private-password");
-        final MockHttpServletResponse unreadableSource =
-                mvc.perform(
-                                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                                        .put("/projects/BAD")
-                                        .contentType("application/json")
-                                        .content("{private-password")
-                                        .with(PersonCalls.mvc()))
-                        .andReturn()
-                        .getResponse();
-        assertThat(json(unreadableSource, 400).get("title").asString())
-                .as("a project's unreadable source still checks the project's name first")
-                .isEqualTo("InvalidName");
-        assertThat(unreadableSource.getContentAsString())
-                .as("neither the name nor the body is repeated")
-                .doesNotContain("BAD", "private-password");
     }
 
     @Test
@@ -790,15 +775,6 @@ class StoryWorkHttpTest {
         try (ConfigurableApplicationContext context =
                 PlannerApplication.run("--planner.runtime-directory=" + runtime, "--mock")) {
             final RuntimeDirectories.Address address = RuntimeDirectories.read(runtime);
-            assertThat(
-                            http(
-                                            address,
-                                            "PUT",
-                                            "/projects/any",
-                                            "{\"repository\":\"https://example.org/p/project.git\"}")
-                                    .statusCode())
-                    .as("the mock project is prepared")
-                    .isEqualTo(204);
             final String path = "/projects/any/stories/ST14";
             final HttpResponse<String> proposal =
                     http(address, "POST", path + "/proposal", "{\"to\":\"Implementing\"}");

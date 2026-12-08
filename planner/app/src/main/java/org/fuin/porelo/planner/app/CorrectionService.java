@@ -35,7 +35,7 @@ public class CorrectionService {
     /**
      * Makes the service.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      */
     public CorrectionService(final Projects projects, final ChangesRegistry changes) {

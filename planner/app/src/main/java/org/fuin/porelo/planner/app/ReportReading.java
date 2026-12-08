@@ -66,7 +66,7 @@ public final class ReportReading implements AutoCloseable {
      * Reads from porelod for each project the registry knows, every {@code every} for the projects
      * a window follows.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes the windows' streams, which name the followed projects and are told of a save
      * @param records Porelo's task records
      * @param reports Porelo's reports
@@ -88,7 +88,7 @@ public final class ReportReading implements AutoCloseable {
                 Executors.newVirtualThreadPerTaskExecutor(),
                 Executors.newSingleThreadScheduledExecutor(
                         Thread.ofPlatform().daemon().name("report-reading").factory()));
-        // A project the window gave up is read no more, and a failure of it said no more.
+        // A project planner dropped is read no more, and a failure of it said no more.
         projects.onRetired(failing::remove);
         final ScheduledExecutorService scheduled = ticks;
         if (scheduled != null) {
@@ -177,12 +177,12 @@ public final class ReportReading implements AutoCloseable {
         try {
             outcome = read.read(project);
         } catch (final IllegalStateException retired) {
-            // A project the window gave up is read no more.
+            // A project planner dropped is read no more.
             failing.remove(project);
             return;
         } catch (final Refusal e) {
             if ("NoSuchProject".equals(e.name())) {
-                // A project the planner was not given, or gave up, is read no more.
+                // A project the planner does not plan, or gave up, is read no more.
                 failing.remove(project);
                 return;
             }

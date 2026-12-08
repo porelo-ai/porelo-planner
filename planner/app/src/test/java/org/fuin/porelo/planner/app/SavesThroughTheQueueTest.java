@@ -50,6 +50,9 @@ class SavesThroughTheQueueTest {
         final JavaClasses classes =
                 new ClassFileImporter()
                         .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                        // Core's fakes come to the app's tests in core's test jar, which the option
+                        // above does not know as tests.
+                        .withImportOption(location -> !location.contains("-tests.jar"))
                         .importPackages(
                                 "org.fuin.porelo.planner.app", "org.fuin.porelo.planner.core");
         final List<String> past = new ArrayList<>();

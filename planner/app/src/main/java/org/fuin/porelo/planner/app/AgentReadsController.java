@@ -45,7 +45,7 @@ public class AgentReadsController {
     /**
      * Makes the controller.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      */
     public AgentReadsController(final Projects projects) {
         this(projects, IssueTextSplit.INSTANCE);
@@ -54,7 +54,7 @@ public class AgentReadsController {
     /**
      * Makes the controller with a given text splitter for search indexing.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param splitter splits an issue's text
      */
     AgentReadsController(final Projects projects, final AgentReads.Splitter splitter) {

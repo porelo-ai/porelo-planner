@@ -15,7 +15,7 @@ import org.fuin.porelo.planner.store.git.ServedRepositories;
  */
 final class FixtureProject implements AutoCloseable {
 
-    /** The project's name, as the window gives it. */
+    /** The project's name, as Porelo lists it. */
     static final String NAME = "alpha";
 
     /** The story the project holds, as the local store names it. */

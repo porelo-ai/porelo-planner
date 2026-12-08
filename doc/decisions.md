@@ -10,6 +10,7 @@ What holds and why: one row per decision, and its full text below.
 | Work | [A story's work is recorded on the computer it runs on](#a-storys-work-is-recorded-on-the-computer-it-runs-on) |
 | Access | [The planner asks porelod over its socket](#the-planner-asks-porelod-over-its-socket) |
 | Work | [A planner starts and follows its projects' tasks through Porelo](#a-planner-starts-and-follows-its-projects-tasks-through-porelo) |
+| Access | [The planner reads its projects from Porelo](#the-planner-reads-its-projects-from-porelo) |
 | Access | [One planner per person](#one-planner-per-person) |
 | Store | [The planner keeps its own clone](#the-planner-keeps-its-own-clone) |
 | Store | [The store owns the checks and records of its stories and issues](#the-store-owns-the-checks-and-records-of-its-stories-and-issues) |
@@ -69,6 +70,15 @@ read tells nothing, and a task missing from a list is no end. When the person st
 it started, found by the key their offers started them with, and never another task. A task that holds work Porelo
 will not drop stays with its lane, and the person is asked with Porelo's words; "nothing to stop" counts only once the
 record shows an end.
+
+## The planner reads its projects from Porelo
+
+The planner plans the projects Porelo lists on its computer and keeps none of its own: no file of projects, and no put
+or delete of a project by the window. A person adds a project to Porelo once, and every part sees it, with no window
+open. The rule is the planner's: a project is planned here unless its host names a host and this computer is not that
+host; an absent host keeps the last decision, and with none the project is not planned and is answered `unknown`, so a
+computer that has not yet read its host never opens a project another host carries with the person's token. A list
+that cannot be read changes nothing, since reading it as empty would close the projects a person works in.
 
 ## One planner per person
 
@@ -157,8 +167,8 @@ has told yet; polls never take the token held, so a lock is seen as soon. A lock
 
 ## The planner asks porelod over its socket
 
-What the planner reads of Porelo - task records, reports, reviews, the limits line, the judging of a task's signature -
-comes over porelod's Varlink socket, one connection per call, and a stream tells of a task's change. One interface
+What the planner reads of Porelo - the project list, task records, reports, reviews, the limits line, the judging of a
+task's signature - comes over porelod's Varlink socket, one connection per call, and a stream tells of a task's change. One interface
 takes the place of a process per read and of parsing a command's output, and an answer that does not come is an error,
 never an empty list. The socket is used only in a directory of the account alone, when it is no link and when its
 listener runs as the account. The lent login stays with Porelo's executable, since no value of the vault crosses the

@@ -65,7 +65,7 @@ public final class MockHeldSaves {
      * or the mock board reset.
      *
      * @param project the project's name
-     * @return false for a project not given
+     * @return false for a project not planned
      */
     public boolean hold(final String project) {
         return given(project, List.of(FOLDED, SAVE));
@@ -89,7 +89,7 @@ public final class MockHeldSaves {
      * the held saves by: {@link #LONG} and {@link #CONTENT}.
      *
      * @param project the project's name
-     * @return false for a project not given
+     * @return false for a project not planned
      */
     public boolean holdForReview(final String project) {
         if (!hold(project)) {

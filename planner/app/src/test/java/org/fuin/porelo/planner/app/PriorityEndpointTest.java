@@ -113,8 +113,7 @@ class PriorityEndpointTest {
                 MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
                         .setControllerAdvice(new Problems(projects))
                         .build();
-        mvc.perform(put("/projects/alpha").contentType(MediaType.APPLICATION_JSON).content(SOURCE))
-                .andExpect(status().isNoContent());
+        GivenInTests.give(projects, "alpha", SOURCE);
     }
 
     @AfterEach

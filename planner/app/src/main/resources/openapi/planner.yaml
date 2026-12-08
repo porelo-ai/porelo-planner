@@ -150,8 +150,8 @@ paths:
       x-mcp: false the mock mode, for the window's tests
       summary: Restore the mock board
       description: >-
-        Only in the mock mode (`porelo-planner --mock`), for the window's tests: forgets every project given with the
-        moves saved into its own copy of the mock board, so a project given again is served the mock board at
+        Only in the mock mode (`porelo-planner --mock`), for the window's tests: forgets every project the mock board was opened for, with the
+        moves saved into its own copy of the mock board, so a project asked for again is served the mock board at
         `mock@1` and each test starts alike. Outside the mock mode a POST here
         answers 404, as for a path that does not exist.
       tags: [mock]
@@ -187,7 +187,7 @@ paths:
         '403':
           $ref: '#/components/responses/NotForAgents'
         '404':
-          description: The planner does not run in the mock mode, or the project was not given.
+          description: The planner does not run in the mock mode.
 
   /mock/projects/{project}/held:
     parameters:
@@ -222,67 +222,57 @@ paths:
         '403':
           $ref: '#/components/responses/NotForAgents'
         '404':
-          description: The planner does not run in the mock mode, or the project was not given.
+          description: The planner does not run in the mock mode.
 
-  /projects/{project}:
-    parameters:
-      - $ref: '#/components/parameters/Project'
-    put:
-      operationId: putProject
-      x-mcp: false the window names the repository of a project it opens
-      summary: Name a project's repository
+  /projects:
+    get:
+      operationId: getProjects
+      x-mcp: false the person's own list of projects, for the window's switcher
+      summary: The person's projects
       description: >-
-        Makes the project known with its own repository and branch; the same body again changes nothing. Another body
-        retires the project first and drops its clones as the new one opens, so a failed call leaves the project
-        unknown. The own repository's planner.yml must name a tracker, github or local; a project without one is
-        refused as Unreadable, naming planner.yml and the trackers. A project the planner cannot keep for its next
-        start, or one beyond the 64 it keeps, is refused as WorkRecordUnavailable and left unknown.
+        Answers every project Porelo lists for the person on this computer, in Porelo's order. The planner plans a
+        project of this computer on its own, with no window: it opens it and follows it. A project planned here
+        answers its state, `open`, `opening` while it is read or tried again, `unreadable` when its repository cannot
+        be read as a project's, or `vaultLocked` while its open waits for the person's vault, and, once open, its
+        `needsYou` count of the items that ask the person, the length of getProjectWork's needsYou. A project another
+        host carries answers `elsewhere` and `host`, the name Porelo's list gives that host, and no count. A project
+        whose host Porelo has not said yet answers `unknown` and no count and is not planned until it has. The list is
+        empty until Porelo first answers; once it has, a later silence of Porelo keeps the last list, and nothing is
+        closed. The answer carries an `ETag` of its rows; a request whose `If-None-Match` names it answers 304 with no
+        body. The mock mode lists three projects of its own: one open, one elsewhere, one unknown.
       tags: [projects]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ProjectSource'
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          description: The `ETag` of the list the caller already holds.
+          schema:
+            type: string
       responses:
-        '204':
-          description: The project is known with this repository and branch.
-        '400':
-          $ref: '#/components/responses/ProjectRefused'
+        '200':
+          description: The projects.
+          headers:
+            ETag:
+              description: A tag of the rows, equal while no row changes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProjectRow'
+        '304':
+          description: The list is the one the caller's `If-None-Match` names; no body.
+          headers:
+            ETag:
+              description: The tag of the list.
+              schema:
+                type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/NotForAgents'
-        '502':
-          $ref: '#/components/responses/StoreRefused'
-        '503':
-          $ref: '#/components/responses/RecordUnavailable'
-        '504':
-          $ref: '#/components/responses/Unreachable'
-    delete:
-      operationId: deleteProject
-      x-mcp: false the window removes a project it no longer opens
-      summary: Remove a project
-      description: >-
-        Makes the project unknown: its queued saves end first, its work record closes, its store is retired, and the
-        planner no longer opens it when it starts. A project given anew with putProject is known
-        again. When a save of the project does not end in time, the project is removed all the same and the call
-        answers WorkRecordUnavailable, the save going on alone. When the planner cannot write that it opens the
-        project no more, the call answers WorkRecordUnavailable and the project stays as it was.
-      tags: [projects]
-      responses:
-        '204':
-          description: The project is removed.
-        '400':
-          $ref: '#/components/responses/InvalidName'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/NotForAgents'
-        '404':
-          $ref: '#/components/responses/NoSuchProject'
-        '503':
-          $ref: '#/components/responses/RecordUnavailable'
 
   /projects/{project}/workflow:
     parameters:
@@ -2944,33 +2934,8 @@ components:
             detail: The story id is not a valid id.
             parameters:
               project: example
-    ProjectRefused:
-      description: >-
-        The project, its branch or its repository was refused: InvalidName for a project or branch name, NotACloneUrl
-        for a repository that is not a clone URL.
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            InvalidName:
-              value:
-                type: urn:porelo-planner:InvalidName
-                title: InvalidName
-                status: 400
-                detail: The branch name is not a valid name.
-                parameters:
-                  project: example
-            NotACloneUrl:
-              value:
-                type: urn:porelo-planner:NotACloneUrl
-                title: NotACloneUrl
-                status: 400
-                detail: The repository is not a clone URL.
-                parameters:
-                  project: example
     NoSuchProject:
-      description: The project was never made known with a PUT (NoSuchProject).
+      description: The planner does not plan the project, as Porelo does not list it or another host carries it (NoSuchProject).
       content:
         application/problem+json:
           schema:
@@ -4083,18 +4048,30 @@ components:
           type: string
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
 
-    ProjectSource:
-      description: Where a project's planning is kept.
+    ProjectRow:
+      description: One project of Porelo's list and where the planner stands to it.
       type: object
-      required: [repository]
+      required: [name, state]
       properties:
-        repository:
+        name:
           type: string
+          description: The project's name.
+        state:
+          type: string
+          enum: [open, opening, unreadable, vaultLocked, elsewhere, unknown]
           description: >-
-            The project's own repository's clone URL, as https://host/path, ssh://[user@]host/path or user@host:path.
-        branch:
+            open, opening, unreadable and vaultLocked are those of a project planned here; elsewhere, one another host
+            carries; unknown, one whose host Porelo has not said yet.
+        needsYou:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: How many items ask the person; only for an open project whose board is read.
+        host:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: string
-          description: The branch to read and write; the repository's default branch when absent.
+          description: The name Porelo's list gives the host that carries the project; only for elsewhere.
 
     Workflow:
       description: A project's workflow.

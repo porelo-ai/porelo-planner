@@ -45,8 +45,8 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 
 /**
- * The projects the window gives the planner, each read from Git with the person's own login, or in
- * the mock mode each served from the mock board.
+ * The projects the planner plans, each read from Git with the person's own login, or in the mock
+ * mode each served from the mock board.
  */
 @Configuration(proxyBeanMethods = false)
 @ImportRuntimeHints(BoundTypes.Hints.class)
@@ -417,7 +417,7 @@ public class StoreConfiguration {
     /**
      * The projects followed by windows, each polled while one follows it.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param interval how often a followed project's repositories are fetched
      * @param probed how often a followed tracked project is asked whether it changed, which costs
      *     no rate limit when it did not
@@ -449,7 +449,7 @@ public class StoreConfiguration {
      * reaches no Porelo.
      *
      * @param mode present only in the mock mode
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes names the followed projects and is told of a save
      * @param calls the calls to porelod
      * @param limits the factors from the command line; the read's interval follows {@code polling}
@@ -480,7 +480,7 @@ public class StoreConfiguration {
      * does not answer, every place where work waits reads as unreadable.
      *
      * @param mode present only in the mock mode
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes the projects followed, which start and stop the reads
      * @param limits the factors from the command line
      * @param helds the held items of the tasks, which the reads fill
@@ -554,7 +554,7 @@ public class StoreConfiguration {
      * a Git or local project, whose saves go through no outbox; in the mock mode, the held save the
      * mock gives a project on request.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param mode present only in the mock mode
      * @param mock the mock's held saves
      * @return the held saves of each project
@@ -581,13 +581,20 @@ public class StoreConfiguration {
     }
 
     /**
-     * Ends the windows' streams before the web server stops, which waits for open requests.
+     * Ends, in this order and before the web server stops, which waits for open requests: the
+     * follow of Porelo's list, the opening of the planned projects and the windows' streams, so a
+     * list or an open that ends meanwhile finds nothing half closed.
      *
+     * @param follow the follow of Porelo's list
+     * @param planned opens the planned projects
      * @param changes the projects followed
      * @return the lifecycle that ends them
      */
     @Bean
-    public SmartLifecycle streamsEndFirst(final ChangesRegistry changes) {
+    public SmartLifecycle streamsEndFirst(
+            final ProjectFollow follow,
+            final PlannedProjects planned,
+            final ChangesRegistry changes) {
         return new SmartLifecycle() {
 
             private volatile boolean running;
@@ -600,6 +607,8 @@ public class StoreConfiguration {
             @Override
             public void stop() {
                 running = false;
+                follow.close();
+                planned.stop();
                 changes.close();
             }
 
@@ -635,7 +644,7 @@ public class StoreConfiguration {
      * The queues the calls' saves are handed to: each project's own, the one its work service
      * writes through, naming on each group the task whose call made it.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @return the queues
      */
     @Bean
@@ -684,13 +693,17 @@ public class StoreConfiguration {
         if (mode.getIfAvailable() != null) {
             final MockStore mock = mocks.getObject();
             // The same refusals as a real start, so the window can test them against the mock.
-            return new Projects(
-                    (project, repository, branch) -> {
-                        checkedSource(project, repository, branch);
-                        // A board of its own, so a move in one project leaves another's as it was.
-                        return mock.copy();
-                    },
-                    records);
+            final Projects mocked =
+                    new Projects(
+                            (project, repository, branch) -> {
+                                checkedSource(project, repository, branch);
+                                // A board of its own, so a move in one project leaves another's
+                                // as it was.
+                                return mock.copy();
+                            },
+                            records);
+            mocked.opensUnknown("https://example.org/porelo/porelo.git", "main");
+            return mocked;
         }
         return fromGit(gits.getObject(), records);
     }

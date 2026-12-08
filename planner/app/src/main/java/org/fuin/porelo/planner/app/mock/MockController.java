@@ -114,8 +114,8 @@ public class MockController {
     }
 
     /**
-     * Gives a project given before the record of {@link MockSeed}: one pushed issue whose work
-     * waits at its gate push, its reviewer offered there, until the next reset.
+     * Gives a project (opened by this call) the record of {@link MockSeed}: one pushed issue whose
+     * work waits at its gate push, its reviewer offered there, until the next reset.
      *
      * @param project the project
      * @return no content, or not found for a project not given
@@ -128,6 +128,8 @@ public class MockController {
             throw new NoResourceFoundException(
                     HttpMethod.POST, REVIEW_OFFER, REVIEW_OFFER.substring(1));
         }
+        // Any name has a board in the mock mode; asking for it opens the project.
+        projects.store(project);
         if (!records.plant(project, MockSeed.of(MockStore.fromClassPath().board()))) {
             return ResponseEntity.notFound().build();
         }
@@ -135,8 +137,8 @@ public class MockController {
     }
 
     /**
-     * Gives a project given before the held save of {@link MockHeldSaves}, which its board then
-     * carries until it is resent, dropped or the mock board reset.
+     * Gives a project (opened by this call) the held save of {@link MockHeldSaves}, which its board
+     * then carries until it is resent, dropped or the mock board reset.
      *
      * @param project the project
      * @param review also the two saves of {@link MockHeldSaves#holdForReview}
@@ -151,6 +153,7 @@ public class MockController {
         if (mode.getIfAvailable() == null) {
             throw new NoResourceFoundException(HttpMethod.POST, HELD, HELD.substring(1));
         }
+        projects.store(project);
         if (!(review ? held.holdForReview(project) : held.hold(project))) {
             return ResponseEntity.notFound().build();
         }

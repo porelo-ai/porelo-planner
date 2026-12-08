@@ -2,8 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -112,13 +110,7 @@ class HeldTokenTracesTest {
                                 .setControllerAdvice(new Problems(projects))
                                 .addFilters(new SaveHolds(System::nanoTime))
                                 .build();
-                mvc.perform(
-                                put("/projects/alpha")
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(
-                                                "{\"repository\":"
-                                                        + " \"git@example.org:a/porelo-store.git\"}"))
-                        .andExpect(status().isNoContent());
+                projects.put("alpha", "git@example.org:a/porelo-store.git", null);
                 final String body =
                         "{\"moves\": [{\"issue\": \"porelo-store#1\", \"to\": \"Backlog\"}]}";
                 final String preview = answer(mvc, "/projects/alpha/moves/preview", body);

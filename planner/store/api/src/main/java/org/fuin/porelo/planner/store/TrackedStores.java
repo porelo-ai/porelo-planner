@@ -29,7 +29,7 @@ public interface TrackedStores {
     PlanningStore open(TrackedProject project, Source again);
 
     /**
-     * Opens the project's store knowing the project's name as the window gives it, which a store
+     * Opens the project's store knowing the project's name as Porelo lists it, which a store
      * keeping its items on this computer finds them by; a tracker elsewhere does not need it.
      *
      * @param name the project's name

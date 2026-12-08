@@ -41,7 +41,7 @@ public class TrackerController {
     /**
      * Makes the controller.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param directories the directories the person chose, by project
      */
     public TrackerController(final Projects projects, final ItemsDirectories directories) {

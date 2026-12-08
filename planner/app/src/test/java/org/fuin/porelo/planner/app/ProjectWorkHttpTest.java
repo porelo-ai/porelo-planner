@@ -10,6 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.PoreloProjects.Host;
+import org.fuin.porelo.planner.core.porelo.PoreloProjects.PoreloProject;
+import org.fuin.porelo.planner.core.porelo.ProjectRule;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Report;
@@ -44,6 +47,9 @@ class ProjectWorkHttpTest {
     private WorkService service;
     private final Map<String, Integer> stocked = new java.util.HashMap<>();
     private MockMvc mvc;
+    private MockMvc listing;
+    private PlannedProjects planned;
+    private ProjectRule rule;
 
     @BeforeEach
     void serveTwoStoriesOverAFakeStore() {
@@ -89,10 +95,21 @@ class ProjectWorkHttpTest {
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
+        planned =
+                new PlannedProjects(
+                        projects, changes, Duration.ofMillis(20), Duration.ofSeconds(1));
+        rule = new ProjectRule(planned);
+        listing =
+                MockMvcBuilders.standaloneSetup(
+                                new ProjectsController(rule, planned, service, null))
+                        .setControllerAdvice(new Problems(projects))
+                        .addFilters(new AccessFilter(PlannerRun.random()))
+                        .build();
     }
 
     @AfterEach
     void close() {
+        planned.stop();
         changes.close();
         projects.forgetAll();
     }
@@ -202,6 +219,122 @@ class ProjectWorkHttpTest {
                 .isEqualTo(first);
     }
 
+    // Harm: the person's switcher shows a count that reads 0 whatever asks them.
+    @Test
+    void theProjectListCountsTheItemsAskingThePersonAsTheyArise() throws Exception {
+        rule.apply(
+                List.of(
+                        new PoreloProject(
+                                "project",
+                                new Host.None(),
+                                true,
+                                "https://example.org/store.git")));
+        final long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (planned.state("project").orElse(null) != PlannedProjects.State.OPEN) {
+            assertThat(System.nanoTime()).as("the open within 10 s").isLessThan(deadline);
+            Thread.sleep(5);
+        }
+        assertThat(rows().get(0).path("needsYou").asInt(-1))
+                .as("nothing asks the person yet")
+                .isZero();
+
+        final String first = order("ST1");
+        service.taskEvent("project", "build-1", started(first));
+        service.taskEvent("project", "build-1", ended(first));
+        assertThat(rows().get(0).path("needsYou").asInt(-1))
+                .as("the failed task's issue asks the person")
+                .isEqualTo(1);
+    }
+
+    // Harm: a row with a made-up host or count, which the window would show as true.
+    @Test
+    void theProjectListLeavesOutWhatDoesNotApplyToARowAndTakesAnETag() throws Exception {
+        rule.apply(
+                List.of(
+                        new PoreloProject(
+                                "far", new Host.Named("box"), false, "https://example.org/far.git"),
+                        new PoreloProject(
+                                "later", new Host.Unknown(), false, "https://example.org/l.git")));
+
+        final var response =
+                listing.perform(get("/projects").with(PersonCalls.mvc())).andReturn().getResponse();
+        final JsonNode rows = JSON.readTree(response.getContentAsString());
+
+        assertThat(rows.get(0).path("host").asString()).as("the host elsewhere").isEqualTo("box");
+        assertThat(rows.get(0).has("needsYou")).as("no count elsewhere").isFalse();
+        assertThat(rows.get(1).path("state").asString()).as("not said yet").isEqualTo("unknown");
+        assertThat(rows.get(1).has("host")).as("no host made up").isFalse();
+        assertThat(rows.get(1).has("needsYou")).as("no count when unknown").isFalse();
+        final String tag = response.getHeader("ETag");
+        assertThat(tag).as("the entity tag").isNotBlank();
+
+        final var again =
+                listing.perform(
+                                get("/projects")
+                                        .header("If-None-Match", tag)
+                                        .with(PersonCalls.mvc()))
+                        .andReturn()
+                        .getResponse();
+        assertThat(again.getStatus()).as("the list unchanged").isEqualTo(304);
+        assertThat(again.getContentAsString()).as("no body on a 304").isEmpty();
+
+        rule.apply(
+                List.of(
+                        new PoreloProject(
+                                "far",
+                                new Host.Named("other"),
+                                false,
+                                "https://example.org/far.git")));
+        final var changed =
+                listing.perform(
+                                get("/projects")
+                                        .header("If-None-Match", tag)
+                                        .with(PersonCalls.mvc()))
+                        .andReturn()
+                        .getResponse();
+        assertThat(changed.getStatus()).as("the list changed, so it is sent").isEqualTo(200);
+        assertThat(changed.getHeader("ETag")).as("a new tag").isNotEqualTo(tag);
+    }
+
+    // Harm: an open project whose board cannot be read shows a count of 0 that nobody counted.
+    @Test
+    void anOpenProjectWhoseBoardCannotBeReadAnswersNoCountAtAll() throws Exception {
+        rule.apply(
+                List.of(
+                        new PoreloProject(
+                                "project",
+                                new Host.None(),
+                                true,
+                                "https://example.org/store.git")));
+        final long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (planned.state("project").orElse(null) != PlannedProjects.State.OPEN) {
+            assertThat(System.nanoTime()).as("the open within 10 s").isLessThan(deadline);
+            Thread.sleep(5);
+        }
+
+        store.unreadable = true;
+        final JsonNode row = rows().get(0);
+
+        assertThat(row.path("state").asString()).as("still open").isEqualTo("open");
+        assertThat(row.has("needsYou")).as("no count is made up").isFalse();
+    }
+
+    private JsonNode rows() throws Exception {
+        final var response =
+                listing.perform(get("/projects").with(PersonCalls.mvc())).andReturn().getResponse();
+        assertThat(response.getStatus()).as("the list").isEqualTo(200);
+        return JSON.readTree(response.getContentAsString());
+    }
+
+    private static Report ended(final String offer) {
+        return new Report(
+                offer,
+                Event.ENDED,
+                "box-" + offer,
+                "workstation",
+                new Ended(Instant.EPOCH.toString(), false, "It broke.", "", 0, List.of(), null));
+    }
+
     private JsonNode run(final JsonNode answer, final String story) {
         for (final JsonNode run : answer.path("runs")) {
             if (run.path("story").asString().equals(story)) {
@@ -257,6 +390,7 @@ class ProjectWorkHttpTest {
     private static final class Store implements PlanningStore {
         private Board current;
         private int saves = 1;
+        private volatile boolean unreadable;
 
         private Store() {
             final WorkRule build =
@@ -318,6 +452,10 @@ class ProjectWorkHttpTest {
         /** Supplies the same snapshot to every read. */
         @Override
         public Board board() {
+            if (unreadable) {
+                throw new org.fuin.porelo.planner.store.StoreException.Unreachable(
+                        "store", "no route");
+            }
             return current;
         }
 

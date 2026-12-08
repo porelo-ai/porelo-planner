@@ -77,7 +77,7 @@ class WritePathsWholeTest {
         // seen there; or an entry of an operation the API no longer has.
         final Set<String> operations = operations();
 
-        assertThat(operations).as("the operations read").contains("saveMoves", "putProject");
+        assertThat(operations).as("the operations read").contains("saveMoves", "refreshProject");
         assertThat(covered(WritePaths.Entry::operations))
                 .as("the operations with an entry; a new one gets its entry and its counts")
                 .containsExactlyElementsOf(operations);

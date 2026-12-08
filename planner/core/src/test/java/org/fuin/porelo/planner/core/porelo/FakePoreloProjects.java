@@ -5,48 +5,56 @@ import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.PoreloProject;
 
-/** An in-memory {@link PoreloProjects}: the list is set, each change is pushed to the watchers. */
+/**
+ * An in-memory {@link PoreloProjects}: the list is set; a watch blocks as Porelo's stream does,
+ * handing the taker the list on each change until it answers false, and breaks when Porelo stops
+ * answering.
+ */
 public final class FakePoreloProjects implements PoreloProjects {
 
-    private final java.util.concurrent.CopyOnWriteArrayList<Predicate<List<PoreloProject>>>
-            watchers = new java.util.concurrent.CopyOnWriteArrayList<>();
-    private volatile List<PoreloProject> projects = List.of();
-    private volatile boolean answers = true;
-    private volatile int reads;
+    private List<PoreloProject> projects = List.of();
+    private boolean answers = true;
+    private long version;
+    private int reads;
+    private int watchers;
 
     /**
-     * Sets the list and tells the watchers; one that answers false is dropped.
+     * Sets the list; every watch is handed it.
      *
      * @param now the whole list
      */
-    public void set(final List<PoreloProject> now) {
+    public synchronized void set(final List<PoreloProject> now) {
         projects = List.copyOf(now);
-        watchers.removeIf(w -> !w.test(projects));
+        version++;
+        notifyAll();
     }
 
     /**
-     * @param answering whether Porelo answers; when not, a read throws
+     * Sets whether Porelo answers; when not, a read throws and each watch breaks.
+     *
+     * @param answering whether Porelo answers
      */
-    public void answering(final boolean answering) {
+    public synchronized void answering(final boolean answering) {
         answers = answering;
+        notifyAll();
     }
 
     /**
      * @return how many times the list was read
      */
-    public int reads() {
+    public synchronized int reads() {
         return reads;
     }
 
     /**
-     * @return how many watchers stand
+     * @return how many watches are under way
      */
-    public int watchers() {
-        return watchers.size();
+    public synchronized int watchers() {
+        return watchers;
     }
 
     @Override
-    public List<PoreloProject> list() {
+    public synchronized List<PoreloProject> list() {
         reads++;
         if (!answers) {
             throw new TaskRecords.Unanswered("no answer");
@@ -56,11 +64,36 @@ public final class FakePoreloProjects implements PoreloProjects {
 
     @Override
     public void watch(final Predicate<List<PoreloProject>> taker) {
-        if (!answers) {
-            throw new TaskRecords.Unanswered("no answer");
+        long seen = -1;
+        synchronized (this) {
+            watchers++;
         }
-        if (taker.test(projects)) {
-            watchers.add(taker);
+        try {
+            while (true) {
+                final List<PoreloProject> list;
+                synchronized (this) {
+                    while (answers && version == seen) {
+                        try {
+                            wait();
+                        } catch (final InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new TaskRecords.Unanswered("interrupted");
+                        }
+                    }
+                    if (!answers) {
+                        throw new TaskRecords.Unanswered("no answer");
+                    }
+                    list = projects;
+                    seen = version;
+                }
+                if (!taker.test(list)) {
+                    return;
+                }
+            }
+        } finally {
+            synchronized (this) {
+                watchers--;
+            }
         }
     }
 }

@@ -8,7 +8,7 @@ import java.util.List;
  * workflow and the work rules stay files there, read by the store that knows Git and handed in.
  *
  * @param forge the forge's origin, {@code https://<host>}, taken from the own repository's address
- *     the window gave, never from the project's files
+ *     Porelo listed, never from the project's files
  * @param owner the owner both the own repository and the tracker's project belong to
  * @param kind the tracker's kind, as {@code planner.yml} names it
  * @param project the tracker's project within the owner, as {@code planner.yml} names it

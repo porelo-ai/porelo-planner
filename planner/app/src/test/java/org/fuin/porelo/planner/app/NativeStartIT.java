@@ -111,7 +111,9 @@ class NativeStartIT {
         final Path executable = Path.of(System.getProperty("planner.executable", "missing"));
         final Path runtime = RuntimeDirectories.create();
         final Path output = Files.createTempFile("porelo-planner-reads", ".log");
-        try (FixtureProject project = FixtureProject.serve(dir)) {
+        try (FixtureProject project = FixtureProject.serve(dir);
+                ProjectsStandIn projects =
+                        ProjectsStandIn.serve(runtime, "alpha", project.source())) {
             final ProcessBuilder builder =
                     new ProcessBuilder(executable.toString())
                             .redirectErrorStream(true)
@@ -123,9 +125,7 @@ class NativeStartIT {
             try {
                 final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
                 final String log = "; the planner wrote:%n" + Files.readString(output);
-                assertThat(call(address, "PUT", "/projects/alpha", project.source()))
-                        .as("the project given" + log)
-                        .startsWith("204 ");
+                assertThat(planned(address, "alpha")).as("the project given" + log).isTrue();
                 assertThat(call(address, "GET", "/projects/alpha/workflow", null))
                         .as("the workflow" + log)
                         .startsWith("200 ")
@@ -177,13 +177,15 @@ class NativeStartIT {
         final Path runtime = RuntimeDirectories.create();
         final Path output = Files.createTempFile("porelo-planner-local", ".log");
         try (FixtureProject project =
-                FixtureProject.serve(
-                        dir,
-                        """
-                        repositories:
-                            engine:
-                                central: "https://github.com/porelo-ai/engine"
-                        """)) {
+                        FixtureProject.serve(
+                                dir,
+                                """
+                                repositories:
+                                    engine:
+                                        central: "https://github.com/porelo-ai/engine"
+                                """);
+                ProjectsStandIn projects =
+                        ProjectsStandIn.serve(runtime, "alpha", project.source())) {
             final ProcessBuilder builder =
                     new ProcessBuilder(executable.toString())
                             .redirectErrorStream(true)
@@ -194,9 +196,9 @@ class NativeStartIT {
             final Process planner = builder.start();
             try {
                 final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
-                assertThat(call(address, "PUT", "/projects/alpha", project.source()))
-                        .as("the project given; the planner wrote:%n" + Files.readString(output))
-                        .startsWith("204 ");
+                assertThat(planned(address, "alpha"))
+                        .as("the project planned; the planner wrote:%n" + Files.readString(output))
+                        .isTrue();
                 assertThat(call(address, "GET", "/projects/alpha/workflow", null))
                         .as("the local tracker; the planner wrote:%n" + Files.readString(output))
                         .startsWith("200 ")
@@ -241,7 +243,9 @@ class NativeStartIT {
         final Path output = Files.createTempFile("porelo-planner-work", ".log");
         final tools.jackson.databind.json.JsonMapper json =
                 tools.jackson.databind.json.JsonMapper.builder().build();
-        try (FixtureProject project = FixtureProject.serve(dir)) {
+        try (FixtureProject project = FixtureProject.serve(dir);
+                ProjectsStandIn projects =
+                        ProjectsStandIn.serve(runtime, "alpha", project.source())) {
             final ProcessBuilder builder =
                     new ProcessBuilder(executable.toString())
                             .redirectErrorStream(true)
@@ -252,9 +256,7 @@ class NativeStartIT {
             final Process planner = builder.start();
             try {
                 final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
-                assertThat(call(address, "PUT", "/projects/alpha", project.source()))
-                        .as("the test's own planning store")
-                        .startsWith("204 ");
+                assertThat(planned(address, "alpha")).as("the test's own planning store").isTrue();
                 // The idea format is a resource; an image without it cannot build the brief.
                 assertThat(
                                 call(
@@ -396,15 +398,12 @@ class NativeStartIT {
             try {
                 final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
                 final String log = "; the planner wrote:%n" + Files.readString(output);
-                assertThat(
-                                call(
-                                        address,
-                                        "PUT",
-                                        "/projects/any",
-                                        "{\"repository\":"
-                                                + " \"https://example.org/porelo/porelo.git\"}"))
-                        .as("a project given in the mock mode" + log)
-                        .startsWith("204 ");
+                assertThat(call(address, "GET", "/projects", null))
+                        .as("the mock's three projects" + log)
+                        .startsWith("200 ")
+                        .contains("\"state\":\"open\"")
+                        .contains("\"state\":\"elsewhere\"")
+                        .contains("\"state\":\"unknown\"");
                 assertThat(call(address, "GET", "/projects/any/stories", null))
                         .as("the mock board's stories" + log)
                         .startsWith("200 ")
@@ -447,6 +446,7 @@ class NativeStartIT {
                 VarlinkServer porelod =
                         new VarlinkServer(
                                 runtime.resolve("porelo/porelod.sock"), TasksContract.INTERFACE)) {
+            ProjectsStandIn.on(porelod, "alpha", project.source());
             porelod.method("Limits", (parameters, replies) -> replies.last(Map.of("line", line)));
             porelod.method(
                     "Watch",
@@ -481,8 +481,9 @@ class NativeStartIT {
                                 "porelod's list is followed; the planner wrote:%n"
                                         + Files.readString(output))
                         .isTrue();
-                assertThat(call(address, "PUT", "/projects/alpha", project.source()))
-                        .startsWith("204 ");
+                assertThat(planned(address, "alpha"))
+                        .as("the project Porelo lists is planned")
+                        .isTrue();
                 assertThat(
                                 call(
                                         address,
@@ -528,7 +529,9 @@ class NativeStartIT {
         final Path executable = Path.of(System.getProperty("planner.executable", "missing"));
         final Path runtime = RuntimeDirectories.create();
         final Path output = Files.createTempFile("porelo-planner-events", ".log");
-        try (FixtureProject project = FixtureProject.serve(dir)) {
+        try (FixtureProject project = FixtureProject.serve(dir);
+                ProjectsStandIn projects =
+                        ProjectsStandIn.serve(runtime, "alpha", project.source())) {
             final ProcessBuilder builder =
                     new ProcessBuilder(executable.toString())
                             .redirectErrorStream(true)
@@ -540,9 +543,7 @@ class NativeStartIT {
             try {
                 final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
                 final String log = "; the planner wrote:%n" + Files.readString(output);
-                assertThat(call(address, "PUT", "/projects/alpha", project.source()))
-                        .as("the project given" + log)
-                        .startsWith("204 ");
+                assertThat(planned(address, "alpha")).as("the project given" + log).isTrue();
                 final HttpResponse<java.util.stream.Stream<String>> stream =
                         PersonCalls.stream(address, "/projects/alpha/events");
                 assertThat(stream.statusCode()).as("the stream's status" + log).isEqualTo(200);
@@ -617,6 +618,22 @@ class NativeStartIT {
                         });
         Thread.ofVirtual().start(read);
         return read.get(30, TimeUnit.SECONDS);
+    }
+
+    /** Waits until GET /projects lists the project as open, which the planner makes by itself. */
+    private static boolean planned(final RuntimeDirectories.Address address, final String name)
+            throws Exception {
+        final long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        while (System.nanoTime() < deadline) {
+            final String answer = call(address, "GET", "/projects", null);
+            if (answer.startsWith("200 ")
+                    && answer.contains("\"name\":\"" + name + "\"")
+                    && answer.contains("\"state\":\"open\"")) {
+                return true;
+            }
+            Thread.sleep(250);
+        }
+        return false;
     }
 
     /** The status and body of the person's call. */

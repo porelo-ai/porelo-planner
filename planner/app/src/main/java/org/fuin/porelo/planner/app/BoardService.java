@@ -23,10 +23,7 @@ import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
@@ -36,8 +33,6 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class BoardService {
-
-    private static final Logger LOG = LoggerFactory.getLogger(BoardService.class);
 
     private final ItemEditService edits;
 
@@ -60,7 +55,7 @@ public class BoardService {
      * @param moves the moves of issues and stories
      * @param corrections the corrections of a board's warnings
      * @param creation the creation of an issue
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      * @param queues gives each project's edits the queue that writes their commands
      */
@@ -85,7 +80,7 @@ public class BoardService {
      * Makes the service and the services of its use cases over the same collaborators, for a caller
      * that wires none of them itself.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      * @param queues gives each project's edits the queue that writes their commands
      * @param items answers a refused item of a batch as the call alone would
@@ -578,20 +573,6 @@ public class BoardService {
     public PrioritySaved setPriority(
             final String name, final String story, final WorkRequests.PriorityRequest body) {
         return edits.setPriority(name, story, body);
-    }
-
-    /**
-     * Gives the planner a project.
-     *
-     * @param name the project's checked name
-     * @param repository its own repository's clone URL
-     * @param branch its branch, or null for the remote's default
-     */
-    public void giveProject(
-            final String name, final String repository, final @Nullable String branch) {
-        projects.put(name, repository, branch);
-        // The repository's address may carry a credential; the project's name says which it is.
-        LOG.info("The window gave project {}", LogText.of(name));
     }
 
     /**

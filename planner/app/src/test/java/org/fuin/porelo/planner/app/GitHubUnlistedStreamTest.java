@@ -1,8 +1,6 @@
 package org.fuin.porelo.planner.app;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.net.URI;
 import java.time.Duration;
@@ -24,7 +22,6 @@ import org.fuin.porelo.planner.store.tracker.Snapshot;
 import org.fuin.porelo.planner.store.tracker.TrackerStore;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -134,11 +131,7 @@ class GitHubUnlistedStreamTest {
                                             changes, Duration.ofSeconds(15), new TaskHelds()))
                             .setControllerAdvice(new Problems(projects))
                             .build();
-            mvc.perform(
-                            put("/projects/alpha")
-                                    .contentType(MediaType.APPLICATION_JSON)
-                                    .content(SOURCE))
-                    .andExpect(status().isNoContent());
+            GivenInTests.give(projects, "alpha", SOURCE);
             final MockHttpServletResponse events =
                     mvc.perform(get("/projects/alpha/events")).andReturn().getResponse();
             final long end = System.nanoTime() + Duration.ofSeconds(30).toNanos();

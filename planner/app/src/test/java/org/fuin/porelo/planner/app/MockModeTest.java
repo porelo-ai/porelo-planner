@@ -30,9 +30,6 @@ class MockModeTest {
     /** The window's own mock board as JSON, which its planning tests assert against. */
     private static final Path WINDOW_MOCK = Path.of("../../screen/test/served/mock_board.json");
 
-    private static final String SOURCE =
-            "{\"repository\": \"https://example.org/porelo/porelo.git\"}";
-
     private static Path runtime;
 
     private static ConfigurableApplicationContext mock;
@@ -62,10 +59,6 @@ class MockModeTest {
         // The window's planning tests assert the mock's stories; a board that drifts from them,
         // or a project sent to Git, fails those tests or reaches the network.
         final JsonNode window = windowMock();
-        assertThat(call(runtime, "PUT", "/projects/any", SOURCE).statusCode())
-                .as("giving a project whose repository is never reached, in the mock mode")
-                .isEqualTo(204);
-
         // The board comes in pages, so every page up to the last is read before comparing.
         final JsonNode stories = allStories("any");
         assertThat(ids(stories.get("stories")))
@@ -96,10 +89,25 @@ class MockModeTest {
     }
 
     @Test
+    void theMockListsThreeProjectsOneOpenOneElsewhereAndOneUnknown() throws Exception {
+        // Harm: the window's tests of the project switcher see no row to show, or the same state
+        // three times, and never meet the states a person meets.
+        final JsonNode rows = json(call(runtime, "GET", "/projects", null));
+
+        assertThat(rows.valueStream().map(r -> r.path("state").asString()).toList())
+                .as("the states of the three mock projects")
+                .containsExactly("open", "elsewhere", "unknown");
+        assertThat(rows.get(0).path("needsYou").asInt(-1))
+                .as("the open project's count")
+                .isGreaterThanOrEqualTo(0);
+        assertThat(rows.get(1).path("host").asString()).as("the host elsewhere").isNotBlank();
+        assertThat(rows.get(2).has("host")).as("no host while unknown").isFalse();
+    }
+
+    @Test
     void theMockBoardComesInSeveralPagesThatHoldEveryStoryOnce() throws Exception {
         // Harm: a mock board answered in one page never has the window's tests follow a next
         // page, and a story lost or repeated where a page ends shows them another board.
-        call(runtime, "PUT", "/projects/any", SOURCE);
         final List<String> expected = new ArrayList<>();
         windowMock().get("stories").forEach(story -> expected.add(story.get("id").asString()));
         final int[] pages = new int[1];
@@ -120,11 +128,6 @@ class MockModeTest {
     void everyProjectTheWindowGivesIsKeptWithoutACount() throws Exception {
         // Harm: a person who plans in more projects than a fixed count is refused the next one.
         for (int project = 1; project <= 12; project++) {
-            assertThat(call(runtime, "PUT", "/projects/many" + project, SOURCE).statusCode())
-                    .as("giving project %d", project)
-                    .isEqualTo(204);
-        }
-        for (int project = 1; project <= 12; project++) {
             assertThat(
                             call(runtime, "GET", "/projects/many" + project + "/stories", null)
                                     .statusCode())
@@ -136,7 +139,6 @@ class MockModeTest {
     @Test
     void theMockListsAnIssueInNoStoryThroughTheBoardApi() throws Exception {
         // Harm: the window's tests cannot expose work omitted from every story.
-        call(runtime, "PUT", "/projects/any", SOURCE);
 
         final JsonNode answer = json(call(runtime, "GET", "/projects/any/issues?story=none", null));
 
@@ -155,7 +157,6 @@ class MockModeTest {
     void everyIssueOfTheMockBoardNamesItsWorkerAndSomeArePeoples() throws Exception {
         // A mock issue without a worker, or none a person works, leaves the window's tests of a
         // person's issue nothing to show.
-        call(runtime, "PUT", "/projects/any", SOURCE);
         final List<String> workers = new ArrayList<>();
         allStories("any")
                 .get("stories")
@@ -178,8 +179,6 @@ class MockModeTest {
     @Test
     void theMockAnswersAWorkerChangeAsItAnswersAMove() throws Exception {
         // The window tests its handling of a save against the mock; a different answer hides it.
-        call(runtime, "PUT", "/projects/moved", SOURCE);
-        call(runtime, "PUT", "/projects/worked", SOURCE);
         final HttpResponse<String> move =
                 move(
                         runtime,
@@ -209,7 +208,6 @@ class MockModeTest {
     @Test
     void theMockAnswersAPreviewFromItsBoardAndMovesNothing() throws Exception {
         // Harm: the window's tests of the warning would pass against a mock that saved on preview.
-        call(runtime, "PUT", "/projects/any", SOURCE);
         final HttpResponse<String> preview =
                 call(
                         runtime,
@@ -229,7 +227,6 @@ class MockModeTest {
     @Test
     void aMoveShowsInTheNextReadAndOnTheStream() throws Exception {
         // The window's tests of a save would pass against a mock that never saved.
-        call(runtime, "PUT", "/projects/any", SOURCE);
         final RuntimeDirectories.Address address = RuntimeDirectories.read(runtime);
         final HttpResponse<java.util.stream.Stream<String>> stream =
                 PersonCalls.stream(address, "/projects/any/events");
@@ -259,7 +256,6 @@ class MockModeTest {
     @Test
     void theFixedStoryAnswersPartlySavedNamingWhatWasPushedAndWhatFailed() throws Exception {
         // The window's handling of a half-made save could not be tested against the mock.
-        call(runtime, "PUT", "/projects/any", SOURCE);
         final HttpResponse<String> move =
                 move(
                         runtime,
@@ -284,7 +280,6 @@ class MockModeTest {
     @Test
     void aParentClosedOverItsOpenSubIssueIsRefused() throws Exception {
         // Without a sub-issue in the mock, the window could not test this refusal at all.
-        call(runtime, "PUT", "/projects/any", SOURCE);
         final HttpResponse<String> move =
                 move(
                         runtime,
@@ -305,8 +300,6 @@ class MockModeTest {
     @Test
     void aResetBringsBackTheFirstRevisionAndOneProjectsMoveLeavesAnother() throws Exception {
         // A test's moves seen by the next test or another project make the window's tests flaky.
-        call(runtime, "PUT", "/projects/moved", SOURCE);
-        call(runtime, "PUT", "/projects/other", SOURCE);
         move(
                 runtime,
                 "/projects/moved",
@@ -315,7 +308,6 @@ class MockModeTest {
         assertThat(revision("other")).as("the other project's revision").isEqualTo("mock@1");
 
         call(runtime, "POST", "/mock/reset", null);
-        call(runtime, "PUT", "/projects/moved", SOURCE);
 
         assertThat(revision("moved")).as("the revision after the reset").isEqualTo("mock@1");
     }
@@ -324,7 +316,6 @@ class MockModeTest {
     void theMockAnswersAQueryOverItsBoardAndDurationsHoldNoRows() throws Exception {
         // Harm: the query reaching no board in the mock mode, or the wiring of its controller, the
         // records and the access filter untested end to end.
-        call(runtime, "PUT", "/projects/any", SOURCE);
 
         final HttpResponse<String> stories =
                 call(
@@ -354,7 +345,6 @@ class MockModeTest {
     void theMockSavesAStorysPriorityInMemoryAsTheGitHubStoreDoes() throws Exception {
         // Harm: the mock board refusing a priority the window's tests set, or a raise that writes
         // the list and then fails on the priority, leaving a half saved board.
-        call(runtime, "PUT", "/projects/any", SOURCE);
         final HttpResponse<String> priority =
                 call(
                         runtime,
@@ -390,7 +380,6 @@ class MockModeTest {
     void theMockAnswersAnAddOfAnIssueMadeOutsideTheProjectAsNotOffered() throws Exception {
         // Harm: the mock answered the add as saved or as no longer offered, so the window's tests
         // passed an add that never happened or reloaded a board that never changes.
-        call(runtime, "PUT", "/projects/any", SOURCE);
         final HttpResponse<String> added =
                 call(
                         runtime,
@@ -410,11 +399,6 @@ class MockModeTest {
         // The window's planning tests start a reviewer from the order the planner serves; a mock
         // that serves none, another role or no place leaves that start untested, and one that
         // keeps it past a reset makes the next test start from another board.
-        assertThat(call(runtime, "POST", "/mock/projects/none/reviewer", null).statusCode())
-                .as("a reviewer for a project never given")
-                .isEqualTo(404);
-        call(runtime, "PUT", "/projects/reviewed", SOURCE);
-
         assertThat(call(runtime, "POST", "/mock/projects/reviewed/reviewer", null).statusCode())
                 .as("a reviewer asked for")
                 .isEqualTo(204);
@@ -433,7 +417,6 @@ class MockModeTest {
                 .containsExactly("reviewer", "GIVES_POINTS", "foreign", "mock-author", "PJ58");
 
         call(runtime, "POST", "/mock/reset", null);
-        call(runtime, "PUT", "/projects/reviewed", SOURCE);
         assertThat(
                         json(call(runtime, "GET", "/projects/reviewed/stories/ST14/work", null))
                                 .get("work")
@@ -448,10 +431,6 @@ class MockModeTest {
         // none, or one without the forge's answer, its request id or its tries, leaves the
         // window's held-save row untested, and one kept past a resend or a reset leaks into the
         // next test.
-        assertThat(call(runtime, "POST", "/mock/projects/none/held", null).statusCode())
-                .as("a held save for a project never given")
-                .isEqualTo(404);
-        call(runtime, "PUT", "/projects/held", SOURCE);
         assertThat(call(runtime, "POST", "/mock/projects/held/held", null).statusCode())
                 .as("a held save asked for")
                 .isEqualTo(204);
@@ -495,7 +474,6 @@ class MockModeTest {
 
         call(runtime, "POST", "/mock/projects/held/held", null);
         call(runtime, "POST", "/mock/reset", null);
-        call(runtime, "PUT", "/projects/held", SOURCE);
         assertThat(heldSaves("held").size()).as("none held after a reset").isZero();
     }
 
@@ -503,7 +481,6 @@ class MockModeTest {
     void aSaveRefusedForWhatItWouldWriteIsHeldButNeverOfferedToBeResent() throws Exception {
         // Sending a save the store refused for its content again can never pass: offered for a
         // resend, it keeps the person retrying a save that is refused each time.
-        call(runtime, "PUT", "/projects/review", SOURCE);
         assertThat(
                         call(runtime, "POST", "/mock/projects/review/held?review=true", null)
                                 .statusCode())
@@ -562,56 +539,14 @@ class MockModeTest {
     }
 
     @Test
-    void aResetForgetsTheProjectsGivenSoEachTestStartsAlike() throws Exception {
-        // Projects kept across the window's tests would leak a test's project into the next, and
-        // the projects of every test before would pile up for as long as the mock runs.
-        assertThat(call(runtime, "PUT", "/projects/kept", SOURCE).statusCode())
-                .as("a project given")
-                .isEqualTo(204);
-        assertThat(call(runtime, "POST", "/mock/reset", null).statusCode())
-                .as("the status of a reset in the mock mode")
-                .isEqualTo(204);
-        final HttpResponse<String> after = call(runtime, "GET", "/projects/kept/stories", null);
-        assertThat(after.statusCode()).as("a read of the project after the reset").isEqualTo(404);
-        assertThat(after.body()).as("its refusal").contains("urn:porelo-planner:NoSuchProject");
-        for (int i = 0; i < 12; i++) {
-            assertThat(call(runtime, "PUT", "/projects/p" + i, SOURCE).statusCode())
-                    .as("project %s given after a reset", i)
-                    .isEqualTo(204);
-            call(runtime, "POST", "/mock/reset", null);
-        }
-    }
-
-    @Test
-    void theMockModeRefusesTheSourcesThePlannerRefuses() throws Exception {
-        // The window tests its refusals against the mock; a mock that takes anything hides them.
-        assertThat(call(runtime, "PUT", "/projects/any", "{\"repository\": \"/home/person/p\"}"))
-                .as("a local path")
-                .extracting(HttpResponse::statusCode, HttpResponse::body)
-                .satisfies(answer -> assertThat(answer.get(1).toString()).contains("NotACloneUrl"))
-                .first()
-                .isEqualTo(400);
-        assertThat(
-                        call(
-                                        runtime,
-                                        "PUT",
-                                        "/projects/any",
-                                        "{\"repository\": \"https://example.org/p/r.git\", "
-                                                + "\"branch\": \"--upload-pack=x\"}")
-                                .body())
-                .as("a branch that is an option")
-                .contains("urn:porelo-planner:InvalidName");
-    }
-
-    @Test
     void aMockProfileWithoutTheArgumentLeavesThePlannerReal() throws Exception {
         // Only --mock may serve the stand-in board; an environment naming a profile must not.
         final Path plain = RuntimeDirectories.create();
         try (ConfigurableApplicationContext planner =
                 start(plain, "--spring.profiles.active=mock")) {
-            assertThat(call(plain, "PUT", "/projects/any", "{\"repository\": \"/p\"}").statusCode())
-                    .as("a local path given to a planner started with the profile alone")
-                    .isEqualTo(400);
+            assertThat(call(plain, "GET", "/projects/any/stories", null).statusCode())
+                    .as("a project asked of a planner started with the profile alone")
+                    .isEqualTo(404);
             assertThat(call(plain, "POST", "/mock/reset", null).statusCode())
                     .as("the reset of a planner started with the profile alone")
                     .isEqualTo(404);
@@ -646,7 +581,6 @@ class MockModeTest {
         final Path own = RuntimeDirectories.create();
         try {
             final ConfigurableApplicationContext planner = start(own, "--mock");
-            call(own, "PUT", "/projects/any", SOURCE);
             final RuntimeDirectories.Address address = RuntimeDirectories.read(own);
             final HttpResponse<java.util.stream.Stream<String>> stream =
                     PersonCalls.stream(address, "/projects/any/events");

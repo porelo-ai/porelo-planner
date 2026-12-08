@@ -19,7 +19,7 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.junit.jupiter.api.Test;
 
-/** The projects the window gives the planner, as a replaced or a failed one leaves them. */
+/** The projects the planner plans, as a replaced or a failed one leaves them. */
 class ProjectsTest {
 
     private final List<String> opened = new CopyOnWriteArrayList<>();
@@ -106,26 +106,6 @@ class ProjectsTest {
             Thread.currentThread().interrupt();
         }
         return saving;
-    }
-
-    @Test
-    void aProjectThatCannotBeKeptIsUnknownAfterTheFailedGive() {
-        // A give answered as failed would leave the planner serving and writing a project it
-        // does not open again after a restart, while the window takes it for not given.
-        final Projects projects = projects();
-        projects.onGiven(
-                (project, repository, branch) -> {
-                    throw WorkRefusal.recordUnavailable(
-                            project, "the kept projects cannot be written");
-                });
-
-        assertThatThrownBy(() -> projects.put("alpha", "git@example.org:a/p.git", null))
-                .as("the give of a project that cannot be kept")
-                .isInstanceOf(WorkRefusal.class);
-        assertThat(projects.known("alpha")).as("known after the failed give").isFalse();
-        assertThat(retired)
-                .as("the stores retired")
-                .containsExactly("alpha git@example.org:a/p.git");
     }
 
     @Test

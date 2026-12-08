@@ -194,7 +194,7 @@ public final class WorkRecord implements AutoCloseable {
      *
      * @param project the project, given before
      * @param record the record it holds from now on
-     * @return false when the project was not given
+     * @return false when the project is not planned
      * @throws IllegalStateException for durable records, which only the planner's flow writes
      */
     public boolean plant(final String project, final Snapshot record) {

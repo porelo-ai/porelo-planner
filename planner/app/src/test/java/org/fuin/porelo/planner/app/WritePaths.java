@@ -709,7 +709,7 @@ final class WritePaths {
         all.add(
                 path(
                         "opening, nothing waits, and the first read",
-                        "putProject",
+                        "",
                         "Projects.replace RunSaves.repair",
                         (rig, n) -> rig::giveAnew));
         all.add(
@@ -827,10 +827,6 @@ final class WritePaths {
                         "setItemsDirectory",
                         "Only a project whose items lie in a directory on this computer"
                                 + " has one; a GitHub project's is refused before anything is opened."));
-        all.add(
-                undriven(
-                        "deleteProject",
-                        "It closes the record and the store and asks GitHub nothing."));
         all.add(undriven("putLogLevel", "It sets a logger of the running planner."));
         all.add(
                 undriven(

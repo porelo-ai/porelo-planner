@@ -20,7 +20,7 @@ public class FieldsOfManyController {
     /**
      * Makes the controller, its saves written by calling each project's store directly.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      */
     public FieldsOfManyController(final Projects projects, final ChangesRegistry changes) {
@@ -30,7 +30,7 @@ public class FieldsOfManyController {
     /**
      * Makes the controller.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      * @param queues gives each project's saves the queue that writes their commands
      */

@@ -56,7 +56,7 @@ public class ItemEditService {
     /**
      * Makes the service.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      * @param queues gives each project's edits the queue that writes their commands
      */

@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.core.porelo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.Host;
@@ -65,19 +64,29 @@ class PoreloInterfacesTest {
     }
 
     @Test
-    void the_project_fake_pushes_each_change_to_a_watcher_until_it_stops() {
+    void the_project_fake_hands_a_watcher_each_change_until_it_stops() throws Exception {
         final FakePoreloProjects projects = new FakePoreloProjects();
-        final List<List<PoreloProject>> seen = new ArrayList<>();
-        projects.watch(
-                list -> {
-                    seen.add(list);
-                    return seen.size() < 2;
-                });
-        projects.set(List.of(new PoreloProject("a", new Host.None(), true)));
+        final List<List<PoreloProject>> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final Thread watching =
+                Thread.ofVirtual()
+                        .start(
+                                () ->
+                                        projects.watch(
+                                                list -> {
+                                                    seen.add(list);
+                                                    return seen.size() < 2;
+                                                }));
+        projects.set(List.of(new PoreloProject("a", new Host.None(), true, "")));
+        long waited = 0;
+        while (seen.isEmpty() && waited++ < 1000) {
+            Thread.sleep(5);
+        }
         projects.set(List.of());
+        watching.join(java.time.Duration.ofSeconds(10));
 
-        assertThat(seen).as("the current list, then one change").hasSize(2);
-        assertThat(projects.watchers()).as("a watcher that answered false is dropped").isZero();
+        assertThat(seen).as("the list as set, then the change").hasSize(2);
+        assertThat(watching.isAlive()).as("the watch ended when the taker said false").isFalse();
+        assertThat(projects.watchers()).as("no watch stands").isZero();
     }
 
     @Test

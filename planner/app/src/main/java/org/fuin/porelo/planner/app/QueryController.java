@@ -46,7 +46,7 @@ public class QueryController {
     /**
      * Makes the controller.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param helds the held items of the tasks, as the place watch read them
      * @param records Porelo's records of the project's tasks
      */

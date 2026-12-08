@@ -11,9 +11,8 @@ import org.springframework.core.env.MapPropertySource;
 
 /**
  * Gives every planner a test starts in this JVM a state directory of the test run's own, below
- * every property a test sets itself: without it a test planner reads the projects.json of the
- * account running the tests, opens that person's projects with their token, and a test that gives a
- * project writes over the file.
+ * every property a test sets itself: without it a test planner keeps its work record in, and
+ * deletes a projects.json from, the state directory of the account running the tests.
  */
 public final class TestStateBase implements EnvironmentPostProcessor {
 

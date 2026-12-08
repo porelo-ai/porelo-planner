@@ -21,7 +21,7 @@ public class HeldSavesController {
     /**
      * Makes the controller.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a resend or a drop
      * @param held gives each project the saves its outbox keeps
      */

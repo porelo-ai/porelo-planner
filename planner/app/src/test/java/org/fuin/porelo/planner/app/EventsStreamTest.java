@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -450,11 +449,7 @@ class EventsStreamTest {
                                             changes, Duration.ofHours(1), new TaskHelds()))
                             .setControllerAdvice(new Problems(projects))
                             .build();
-            mvc.perform(
-                            put("/projects/alpha")
-                                    .contentType(MediaType.APPLICATION_JSON)
-                                    .content(SOURCE))
-                    .andExpect(status().isNoContent());
+            GivenInTests.give(projects, "alpha", SOURCE);
             final MockHttpServletResponse events =
                     mvc.perform(get("/projects/alpha/events")).andReturn().getResponse();
             within(() -> boards(events) >= 1, "the first board", events);
@@ -807,11 +802,7 @@ class EventsStreamTest {
                                         changes, Duration.ofSeconds(2), new TaskHelds()))
                         .setControllerAdvice(new Problems(changes.projects()))
                         .build();
-        mvc.perform(
-                        put("/projects/alpha")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(project.source()))
-                .andExpect(status().isNoContent());
+        GivenInTests.give(changes.projects(), "alpha", project.source());
         return mvc;
     }
 

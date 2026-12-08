@@ -73,7 +73,7 @@ public class PoreloConfiguration {
      * The watch of porelod's tasks, begun once the planner serves.
      *
      * @param calls the calls to porelod
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes the projects windows follow
      * @param reports read after a change
      * @param places read after a change
@@ -113,7 +113,7 @@ public class PoreloConfiguration {
      * The follow of the planner's own tasks.
      *
      * @param calls the calls to porelod
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param work takes each event of a task as the window's report was
      * @param limits the factors
      * @return the follower

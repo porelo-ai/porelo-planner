@@ -66,8 +66,8 @@ public class Problems {
     /**
      * Makes the answers, which know no task's held items.
      *
-     * @param projects the projects the window has given, whose boards an ItemChanged refusal
-     *     answers its items from
+     * @param projects the projects the planner plans, whose boards an ItemChanged refusal answers
+     *     its items from
      */
     public Problems(final Projects projects) {
         this(projects, new TaskHelds());
@@ -76,8 +76,8 @@ public class Problems {
     /**
      * Makes the answers.
      *
-     * @param projects the projects the window has given, whose boards an ItemChanged refusal
-     *     answers its items from
+     * @param projects the projects the planner plans, whose boards an ItemChanged refusal answers
+     *     its items from
      * @param helds the held items of the tasks, as the place watch read them
      */
     @Autowired
@@ -240,15 +240,12 @@ public class Problems {
                         HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE,
                         RequestAttributes.SCOPE_REQUEST);
         final Object project = variables instanceof Map<?, ?> map ? map.get("project") : null;
-        final Map<String, String> parameters;
         if (project instanceof String name) {
             try {
-                parameters = Map.of("project", BoardController.name(name));
+                BoardController.name(name);
             } catch (final Refusal invalid) {
                 return refused(invalid);
             }
-        } else {
-            parameters = Map.of();
         }
         final Object pattern =
                 request.getAttribute(
@@ -276,14 +273,7 @@ public class Problems {
                     "The body is no level of ERROR, WARN, INFO and DEBUG.",
                     Map.of());
         }
-        if (!"/projects/{project}".equals(pattern)) {
-            return refused(WorkRefusal.invalidSettings());
-        }
-        return problem(
-                "NotACloneUrl",
-                HttpStatus.BAD_REQUEST,
-                "The body is no project source with a repository and a branch",
-                parameters);
+        return refused(WorkRefusal.invalidSettings());
     }
 
     /** Answers a Spring-free work refusal with typed parameters, including task arrays. */

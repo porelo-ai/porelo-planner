@@ -55,7 +55,7 @@ public class BoardChangeService {
     /**
      * Makes the service.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      * @param edits the board's use cases that add an issue and edit its text, fields, worker,
      *     blockers, story and state

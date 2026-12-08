@@ -52,7 +52,7 @@ public class FieldsOfManyService {
     /**
      * Makes the service.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      * @param queues gives each project's saves the queue that writes their commands
      * @param items answers a refused item as its call alone would

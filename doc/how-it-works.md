@@ -98,11 +98,14 @@ What it answers:
   with VaultLocked (503, `Retry-After` and `parameters.retryAfter`). It asks the vault again at each poll, about every
   30 s, and reads the board again by itself once it is open, whether it was opened in the window or with
   `porelo vault unlock`. It has no unlock of its own.
-- **The projects it was given are kept** in the file `projects.json` of its state directory, owner-only and replaced
-  whole on each change: each project's name, its own repository's clone URL and its branch, never a password. At each
-  start the planner opens every kept project and polls it with no window open, trying a project again about every
-  30 s while its vault is locked or its remote unreachable. A file it did not write, a link or one over 256 KiB opens
-  no project, and the log says why. `DELETE /projects/{project}` forgets a project there and in the running planner.
+- **It plans the projects Porelo lists on its computer, with no window.** It follows porelod's list of projects
+  (`WatchProjects`) and opens and polls each project of it that it plans, trying one again about every 30 s while its
+  vault is locked or its remote unreachable. A project a host other than this computer carries is left out, and
+  `GET /projects` answers it as `elsewhere` with that host's name; one whose host Porelo has not said yet is answered
+  `unknown` and not planned until it has, and an absent host after an earlier answer keeps that answer. A list that
+  cannot be read closes nothing and is asked for again. `GET /projects` answers every project of the list with its
+  state and, once open, its needs-you count, with an `ETag`. A `projects.json` an earlier planner left in the state
+  directory is deleted once at the start.
 - **The sockets** are `porelo-planner/planner.sock` and `porelo-planner/tasks.sock` in the account's runtime
   directory (`XDG_RUNTIME_DIR`, else `/run/user/<uid>`), bound once the planner holds the folder's lock
   `planner.lock` and deleted when it stops; a socket a dead planner left is removed under the lock before the new
@@ -167,14 +170,13 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 |---|---|
 | The sockets and their lock | `$XDG_RUNTIME_DIR/porelo-planner/planner.sock`, `tasks.sock`, `planner.lock` |
 | The work record | `$XDG_STATE_HOME/porelo-planner/<project>/` |
-| The kept projects | `$XDG_STATE_HOME/porelo-planner/projects.json` |
 | The limits line porelod last gave | `$XDG_STATE_HOME/porelo-planner/limits` |
 | The clones | `$XDG_CACHE_HOME/porelo-planner/<project>/` |
 | The copies of tracked boards | `$XDG_CACHE_HOME/porelo-planner/_boards/` |
 | The log, beside the window's | `$XDG_STATE_HOME/porelo/logs/planner.log` |
 
 - Every base is an absolute path read from the environment; a relative path or `..` is refused. The property `planner.runtime-directory` overrides the base of the sockets, `planner.log.base`
-  the base of the log, and `planner.state.base` the base of the kept log level and the kept projects.
+  the base of the log, and `planner.state.base` the base of the kept log level and the work record.
 - **Only the account reads or writes them.**
   - Each directory is the account's own, of mode `0700`, reached through no link.
 - **The window's planning screen reads the address file by the same rules** before it signs a call under the token.

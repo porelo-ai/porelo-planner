@@ -33,10 +33,9 @@ class PlannerStartsTest {
     }
 
     @Test
-    void aTestPlannerKeepsItsProjectsInTheBuildsOwnDirectory() {
-        // Harm: a test planner started without a state base reads the projects.json of the
-        // account running the tests, opens that person's projects with their token, and a test
-        // that gives a project writes over the file.
+    void aTestPlannerKeepsItsStateInTheBuildsOwnDirectory() {
+        // Harm: a test planner started without a state base keeps its work record in, and deletes
+        // a projects.json from, the state directory of the account running the tests.
         final String base = context.getEnvironment().getProperty("planner.state.base", "");
         assertThat(base).as("the test planner's state base").isNotBlank();
         assertThat(Path.of(base).toAbsolutePath().normalize())

@@ -1,4 +1,4 @@
-/** What the planner reads and asks of Porelo's tasks, over the calls to porelod. */
+/** The planner's rules' typed view of Porelo, implemented over the calls to porelod. */
 @NullMarked
 package org.fuin.porelo.planner.app.porelo;
 

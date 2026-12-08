@@ -158,7 +158,7 @@ class WritePathCountsTest {
             // The ticks, the opening, the resume and a read beside its call are no HTTP call.
             assertThat(entry.operations())
                     .as("%s writes no line", entry.name())
-                    .isSubsetOf("putProject", "refreshProject");
+                    .isSubsetOf("refreshProject");
             return;
         }
         final Map<String, Integer> parts = new LinkedHashMap<>();

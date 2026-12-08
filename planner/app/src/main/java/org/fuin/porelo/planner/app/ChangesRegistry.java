@@ -172,7 +172,7 @@ public final class ChangesRegistry implements AutoCloseable {
     /**
      * Makes the registry, polling every project at one interval.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param interval how often a followed project's repositories are fetched
      * @param scheduler times the polls; closed with the registry
      */
@@ -186,7 +186,7 @@ public final class ChangesRegistry implements AutoCloseable {
     /**
      * Makes the registry.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param interval how often a followed project's repositories are fetched
      * @param probed how often a followed project whose store asks cheaply whether it changed is
      *     asked, as its store's pace allows
@@ -203,7 +203,7 @@ public final class ChangesRegistry implements AutoCloseable {
     /**
      * Makes the registry with its own longest wait between two polls.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param interval how often a followed project's repositories are fetched
      * @param probed how often a followed project whose store asks cheaply whether it changed is
      *     asked, as its store's pace allows
@@ -222,7 +222,7 @@ public final class ChangesRegistry implements AutoCloseable {
     /**
      * Makes the registry whose boards carry the saves each project's outbox keeps for the person.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param interval how often a followed project's repositories are fetched
      * @param probed how often a followed project whose store asks cheaply whether it changed is
      *     asked, as its store's pace allows
@@ -248,7 +248,7 @@ public final class ChangesRegistry implements AutoCloseable {
     }
 
     /**
-     * Answers the projects the window has given.
+     * Answers the projects the planner plans.
      *
      * @return the projects
      */
@@ -261,7 +261,7 @@ public final class ChangesRegistry implements AutoCloseable {
      *
      * @param project the project's checked name
      * @return a subscription holding the current board
-     * @throws Refusal {@code NoSuchProject} for a project not given, before anything is followed
+     * @throws Refusal {@code NoSuchProject} for a project not planned, before anything is followed
      */
     public Changes.Subscription subscribe(final String project) {
         // The first read may clone over the network, so it holds no lock another project needs;
@@ -292,7 +292,7 @@ public final class ChangesRegistry implements AutoCloseable {
      * once a window subscribes to it.
      *
      * @param project the project's checked name
-     * @throws Refusal {@code NoSuchProject} for a project not given, before anything is followed
+     * @throws Refusal {@code NoSuchProject} for a project not planned, before anything is followed
      */
     public synchronized void keep(final String project) {
         if (closed) {
@@ -344,7 +344,7 @@ public final class ChangesRegistry implements AutoCloseable {
      * @param project the project's checked name
      * @return the revision after the fetch; for a followed store that reloads alone the revision
      *     held when the read began, or null while it holds no board yet
-     * @throws Refusal {@code NoSuchProject} for a project not given
+     * @throws Refusal {@code NoSuchProject} for a project not planned
      */
     public @Nullable String refresh(final String project) {
         final Followed known;

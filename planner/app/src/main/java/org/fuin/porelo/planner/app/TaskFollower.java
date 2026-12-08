@@ -57,7 +57,7 @@ final class TaskFollower implements AutoCloseable {
     /**
      * A follower of the planner's own tasks.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param service takes each event as the window's report was taken
      * @param look reads the tasks of a project
      * @param taking takes a stage task's result before its end is taken

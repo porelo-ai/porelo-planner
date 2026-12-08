@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -28,7 +27,6 @@ import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.JsonNode;
@@ -87,8 +85,7 @@ class AgentReadsEndpointTest {
                                 new AgentReadsController(projects))
                         .setControllerAdvice(new Problems(projects))
                         .build();
-        mvc.perform(put("/projects/alpha").contentType(MediaType.APPLICATION_JSON).content(SOURCE))
-                .andExpect(status().isNoContent());
+        GivenInTests.give(projects, "alpha", SOURCE);
     }
 
     private static Board board() {
@@ -779,18 +776,8 @@ class AgentReadsEndpointTest {
                                 new AgentReadsController(isolated, counting))
                         .setControllerAdvice(new Problems(isolated))
                         .build();
-        cachedMvc
-                .perform(
-                        put("/projects/alpha")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(SOURCE))
-                .andExpect(status().isNoContent());
-        cachedMvc
-                .perform(
-                        put("/projects/beta")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(SOURCE))
-                .andExpect(status().isNoContent());
+        GivenInTests.give(isolated, "alpha", SOURCE);
+        GivenInTests.give(isolated, "beta", SOURCE);
 
         assertThat(splits.get()).as("registering projects builds no search index").isZero();
 

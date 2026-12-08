@@ -30,7 +30,7 @@ public class TrackerService {
     /**
      * Makes the service.
      *
-     * @param projects the projects the window has given
+     * @param projects the projects the planner plans
      * @param directories the directories the person chose, by project
      */
     public TrackerService(final Projects projects, final ItemsDirectories directories) {

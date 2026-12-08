@@ -46,6 +46,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 @EnabledOnOs(OS.LINUX)
 class TrackerItemsEndpointTest {
 
+    private Projects projects;
+
     private static final String SOURCE = "{\"repository\": \"git@example.org:a/porelo-store.git\"}";
 
     private static final String NO_SEEN = "{}";
@@ -107,7 +109,7 @@ class TrackerItemsEndpointTest {
         final LocalDirectoryStores local =
                 new LocalDirectoryStores(
                         PrivateFiles.ofSystem(), environment, Clock.systemUTC(), directories);
-        final Projects projects =
+        projects =
                 new Projects(
                         (project, repository, branch) -> {
                             opened.add(project);
@@ -195,11 +197,7 @@ class TrackerItemsEndpointTest {
     }
 
     private void given(final MockMvc on, final String project) throws Exception {
-        on.perform(
-                        put("/projects/" + project)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(SOURCE))
-                .andExpect(status().isNoContent());
+        GivenInTests.give(projects, project, SOURCE);
     }
 
     private ResultActions choose(final String project, final String body) throws Exception {
