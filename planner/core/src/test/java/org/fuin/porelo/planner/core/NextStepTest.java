@@ -710,7 +710,7 @@ class NextStepTest {
                 .as("the bound of the plan")
                 .contains("at most 20000 characters")
                 .as("the heading rule")
-                .contains("no first- or second-level heading")
+                .contains("its headings start at ###")
                 .as("the code-block rule")
                 .contains("closes with three backticks alone");
     }

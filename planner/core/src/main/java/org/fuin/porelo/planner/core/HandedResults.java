@@ -392,7 +392,7 @@ public final class HandedResults {
                 faults.add(at + ".plan: An analysis needs a plan.");
             }
         } else {
-            plan(plan, at + ".plan", faults);
+            plan(plan, java.util.Objects.requireNonNull(lowered(plan)), at + ".plan", faults);
         }
         if (entry.size() == null || !StageResult.SIZES.contains(entry.size())) {
             faults.add(
@@ -533,10 +533,16 @@ public final class HandedResults {
         }
     }
 
-    private static void plan(final String plan, final String at, final List<String> faults) {
-        final int length = plan.codePointCount(0, plan.length());
+    /** Checks a plan as handed in, its length as saved, once its headings are lowered. */
+    private static void plan(
+            final String plan, final String saved, final String at, final List<String> faults) {
+        final int length = saved.codePointCount(0, saved.length());
         if (plan.isBlank() || length > MOST_PLAN) {
-            faults.add(at + ": The plan must be 1 to " + MOST_PLAN + " characters.");
+            faults.add(
+                    at
+                            + ": The plan must be 1 to "
+                            + MOST_PLAN
+                            + " characters, its first- and second-level headings counted as ###.");
         } else if (plan.codePoints().anyMatch(c -> c != '\n' && forbidden(c))) {
             faults.add(
                     at + ": The plan holds a control or direction character other than a newline.");
@@ -731,9 +737,12 @@ public final class HandedResults {
     private static final java.util.regex.Pattern LINE_BREAKS =
             java.util.regex.Pattern.compile("\\R+");
 
-    /** The space after a sentence's end. */
+    /**
+     * The space after a sentence's end, unless the next sentence starts with #: a part starting so
+     * reads as a heading, so that sentence stays with the one before it.
+     */
     private static final java.util.regex.Pattern SENTENCE_END =
-            java.util.regex.Pattern.compile("(?<=[.!?])\\s+");
+            java.util.regex.Pattern.compile("(?<=[.!?])\\s++(?!#)");
 
     /** A first- or second-level heading, as the store's check refuses it, and its text. */
     private static final java.util.regex.Pattern HEADING =

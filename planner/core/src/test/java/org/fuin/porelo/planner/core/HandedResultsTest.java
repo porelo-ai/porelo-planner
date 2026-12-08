@@ -279,6 +279,60 @@ class HandedResultsTest {
     }
 
     @Test
+    void aSentenceStartingWithAHashIsKeptWithTheSentenceBeforeItWhenAnItemIsSplit() {
+        // Harm: a result refused for an item starting with # that the planner's own split made.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        final String first = "a".repeat(199) + ".";
+        final String second = "b".repeat(199) + ".";
+        final String third = "#12 is blocked " + "c".repeat(184) + ".";
+
+        final HandedResults.Answer answer =
+                f.handIn(
+                        offer,
+                        hand(
+                                file(
+                                        new HandedResults.Entry(
+                                                "AA1",
+                                                "Plan.",
+                                                "M",
+                                                "One module.",
+                                                null,
+                                                null,
+                                                List.of(first + " " + second + " " + third)))));
+
+        assertThat(answer.outcome()).as("the outcome").isEqualTo(HandedResults.SAVED);
+        assertThat(f.store.results.getFirst().issues().getFirst().findings())
+                .as("the sentence starting with # joined to the one before it")
+                .containsExactly(first, second + " " + third);
+    }
+
+    @Test
+    void aPlanWhoseLoweredHeadingsPassTheBoundIsRefusedAndNothingIsSaved() {
+        // Harm: a plan saved longer than the bound the order names, once its headings are lowered.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        final String plan = String.join("\n", java.util.Collections.nCopies(6_000, "#"));
+        assertThat(plan.length())
+                .as("the plan as handed in is within the bound")
+                .isLessThanOrEqualTo(HandedResults.MOST_PLAN);
+
+        final WorkRefusal refused =
+                catchThrowableOfType(
+                        WorkRefusal.class,
+                        () ->
+                                f.handIn(
+                                        offer,
+                                        hand(file(entry("AA1", plan, "M", "One module.", null)))));
+
+        assertThat(refused).as("the plan is refused").isNotNull();
+        assertThat(faults(refused))
+                .as("the faults")
+                .anySatisfy(fault -> assertThat(fault).as("a fault").contains(".plan: "));
+        assertThat(f.store.results).as("nothing saved").isEmpty();
+    }
+
+    @Test
     void aReplayOfASavedHandInWritesNothingAndAnswersTheSame() {
         // Prevents a result saved twice when the window hands it in again.
         final Stage f = new Stage();

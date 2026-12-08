@@ -259,16 +259,23 @@ public final class StageOrder {
                                 + HandedResults.MOST_LINE
                                 + " characters. The plan has at most "
                                 + HandedResults.MOST_PLAN
-                                + " characters; it stands under the issue's own Plan section, so it holds"
-                                + " no first- or second-level heading and starts at ###, and each code"
-                                + " block opens with three backticks and a plain language name and closes"
-                                + " with three backticks alone. toBeChecked and findings are lists of at"
-                                + " most "
+                                + " characters, a first- or second-level heading counted as ###; it"
+                                + " stands under the issue's own Plan section, so its headings start at"
+                                + " ### and may go deeper, a first- or second-level one outside a code"
+                                + " block is saved as ###, and each code block opens with three"
+                                + " backticks and a plain language name and closes with three backticks"
+                                + " alone. toBeChecked and findings are lists of at most "
                                 + HandedResults.MOST_ITEMS
                                 + " items, each item one line of at most "
                                 + HandedResults.MOST_ITEM
-                                + " characters that does not start with #. No text holds a control or"
-                                + " direction character, nor a line break outside the plan";
+                                + " characters that does not start with #; a line break in an item is"
+                                + " saved as a space, and a longer item is split at its sentence ends,"
+                                + " a sentence starting with # kept with the one before it, while a"
+                                + " list that grows past "
+                                + HandedResults.MOST_ITEMS
+                                + " items or a sentence longer than an item is refused. No text holds a"
+                                + " control or direction character, nor a line break outside the plan"
+                                + " and the items";
         return "\n\nThis stage hands back its result; the planner saves it and moves the issues."
                 + " Read each issue as the planner holds it now from its given file, read only,"
                 + " in Porelo's given directory: "
