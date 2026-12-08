@@ -2139,7 +2139,15 @@ public final class TrackerStore implements PlanningStore {
                     final FreshDependencies fresh =
                             new FreshDependencies(
                                     now, recheck, this::rereadInCall, parts.writer(), targets);
-                    recheck.rule().accept(fresh);
+                    try {
+                        recheck.rule().accept(fresh);
+                    } catch (final RuntimeException refusal) {
+                        if (refusal instanceof StoreException || fresh.readFailed()) {
+                            throw refusal;
+                        }
+                        // The rule's own refusal, answered as it is, never as the tracker's.
+                        throw new RuleRefused(refusal);
+                    }
                     return fresh.readBefore();
                 });
     }
@@ -3547,6 +3555,9 @@ public final class TrackerStore implements PlanningStore {
 
     /** A failure as the store refuses it, the tracker's words scrubbed of the token. */
     private RuntimeException refused(final RuntimeException e) {
+        if (e instanceof RuleRefused ruled) {
+            return ruled.refusal;
+        }
         if (e instanceof UnsupportedOperationException || e instanceof TextEdit.Refused) {
             // Refused before any call, in fixed words and at most a line of the caller's own text:
             // the caller's to correct, not GitHub's, and no token is in it.
@@ -3715,6 +3726,19 @@ public final class TrackerStore implements PlanningStore {
         if (retired) {
             throw new StoreException.Unreadable(
                     config.own(), "the project was given anew while this read waited");
+        }
+    }
+
+    /** Carries a recheck rule's own refusal past the tracker's refusals unchanged. */
+    private static final class RuleRefused extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        /** The rule's refusal. */
+        private final transient RuntimeException refusal;
+
+        RuleRefused(final RuntimeException refusal) {
+            super(refusal.getMessage(), refusal, false, false);
+            this.refusal = refusal;
         }
     }
 }

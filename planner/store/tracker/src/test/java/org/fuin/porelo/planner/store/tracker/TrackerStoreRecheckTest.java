@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.Rules;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -204,6 +205,33 @@ class TrackerStoreRecheckTest {
                 .as("the first read by id, from the issue moved")
                 .containsExactly("I_one");
         assertThat(reads.byId.get(1)).as("the walk to its blocker").containsExactly("I_two");
+    }
+
+    @Test
+    void aRulesOwnRefusalIsThrownAsTheRulesNotAsAnUnreachableStore() {
+        // Harm: a save a rule refuses answered as a store that could not be reached, so the
+        // person waits for the store instead of reading the rule.
+        final Reads reads = new Reads();
+        final Saves saves = new Saves();
+        final TrackerStore store = store(reads, saves);
+        store.board();
+        final Moves.Refused rule =
+                new Moves.Refused("EditNotAllowed", "The rule refuses it.", Map.of("item", "PL1"));
+
+        assertThatThrownBy(
+                        () ->
+                                store.save(
+                                        Basis.none(),
+                                        moved(),
+                                        new Recheck(
+                                                Set.of(Recheck.Need.BLOCKERS),
+                                                Set.of("PL1"),
+                                                now -> {
+                                                    throw rule;
+                                                })))
+                .as("the rule's refusal")
+                .isSameAs(rule);
+        assertThat(saves.saved).as("the saves written").isEmpty();
     }
 
     @Test
@@ -452,7 +480,8 @@ class TrackerStoreRecheckTest {
                                                 now ->
                                                         Rules.blockedBy(
                                                                 now, "PL1", List.of("PL2")))))
-                .as("the blockers that close the circle, refused with the rule's words")
+                .as("the blockers that close the circle, refused by the rule")
+                .isInstanceOf(Moves.Refused.class)
                 .hasMessageContaining("The blockers lead back to the issue through PL2.");
         assertThat(saves.linked).as("the links written").isEmpty();
     }

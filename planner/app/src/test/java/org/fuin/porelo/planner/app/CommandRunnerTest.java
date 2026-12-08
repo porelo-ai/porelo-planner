@@ -19,18 +19,21 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import org.fuin.porelo.planner.app.CommandOutbox.State;
+import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.RefusedEventResave;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.Dependencies;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
@@ -335,6 +338,59 @@ class CommandRunnerTest {
                 .isInstanceOfSatisfying(
                         CommandOutcome.Refused.class,
                         refused -> assertThat(refused.mayHaveWritten()).isTrue());
+    }
+
+    @Test
+    void aSaveItsRechecksRuleRefusesEndsRefusedWithTheRulesReasonAndNothingHeld() {
+        // Harm: a save a rule refused before anything was written held for the owner account as
+        // one that may stand, and the person told the store failed instead of the rule's reason.
+        final Moves.Refused rule =
+                new Moves.Refused("EditNotAllowed", "The rule refuses it.", Map.of("item", "AA1"));
+        final Fake store = new Fake();
+        store.onWrite =
+                command -> {
+                    // The store runs the rule on what it reads afresh, before it writes.
+                    command.recheck().rule().accept(Dependencies.of(store.board));
+                    return new Written.Done(null, null);
+                };
+        final CommandOutbox outbox = outbox();
+        final CommandRunner runner = new CommandRunner(outbox, store);
+
+        final CommandOutcome outcome =
+                runner.submit(
+                        new CommandGroup(
+                                "g1",
+                                List.of(
+                                        new Command.SetText(
+                                                "c1",
+                                                "AA1",
+                                                new TextEdit(
+                                                        TextEdit.Kind.ISSUE,
+                                                        "New title",
+                                                        Map.of(),
+                                                        Set.of()),
+                                                Basis.of(BEFORE),
+                                                new Recheck(
+                                                        Set.of(),
+                                                        Set.of("AA1"),
+                                                        now -> {
+                                                            throw rule;
+                                                        })))));
+
+        assertThat(outcome)
+                .as("the save")
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Refused.class,
+                        refused -> {
+                            assertThat(refused.cause()).as("the rule's refusal").isSameAs(rule);
+                            assertThat(refused.mayHaveWritten())
+                                    .as("refused before anything was written")
+                                    .isFalse();
+                        });
+        assertThat(outbox.told("g1"))
+                .as("the commands the outbox keeps for the owner account")
+                .extracting(CommandOutbox.Told::state)
+                .doesNotContain(State.HELD);
     }
 
     @Test

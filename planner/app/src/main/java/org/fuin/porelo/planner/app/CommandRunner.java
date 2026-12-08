@@ -18,6 +18,7 @@ import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Rebasing;
+import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StatesBefore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Version;
@@ -43,6 +44,12 @@ final class CommandRunner implements CommandQueue {
     static final int BUSY_TRIES = 3;
 
     private static final Logger LOG = LoggerFactory.getLogger(CommandRunner.class);
+
+    /** A command's recheck rule is running, so a failure now is its refusal. */
+    private static final int RULE_RUNNING = 1;
+
+    /** A command's recheck rule passed, so a failure now may follow a write. */
+    private static final int RULE_PASSED = 2;
 
     private final CommandOutbox outbox;
     private final PlanningStore store;
@@ -954,13 +961,54 @@ final class CommandRunner implements CommandQueue {
             return store.blockTogether(sent.stream().map(Command.SetBlockers.class::cast).toList());
         }
         if (sent.size() == 1 && !(sent.getFirst() instanceof Command.Write)) {
+            final int[] ruled = new int[1];
             try {
-                return WrittenTogether.answered(List.of(store.writeAlone(sent.getFirst())));
+                return WrittenTogether.answered(
+                        List.of(store.writeAlone(ruled(sent.getFirst(), ruled))));
             } catch (final RuntimeException failed) {
-                return new WrittenTogether(List.of(), failed, 1);
+                // A failure that is no store's, thrown while the rule ran, is the rule's own
+                // refusal: given before anything was written.
+                final boolean refusedByRule =
+                        ruled[0] == RULE_RUNNING && !(failed instanceof StoreException);
+                return new WrittenTogether(List.of(), failed, refusedByRule ? 0 : 1);
             }
         }
         return store.writeTogether(sent.stream().map(Command.Write.class::cast).toList());
+    }
+
+    /**
+     * The command with its recheck's rule noting when it runs and when it passed, so a failure
+     * while it ran is known as the rule's refusal; a command of another kind as it is.
+     */
+    private static Command ruled(final Command command, final int[] ruled) {
+        final Recheck rules = command.recheck();
+        final Recheck told =
+                new Recheck(
+                        rules.needs(),
+                        rules.from(),
+                        found -> {
+                            ruled[0] = RULE_RUNNING;
+                            rules.rule().accept(found);
+                            ruled[0] = RULE_PASSED;
+                        });
+        return switch (command) {
+            case Command.SetFields set ->
+                    new Command.SetFields(set.id(), set.issue(), set.fields(), set.basis(), told);
+            case Command.SetText set ->
+                    new Command.SetText(set.id(), set.item(), set.edit(), set.basis(), told);
+            case Command.SetStoryIssues set ->
+                    new Command.SetStoryIssues(
+                            set.id(), set.story(), set.issues(), set.basis(), told);
+            case Command.CreateIssue create ->
+                    new Command.CreateIssue(create.id(), create.issue(), create.basis(), told);
+            case Command.CreateIdea create ->
+                    new Command.CreateIdea(create.id(), create.idea(), create.basis(), told);
+            case Command.CreateStory create ->
+                    new Command.CreateStory(create.id(), create.story(), create.basis(), told);
+            case Command.AddUnlisted add ->
+                    new Command.AddUnlisted(add.id(), add.issue(), add.basis(), told);
+            default -> command;
+        };
     }
 
     /**

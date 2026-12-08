@@ -35,6 +35,9 @@ final class FreshDependencies implements Dependencies {
 
     private final Set<String> readIds = new LinkedHashSet<>();
 
+    /** Whether a read a rule asked for failed, so its failure is the tracker's, not the rule's. */
+    private boolean readFailed;
+
     /**
      * Reads what the recheck needs.
      *
@@ -90,6 +93,15 @@ final class FreshDependencies implements Dependencies {
      */
     @Override
     public List<Double> ranks(final boolean story, final String priority) {
+        try {
+            return ranksRead(story, priority);
+        } catch (final RuntimeException failed) {
+            readFailed = true;
+            throw failed;
+        }
+    }
+
+    private List<Double> ranksRead(final boolean story, final String priority) {
         final Set<String> nodes = new LinkedHashSet<>();
         held.items()
                 .values()
@@ -120,7 +132,21 @@ final class FreshDependencies implements Dependencies {
 
     @Override
     public UnlistedLinks unlisted(final String issue) {
-        return writer.unlistedLinks(held, issue);
+        try {
+            return writer.unlistedLinks(held, issue);
+        } catch (final RuntimeException failed) {
+            readFailed = true;
+            throw failed;
+        }
+    }
+
+    /**
+     * Whether a read a rule asked for while it ran failed.
+     *
+     * @return true once a read of ranks or of an unlisted issue's links failed
+     */
+    boolean readFailed() {
+        return readFailed;
     }
 
     /** An item's priority, Medium for one it does not hold or the board does not know. */

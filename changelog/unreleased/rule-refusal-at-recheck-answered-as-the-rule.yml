@@ -1,0 +1,2 @@
+title: A save that a rule refuses when it is checked again right before writing is answered with the rule's reason and ends refused, not as an unreachable store held for the owner account.
+type: fixed
