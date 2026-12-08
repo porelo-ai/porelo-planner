@@ -753,7 +753,7 @@ final class ReportIntake {
                 } else if (RunSaves.staged(known.binding())) {
                     // The store moved the issues when it saved the result; without
                     // one, they stay where the stage works on them.
-                    recorded = ReadingPlaces.endedStage(snapshot, draft, known, task);
+                    recorded = ReadingPlaces.endedStage(snapshot, draft, known, task, ended);
                 } else {
                     final WorkEnds.Judgment judgment =
                             WorkEnds.judge(

@@ -81,7 +81,10 @@ public final class StartsOverCalls implements PoreloStarts {
             p.put("task", offer.rerun());
         }
         p.put("project", offer.project());
-        p.put("repository", task.repository());
+        // A discussion works over every repository and names none.
+        if (!task.repository().isBlank()) {
+            p.put("repository", task.repository());
+        }
         p.put("agent", task.agent());
         if (!task.model().isBlank()) {
             p.put("model", task.model());
@@ -161,6 +164,7 @@ public final class StartsOverCalls implements PoreloStarts {
                             text(given.get("task")),
                             instant(given.get("startedAt")),
                             Boolean.TRUE.equals(given.get("ended")));
+            case "VaultLocked" -> new Refusal.VaultLocked();
             case "StartsHeld" -> new Refusal.StartsHeld(holds(given.get("holds")));
             case "NoCertifiedKey" ->
                     new Refusal.NoCertifiedKey(

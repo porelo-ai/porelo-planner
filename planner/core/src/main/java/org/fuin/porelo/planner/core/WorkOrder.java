@@ -43,8 +43,8 @@ public record WorkOrder(
      *
      * @param repository the repository the task works in
      * @param issues the issues it owns
-     * @param role the role its rule offers, whose parts Start is handed; null only for the task
-     *     that discusses an idea, which has none
+     * @param role the role its rule offers, whose parts Start is handed; the discussion of an idea
+     *     has the one of {@link IdeaDiscussion#task()}
      * @param agent its agent
      * @param model the agent's model
      * @param effort the effort Start is handed: the person's choice for a task started by hand, the

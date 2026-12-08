@@ -459,29 +459,27 @@ public final class PoreloTaskRecords implements TaskRecords {
             return value.intValue();
         }
 
-        /**
-         * The key the task's start was given, absent or null when it was given none: at most
-         * {@value TaskRecord#MOST_CALLER_KEY} characters with no control character, as Porelo keeps
-         * it; any other caller's key is read too, and only the planner's own are used.
-         */
+        /** What a restart of the host made of the task, absent when none took it. */
         private TaskRecord.@Nullable AfterRestart afterRestart() {
             final String value = textOrNull(record, "afterRestart", "afterRestart");
             if (value == null) {
                 return null;
             }
-            try {
-                return TaskRecord.AfterRestart.valueOf(value);
-            } catch (final IllegalArgumentException unknown) {
-                // A state of a later Porelo is read as interrupted, never as no restart, so the
-                // task is not taken as ended.
+            final TaskRecord.AfterRestart state = TaskRecord.AfterRestart.of(value);
+            if (state == TaskRecord.AfterRestart.UNKNOWN) {
                 LOG.warn(
-                        "Task {} names an afterRestart state not known, {}, read as HELD",
+                        "Task {} names an afterRestart state not known, {}",
                         LogText.of(task),
                         LogText.of(value));
-                return TaskRecord.AfterRestart.HELD;
             }
+            return state;
         }
 
+        /**
+         * The key the task's start was given, absent or null when it was given none: at most
+         * {@value TaskRecord#MOST_CALLER_KEY} characters with no control character, as Porelo keeps
+         * it; any other caller's key is read too, and only the planner's own are used.
+         */
         private @Nullable String callerKey() {
             final String key = textOrNull(record, "callerKey", "callerKey");
             if (key != null

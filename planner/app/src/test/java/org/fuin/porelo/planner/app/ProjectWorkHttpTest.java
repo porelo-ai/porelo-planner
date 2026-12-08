@@ -46,6 +46,7 @@ class ProjectWorkHttpTest {
     private ChangesRegistry changes;
     private WorkService service;
     private final Map<String, Integer> stocked = new java.util.HashMap<>();
+    private final List<String> read = java.util.Collections.synchronizedList(new ArrayList<>());
     private MockMvc mvc;
     private MockMvc listing;
     private PlannedProjects planned;
@@ -71,6 +72,7 @@ class ProjectWorkHttpTest {
                         new KeyStocks() {
                             @Override
                             public StockLeft left(final String project, final String purpose) {
+                                read.add(purpose);
                                 final Integer keys = stocked.get(purpose);
                                 return keys == null
                                         ? new StockLeft.NotReadable()
@@ -183,6 +185,69 @@ class ProjectWorkHttpTest {
                 .isEqualTo(3);
     }
 
+    // Harm: the block certifies keys for tasks the planner never starts from the plan's stock, and
+    // shows the plan as waiting for them for as long as the run lives.
+    @Test
+    void aRunWorkedWithThePersonWantsNoKeyFromThePlansStock() throws Exception {
+        order("ST1", "AGENT");
+
+        assertThat(wantedOrNone(read(), "ST1"))
+                .as("a task the person works with is started from a press, not from the plan")
+                .isZero();
+    }
+
+    // Harm: as above, for a task whose role may start others, which the person starts.
+    @Test
+    void aRunWhoseRoleMayStartOthersWantsNoKeyFromThePlansStock() throws Exception {
+        store.build(
+                new org.fuin.porelo.planner.store.Role(
+                        "lead",
+                        org.fuin.porelo.planner.store.Role.End.PUSHES_WORK,
+                        org.fuin.porelo.planner.store.Role.Workspace.OWN,
+                        false,
+                        true,
+                        List.of(
+                                org.fuin.porelo.planner.store.Role.Right.PUSH,
+                                org.fuin.porelo.planner.store.Role.Right.START)));
+        order("ST1");
+
+        assertThat(wantedOrNone(read(), "ST1"))
+                .as("the planner starts nothing for a role that starts or stops others")
+                .isZero();
+    }
+
+    // Harm: as above, for an offer Porelo refused, which the planner never asks for again.
+    @Test
+    void anOfferPoreloRefusedWantsNoKeyAnyMore() throws Exception {
+        final String offer = order("ST1");
+        assertThat(wanted(read(), "ST1")).as("before the refusal").isEqualTo(1);
+
+        service.taskEvent(
+                "project",
+                "build-1",
+                Report.refused(
+                        offer,
+                        "workstation",
+                        new org.fuin.porelo.planner.core.work.StartRefusal(
+                                "AgentRefused", Map.of(), "no such agent")));
+
+        assertThat(wantedOrNone(read(), "ST1"))
+                .as("the refused offer waits for the person, and draws no key")
+                .isZero();
+    }
+
+    // Harm: opening the project list waits on Porelo once for each run of each project.
+    @Test
+    void theProjectListAsksPoreloForNoKeyStock() throws Exception {
+        open();
+        order("ST1");
+        order("ST2");
+
+        rows();
+
+        assertThat(read).as("a count of what asks the person needs no stock").isEmpty();
+    }
+
     // Harm: a task that failed vanishes from the board while the person is still asked about it.
     @Test
     void anEndedTaskIsNamedWhileAnItemNamesItAndTheReasonIsTheBoards() throws Exception {
@@ -222,18 +287,7 @@ class ProjectWorkHttpTest {
     // Harm: the person's switcher shows a count that reads 0 whatever asks them.
     @Test
     void theProjectListCountsTheItemsAskingThePersonAsTheyArise() throws Exception {
-        rule.apply(
-                List.of(
-                        new PoreloProject(
-                                "project",
-                                new Host.None(),
-                                true,
-                                "https://example.org/store.git")));
-        final long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
-        while (planned.state("project").orElse(null) != PlannedProjects.State.OPEN) {
-            assertThat(System.nanoTime()).as("the open within 10 s").isLessThan(deadline);
-            Thread.sleep(5);
-        }
+        open();
         assertThat(rows().get(0).path("needsYou").asInt(-1))
                 .as("nothing asks the person yet")
                 .isZero();
@@ -319,6 +373,21 @@ class ProjectWorkHttpTest {
         assertThat(row.has("needsYou")).as("no count is made up").isFalse();
     }
 
+    private void open() throws Exception {
+        rule.apply(
+                List.of(
+                        new PoreloProject(
+                                "project",
+                                new Host.None(),
+                                true,
+                                "https://example.org/store.git")));
+        final long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (planned.state("project").orElse(null) != PlannedProjects.State.OPEN) {
+            assertThat(System.nanoTime()).as("the open within 10 s").isLessThan(deadline);
+            Thread.sleep(5);
+        }
+    }
+
     private JsonNode rows() throws Exception {
         final var response =
                 listing.perform(get("/projects").with(PersonCalls.mvc())).andReturn().getResponse();
@@ -344,6 +413,15 @@ class ProjectWorkHttpTest {
         throw new AssertionError("no run of " + story);
     }
 
+    private int wantedOrNone(final JsonNode answer, final String story) {
+        for (final JsonNode run : answer.path("runs")) {
+            if (run.path("story").asString().equals(story)) {
+                return run.path("keysWanted").asInt(-1);
+            }
+        }
+        return 0;
+    }
+
     private int wanted(final JsonNode answer, final String story) {
         return run(answer, story).path("keysWanted").asInt(-1);
     }
@@ -360,6 +438,10 @@ class ProjectWorkHttpTest {
     }
 
     private String order(final String story) {
+        return order(story, "UNATTENDED");
+    }
+
+    private String order(final String story, final String mode) {
         service.orderStoryWork(
                 "project",
                 story,
@@ -369,7 +451,7 @@ class ProjectWorkHttpTest {
                                         "project",
                                         story,
                                         "Building",
-                                        "AGENT",
+                                        mode,
                                         Basis.of(store.board()),
                                         null,
                                         null,
@@ -393,6 +475,11 @@ class ProjectWorkHttpTest {
         private volatile boolean unreadable;
 
         private Store() {
+            build(Roles.AUTHOR);
+        }
+
+        /** Gives the one rule the role given, as a project whose rule names it would. */
+        void build(final org.fuin.porelo.planner.store.Role role) {
             final WorkRule build =
                     new WorkRule(
                             List.of("Backlog"),
@@ -400,10 +487,10 @@ class ProjectWorkHttpTest {
                             null,
                             null,
                             WorkRule.Per.REPOSITORY,
-                            List.of("AGENT"),
+                            List.of("AGENT", "UNATTENDED"),
                             "Build {story} {issues}",
                             Map.of("codex", "model"),
-                            Roles.forRule(null, null));
+                            role);
             current =
                     new Board(
                             new Revision("r1"),

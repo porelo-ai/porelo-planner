@@ -378,6 +378,7 @@ class WriteBlockingTest {
                     "stopStoryWork",
                     "taskEvent ENDED",
                     "taskEvent LANDED",
+                    "taskEvent REFUSED",
                     "taskEvent STARTED",
                     "taskEvent STOPPED",
                     "the place watch, a place read",

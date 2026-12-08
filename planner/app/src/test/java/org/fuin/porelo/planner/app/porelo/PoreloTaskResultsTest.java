@@ -57,24 +57,24 @@ class PoreloTaskResultsTest {
                 .isInstanceOf(Result.Unreadable.class);
     }
 
-    // Harm: a handed file with no text taken as an empty result, or as missing for good.
+    // Harm: a handed file with no text asked for for ever, so the stage's end is never taken.
     @Test
-    void aHandedStateWithNoTextIsAskedAgain() {
+    void aHandedStateWithNoTextIsUnreadable() {
         assertThat(read(Map.of("state", "handed")))
                 .as("no content")
-                .isInstanceOf(Result.NoAnswer.class);
+                .isInstanceOf(Result.Unreadable.class);
         assertThat(read(Map.of("state", "handed", "content", 5)))
                 .as("content that is no text")
-                .isInstanceOf(Result.NoAnswer.class);
+                .isInstanceOf(Result.Unreadable.class);
     }
 
-    // Harm: an answer with no state read as a result or as missing, so a result is lost.
+    // Harm: an answer with no state asked for for ever, so the stage's end is never taken.
     @Test
-    void anAnswerWithNoStateIsNoAnswer() {
-        assertThat(read(Map.of())).as("no state").isInstanceOf(Result.NoAnswer.class);
+    void anAnswerWithNoStateIsUnreadable() {
+        assertThat(read(Map.of())).as("no state").isInstanceOf(Result.Unreadable.class);
         assertThat(read(Map.of("state", 3)))
                 .as("a state that is no text")
-                .isInstanceOf(Result.NoAnswer.class);
+                .isInstanceOf(Result.Unreadable.class);
     }
 
     // Harm: a task started with no result named waited on for ever, or a name no task holds
@@ -85,27 +85,39 @@ class PoreloTaskResultsTest {
         assertThat(refused("NoSuchTask")).isInstanceOf(Result.Missing.class);
     }
 
-    // Harm: an error this version does not know taken as a missing result, losing one that is
-    // there.
+    // Harm: an error Porelo answered asked for for ever, with the run at work and no word.
     @Test
-    void anyOtherErrorOrNoAnswerIsAskedAgain() {
+    void anErrorPoreloAnsweredIsAnAnswerAndOnlyNoAnswerIsAskedAgain() {
         assertThat(refused("InvalidParameter"))
-                .as("another error")
-                .isInstanceOf(Result.NoAnswer.class);
+                .as("an error Porelo gave is a result that cannot be read")
+                .isInstanceOf(Result.Unreadable.class);
         assertThat(new PoreloTaskResults(FakeCalls.silent()).of("example", "t1"))
-                .as("porelod does not answer")
+                .as("porelod does not answer: asked again")
                 .isInstanceOf(Result.NoAnswer.class);
     }
 
-    // Harm: a name Porelo would take as an option reaches it.
+    // Harm: a file over what the planner takes is read whole, as large as the wire allows.
     @Test
-    void aContainerNameThatIsNoTaskNameIsNeverSent() {
+    void aResultOverOneMebibyteIsTooLargeAndOneAtTheBoundIsHanded() {
+        assertThat(read(Map.of("state", "handed", "content", "a".repeat(1_048_576))))
+                .as("at the bound")
+                .isInstanceOf(Result.Handed.class);
+        assertThat(read(Map.of("state", "handed", "content", "a".repeat(1_048_577))))
+                .as("over the bound")
+                .isInstanceOf(Result.TooLarge.class);
+        assertThat(read(Map.of("state", "handed", "content", "\u00e4".repeat(524_289))))
+                .as("counted in bytes, not characters")
+                .isInstanceOf(Result.TooLarge.class);
+    }
+
+    // Harm: a name Porelo would take as an option reaches it, or stalls the stage's end.
+    @Test
+    void aContainerNameThatIsNoTaskNameIsNeverSentAndIsAResultThatCannotBeRead() {
         final FakeCalls calls = new FakeCalls(method -> Map.of("state", "missing"));
-        try {
-            new PoreloTaskResults(calls).of("example", "--all");
-        } catch (final IllegalArgumentException refusedName) {
-            // expected: refused before porelod is asked
-        }
+
+        assertThat(new PoreloTaskResults(calls).of("example", "--all"))
+                .as("a bad name is no stall")
+                .isInstanceOf(Result.Unreadable.class);
         assertThat(calls.asked).as("nothing asked").isEmpty();
     }
 

@@ -46,7 +46,7 @@ public final class HandedResults {
 
     /**
      * An offer whose result the forge refused for the person's access before anything was written;
-     * a later hand-in saves it, even after its task ended.
+     * the task's end is held and its result is asked for again until it is saved.
      */
     public static final String WAITING = "WAITING";
 
@@ -108,8 +108,8 @@ public final class HandedResults {
     }
 
     /**
-     * The result file as the window handed it in; a member of the wrong type arrives as an empty
-     * text or zero, which its check refuses.
+     * The result file as Porelo handed it; a member of the wrong type arrives as an empty text or
+     * zero, which its check refuses.
      *
      * @param format the format's name
      * @param kind ANALYSIS, ESTIMATE or READINESS

@@ -261,7 +261,7 @@ final class MoveSaves {
                 }
             }
             for (final Offer offer : List.copyOf(draft.offers)) {
-                if (offer.status().equals("OFFERED")
+                if ((offer.status().equals("OFFERED") || offer.status().equals("STARTED"))
                         && offer.startRefusal() != null
                         && offer.binding().issues().stream().anyMatch(moved::contains)
                         && offer.binding().issues().stream()

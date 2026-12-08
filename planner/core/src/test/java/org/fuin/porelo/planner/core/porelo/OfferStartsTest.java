@@ -11,6 +11,9 @@ import org.fuin.porelo.planner.core.porelo.OfferStarts.Next;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.Role;
 import org.junit.jupiter.api.Test;
 
@@ -47,8 +50,9 @@ class OfferStartsTest {
     private final FakeTaskLookup lookup = new FakeTaskLookup();
     private final List<Report> refused = new ArrayList<>();
     private final FakeKeyStocks stocks = new FakeKeyStocks();
+    private final FakeStartsHolds holds = new FakeStartsHolds();
     private final OfferStarts rule =
-            new OfferStarts(starts, lookup, refused::add, "box", new StockEnds(stocks));
+            new OfferStarts(starts, lookup, refused::add, "box", new StockEnds(stocks), holds);
 
     private static Candidate candidate(final String key, final String mode, final Role role) {
         return new Candidate(
@@ -193,6 +197,107 @@ class OfferStartsTest {
         assertThat(starts.script().calls()).as("the same offer each time").hasSize(3);
     }
 
+    private static StartsHolds.Held restart() {
+        return new StartsHolds.Held.Standing(
+                List.of(
+                        new StartsHolds.Hold(
+                                "restart", "boot-1", Instant.parse("2026-12-01T08:00:00Z"), null)));
+    }
+
+    @Test
+    void a_hold_keeps_every_offer_attended_ones_too_and_the_next_read_without_one_starts_them() {
+        final Candidate pressed =
+                new Candidate(candidate("k9", "AGENT", AUTHOR).offered(), null, "r1", true);
+        holds.script().then(restart());
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Started("task-1"),
+                        new PoreloStarts.Outcome.Started("task-9"));
+
+        assertThat(rule.pass("p", List.of(unattended("k1"), pressed)))
+                .as("the offers wait, so the pass is asked for again")
+                .isEqualTo(Next.AGAIN);
+
+        assertThat(starts.script().calls())
+                .as("no start is made, the person's press included, while a hold stands")
+                .isEmpty();
+        assertThat(lookup.script().calls()).as("nobody is looked up").isEmpty();
+        assertThat(refused).as("no refusal is shown for a hold").isEmpty();
+        assertThat(stocks.ends().calls()).as("no press's stock ends while it waits").isEmpty();
+
+        assertThat(rule.pass("p", List.of(unattended("k1"), pressed)))
+                .as("with no hold left both start")
+                .isEqualTo(Next.DONE);
+        assertThat(starts.script().calls())
+                .as("each offer, once, by its own id")
+                .extracting(PoreloStarts.Offer::callerKey)
+                .containsExactly("k1", "k9");
+    }
+
+    @Test
+    void a_hold_of_a_kind_not_known_or_a_hold_not_readable_keeps_the_offers_as_well() {
+        holds.script()
+                .then(
+                        new StartsHolds.Held.Standing(
+                                List.of(
+                                        new StartsHolds.Hold(
+                                                "maintenance",
+                                                "m-1",
+                                                Instant.parse("2026-12-01T08:00:00Z"),
+                                                "someone"))),
+                        new StartsHolds.Held.NotReadable());
+
+        assertThat(rule.pass("p", List.of(unattended("k1"))))
+                .as("an unknown kind is a hold")
+                .isEqualTo(Next.AGAIN);
+        assertThat(rule.pass("p", List.of(unattended("k1"))))
+                .as("a read that failed is a hold")
+                .isEqualTo(Next.AGAIN);
+
+        assertThat(starts.script().calls()).as("nothing was started").isEmpty();
+    }
+
+    @Test
+    void a_hold_standing_with_nothing_to_start_asks_for_no_further_pass() {
+        holds.script().then(restart());
+
+        assertThat(rule.pass("p", List.of()))
+                .as("no offer waits, so nothing is kept")
+                .isEqualTo(Next.DONE);
+        assertThat(holds.script().calls()).as("the holds are read at each pass").hasSize(1);
+    }
+
+    @Test
+    void an_offer_whose_task_came_back_after_a_restart_is_not_started_again() {
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        rule.pass("p", List.of(unattended("k1")));
+        holds.script().then(restart());
+        rule.pass("p", List.of(unattended("k1")));
+
+        assertThat(rule.pass("p", List.of(unattended("k1"))))
+                .as("a settled offer is no candidate whatever the holds say")
+                .isEqualTo(Next.DONE);
+
+        assertThat(starts.script().calls()).as("one start in all").hasSize(1);
+    }
+
+    @Test
+    void a_start_refused_for_a_hold_keeps_its_offer_and_is_started_when_the_hold_is_gone() {
+        holds.script().then(new StartsHolds.Held.None());
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.StartsHeld(List.of())),
+                        new PoreloStarts.Outcome.Started("task-1"));
+
+        assertThat(rule.pass("p", List.of(unattended("k1")))).isEqualTo(Next.AGAIN);
+        assertThat(rule.pass("p", List.of(unattended("k1"))))
+                .as("started once the hold is gone")
+                .isEqualTo(Next.DONE);
+
+        assertThat(refused).as("the hold was no refusal to show").isEmpty();
+    }
+
     @Test
     void a_start_with_no_answer_is_found_by_its_key_and_never_made_twice() {
         lookup.script().then(new TaskLookup.Found.Task("task-1", TaskLookup.State.RUNNING));
@@ -231,7 +336,7 @@ class OfferStartsTest {
         rule.pass("p", List.of(unattended("k1")));
 
         final FakePoreloStarts second = new FakePoreloStarts();
-        new OfferStarts(second, lookup, refused::add, "box", new StockEnds(stocks))
+        new OfferStarts(second, lookup, refused::add, "box", new StockEnds(stocks), holds)
                 .pass("p", List.of(unattended("k1")));
 
         assertThat(second.script().calls())
@@ -295,10 +400,414 @@ class OfferStartsTest {
     @Test
     void the_plan_stock_of_a_run_that_ended_is_ended_once() {
         rule.runsEnded("p", List.of("r1"));
+        rule.pass("p", List.of());
         rule.runsEnded("p", List.of("r1"));
+        rule.pass("p", List.of());
 
         assertThat(stocks.ends().calls())
                 .as("the plan's purpose, once")
                 .containsExactly(List.of("p", "planner/r1"));
+    }
+
+    @Test
+    void a_locked_vault_waits_for_the_person_to_unlock_it_and_is_no_refusal() {
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.VaultLocked()),
+                        new PoreloStarts.Outcome.Started("task-1"));
+
+        assertThat(rule.pass("p", List.of(unattended("k1"))))
+                .as("a locked vault is asked again, like a hold")
+                .isEqualTo(Next.AGAIN);
+        assertThat(refused).as("nothing is shown as a refusal").isEmpty();
+        assertThat(rule.result("p", "k1"))
+                .as("the answer says what the start waits on")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.VAULT_LOCKED));
+
+        assertThat(rule.pass("p", List.of(unattended("k1"))))
+                .as("started once the vault is open")
+                .isEqualTo(Next.DONE);
+        assertThat(rule.result("p", "k1"))
+                .as("the later truth replaces the wait")
+                .isEqualTo(new StartResult.Started("task-1", "box"));
+    }
+
+    @Test
+    void a_held_start_and_a_missing_key_are_told_by_what_they_wait_on() {
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.StartsHeld(List.of())),
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.NoCertifiedKey("p", "planner/r1")));
+
+        rule.pass("p", List.of(unattended("k1")));
+        assertThat(rule.result("p", "k1"))
+                .as("a hold")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.STARTS_HELD));
+        rule.pass("p", List.of(unattended("k1")));
+
+        assertThat(rule.result("p", "k1"))
+                .as("an empty stock")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.NO_CERTIFIED_KEY));
+    }
+
+    @Test
+    void a_refusal_is_told_with_porelos_name_parameters_and_words_and_a_sign_in_is_one() {
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.Other(
+                                        "SignInNeeded",
+                                        List.of(new PoreloStarts.Parameter("agent", "claude")),
+                                        "sign in to claude")));
+
+        assertThat(rule.pass("p", List.of(unattended("k1"))))
+                .as("a sign-in is a refusal the planner does not ask again")
+                .isEqualTo(Next.DONE);
+
+        assertThat(rule.result("p", "k1"))
+                .as("Porelo's own words reach the answer")
+                .isEqualTo(
+                        new StartResult.Refused(
+                                new StartRefusal(
+                                        "SignInNeeded",
+                                        java.util.Map.of("agent", "claude"),
+                                        "sign in to claude")));
+    }
+
+    @Test
+    void a_started_task_is_told_with_its_container_and_the_machine_also_when_found_by_its_key() {
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Started("task-1"),
+                        new PoreloStarts.Outcome.NoAnswer(),
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.CallerKeyUsed(
+                                        "task-3", Instant.EPOCH, false)));
+        lookup.script().then(new TaskLookup.Found.Task("task-2", TaskLookup.State.RUNNING));
+
+        rule.pass("p", List.of(unattended("k1"), unattended("k2"), unattended("k3")));
+
+        assertThat(rule.result("p", "k1"))
+                .as("answered")
+                .isEqualTo(new StartResult.Started("task-1", "box"));
+        assertThat(rule.result("p", "k2"))
+                .as("found by its key after a lost answer")
+                .isEqualTo(new StartResult.Started("task-2", "box"));
+        assertThat(rule.result("p", "k3"))
+                .as("found by the used key")
+                .isEqualTo(new StartResult.Started("task-3", "box"));
+    }
+
+    @Test
+    void an_offer_not_answered_and_not_found_is_still_starting_and_an_unknown_one_too() {
+        lookup.script().then(new TaskLookup.Found.NotFound());
+
+        rule.pass("p", List.of(unattended("k1")));
+
+        assertThat(rule.result("p", "k1"))
+                .as("nobody knows yet")
+                .isEqualTo(new StartResult.Starting());
+        assertThat(rule.result("p", "never"))
+                .as("an offer no pass looked at")
+                .isEqualTo(new StartResult.Starting());
+    }
+
+    @Test
+    void an_offer_the_planner_never_starts_is_told_refused_by_the_planner_with_its_reason() {
+        rule.pass("p", List.of(candidate("b", "UNATTENDED", STARTER)));
+
+        assertThat(rule.result("p", "b"))
+                .as("a role that starts others is the person's to start")
+                .isInstanceOfSatisfying(
+                        StartResult.Refused.class,
+                        result -> {
+                            assertThat(result.refusal().name())
+                                    .as("the planner's own name")
+                                    .isEqualTo("NotStartedByPlanner");
+                            assertThat(result.refusal().detail())
+                                    .as("with its reason")
+                                    .isNotBlank();
+                        });
+        assertThat(refused).as("recorded on the offer, so its issues ask the person").hasSize(1);
+        assertThat(starts.script().calls()).as("Start is not called").isEmpty();
+    }
+
+    @Test
+    void a_candidate_no_longer_wanted_when_its_turn_comes_is_not_started() {
+        // Harm: a run the person stopped mid-pass still starts its later offers, unattended.
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Started("task-1"),
+                        new PoreloStarts.Outcome.Started("task-2"));
+
+        rule.pass(
+                "p",
+                List.of(unattended("k1"), unattended("k2")),
+                each -> !each.offered().offer().equals("k2"));
+
+        assertThat(starts.script().calls())
+                .as("only the offer still wanted is started")
+                .extracting(PoreloStarts.Offer::callerKey)
+                .containsExactly("k1");
+    }
+
+    @Test
+    void under_a_hold_the_planner_finds_the_answer_waits_on_it_and_a_stale_refusal_is_gone() {
+        // Harm: the person's pressed order reads starting or refused while it is only held.
+        final Candidate unpressed = candidate("k9", "AGENT", AUTHOR);
+        final Candidate pressed = new Candidate(unpressed.offered(), null, "r1", true);
+        rule.pass("p", List.of(unpressed));
+        assertThat(rule.result("p", "k9"))
+                .as("an offer nobody pressed is the planner's own refusal")
+                .isInstanceOf(StartResult.Refused.class);
+        rule.forget("p", "k9");
+        assertThat(rule.result("p", "k9"))
+                .as("pressing it clears that refusal")
+                .isEqualTo(new StartResult.Starting());
+        holds.script().then(restart());
+
+        rule.pass("p", List.of(pressed));
+
+        assertThat(rule.result("p", "k9"))
+                .as("held by Porelo, said so")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.STARTS_HELD));
+    }
+
+    @Test
+    void a_report_that_throws_loses_neither_the_result_nor_the_later_offers_and_is_made_again() {
+        // Harm: one failed report ends the pass, forgets the refusal and asks Start again.
+        final List<Report> taken = new ArrayList<>();
+        final int[] failures = {1};
+        final OfferStarts failing =
+                new OfferStarts(
+                        starts,
+                        lookup,
+                        report -> {
+                            if (failures[0]-- > 0) {
+                                throw new IllegalStateException("echo marker");
+                            }
+                            taken.add(report);
+                        },
+                        "box",
+                        new StockEnds(stocks),
+                        holds);
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.Other("Nope", List.of(), "no")),
+                        new PoreloStarts.Outcome.Started("task-2"));
+
+        assertThat(failing.pass("p", List.of(unattended("k1"), unattended("k2"))))
+                .as("the report is to be made again")
+                .isEqualTo(Next.AGAIN);
+        assertThat(failing.result("p", "k1"))
+                .as("the refusal is kept")
+                .isInstanceOf(StartResult.Refused.class);
+        assertThat(failing.result("p", "k2"))
+                .as("the later offer was started")
+                .isEqualTo(new StartResult.Started("task-2", "box"));
+        assertThat(failing.pass("p", List.of(unattended("k1"))))
+                .as("the second pass reports and is done")
+                .isEqualTo(Next.DONE);
+
+        assertThat(taken).as("the report came through, once").hasSize(1);
+        assertThat(starts.script().calls())
+                .as("Start was not asked again for the refused offer")
+                .extracting(PoreloStarts.Offer::callerKey)
+                .containsExactly("k1", "k2");
+    }
+
+    @Test
+    void a_lookup_that_throws_is_asked_again_and_leaves_the_other_offers_started() {
+        // Harm: one failing lookup ends the pass for every offer after it.
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.NoAnswer(),
+                        new PoreloStarts.Outcome.Started("task-2"));
+        final OfferStarts throwing =
+                new OfferStarts(
+                        starts,
+                        (project, key) -> {
+                            throw new IllegalStateException("echo marker");
+                        },
+                        refused::add,
+                        "box",
+                        new StockEnds(stocks),
+                        holds);
+
+        assertThat(throwing.pass("p", List.of(unattended("k1"), unattended("k2"))))
+                .as("asked again")
+                .isEqualTo(Next.AGAIN);
+
+        assertThat(throwing.result("p", "k2"))
+                .as("the second offer started")
+                .isEqualTo(new StartResult.Started("task-2", "box"));
+    }
+
+    @Test
+    void a_refusal_outside_the_contracts_bounds_is_clipped_before_it_is_reported_or_told() {
+        // Harm: Porelo's long words make the report throw, and the person is never told.
+        final String longWords = "x".repeat(1500);
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.Other(
+                                        "Not valid!", List.of(), longWords)));
+
+        rule.pass("p", List.of(unattended("k1")));
+
+        assertThat(refused)
+                .singleElement()
+                .satisfies(
+                        report -> {
+                            assertThat(report.refusal().name())
+                                    .as("letters and digits only, 1 to 64")
+                                    .matches("[A-Za-z0-9]{1,64}");
+                            assertThat(report.refusal().detail())
+                                    .as("at most 1000 characters")
+                                    .hasSize(1000);
+                        });
+    }
+
+    @Test
+    void a_role_that_starts_or_stops_is_refused_on_the_offer_naming_the_right() {
+        // Harm: such an offer stays offered for good and nobody is told.
+        rule.pass("p", List.of(candidate("b", "UNATTENDED", STARTER)));
+        rule.pass("p", List.of(candidate("c", "UNATTENDED", STOPPER)));
+        rule.pass("p", List.of(candidate("d", "UNATTENDED", null)));
+        rule.pass("p", List.of(candidate("b", "UNATTENDED", STARTER)));
+
+        assertThat(refused)
+                .as("one report for each, none twice")
+                .extracting(r -> r.offer())
+                .containsExactly("b", "c", "d");
+        assertThat(refused.get(0).refusal().detail()).as("names start").contains("start");
+        assertThat(refused.get(1).refusal().detail()).as("names stop").contains("stop");
+        assertThat(refused.get(2).refusal().detail())
+                .as("a missing role has its own reason")
+                .contains("no role");
+        assertThat(starts.script().calls()).as("none is started").isEmpty();
+    }
+
+    @Test
+    void a_press_not_settled_when_the_planner_ends_has_its_stock_ended() {
+        // Harm: the planner said nothing is lost, and a press's keys stay drawn for ever.
+        final Candidate pressed =
+                new Candidate(candidate("k9", "AGENT", AUTHOR).offered(), null, "r1", true);
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.NoCertifiedKey("p", "planner/press/k9")));
+        rule.pass("p", List.of(pressed));
+
+        rule.endPresses("p");
+
+        assertThat(stocks.ends().calls())
+                .as("the press's stock, once")
+                .containsExactly(List.of("p", "planner/press/k9"));
+    }
+
+    @Test
+    void an_offer_whose_agent_the_rules_no_longer_offer_is_refused_on_the_offer_and_not_started() {
+        // Harm: an offer made before a rule change still starts the agent the rules dropped.
+        final Candidate old = candidate("k1", "UNATTENDED", AUTHOR);
+
+        rule.pass(
+                "p",
+                List.of(
+                        new Candidate(
+                                old.offered(), null, "r1", false, "No work rule offers claude.")));
+
+        assertThat(starts.script().calls()).as("not started").isEmpty();
+        assertThat(refused)
+                .singleElement()
+                .satisfies(
+                        report ->
+                                assertThat(report.refusal().detail())
+                                        .as("names the agent")
+                                        .contains("claude"));
+    }
+
+    private static Run run(final String id, final boolean stopped, final boolean halted) {
+        return new Run(
+                id,
+                "story-" + id,
+                "Review",
+                "UNATTENDED",
+                "",
+                "coordinator",
+                3,
+                List.of(),
+                List.of(),
+                "2026-12-01T08:00:00Z",
+                List.of(),
+                java.util.Map.of(),
+                stopped,
+                halted,
+                null,
+                java.util.Map.of(),
+                List.of());
+    }
+
+    // Harm: a halted run goes on when a person moves its issue, but its stock was ended, so its
+    // later offers wait for a key that Porelo no longer holds.
+    @Test
+    void only_a_stopped_run_is_over_and_a_halted_one_may_go_on() {
+        final Snapshot snapshot =
+                new Snapshot(
+                        1,
+                        java.util.Map.of(
+                                "a", run("a", true, false),
+                                "b", run("b", false, true),
+                                "c", run("c", false, false)),
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        java.util.Map.of());
+
+        final org.fuin.porelo.planner.store.Board board =
+                new org.fuin.porelo.planner.store.Board(
+                        new org.fuin.porelo.planner.store.Revision("r1"),
+                        new org.fuin.porelo.planner.store.Workflow(
+                                List.of("Review", "Finished"), List.of(), List.of("Finished")),
+                        List.of(),
+                        List.of(),
+                        new org.fuin.porelo.planner.store.Work(java.util.Map.of(), List.of()),
+                        org.fuin.porelo.planner.store.ProjectRepository.named(List.of("alpha")));
+
+        assertThat(OfferStarts.waiting(snapshot, board).ended())
+                .as("the stopped run alone, whose offers can never start again")
+                .containsExactly("a");
+    }
+
+    // Harm: a pressed offer the planner never starts keeps its press stock valid for good.
+    @Test
+    void a_pressed_offer_the_planner_does_not_start_has_its_press_stock_ended() {
+        final Candidate pressed =
+                new Candidate(candidate("k9", "AGENT", STARTER).offered(), null, "r1", true);
+
+        rule.pass("p", List.of(pressed));
+        rule.pass("p", List.of(pressed));
+
+        assertThat(starts.script().calls()).as("no Start for a role that starts others").isEmpty();
+        assertThat(stocks.ends().calls())
+                .as("the press stock ends, once, since nothing will draw from it")
+                .containsExactly(List.of("p", "planner/press/k9"));
+    }
+
+    // Harm: a stock whose end failed stays open on a quiet project until something else changes.
+    @Test
+    void a_pass_asks_for_another_while_a_stocks_end_has_not_gone_through() {
+        stocks.ends().then(new KeyStocks.EndStock.Failed("porelod is down"));
+        rule.runsEnded("p", List.of("r1"));
+
+        assertThat(rule.pass("p", List.of()))
+                .as("nothing waits to be started, but the end must be tried again")
+                .isEqualTo(Next.AGAIN);
+        assertThat(rule.pass("p", List.of()))
+                .as("done once the end went through")
+                .isEqualTo(Next.DONE);
     }
 }

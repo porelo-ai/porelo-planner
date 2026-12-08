@@ -147,9 +147,9 @@ class PoreloTaskRecordsTest {
     }
 
     // Harm: a state of a later Porelo read as no restart would end an interrupted task in the
-    // planner; it stays interrupted, and the log says what was not known.
+    // planner; core names it as not known, and the log says what was not known.
     @Test
-    void aRestartStateNotKnownIsReadAsHeldAndSaidInTheLog() throws Exception {
+    void aRestartStateNotKnownIsReadAsNotKnownAndSaidInTheLog() throws Exception {
         final ch.qos.logback.classic.Logger logger =
                 (ch.qos.logback.classic.Logger)
                         org.slf4j.LoggerFactory.getLogger(PoreloTaskRecords.class);
@@ -167,8 +167,8 @@ class PoreloTaskRecordsTest {
             final TaskRecord read = records().since("porelo-planner", SINCE).getFirst();
 
             assertThat(read.afterRestart())
-                    .as("read as interrupted")
-                    .isEqualTo(TaskRecord.AfterRestart.HELD);
+                    .as("read as a state core takes as interrupted")
+                    .isEqualTo(TaskRecord.AfterRestart.UNKNOWN);
             assertThat(lines.list)
                     .extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
                     .as("said in the log")

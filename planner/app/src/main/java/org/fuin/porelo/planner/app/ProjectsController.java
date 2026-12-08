@@ -107,7 +107,7 @@ public class ProjectsController {
     /** The count, or none while the board cannot be read; the row is open all the same. */
     private @Nullable Integer needsYou(final String name) {
         try {
-            return work.getProjectWork(name).needsYou().size();
+            return work.itemsAskingPerson(name);
         } catch (final RuntimeException e) {
             return null;
         }

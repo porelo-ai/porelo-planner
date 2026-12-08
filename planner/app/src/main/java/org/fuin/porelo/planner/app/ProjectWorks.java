@@ -11,10 +11,10 @@ import org.fuin.porelo.planner.app.answers.ProjectWorkRun;
 import org.fuin.porelo.planner.app.answers.ProjectWorkTask;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.StartRule;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
-import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
@@ -78,9 +78,15 @@ final class ProjectWorks {
         return new ProjectWorkReply(runs, needs);
     }
 
-    /** The keys left in the run's stock; absent where Porelo did not say, never read as none. */
+    /**
+     * The keys left in the run's stock; absent where Porelo did not say, never read as none, and
+     * not asked for a run that is over, whose stock is ended.
+     */
     private static @Nullable Integer left(
             final KeyStocks stocks, final String project, final Run run) {
+        if (run.stopped() || run.halted()) {
+            return null;
+        }
         return stocks.left(project, purpose(run)) instanceof KeyStocks.StockLeft.Count count
                 ? count.keys()
                 : null;
@@ -163,29 +169,14 @@ final class ProjectWorks {
     }
 
     /**
-     * The unattended tasks a run has offered and not started: the keys its stock is to hold. A
-     * stopped or halted run offers none.
+     * The tasks the planner starts from the run's stock without a press, and has not started yet:
+     * the keys the stock is to hold, by the rule the starter itself follows.
      */
     private static int wanting(final Run run, final Board board) {
-        if (run.stopped() || run.halted()) {
-            return 0;
-        }
-        // An offer the window would start by itself that waits, since its issue is no longer free
-        // on the board as it stands, wants no key until it is free again, as the story's read says.
-        final Set<String> waiting =
-                WorkRun.placeStarts(run).stream()
-                        .map(Offered::offer)
-                        .collect(Collectors.toCollection(java.util.HashSet::new));
-        WorkRun.placeStarts(run, board).forEach(free -> waiting.remove(free.offer()));
-        int wanted = 0;
-        for (final Offer offer : run.offers()) {
-            if (offer.status().equals("OFFERED")
-                    && offer.arguments().role() != null
-                    && !waiting.contains(offer.id())) {
-                wanted++;
-            }
-        }
-        return wanted;
+        return (int)
+                run.offers().stream()
+                        .filter(offer -> StartRule.drawsFromRun(run, offer, board))
+                        .count();
     }
 
     private static boolean manual(final Board board, final String issue) {

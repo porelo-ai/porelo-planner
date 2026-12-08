@@ -952,7 +952,8 @@ public final class WorkRequests {
      * @param idea the words, checked further by the discussion
      * @param confirm whether the caller confirmed the lines that name who asked for them
      */
-    record Discussion(String idea, boolean confirm) {}
+    record Discussion(
+            String idea, boolean confirm, @Nullable String agent, @Nullable String model) {}
 
     /**
      * Reads the words a discussion of an idea starts from, and an optional confirm.
@@ -962,12 +963,16 @@ public final class WorkRequests {
      * @throws WorkRefusal {@code InvalidSettings} for a member unknown or of another kind
      */
     static Discussion idea(final JsonNode body) {
-        fields(body, Set.of("idea", "confirm"));
+        fields(body, Set.of("idea", "confirm", "agent", "model"));
         final JsonNode confirm = body.get("confirm");
         if (confirm != null && !confirm.isBoolean()) {
             throw WorkRefusal.invalidSettings();
         }
-        return new Discussion(text(body, "idea"), confirm != null && confirm.asBoolean());
+        return new Discussion(
+                text(body, "idea"),
+                confirm != null && confirm.asBoolean(),
+                chosen(body, "agent"),
+                chosen(body, "model"));
     }
 
     static String target(final JsonNode body) {
@@ -1310,6 +1315,18 @@ public final class WorkRequests {
         if (!node.isObject() || !allowed.containsAll(node.propertyNames())) {
             throw WorkRefusal.invalidSettings();
         }
+    }
+
+    /** An agent or model a person chose, absent or a sound name of 1 to 128 code units. */
+    private static @Nullable String chosen(final JsonNode node, final String name) {
+        if (!node.has(name)) {
+            return null;
+        }
+        final String value = text(node, name);
+        if (!org.fuin.porelo.planner.store.WorkRule.sound(value)) {
+            throw WorkRefusal.invalidSettings();
+        }
+        return value;
     }
 
     private static String text(final JsonNode node, final String name) {

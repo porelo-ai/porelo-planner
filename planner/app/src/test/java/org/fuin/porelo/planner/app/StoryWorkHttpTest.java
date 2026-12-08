@@ -164,7 +164,7 @@ class StoryWorkHttpTest {
         final JsonNode order = json(call(BASE + "/work", SELECTED), 200);
         assertThat(order.propertyNames())
                 .as("the response is an order, not a fabricated running record")
-                .containsExactlyInAnyOrder("revision", "tasks");
+                .containsExactlyInAnyOrder("revision", "tasks", "starts");
         assertThat(order.get("tasks").size()).as("one main and one builder").isEqualTo(2);
         assertThat(order.get("tasks").get(0).propertyNames())
                 .as("each entry is the complete Start argument record")
@@ -254,12 +254,16 @@ class StoryWorkHttpTest {
     void aDiscussionIsOneTaskOverEveryRepositoryThatNamesNoneAndReportsTheIdeaBack()
             throws Exception {
         // A discussion that named a repository would start in one checkout and miss the others.
-        final JsonNode task =
+        final JsonNode started =
                 json(
                         call(
                                 "/projects/project/ideas/discussion",
                                 "{\"idea\":\"Let people tag stories\"}"),
                         200);
+        final JsonNode task = started.get("task");
+        assertThat(started.get("start").get("offer").asString())
+                .as("the answer names what became of the start of that offer")
+                .isEqualTo(task.get("offer").asString());
 
         assertThat(task.propertyNames())
                 .as("a Start argument record without a repository or a file it hands back")
@@ -330,6 +334,35 @@ class StoryWorkHttpTest {
     }
 
     @Test
+    void aDiscussionTakesTheAgentAndModelThePersonChoseAndRefusesAnAgentNoRuleOffers()
+            throws Exception {
+        // Harm: the form's choice is dropped, or an agent the project never allowed is started.
+        final JsonNode chosen =
+                json(
+                        call(
+                                "/projects/project/ideas/discussion",
+                                "{\"idea\":\"An idea\",\"agent\":\"codex\",\"model\":\"mine\"}"),
+                        200);
+        assertThat(
+                        List.of(
+                                chosen.get("task").get("agent").asString(),
+                                chosen.get("task").get("model").asString()))
+                .as("the person's choice")
+                .containsExactly("codex", "mine");
+
+        assertThat(
+                        json(
+                                        call(
+                                                "/projects/project/ideas/discussion",
+                                                "{\"idea\":\"An idea\",\"agent\":\"rogue\",\"model\":\"x\"}"),
+                                        400)
+                                .get("type")
+                                .asString())
+                .as("refused before anything is recorded")
+                .isEqualTo("urn:porelo-planner:InvalidSettings");
+    }
+
+    @Test
     void aDiscussionsWordsAreCheckedAndAnUnknownProjectIsNotFound() throws Exception {
         // Unchecked words would start an agent with no topic, or a body of any size.
         for (final String body :
@@ -338,6 +371,11 @@ class StoryWorkHttpTest {
                         "{\"idea\":\" \\n \"}",
                         "{\"idea\":\"" + "x".repeat(4001) + "\"}",
                         "{\"idea\":1}",
+                        "{\"idea\":\"An idea\",\"agent\":\"\"}",
+                        "{\"idea\":\"An idea\",\"model\":\" \"}",
+                        "{\"idea\":\"An idea\",\"agent\":1}",
+                        "{\"idea\":\"An idea\",\"agent\":\"" + "a".repeat(129) + "\"}",
+                        "{\"idea\":\"An idea\",\"model\":\"a\\u0007b\"}",
                         "{\"idea\":\"An idea\",\"repository\":\"alpha\"}",
                         "[]",
                         "{\"idea\":\"" + "x".repeat(70000) + "\"}")) {
@@ -397,6 +435,7 @@ class StoryWorkHttpTest {
                                                 "/projects/project/ideas/discussion",
                                                 asked + ",\"confirm\":true}"),
                                         200)
+                                .path("task")
                                 .path("kind")
                                 .asString())
                 .as("the confirmed discussion offered")

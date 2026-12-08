@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.core;
 import java.util.Objects;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.porelo.TaskStops;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Stops the one task a run started, found by the key its start was given. A task counts as stopped
@@ -49,7 +50,9 @@ public final class RunStops {
         /** Porelo's answer could not be read, so nothing is known and the task stays. */
         UNREAD,
         /** Porelo says nothing is there to stop, yet no end is recorded: ask again. */
-        LOOK_AGAIN;
+        LOOK_AGAIN,
+        /** The key names another task than the offer's own, so nothing was stopped. */
+        OTHER_TASK;
 
         /**
          * Whether the task is gone for the run's purposes.
@@ -75,13 +78,18 @@ public final class RunStops {
      *
      * @param project the project's name
      * @param key the key the task was started with, one of the planner's own offers
+     * @param own the container the offer's task was bound to, or null while none is known; a task
+     *     of another container that carries the key is never stopped
      * @return what became of it
      */
-    public Outcome stop(final String project, final String key) {
+    public Outcome stop(final String project, final String key, final @Nullable String own) {
         return switch (lookup.byCallerKey(project, key)) {
             case TaskLookup.Found.NotFound none -> new Outcome(key, Kind.NO_TASK, "");
             case TaskLookup.Found.NotReadable unread -> new Outcome(key, Kind.UNREAD, "");
-            case TaskLookup.Found.Task task -> stopped(project, key, task.container());
+            case TaskLookup.Found.Task task ->
+                    own != null && !own.equals(task.container())
+                            ? new Outcome(key, Kind.OTHER_TASK, "")
+                            : stopped(project, key, task.container());
         };
     }
 

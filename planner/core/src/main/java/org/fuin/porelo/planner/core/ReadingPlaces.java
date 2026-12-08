@@ -1530,7 +1530,11 @@ final class ReadingPlaces {
      * saying why; an end before any hand-in is recorded as the offer's missing result.
      */
     static Snapshot endedStage(
-            final Snapshot snapshot, final Draft draft, final Offer known, final String task) {
+            final Snapshot snapshot,
+            final Draft draft,
+            final Offer known,
+            final String task,
+            final Ended ended) {
         final HandedResults.Handed handed = snapshot.results().get(known.id());
         if (handed != null
                 && (HandedResults.SAVED.equals(handed.status())
@@ -1540,7 +1544,10 @@ final class ReadingPlaces {
             // one whose save is still in flight moves them with that save.
             return snapshot;
         }
-        final String why = HandedResults.why(handed);
+        // A task that did not finish says why in its own words, Porelo's among them.
+        final boolean said = handed == null && !ended.finished() && !ended.why().isBlank();
+        final String why =
+                said ? "its task did not finish: " + line(ended.why()) : HandedResults.why(handed);
         for (final String id : known.binding().issues()) {
             final NextStep.Progress p = draft.progress.get(id);
             if (p != null) {
@@ -1557,6 +1564,14 @@ final class ReadingPlaces {
                         known.binding().issues(),
                         List.of(),
                         "The task ended without handing in a result.");
+    }
+
+    /** The first line of words, at most {@value HandedResults#MOST_LINE} code points of it. */
+    private static String line(final String words) {
+        final String first = words.strip().lines().findFirst().orElse("");
+        return first.codePointCount(0, first.length()) <= HandedResults.MOST_LINE
+                ? first
+                : first.substring(0, first.offsetByCodePoints(0, HandedResults.MOST_LINE));
     }
 
     /** Plans a landing report as one step under the record's lock; it writes no store item. */

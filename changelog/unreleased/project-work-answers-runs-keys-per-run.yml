@@ -1,0 +1,2 @@
+title: A project's running work answers each run's `run` id, `keysWanted` and `keysLeft`, and no longer the keys per kind.
+type: changed

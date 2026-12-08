@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.app;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.porelo.PoreloKeyStocks;
@@ -10,7 +11,9 @@ import org.fuin.porelo.planner.app.porelo.PoreloTaskLook;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLookup;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskResults;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskStops;
+import org.fuin.porelo.planner.app.porelo.StartsHoldsOverCalls;
 import org.fuin.porelo.planner.app.porelo.StartsOverCalls;
+import org.fuin.porelo.planner.core.RestartWatch;
 import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.TaskRecords;
@@ -19,8 +22,10 @@ import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.SpringApplication;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationListener;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -100,7 +105,6 @@ public class PoreloConfiguration {
             final PlaceWatch places,
             final TaskFollower follower,
             final OfferStarter starter,
-            final WorkService work,
             @Value("${planner.state.base:}") final String base,
             final PrivateFiles files,
             final ObjectProvider<LimitFactors> limits) {
@@ -115,7 +119,6 @@ public class PoreloConfiguration {
                     places.reported(project);
                     follower.changed(project);
                     starter.changed(project);
-                    work.endStocksAgain();
                 },
                 new KeptLimits(files, System.getenv(), base)::take,
                 factors.polling(TaskWatch.FIRST_PAUSE),
@@ -138,14 +141,17 @@ public class PoreloConfiguration {
             final WorkService work,
             final ObjectProvider<LimitFactors> limits) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
-        return new TaskFollower(
-                projects,
-                work,
-                new PoreloTaskLook(new PoreloTaskRecords(calls, factors)),
-                new ResultTaking(
-                        new PoreloTaskResults(calls),
-                        WorkRequests::resultFromBytes,
-                        work::takeStageResult));
+        final TaskFollower follower =
+                new TaskFollower(
+                        projects,
+                        work,
+                        new PoreloTaskLook(new PoreloTaskRecords(calls, factors)),
+                        new ResultTaking(
+                                new PoreloTaskResults(calls),
+                                WorkRequests::resultFromBytes,
+                                work::takeStageResult));
+        work.owingStops(follower::changed);
+        return follower;
     }
 
     /**
@@ -154,6 +160,7 @@ public class PoreloConfiguration {
      * @param calls the calls to porelod
      * @param projects the projects the planner plans
      * @param work takes the report of a refused start and shares the stock ends
+     * @param changes announces each save of a project, with a window or none
      * @param limits the factors
      * @return the starter
      */
@@ -162,6 +169,7 @@ public class PoreloConfiguration {
             final PoreloCalls calls,
             final Projects projects,
             final WorkService work,
+            final ChangesRegistry changes,
             final ObjectProvider<LimitFactors> limits) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         final OfferStarter starter =
@@ -170,8 +178,11 @@ public class PoreloConfiguration {
                         work,
                         new StartsOverCalls(calls),
                         new PoreloTaskLookup(calls, new PoreloTaskRecords(calls, factors)),
-                        work.stockEnds());
-        projects.onSaved(starter::changed);
+                        work.stockEnds(),
+                        new StartsHoldsOverCalls(calls));
+        // Every save that can add offers is announced, a task's event and a freed issue too.
+        changes.onAnnounced(starter::changed);
+        work.handingOver(starter);
         return starter;
     }
 
@@ -225,6 +236,9 @@ public class PoreloConfiguration {
      * never in the mock mode.
      *
      * @param starter the starter of offers, whose pass is never cut off
+     * @param follower the follower of tasks, whose pass is never cut off
+     * @param reports the reading of reports, whose read is never cut off
+     * @param places the reading of places, whose read is never cut off
      * @param files the platform's private files
      * @param base a state directory given instead of the account's
      * @param context the planner's context, closed before it ends
@@ -234,29 +248,33 @@ public class PoreloConfiguration {
     @Bean
     ApplicationListener<ApplicationReadyEvent> restartWatchStart(
             final OfferStarter starter,
+            final TaskFollower follower,
+            final ReportReading reports,
+            final PlaceWatch places,
             final PrivateFiles files,
             @Value("${planner.state.base:}") final String base,
-            final org.springframework.context.ConfigurableApplicationContext context,
+            final ConfigurableApplicationContext context,
             final ObjectProvider<MockMode> mode) {
         final boolean mock = mode.getIfAvailable() != null;
         final KeptLimits kept = new KeptLimits(files, System.getenv(), base);
         final PlannerRestart restart =
                 new PlannerRestart(
-                        new org.fuin.porelo.planner.core.RestartWatch(
-                                PoreloConfiguration::executableStamp,
-                                () ->
-                                        java.util.Optional.ofNullable(kept.read())
-                                                .map(LimitFactors::line),
+                        new RestartWatch(
+                                ExecutableStamp::ofThisProcess,
+                                () -> Optional.ofNullable(kept.read()).map(LimitFactors::line),
                                 PlannerApplication.limitsFollowKept),
-                        starter::idle,
+                        // The starter, which calls Start, is closed last and in the step of its
+                        // own check; a step another begins after its check ends in the shutdown
+                        // the exit asks for, as at a stop.
+                        () ->
+                                follower.idle()
+                                        && reports.quiet()
+                                        && places.quiet()
+                                        && starter.closeIfIdle(),
                         () -> {
                             LOG.info("The planner ends to be started anew.");
                             System.exit(
-                                    org.springframework.boot.SpringApplication.exit(
-                                            context,
-                                            () ->
-                                                    org.fuin.porelo.planner.core.RestartWatch
-                                                            .EXIT_CODE));
+                                    SpringApplication.exit(context, () -> RestartWatch.EXIT_CODE));
                         });
         return event -> {
             if (!mock) {
@@ -281,22 +299,5 @@ public class PoreloConfiguration {
                 watcher.start();
             }
         };
-    }
-
-    /** The executable's size and time, empty while it cannot be read. */
-    private static java.util.Optional<String> executableStamp() {
-        try {
-            final java.util.Optional<String> command = ProcessHandle.current().info().command();
-            if (command.isEmpty()) {
-                return java.util.Optional.empty();
-            }
-            final Path file = Path.of(command.get().replaceFirst(" \\(deleted\\)$", ""));
-            return java.util.Optional.of(
-                    java.nio.file.Files.size(file)
-                            + " "
-                            + java.nio.file.Files.getLastModifiedTime(file).toMillis());
-        } catch (final java.io.IOException | RuntimeException unreadable) {
-            return java.util.Optional.empty();
-        }
     }
 }

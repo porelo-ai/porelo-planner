@@ -1,2 +1,2 @@
-title: The planner reads each run's certified keys left from Porelo and ends a stopped run's key stock once, again at its next pass where Porelo did not answer.
+title: The planner reads each run's certified keys left from Porelo, asks for the keys it will draw from a plan's stock by the starter's own rule, and ends the key stock of a stopped, replaced or dropped run, and of a press it does not start, once, again where Porelo did not answer.
 type: added

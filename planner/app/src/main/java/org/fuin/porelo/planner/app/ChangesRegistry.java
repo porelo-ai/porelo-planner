@@ -107,6 +107,9 @@ public final class ChangesRegistry implements AutoCloseable {
     /** The projects followed without a window, guarded by this registry. */
     private final java.util.Set<String> kept = new java.util.HashSet<>();
 
+    private final java.util.List<java.util.function.Consumer<String>> announced =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+
     /**
      * A read of a followed project that failed, which its streams tell as the read's problem.
      *
@@ -303,6 +306,8 @@ public final class ChangesRegistry implements AutoCloseable {
         }
         // Only once it is followed, so a project retired meanwhile is not kept.
         kept.add(project);
+        // A planner started anew looks once at each project it keeps, with no window and no change.
+        announce(project);
     }
 
     /**
@@ -411,7 +416,31 @@ public final class ChangesRegistry implements AutoCloseable {
      *
      * @param project the project's checked name
      */
+    /**
+     * Tells a listener each project the planner's own save changed, or opened to follow, whether a
+     * window follows it or not, so what needs no window, such as the start of new offers, runs.
+     *
+     * @param listener takes the project's name
+     */
+    public void onAnnounced(final java.util.function.Consumer<String> listener) {
+        announced.add(listener);
+    }
+
+    private void announce(final String project) {
+        for (final java.util.function.Consumer<String> listener : announced) {
+            try {
+                listener.accept(project);
+            } catch (final RuntimeException e) {
+                LOG.warn(
+                        "A save of project {} was not announced: {}",
+                        LogText.of(project),
+                        LogText.of(String.valueOf(e.getMessage())));
+            }
+        }
+    }
+
     public void saved(final String project) {
+        announce(project);
         final Followed known;
         synchronized (this) {
             known = followed.get(project);

@@ -232,7 +232,7 @@ final class RunSaves {
         return StartAcceptance.running(record.latest(), Set.of()).tasks(story);
     }
 
-    /** Records cancellation without clearing activity until the window reports a terminal event. */
+    /** Records cancellation without clearing activity until the follow reports a terminal event. */
     @Nullable Run stop(final String story) {
         return stop(story, null);
     }
@@ -281,12 +281,14 @@ final class RunSaves {
      *
      * @param story the story
      * @param offer the id of the offer whose task holds work
+     * @param name the refusal's name
      * @param detail Porelo's words, cleaned of what no text may carry and cut to what fits
      * @return the run, or null when none is recorded
      */
-    @Nullable Run stopHeld(final String story, final String offer, final String detail) {
+    @Nullable Run stopHeld(
+            final String story, final String offer, final String name, final String detail) {
         Ids.story(story);
-        final StartRefusal held = new StartRefusal("HoldsWork", Map.of(), words(detail));
+        final StartRefusal held = new StartRefusal(name, Map.of(), words(detail));
         return record.locked(
                         session -> {
                             final Snapshot snapshot = read(session);

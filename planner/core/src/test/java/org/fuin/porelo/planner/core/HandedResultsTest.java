@@ -120,6 +120,50 @@ class HandedResultsTest {
     }
 
     @Test
+    void aStagePorelosHostCouldNotBringBackAsksThePersonWithPorelosReasonAndMovesNothing() {
+        // Harm: the person is told the task merely handed in nothing, and never that the restart
+        // of the host took it, so the stage is started again without knowing why.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        final TaskFollow follow =
+                new TaskFollow(
+                        offer.offer()::equals,
+                        key -> new TaskFollow.Standing("STARTED", false, "workstation"),
+                        "workstation",
+                        Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
+
+        follow.take(
+                new TaskFollow.Seen(
+                        List.of(
+                                new TaskRecord(
+                                                "box",
+                                                "example",
+                                                null,
+                                                List.of(),
+                                                Instant.parse("2025-12-31T23:00:00Z"),
+                                                null,
+                                                null,
+                                                List.of(),
+                                                offer.offer())
+                                        .withRestart(
+                                                TaskRecord.AfterRestart.NOT_BACK,
+                                                "its certificate has ended",
+                                                null))),
+                followed -> f.run.report("task", followed.report()));
+
+        assertThat(f.store.state("AA1")).as("the end moves nothing").isEqualTo(WORKING);
+        assertThat(f.reason("AA1"))
+                .as("the issue asks the person")
+                .isEqualTo("NEXT_STEP_UNAVAILABLE");
+        assertThat(f.told)
+                .as("the one line says Porelo's reason")
+                .singleElement()
+                .asString()
+                .contains("its certificate has ended");
+        assertThat(f.store.results).as("nothing is saved as a result").isEmpty();
+    }
+
+    @Test
     void aValidHandInSavesOnceAndTheIssueStandsInItsDoneState() {
         // Prevents an issue counted analyzed whose store holds no plan, and one moved twice.
         final Stage f = new Stage();

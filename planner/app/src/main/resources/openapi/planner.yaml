@@ -829,17 +829,19 @@ paths:
       - $ref: '#/components/parameters/Project'
     post:
       operationId: discussIdea
-      x-mcp: false offers a task that only the window starts, with the person
+      x-mcp: false offers a task the planner starts with the person
       summary: Offer a task that discusses an idea
       description: >-
-        Answers one task for Porelo's Start that discusses an idea with the person: kind discussion, no role, no repository,
+        Records one task that discusses an idea with the person: kind discussion, no role, no repository,
         no issues, mode AGENT, and as agent and model the first agent and model of the first sound work rule whose
-        names are 1 to 128 UTF-16 code units, as defaults the person may change; it names no result file. The window
-        starts it with every repository of the project read only, passing the offer as Start's callerKey. The task
+        names are 1 to 128 UTF-16 code units, as defaults the person may change; it names no result file. It is
+        started with every repository of the project read only. The task
         reports its idea back once through Porelo's Report, with the kind idea and as its text the idea as one JSON
         object in the idea format the brief carries, at most 65536 characters; this needs Porelo's settings to allow
         reports (limits.reports at least 1) and Report among the task's methods (mcp.methods), and a task without
-        them reports nothing. The planner records only the offer: it reads the reports of the task Porelo recorded
+        them reports nothing. The planner starts the task itself through Porelo's Start, once, with the offer as callerKey,
+        and answers what became of it in `start` (see StartedTask; a locked vault, held starts, no certified key and
+        an agent Porelo does not offer are named there); it reads the reports of the task Porelo recorded
         with that callerKey, when porelod tells of a task's change and every minute while a window follows the project,
         and saves each idea reported as one
         story in the workflow's first state with an issue in each repository it names, once per task name and
@@ -859,11 +861,11 @@ paths:
               $ref: '#/components/schemas/IdeaDiscussionRequest'
       responses:
         '200':
-          description: The one task to pass to Porelo's Start.
+          description: The recorded offer and what became of its start.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PlanningStartTask'
+                $ref: '#/components/schemas/IdeaDiscussionStarted'
         '400':
           $ref: '#/components/responses/WorkRefused'
         '401':
@@ -940,9 +942,10 @@ paths:
         when, the time its end was reported, where it works and its open threads. A task that ended stays named for as
         long as an item of `needsYou` names an issue it worked; a task no run of this planner started is never
         named. `needsYou` holds each open item that asks the person, with the reason the board gives the issue, and
-        each run its `run` id, its `keysWanted` (the unattended offers not started yet, each started task lowering
-        the number and each rework raising it) and its `keysLeft` (the certified keys left in the run's stock, absent
-        where Porelo did not say). Two reads with no change between them are equal.
+        each run its `run` id, its `keysWanted` (the offers the planner starts from the run's stock without a press
+        and has not started yet, so no offer worked with the person, none whose role starts or stops other tasks and
+        none Porelo refused; each started task lowers the number and each rework raises it) and its `keysLeft` (the
+        certified keys left in the run's stock, absent where Porelo did not say and for a run that is over). Two reads with no change between them are equal.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
       tags: [work]
@@ -1000,10 +1003,10 @@ paths:
           $ref: '#/components/responses/Unreachable'
     post:
       operationId: orderStoryWork
-      x-mcp: false prepares the tasks only the window starts
-      summary: Prepare the tasks the window starts
+      x-mcp: false prepares the tasks the planner starts through Porelo's Start
+      summary: Order the work and start its tasks
       description: >-
-        Recomputes the proposal and validates the window's choices against it. Checks the story against the version
+        Persists the offers and starts them through Porelo's Start, answering each start in `starts`. Recomputes the proposal and validates the window's choices against it. Checks the story against the version
         `seen` holds for it before recorded active work. Omitted repositories and limits take the proposal's defaults; an omitted comment is empty. Every
         repository and assignment must occur exactly once. Immutable proposal fields must match, KEEP retains the
         proposed agent and model, CHANGE selects an agent the rule offers for the issues' risk with any model that is
@@ -1011,7 +1014,7 @@ paths:
         task's agent and model are taken the same way. CHANGE and DROP need a nonblank comment. OTHER may only be dropped. No prompt comes from the body.
         Expands order placeholders once per task, with repository text delimited by longer backtick fences.
         Refuses any brief over 4000 characters or task prompt over 65536 UTF-8 bytes. The JSON body is at most 65536
-        bytes. Persists scoped opaque offers before answering, without starting or moving anything. While the story's
+        bytes. Persists scoped opaque offers before answering, and moves nothing. While the story's
         run holds offers not started yet, a Start must name that run in `replaces` and then replaces those offers;
         without `replaces` it is refused with the conflict RunChanged, so a replayed Start never gets a second set of
         offers to launch. `replaces` naming any other run than the one standing, or a run where none stands, is
@@ -1037,7 +1040,7 @@ paths:
               $ref: '#/components/schemas/StoryWorkRequest'
       responses:
         '200':
-          description: The tasks to pass individually to Porelo's Start, at the unchanged revision.
+          description: The recorded offers and what became of each start, at the unchanged revision.
           content:
             application/json:
               schema:
@@ -1962,15 +1965,17 @@ paths:
           $ref: '#/components/schemas/TaskLabel'
     post:
       operationId: taskEvent
-      x-mcp: false the planner's own follow of its tasks reports them
+      x-mcp: false the planner takes these events itself, as it follows and starts its tasks
       summary: Report the lifecycle of an offered task
       description: >-
-        The planner's own follow of the tasks it started reports through this operation, each event once, read
-        from Porelo's records: STARTED when a task's record stands, ENDED or STOPPED when it names an end, LANDED
-        when the work left the gate; a window sends none of them.
+        The planner's own follow of the tasks it started takes these events in its own process, not through this
+        operation, each event once, read from Porelo's records: STARTED when a task's record stands, ENDED or STOPPED
+        when it names an end, LANDED when the work left the gate. The planner's own start of an offer takes REFUSED the
+        same way, once per refusal. A window sends none of them; the operation takes the same events from a client
+        that reports them from outside.
         Accepts STARTED, ENDED, STOPPED, LANDED or REFUSED against an offer. Only ENDED carries Porelo's unmapped ended
         record. STARTED binds task and container once. REFUSED reports that Porelo refused the Start of the offered
-        task, sent once per refusal after the window called Start and again at its next sweep until answered; it
+        task, taken once per refusal; it
         carries the refusal and no container, since no task started. The offer stays offered, and a later Start of it
         is still possible, which clears the refusal; the issues of the offer ask the person with START_REFUSED, and
         the refusal's name, parameters and words stand in `startRefusal` of each. A rework at the place its issue
@@ -2037,8 +2042,12 @@ paths:
         Takes an empty body, or one naming the run the person saw in `run`; a run named that is not the one standing,
         or a run named where none stands, is refused with the conflict RunChanged. Records cancellation of a run at
         work, ended with reasons or halted, and voids unstarted offers, retaining states, counts and findings; every
-        reason then reads STOPPED. Active tasks stay at work until the window stops them and reports STOPPED or a
-        late ENDED. Repeatable.
+        reason then reads STOPPED. The planner stops the run's tasks itself, by the keys of their offers, before it answers, a
+        voided offer's task included; the follow of the tasks' records then reports STOPPED or a late ENDED. A task
+        that holds work stays, and its issue asks the person with Porelo's words (STOP_HELD); a stop Porelo did not
+        answer is said the same way on the offer (`startRefusal` named StopPending) and asked again by the planner
+        after a pause, also after a restart, without a second call. A task of another container that carries an
+        offer's key is never stopped. Repeatable; a repeat asks a task that holds work again.
       tags: [work]
       requestBody:
         required: false
@@ -6483,14 +6492,78 @@ components:
           $ref: '#/components/schemas/RunId'
     StoryWorkOrder:
       type: object
-      required: [revision, tasks]
+      required: [revision, tasks, starts]
+      description: >-
+        The offers the order recorded and what became of their starts. The planner, not the window, hands each offer to
+        Porelo's Start once, with the offer as Start's callerKey; the answer comes after the planner's first pass over
+        these offers has ended, at most 60 seconds, and an offer Porelo has not answered by then is `starting` and is
+        followed by the planner on.
       properties:
         revision:
           $ref: '#/components/schemas/Revision'
         tasks:
           type: array
+          description: The offers as ordered, for display; nothing in them is handed to Start by the window.
           items:
             $ref: '#/components/schemas/PlanningStartTask'
+        starts:
+          type: array
+          description: One entry for each offer in `tasks`, in the same order.
+          items:
+            $ref: '#/components/schemas/StartedTask'
+    StartedTask:
+      type: object
+      additionalProperties: false
+      required: [offer, key, state]
+      description: >-
+        What became of the start of one offer. `key` is the callerKey the planner gave Start, always the offer's id, by
+        which the task is found again in Porelo's task list and records. The task is named by its container and its
+        machine, which together open its terminal.
+      properties:
+        offer:
+          type: string
+        key:
+          type: string
+          description: The callerKey Start was given; equal to `offer`.
+        state:
+          type: string
+          enum: [starting, started, waiting, refused]
+          description: >-
+            starting: Start was called and has not answered yet. started: Porelo started the task, `container` and
+            `machine` are present. waiting: Porelo cannot start now and the planner asks again by itself, nothing was
+            made and nothing is lost; `waitsOn` says for what. refused: Porelo refused, or the planner starts no task of the offer (NotStartedByPlanner); `refusal` has its
+            name, parameters and words, and the planner does not ask again. A waiting start that was pressed for, or a
+            discussion's, ends with the planner's restart and is pressed for again; the planner gives back the keys of
+            such a press when it ends.
+        container:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: The started task's container name, present with started.
+        machine:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: The machine the task runs on, present with started.
+        waitsOn:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          enum: [vaultLocked, startsHeld, noCertifiedKey]
+          description: >-
+            Present with waiting. vaultLocked: the Porelo-Vault is locked, so unlock it. startsHeld: the account's
+            unattended starts are held and the person lifts the hold in Porelo. noCertifiedKey: the stock of keys for
+            the run (or for this pressed start) is used up, so the person certifies more in Porelo.
+        refusal:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          $ref: '#/components/schemas/TaskRefusal'
+    IdeaDiscussionStarted:
+      type: object
+      additionalProperties: false
+      required: [task, start]
+      description: The recorded discussion offer and what became of its start, as for a story's work.
+      properties:
+        task:
+          $ref: '#/components/schemas/PlanningStartTask'
+        start:
+          $ref: '#/components/schemas/StartedTask'
     IdeaDiscussionRequest:
       type: object
       additionalProperties: false
@@ -6508,6 +6581,22 @@ components:
             Whether the caller confirms the lines of the idea that name who asked for them; without it
             such a line refuses the offer (TextNeedsConfirm). A dated line is refused either way (TextDated); a
             refused offer is not recorded.
+        agent:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: >-
+            The agent the person chose for the discussion, 1 to 128 UTF-16 code units, not blank, with no control
+            character. It must be an agent a sound work rule offers, else the request is refused (WorkRefused) before
+            anything is recorded. `agent` and `model` come together: one without the other is refused (InvalidSettings).
+            With both absent the planner takes the first sound work rule's agent, model and effort.
+        model:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: >-
+            The model the person chose, with the same bounds as `agent`; any plain name, the rule's own only being
+            the default.
     PlanningStartTask:
       type: object
       additionalProperties: false
@@ -6875,7 +6964,9 @@ components:
       type: object
       additionalProperties: false
       required: [name, parameters, detail]
-      description: What Porelo refused a Start with, kept as given; the planner judges no name.
+      description: >-
+        What a Start was refused with, kept as given; the planner judges no name of Porelo's. The planner's own refusal
+        of an offer it does not start is named NotStartedByPlanner, with the right or the reason in `detail`.
       properties:
         name:
           type: string
@@ -6982,7 +7073,9 @@ components:
       properties:
         runs:
           type: array
-          description: Each run with a task at work or an issue asking the person, by story.
+          description: >-
+            Each run with a task at work, an issue asking the person or an unattended offer waiting for a key, by
+            story.
           items:
             $ref: '#/components/schemas/ProjectWorkRun'
         needsYou:
@@ -7013,15 +7106,17 @@ components:
           minimum: 0
           maximum: 2147483647
           description: >-
-            How many of the run's unattended offers are not started yet, so how many certified keys its stock is to
-            hold; 0 for a stopped or halted run.
+            How many of the run's offers the planner starts from its stock, without a press, are not started yet, so
+            how many certified keys the stock is to hold: unattended offers by a role that starts no one, not refused
+            by Porelo; 0 for a stopped or halted run.
         keysLeft:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: integer
           minimum: 0
           maximum: 2147483647
           description: >-
-            The certified keys left in the run's stock; absent where Porelo did not say, which is never none.
+            The certified keys left in the run's stock; absent where Porelo did not say, which is never none, and
+            for a stopped or halted run, whose stock is ended.
     ProjectWorkTask:
       type: object
       required: [key, task, issues, role, state, since, atWork]
@@ -7233,8 +7328,8 @@ components:
             work of an issue the run's Start held back by a blocker or a wait not done, once each of them stands in
             review or closed, with the building rule's role, no place and no result, for that one issue, which the run's
             repositories then list, started under a task name of its own, and served only while nothing holds the
-            issue back on the board as it stands. The window starts each once, through the callback it gives for
-            offers it did not ask for; empty when none waits, and for a stopped or halted run.
+            issue back on the board as it stands. The planner starts each once through Porelo's Start, so the
+            window only shows them; empty when none waits, and for a stopped or halted run.
           items:
             $ref: '#/components/schemas/PlanningStartTask'
     PlanWorkTask:
@@ -7501,7 +7596,7 @@ components:
               minimum: 1
               description: >-
                 The seconds a VaultLocked refusal asks the caller to wait before asking again, the same as its
-                Retry-After header, since a task's answer proof covers the status and the body, not the headers.
+                Retry-After header, so a caller reading either is told the same.
             reason:
               type: string
             issues:

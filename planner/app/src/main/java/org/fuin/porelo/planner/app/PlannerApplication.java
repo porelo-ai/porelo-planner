@@ -63,6 +63,16 @@ public class PlannerApplication {
         }
 
         /**
+         * Whether the planner runs on the limits line porelod gave and it kept, so a changed line
+         * restarts it: not for a command line's limits, and not in the mock mode.
+         *
+         * @return whether a changed kept line matters
+         */
+        boolean followsKept() {
+            return !given && !rest.contains(MOCK);
+        }
+
+        /**
          * Reads {@code --limits <line>} from the first two arguments, where Porelo puts it.
          *
          * @param args the command line
@@ -149,7 +159,7 @@ public class PlannerApplication {
                         final LimitFactors limits = limits(launch, files, System.getenv(), base);
                         // Said before Spring's own lines, so a service's journal shows where its
                         // limits came from.
-                        limitsFollowKept = !launch.given() && !launch.rest().contains(MOCK);
+                        limitsFollowKept = launch.followsKept();
                         System.out.println(
                                 "porelo-planner: limits "
                                         + limits.line()

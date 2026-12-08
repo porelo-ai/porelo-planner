@@ -62,11 +62,11 @@ public interface KeyStocks {
 
     /** What became of ending a stock. */
     sealed interface EndStock {
-        /** The rest of the stock is dropped. */
+        /** Porelo answered, with the rest of the stock dropped or with an error: no retry. */
         record Done() implements EndStock {}
 
         /**
-         * It failed; asked again at the next pass.
+         * Porelo did not answer; asked again at the next pass.
          *
          * @param reason why, in words
          */

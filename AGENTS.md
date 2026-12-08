@@ -8,7 +8,8 @@ the computer the window runs on, and the window talks to it directly over HTTP. 
 settings from its Git repository with the person's own login and keeps the stories and issues in a tracker: GitHub's
 Issues and Projects, reached over GitHub's own API or through an adapter's issues service, or a local directory; a
 state change is saved straight to the tracker, with no gate and no review. Porelo itself knows no stories or issues;
-the window starts tasks with Porelo's own `Start`.
+the planner starts each task through Porelo's own `Start` over the account's socket, and the window
+follows it.
 
 - **Spring Boot comes in as a BOM** (`spring-boot-dependencies`, import scope) under `porelo-parent`, never as a parent.
 - **The store sits behind an interface** (`store/api`); the tracker store (`store/tracker`), which reaches its

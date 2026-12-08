@@ -1,2 +1,2 @@
-title: An analysis or estimation task hands in its result with `POST /projects/{project}/tasks/{task}/result`, which the planner checks, saves through its store once per offer and only then moves the issue to the rule's done state, while a task that ends without a saved result leaves its issue in its working state with one line why.
+title: The planner takes an analysis or estimation task's result from Porelo when the task ends, checks it, saves it through its store once per offer and only then moves the issue to the rule's done state, while a task that ends without a saved result leaves its issue in its working state with one line why.
 type: added

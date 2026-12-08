@@ -3,10 +3,10 @@ package org.fuin.porelo.planner.app;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import org.fuin.porelo.planner.app.answers.IdeaDiscussionStarted;
 import org.fuin.porelo.planner.app.answers.IssueList;
 import org.fuin.porelo.planner.app.answers.IssueReply;
 import org.fuin.porelo.planner.app.answers.ItemRefreshed;
-import org.fuin.porelo.planner.app.answers.PlanningStartTask;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
 import org.fuin.porelo.planner.app.answers.StoryReply;
@@ -30,6 +30,7 @@ import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.work.Answer;
+import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.Report;
@@ -57,6 +58,13 @@ public class WorkService {
     private final RunStops stops;
     private final KeyStocks stocks;
     private final StockEnds ends;
+    private volatile OfferHandover handover = OfferHandover.NONE;
+
+    private volatile java.util.function.Consumer<String> owing = project -> {};
+
+    /** Why each offer whose result waits waits, so a line is logged when it changes. */
+    private final Map<String, String> waitingResults =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Makes the use cases over the supplied projects and announcements. */
     public WorkService(final Projects projects, final ChangesRegistry changes) {
@@ -98,6 +106,24 @@ public class WorkService {
         this.reading = reading;
         this.helds = helds;
         this.stops = stops;
+    }
+
+    /**
+     * Tells who asks Porelo again for a stop it did not answer.
+     *
+     * @param follow takes the project's name
+     */
+    void owingStops(final java.util.function.Consumer<String> follow) {
+        this.owing = follow;
+    }
+
+    /**
+     * Gives the planner's own start the offers of each order and discussion.
+     *
+     * @param starter hands the offers on and tells what became of their starts
+     */
+    void handingOver(final OfferHandover starter) {
+        this.handover = starter;
     }
 
     /** A checked start body whose repository role names still need the project's definitions. */
@@ -148,7 +174,7 @@ public class WorkService {
      * @param story the story's checked id
      * @param body the start's body, read only once the story is found, so a missing story is told
      *     before a body it would refuse
-     * @return the offers the window starts
+     * @return the offers and what became of each start
      */
     public StoryWorkOrder orderStoryWork(
             final String project, final String story, final Supplier<StartBody> body) {
@@ -175,19 +201,20 @@ public class WorkService {
                         parsed.readingRounds(),
                         parsed.issueReadingRounds(),
                         parsed.issues());
+        final Order order;
         try {
-            final Order order =
-                    given.work().order(story, request.to(), decision, WorkRequests.start(request));
-            LOG.info(
-                    "Offered {} tasks for story {} of project {} toward {}",
-                    order.tasks().size(),
-                    LogText.of(story),
-                    LogText.of(project),
-                    LogText.of(request.to()));
-            return WorkAnswers.order(order);
+            order = given.work().order(story, request.to(), decision, WorkRequests.start(request));
         } finally {
+            // The windows see the run at once, not after the wait for the first pass.
             changes.saved(project);
         }
+        LOG.info(
+                "Offered {} tasks for story {} of project {} toward {}",
+                order.tasks().size(),
+                LogText.of(story),
+                LogText.of(project),
+                LogText.of(request.to()));
+        return WorkAnswers.order(order, handover.order(project, order.tasks()));
     }
 
     /** The stories and their board for HTTP pagination against the same revision. */
@@ -338,18 +365,25 @@ public class WorkService {
     }
 
     /**
-     * Records an idea discussion offer without saving or announcing a board; the idea's words are
-     * judged as a text written to the board before anything is recorded.
+     * Records an idea discussion offer and starts it, without saving or announcing a board; the
+     * idea's words are judged as a text written to the board before anything is recorded.
      *
      * @param project the project's checked name
      * @param idea the person's first words of the idea
      * @param confirm whether the caller confirmed the lines that name who asked for them
-     * @return the one task to pass to Porelo's Start
+     * @param agent the agent the person chose, or null for the rules' first
+     * @param model the model the person chose, or null for the rules' first
+     * @return the one task and what became of its start
      */
-    public PlanningStartTask discussIdea(
-            final String project, final String idea, final boolean confirm) {
+    public IdeaDiscussionStarted discussIdea(
+            final String project,
+            final String idea,
+            final boolean confirm,
+            final @Nullable String agent,
+            final @Nullable String model) {
         final Projects.Given given = projects.given(project);
-        final IdeaDiscussion discussion = IdeaDiscussion.offer(given.store().board(), idea);
+        final IdeaDiscussion discussion =
+                IdeaDiscussion.offer(given.store().board(), idea, agent, model);
         BoardTextChecks.judge(BoardTextChecks.discussion(idea), confirm);
         final String offer = java.util.UUID.randomUUID().toString();
         try {
@@ -357,7 +391,14 @@ public class WorkService {
         } catch (final UnsupportedOperationException unavailable) {
             throw WorkRefusal.notOffered(project, "This store does not save work.");
         }
-        return WorkAnswers.discussion(offer, discussion);
+        return new IdeaDiscussionStarted(
+                WorkAnswers.discussion(offer, discussion),
+                WorkAnswers.startedTask(
+                        offer,
+                        handover.discussion(
+                                project,
+                                new org.fuin.porelo.planner.core.work.Offered(
+                                        offer, discussion.task()))));
     }
 
     /** Proposes work without recording or starting it. */
@@ -410,6 +451,7 @@ public class WorkService {
             final String task,
             final String offer,
             final HandedResults.HandIn handIn) {
+        boolean recorded = false;
         try {
             final WorkRun work = projects.given(project).work();
             final HandedResults.Answer answer =
@@ -425,28 +467,69 @@ public class WorkService {
                     LogText.of(task),
                     LogText.of(project),
                     answer.outcome());
+            recorded = true;
             return ResultTaking.Taken.TAKEN;
         } catch (final WorkRefusal refused) {
-            // A result refused for its faults is recorded as the offer's outcome; an offer that is
-            // unknown, void or no longer at work has none to take.
+            // A result refused for its faults is recorded as the offer's outcome, and an offer that
+            // is unknown, void or no longer at work has none to take; a refusal of the moment, such
+            // as another save of the story in flight, leaves the offer awaiting and is asked again.
+            if (awaitsResult(project, offer)
+                    || refused.name().equals("WorkRunning")
+                    || refused.name().equals("WorkRecordUnavailable")) {
+                return unavailable(task, offer, refused.name());
+            }
             LOG.warn(
                     "The result of task {} of project {} was refused: {}",
                     LogText.of(task),
                     LogText.of(project),
                     refused.name());
+            recorded = true;
             return ResultTaking.Taken.TAKEN;
         } catch (final Refusal texts) {
             return ResultTaking.Taken.TEXTS_REFUSED;
         } catch (final RuntimeException other) {
-            LOG.warn(
-                    "The result of task {} of project {} could not be taken now: {}",
-                    LogText.of(task),
-                    LogText.of(project),
-                    LogText.of(String.valueOf(other.getMessage())));
-            return ResultTaking.Taken.UNAVAILABLE;
+            return unavailable(task, offer, String.valueOf(other.getMessage()));
         } finally {
-            changes.saved(project);
+            if (recorded) {
+                waitingResults.remove(offer);
+                changes.saved(project);
+            }
         }
+    }
+
+    /** One log line each time the reason an offer's result waits changes, not each try. */
+    private ResultTaking.Taken unavailable(
+            final String task, final String offer, final String why) {
+        if (!why.equals(waitingResults.put(offer, why))) {
+            LOG.warn(
+                    "The result of task {} could not be taken now, and is asked again: {}",
+                    LogText.of(task),
+                    LogText.of(why));
+        }
+        return ResultTaking.Taken.UNAVAILABLE;
+    }
+
+    /**
+     * Whether the offer's task hands back a result whose outcome is not recorded yet.
+     *
+     * @param project the project's name
+     * @param offer the offer
+     * @return true while its end must wait for the result
+     */
+    public boolean resultAwaited(final String project, final String offer) {
+        return awaitsResult(project, offer);
+    }
+
+    private boolean awaitsResult(final String project, final String offer) {
+        final Snapshot snapshot = projects.work(project).snapshot();
+        for (final Run run : snapshot.runs().values()) {
+            for (final Offer each : run.offers()) {
+                if (each.id().equals(offer)) {
+                    return WorkRun.awaitsResult(snapshot, each);
+                }
+            }
+        }
+        return false;
     }
 
     /** Reads the current run, or null when no local record exists. */
@@ -475,14 +558,27 @@ public class WorkService {
                                         board, snapshot, helds.in(project), stocks, project));
     }
 
+    /**
+     * Counts the items of the project that ask the person, reading no key stock, so a list of
+     * projects never waits on Porelo for keys it does not show.
+     */
+    public int itemsAskingPerson(final String project) {
+        return projects.work(project)
+                .view(
+                        (board, snapshot) ->
+                                ProjectWorks.of(
+                                                board,
+                                                snapshot,
+                                                helds.in(project),
+                                                KeyStocks.unavailable(),
+                                                project)
+                                        .needsYou()
+                                        .size());
+    }
+
     /** The ends of the stocks of plans and presses that are over, shared with the starts. */
     public StockEnds stockEnds() {
         return ends;
-    }
-
-    /** Ends again each stock of a stopped run whose end did not go through. */
-    public void endStocksAgain() {
-        ends.pass();
     }
 
     /** Stops follow-ups against the named run. */
@@ -492,9 +588,15 @@ public class WorkService {
         try {
             Run stopped = given.work().stop(checked, run);
             if (stopped != null) {
-                stopped = stopTasks(project, given.work(), stopped);
+                final Stopping stopping = stopTasks(project, given.work(), stopped, true);
+                stopped = stopping.run();
+                if (stopping.again()) {
+                    // The follow asks Porelo again after a pause, with no second press.
+                    owing.accept(project);
+                }
                 // A stopped run draws no more keys, so what its stock still holds is dropped.
                 ends.ended(project, StockPurposes.plan(stopped.id()));
+                handover.changed(project);
             }
             LOG.info(
                     "Stopped the work on story {} of project {}",
@@ -507,30 +609,155 @@ public class WorkService {
         }
     }
 
+    /** The offers whose stop was answered for good, so a later pass leaves them alone. */
+    private final java.util.Set<String> reckoned =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     /**
-     * Stops each task the run started and has not ended, found by its offer's key. A task that
-     * holds work stays, and its issue asks the person with Porelo's words; a task whose stop is
-     * unknown or not yet recorded stays as it is and is stopped again by the next stop, while the
-     * follow of its record reports its end.
+     * Stops, for each stopped run of the project, the tasks its offers started and Porelo has not
+     * ended, as the planner's own follow asks again: after the person's stop, at each pass and
+     * after a restart, since the record says which stops are still owed. A task whose offer was
+     * voided before its start was reported is found by its key and stopped too.
+     *
+     * @param project the project's name
+     * @return whether a stop is asked again after a pause, since Porelo did not answer it
      */
-    private Run stopTasks(final String project, final WorkRun work, final Run run) {
+    boolean stopsOwed(final String project) {
+        final WorkRun work = projects.work(project);
+        boolean again = false;
+        for (final Run run : work.snapshot().runs().values()) {
+            if (run.stopped()) {
+                again |= stopTasks(project, work, run, false).again();
+            }
+        }
+        return again;
+    }
+
+    private record Stopping(Run run, boolean again) {}
+
+    /**
+     * Stops each task the run started and has not ended, found by its offer's key; a voided offer
+     * may have a task whose start was not yet reported, and is looked up once. A task that holds
+     * work stays, and its issue asks the person with Porelo's words; a task whose stop is unknown
+     * or not yet recorded stays and its issue says so, and the stop is asked again by the follow,
+     * which reports its end. A key that names a task of another container stops nothing.
+     *
+     * @param pressed whether the person pressed for this stop, which asks a held task again
+     */
+    private Stopping stopTasks(
+            final String project, final WorkRun work, final Run run, final boolean pressed) {
         Run current = run;
+        boolean again = false;
         for (final Offer offer : run.offers()) {
-            if (!offer.status().equals("STARTED")) {
+            final boolean started = offer.status().equals("STARTED");
+            final String mark = project + ' ' + offer.id();
+            if (!started && !(offer.status().equals("VOID") && !reckoned.contains(mark))) {
                 continue;
             }
-            final RunStops.Outcome outcome = stops.stop(project, offer.id());
+            if (started
+                    && !pressed
+                    && offer.startRefusal() != null
+                    && offer.startRefusal().name().equals(WorkRun.HOLDS_WORK)) {
+                // A task that holds work waits for the person, who stops again when they choose.
+                continue;
+            }
+            final RunStops.Outcome outcome =
+                    stops.stop(project, offer.id(), started ? offer.containerId() : null);
             LOG.info(
                     "Stopping the task of offer {} of project {}: {}",
                     LogText.of(offer.id()),
                     LogText.of(project),
                     outcome.kind());
-            if (outcome.kind() == RunStops.Kind.HOLDS_WORK) {
-                final Run held = work.stopHeld(run.story(), offer.id(), outcome.detail());
-                current = held == null ? current : held;
+            if (!started) {
+                if (outcome.kind() == RunStops.Kind.UNREAD
+                        || outcome.kind() == RunStops.Kind.LOOK_AGAIN) {
+                    again = true;
+                } else {
+                    reckoned.add(mark);
+                }
+                continue;
+            }
+            switch (outcome.kind()) {
+                case HOLDS_WORK ->
+                        current =
+                                held(
+                                        work,
+                                        run,
+                                        offer,
+                                        WorkRun.HOLDS_WORK,
+                                        outcome.detail(),
+                                        current);
+                case UNREAD, LOOK_AGAIN -> {
+                    again = true;
+                    current =
+                            held(
+                                    work,
+                                    run,
+                                    offer,
+                                    WorkRun.STOP_PENDING,
+                                    "Porelo has not answered the stop of this task yet; the planner asks again.",
+                                    current);
+                }
+                case OTHER_TASK ->
+                        current =
+                                held(
+                                        work,
+                                        run,
+                                        offer,
+                                        WorkRun.STOP_PENDING,
+                                        "The key names a task other than this offer's own, so nothing was stopped.",
+                                        current);
+                case NO_TASK -> current = gone(project, work, run, offer, current);
+                case STOPPED -> {
+                    // The follow of its record reports the end.
+                }
             }
         }
-        return current;
+        return new Stopping(current, again);
+    }
+
+    private static Run held(
+            final WorkRun work,
+            final Run run,
+            final Offer offer,
+            final String name,
+            final String detail,
+            final Run current) {
+        final Run held = work.stopHeld(run.story(), offer.id(), name, detail);
+        return held == null ? current : held;
+    }
+
+    /**
+     * No task of the key exists any more, whatever its record kept: the offer is ended as stopped
+     * by the planner's own report, or the person is told where it holds no container to report.
+     */
+    private Run gone(
+            final String project,
+            final WorkRun work,
+            final Run run,
+            final Offer offer,
+            final Run current) {
+        final String container = offer.containerId();
+        if (container == null || offer.task() == null) {
+            return held(
+                    work,
+                    run,
+                    offer,
+                    WorkRun.STOP_PENDING,
+                    "No task of this offer was found, so it could not be stopped.",
+                    current);
+        }
+        taskEvent(
+                project,
+                offer.task(),
+                new Report(
+                        offer.id(),
+                        Event.STOPPED,
+                        container,
+                        offer.machine() == null ? MachineName.get() : offer.machine(),
+                        null));
+        final Run after = projects.work(project).snapshot().runs().get(run.story());
+        return after == null ? current : after;
     }
 
     /** Applies a choice to the completed reading the caller saw. */

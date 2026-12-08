@@ -92,7 +92,7 @@ class OrderedRunOffersTest extends WorkRunSupport {
     }
 
     private static List<Offered> toStart(final Fixture f) {
-        return OfferStarts.waiting(f.run.snapshot()).candidates().stream()
+        return OfferStarts.waiting(f.run.snapshot(), f.store.board()).candidates().stream()
                 .map(OfferStarts.Candidate::offered)
                 .toList();
     }

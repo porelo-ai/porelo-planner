@@ -216,15 +216,36 @@ public final class TaskFollow {
      * The end of a task Porelo cannot bring back: its record names none, and nothing finished, so
      * the person is asked with Porelo's reason and no rework is offered by itself. A task that is
      * held, waiting or a person's keeps its lane, and one that is back goes on as the same task.
+     * The person may resume or start the task by hand afterwards; that run lands and ends like any
+     * other, so a later landing is taken though this end did not finish.
+     *
+     * <p>The reason is Porelo's words, so it is cut to what an end may say and cleared of control
+     * characters here: a reason the intake refused would be offered again at every pass and hold
+     * the lane for ever.
      */
     private Ended cannotComeBack(final TaskRecord record) {
-        final String why = record.afterRestartWhy();
+        final String why = printable(record.afterRestartWhy());
         return new Ended(
                 clock.instant().toString(),
                 false,
-                why == null ? "The task could not be brought back after the restart." : why,
+                why.isBlank() ? "The task could not be brought back after the restart." : why,
                 "",
                 0);
+    }
+
+    /** Words cut to the most an end may say, a line break kept and any other control blanked. */
+    private static String printable(final @Nullable String words) {
+        if (words == null) {
+            return "";
+        }
+        final StringBuilder kept = new StringBuilder();
+        int count = 0;
+        for (int at = 0; at < words.length() && count < WorkEnds.MOST_TEXT; count++) {
+            final int point = words.codePointAt(at);
+            at += Character.charCount(point);
+            kept.appendCodePoint(Character.isISOControl(point) && point != '\n' ? ' ' : point);
+        }
+        return kept.toString().strip();
     }
 
     private boolean told(final @Nullable String key, final Event event) {

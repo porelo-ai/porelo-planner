@@ -160,6 +160,13 @@ public final class ReportReading implements AutoCloseable {
         return running.containsKey(project);
     }
 
+    /**
+     * @return whether no read of any project's reports runs now
+     */
+    boolean quiet() {
+        return running.isEmpty();
+    }
+
     private void loop(final String project) {
         while (true) {
             once(project);

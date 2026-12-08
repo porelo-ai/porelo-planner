@@ -12,6 +12,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.WorkRule;
 import org.jspecify.annotations.Nullable;
 
@@ -20,10 +21,11 @@ import org.jspecify.annotations.Nullable;
  * and reports the idea back in the planner's idea format, through Porelo's {@code Report} with the
  * kind {@value TaskReport#IDEA}; the planner reads the task's reports itself.
  *
- * @param agent the default agent, the first the first sound work rule names for ordinary work, as a
- *     discussion has no issue
+ * @param agent the agent the person chose, else the first the first sound work rule names for
+ *     ordinary work, as a discussion has no issue
  * @param model that agent's model
- * @param effort the effort that rule names for ordinary work, or null when it names none
+ * @param effort the effort that rule names for ordinary work, or null when it names none or the
+ *     person chose the agent
  * @param mode the mode a conversation runs in
  * @param prompt the complete brief
  * @param basis where the agent, model and effort came from in words
@@ -36,6 +38,39 @@ public record IdeaDiscussion(
         String prompt,
         String basis) {
 
+    /**
+     * The task Porelo's Start takes for the discussion: no repository of its own and no issue,
+     * every repository read only, the project's services, and its report alone to hand back.
+     *
+     * @return the task
+     */
+    public WorkOrder.Task task() {
+        return new WorkOrder.Task(
+                "",
+                List.of(),
+                new Role(
+                        "discussion",
+                        Role.End.REPORTS_FINDINGS,
+                        Role.Workspace.ALL_REPOSITORIES,
+                        false,
+                        true,
+                        List.of(Role.Right.REPORT)),
+                agent,
+                model,
+                effort,
+                mode,
+                prompt,
+                List.of(),
+                basis,
+                null,
+                null,
+                List.of(),
+                Map.of(),
+                false,
+                false,
+                null);
+    }
+
     /** What stands in the idea format where a project's repositories' names go. */
     private static final String REPOSITORIES = "[\"{repositories}\"]";
 
@@ -47,7 +82,7 @@ public record IdeaDiscussion(
     private static final int PROMPT = 65536;
 
     /**
-     * Offers the discussion of an idea.
+     * Offers the discussion of an idea with the first sound work rule's agent and model.
      *
      * @param board the project's board
      * @param idea the person's first words of the idea
@@ -56,28 +91,59 @@ public record IdeaDiscussion(
      *     agent
      */
     public static IdeaDiscussion offer(final Board board, final String idea) {
-        if (idea.isBlank() || idea.codePointCount(0, idea.length()) > MOST) {
+        return offer(board, idea, null, null);
+    }
+
+    /**
+     * Offers the discussion of an idea.
+     *
+     * @param board the project's board
+     * @param idea the person's first words of the idea
+     * @param agent the agent the person chose, or null for the first sound rule's
+     * @param model the model the person chose, or null for the first sound rule's; one without the
+     *     other is refused
+     * @return the offer
+     * @throws WorkRefusal when the words are empty or too long, no sound work rule offers an agent,
+     *     or the agent chosen is offered by none
+     */
+    public static IdeaDiscussion offer(
+            final Board board,
+            final String idea,
+            final @Nullable String agent,
+            final @Nullable String model) {
+        if (idea.isBlank()
+                || idea.codePointCount(0, idea.length()) > MOST
+                || (agent == null) != (model == null)) {
             throw WorkRefusal.invalidSettings();
         }
         if (board.repositories().isEmpty()) {
             throw WorkRefusal.noDiscussion("The project names no repository to discuss.");
         }
+        boolean sound = false;
         for (final Map.Entry<String, WorkRule> rule :
                 WorkRules.check(board.workflow(), board.work()).rules().entrySet()) {
             final Choice first = Choice.of(rule.getKey(), rule.getValue(), Risk.ORDINARY);
             if (named(first.agent()) && named(first.model())) {
+                sound = true;
+                if (agent != null && model != null && !first.takes(agent, model)) {
+                    continue;
+                }
                 final String prompt = brief(board, idea);
                 if (prompt.getBytes(StandardCharsets.UTF_8).length > PROMPT) {
                     throw WorkRefusal.noDiscussion("The brief exceeds 65536 UTF-8 bytes.");
                 }
+                final boolean chosen = agent != null && model != null;
                 return new IdeaDiscussion(
-                        first.agent(),
-                        first.model(),
-                        first.effort(),
+                        chosen ? Objects.requireNonNull(agent) : first.agent(),
+                        chosen ? Objects.requireNonNull(model) : first.model(),
+                        chosen ? null : first.effort(),
                         "AGENT",
                         prompt,
-                        first.basis());
+                        chosen ? "Chosen by the person" : first.basis());
             }
+        }
+        if (sound) {
+            throw WorkRefusal.invalidSettings();
         }
         throw WorkRefusal.noDiscussion("The project has no sound work rule that offers an agent.");
     }

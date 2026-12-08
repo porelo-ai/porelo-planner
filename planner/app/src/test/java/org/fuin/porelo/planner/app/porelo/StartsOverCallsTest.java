@@ -222,4 +222,83 @@ class StartsOverCallsTest {
         assertThat(new StartsOverCalls(calls).start(offer(null)))
                 .isInstanceOf(PoreloStarts.Outcome.NoAnswer.class);
     }
+
+    // Harm: a locked vault read as any other refusal, so the person is told the start failed for
+    // good where unlocking is all it takes.
+    @Test
+    void aLockedVaultIsReadByItsNameAndASignInStaysAnotherRefusal() {
+        final Stream calls = new Stream();
+        calls.failure =
+                new PoreloCalls.Refusal("Start", "VaultLocked", Map.of(), new RuntimeException());
+        assertThat(new StartsOverCalls(calls).start(offer(null)))
+                .isEqualTo(
+                        new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.VaultLocked()));
+
+        calls.failure =
+                new PoreloCalls.Refusal(
+                        "Start", "SignInNeeded", Map.of("agent", "claude"), new RuntimeException());
+        assertThat(
+                        ((PoreloStarts.Outcome.Refused)
+                                        new StartsOverCalls(calls).start(offer(null)))
+                                .refusal())
+                .as("a sign-in is Porelo's to ask, named and kept as given")
+                .isInstanceOf(PoreloStarts.Refusal.Other.class)
+                .extracting(PoreloStarts.Refusal::name)
+                .isEqualTo("SignInNeeded");
+    }
+
+    // Harm: a discussion started with an empty repository name, which Start refuses, or without
+    // its read only workspace over every repository.
+    @Test
+    void aDiscussionIsStartedWithNoRepositoryAndEveryRepositoryReadOnly() {
+        final Role discussing =
+                new Role(
+                        "discussion",
+                        Role.End.REPORTS_FINDINGS,
+                        Role.Workspace.ALL_REPOSITORIES,
+                        false,
+                        true,
+                        List.of(Role.Right.REPORT));
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("container", "talk-1"));
+
+        new StartsOverCalls(calls)
+                .start(
+                        new PoreloStarts.Offer(
+                                "example",
+                                new Offered(
+                                        "6b1c9c5e-6d2f-4a52-9a3e-0d1f4f7a1b12",
+                                        new WorkOrder.Task(
+                                                "",
+                                                List.of(),
+                                                discussing,
+                                                "claude",
+                                                "opus",
+                                                null,
+                                                "AGENT",
+                                                "talk",
+                                                List.of(),
+                                                "",
+                                                null,
+                                                null,
+                                                List.of(),
+                                                Map.of(),
+                                                false,
+                                                false,
+                                                null)),
+                                null,
+                                240,
+                                true,
+                                "planner/press/6b1c9c5e-6d2f-4a52-9a3e-0d1f4f7a1b12"));
+
+        assertThat(calls.asked)
+                .singleElement()
+                .satisfies(
+                        p ->
+                                assertThat(p)
+                                        .doesNotContainKey("repository")
+                                        .containsEntry("readOnly", true)
+                                        .containsEntry("allRepositories", true)
+                                        .containsEntry("rights", List.of("report")));
+    }
 }

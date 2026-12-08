@@ -31,17 +31,27 @@ class RunStopsTest {
     void theTaskTheKeyNamesIsStopped() {
         lookup.script().then(running());
         stops.script().then(new Outcome.Stopped());
-        final RunStops.Outcome outcome = runStops.stop("example", KEY);
+        final RunStops.Outcome outcome = runStops.stop("example", KEY, null);
         assertThat(stops.script().calls())
                 .as("its container stopped")
                 .containsExactly(List.of("example", "t1"));
         assertThat(outcome.kind()).as("a stop").isEqualTo(Kind.STOPPED);
     }
 
+    // Harm: a program of the account gives its task the key of an offer and gets it stopped.
+    @Test
+    void aTaskOfAnotherContainerCarryingTheKeyIsNeverStopped() {
+        lookup.script().then(running());
+        final RunStops.Outcome outcome = runStops.stop("example", KEY, "other-box");
+        assertThat(stops.script().calls()).as("nothing stopped").isEmpty();
+        assertThat(outcome.kind()).as("said as another task").isEqualTo(Kind.OTHER_TASK);
+        assertThat(outcome.kind().gone()).as("the offer's lane is not freed").isFalse();
+    }
+
     // Harm: a key that names no task stops a task by a guess, or the run waits for one.
     @Test
     void aKeyNoTaskCarriesStopsNothingAndIsGone() {
-        final RunStops.Outcome outcome = runStops.stop("example", KEY);
+        final RunStops.Outcome outcome = runStops.stop("example", KEY, null);
         assertThat(stops.script().calls()).as("nothing stopped").isEmpty();
         assertThat(outcome.kind().gone()).as("nothing is left to stop").isTrue();
     }
@@ -51,7 +61,7 @@ class RunStopsTest {
     void aStopThatHoldsWorkIsNotAStop() {
         lookup.script().then(running());
         stops.script().then(new Outcome.HoldsWork("2 commits never reached the gate"));
-        final RunStops.Outcome outcome = runStops.stop("example", KEY);
+        final RunStops.Outcome outcome = runStops.stop("example", KEY, null);
         assertThat(outcome.kind()).as("the task stays").isEqualTo(Kind.HOLDS_WORK);
         assertThat(outcome.kind().gone()).as("the lane stays").isFalse();
         assertThat(outcome.detail()).as("Porelo's detail is kept").contains("2 commits");
@@ -62,12 +72,12 @@ class RunStopsTest {
     void nothingToStopCountsOnlyWithAnEndInTheRecord() {
         lookup.script().then(running(), running());
         stops.script().then(new Outcome.NothingToStop());
-        assertThat(runStops.stop("example", KEY).kind())
+        assertThat(runStops.stop("example", KEY, null).kind())
                 .as("no end recorded, look again")
                 .isEqualTo(Kind.LOOK_AGAIN);
         lookup.script().then(running(), new Found.Task("t1", State.ENDED));
         stops.script().then(new Outcome.NothingToStop());
-        assertThat(runStops.stop("example", KEY).kind())
+        assertThat(runStops.stop("example", KEY, null).kind())
                 .as("an end recorded is a stop")
                 .isEqualTo(Kind.STOPPED);
     }
@@ -77,7 +87,7 @@ class RunStopsTest {
     void notATaskCountsOnlyWithAnEndInTheRecord() {
         lookup.script().then(running(), running());
         stops.script().then(new Outcome.NotATask());
-        assertThat(runStops.stop("example", KEY).kind())
+        assertThat(runStops.stop("example", KEY, null).kind())
                 .as("no end recorded, look again")
                 .isEqualTo(Kind.LOOK_AGAIN);
     }
@@ -86,9 +96,11 @@ class RunStopsTest {
     @Test
     void anUnreadLookupOrStopLeavesTheTask() {
         lookup.script().then(new Found.NotReadable());
-        assertThat(runStops.stop("example", KEY).kind()).as("unread lookup").isEqualTo(Kind.UNREAD);
+        assertThat(runStops.stop("example", KEY, null).kind())
+                .as("unread lookup")
+                .isEqualTo(Kind.UNREAD);
         lookup.script().then(running());
-        assertThat(runStops.stop("example", KEY).kind())
+        assertThat(runStops.stop("example", KEY, null).kind())
                 .as("no answer to Stop")
                 .isEqualTo(Kind.UNREAD);
     }
@@ -98,6 +110,6 @@ class RunStopsTest {
     void anUnreadRecordAfterNothingToStopIsUnread() {
         lookup.script().then(running(), new Found.NotReadable());
         stops.script().then(new Outcome.NothingToStop());
-        assertThat(runStops.stop("example", KEY).kind()).as("unread").isEqualTo(Kind.UNREAD);
+        assertThat(runStops.stop("example", KEY, null).kind()).as("unread").isEqualTo(Kind.UNREAD);
     }
 }

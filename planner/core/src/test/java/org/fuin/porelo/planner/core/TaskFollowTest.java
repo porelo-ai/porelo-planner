@@ -338,4 +338,107 @@ class TaskFollowTest {
         take(ended(End.STOPPED, null).withRestart(TaskRecord.AfterRestart.NOT_BACK, "why", null));
         assertThat(events()).as("the record's end decides").containsExactly(Event.STOPPED);
     }
+
+    // Harm: a state a later Porelo names read as no restart ends the task, or is decided by the
+    // app, so the same word means two things.
+    @Test
+    void aStateNotKnownIsOneRuleOfCoreAndTakenAsInterruptedNeverAsEnded() {
+        assertThat(TaskRecord.AfterRestart.of("SOMEDAY"))
+                .as("a word not known")
+                .isEqualTo(TaskRecord.AfterRestart.UNKNOWN);
+        for (final TaskRecord.AfterRestart state : TaskRecord.AfterRestart.values()) {
+            if (state != TaskRecord.AfterRestart.UNKNOWN) {
+                assertThat(TaskRecord.AfterRestart.of(state.name()))
+                        .as("Porelo's own word")
+                        .isEqualTo(state);
+            }
+        }
+        saved.put(KEY, new Standing("STARTED", false));
+        take(interrupted(TaskRecord.AfterRestart.UNKNOWN, null, null));
+        assertThat(events()).as("no end, the lane stays").isEmpty();
+    }
+
+    // Harm: a reason too long or with control characters is refused at the end, tried again at
+    // every pass, and the task's lane stays taken for ever.
+    @Test
+    void aReasonTooLongOrWithControlCharactersIsCutAndPrintableSoTheEndIsTaken() {
+        saved.put(KEY, new Standing("STARTED", false));
+        final String why = "echo marker\u0007\u001b[2J\nsecond line " + "a".repeat(5000);
+
+        take(interrupted(TaskRecord.AfterRestart.NOT_BACK, why, null));
+
+        final String told = this.told.getFirst().report().ended().why();
+        assertThat(told.codePointCount(0, told.length()))
+                .as("within the most an end may say")
+                .isLessThanOrEqualTo(org.fuin.porelo.planner.core.WorkEnds.MOST_TEXT);
+        assertThat(told).as("the start is kept, a line break too").contains("echo marker", "\n");
+        assertThat(told.codePoints().anyMatch(c -> Character.isISOControl(c) && c != '\n'))
+                .as("no control character but a line break")
+                .isFalse();
+    }
+
+    // Harm: a reason of control characters alone leaves the person with a blank where Porelo's
+    // words should be.
+    @Test
+    void aReasonOfNothingPrintableIsTakenAsNoneAndSaysSo() {
+        saved.put(KEY, new Standing("STARTED", false));
+        take(interrupted(TaskRecord.AfterRestart.NOT_BACK, "\u0007 \u0000", null));
+        assertThat(told.getFirst().report().ended().why())
+                .as("the words for no reason")
+                .isEqualTo("The task could not be brought back after the restart.");
+    }
+
+    // Harm: a planner restarted over a task in any restart state tells an end the task has not.
+    @Test
+    void aPlannerRestartedOverATaskInEachStateStaysSilentOrTellsItsEndOnce() {
+        for (final TaskRecord.AfterRestart state :
+                List.of(
+                        TaskRecord.AfterRestart.HELD,
+                        TaskRecord.AfterRestart.WAITING,
+                        TaskRecord.AfterRestart.PERSON,
+                        TaskRecord.AfterRestart.BACK,
+                        TaskRecord.AfterRestart.UNKNOWN)) {
+            told.clear();
+            saved.put(KEY, new Standing("STARTED", false));
+            restarted()
+                    .take(new TaskFollow.Seen(List.of(interrupted(state, "why", null))), told::add);
+            assertThat(events()).as("%s tells nothing to a new follow", state).isEmpty();
+        }
+        told.clear();
+        saved.put(KEY, new Standing("ENDED", false));
+        restarted()
+                .take(
+                        new TaskFollow.Seen(
+                                List.of(
+                                        interrupted(
+                                                TaskRecord.AfterRestart.NOT_BACK, "why", null))),
+                        told::add);
+        assertThat(events()).as("an end the run holds is not told again").isEmpty();
+        saved.put(KEY, new Standing("STARTED", false));
+        restarted()
+                .take(
+                        new TaskFollow.Seen(
+                                List.of(
+                                        interrupted(
+                                                TaskRecord.AfterRestart.NOT_BACK, "why", null))),
+                        told::add);
+        assertThat(events()).as("an end not yet saved is told once").containsExactly(Event.ENDED);
+    }
+
+    // The person may start or resume the task by hand after Porelo gave it up; that run lands and
+    // ends like any other.
+    @Test
+    void aLandingOfATaskThePersonRanOnByHandAfterItCouldNotComeBackIsTaken() {
+        saved.put(KEY, new Standing("ENDED", false));
+        take(landed(End.DONE).withRestart(TaskRecord.AfterRestart.NOT_BACK, "why", null));
+        assertThat(events()).as("the person's own run lands").containsExactly(Event.LANDED);
+    }
+
+    private TaskFollow restarted() {
+        return new TaskFollow(
+                KEY::equals,
+                saved::get,
+                "this machine",
+                java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC));
+    }
 }

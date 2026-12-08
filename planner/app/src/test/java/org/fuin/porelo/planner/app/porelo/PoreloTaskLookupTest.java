@@ -125,4 +125,30 @@ class PoreloTaskLookupTest {
                 .as("found by its record, as a task not ended")
                 .isEqualTo(new Found.Task("t1", State.RUNNING));
     }
+
+    // Not a red test: the lookup already reads only the record's end. It guards that RunStops
+    // stops a task the restart interrupted, which a person's stop of the run must reach.
+    @Test
+    void aRunsStopStopsATaskTheRestartInterruptedAndHoldsItsLaneUntilThenEnds() {
+        final TaskRecord held = record(false).withRestart(TaskRecord.AfterRestart.HELD, null, null);
+        final List<String> stopped = new java.util.ArrayList<>();
+        final org.fuin.porelo.planner.core.RunStops stops =
+                new org.fuin.porelo.planner.core.RunStops(
+                        new PoreloTaskLookup(listing(false), (project, since) -> List.of(held)),
+                        (project, container) -> {
+                            stopped.add(container);
+                            return new org.fuin.porelo.planner.core.porelo.TaskStops.Outcome
+                                    .Stopped();
+                        });
+
+        final org.fuin.porelo.planner.core.RunStops.Outcome outcome =
+                stops.stop("example", KEY, null);
+
+        assertThat(stopped)
+                .as("the interrupted task is stopped by its container")
+                .containsExactly("t1");
+        assertThat(outcome.kind())
+                .as("and counts as stopped")
+                .isEqualTo(org.fuin.porelo.planner.core.RunStops.Kind.STOPPED);
+    }
 }

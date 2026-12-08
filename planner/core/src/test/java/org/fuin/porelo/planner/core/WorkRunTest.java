@@ -1466,7 +1466,8 @@ class WorkRunTest extends WorkRunSupport {
         f.start(build);
         f.run.stop("ST1");
 
-        f.run.stopHeld("ST1", build.offer(), "2 commits never reached the gate\u0007");
+        f.run.stopHeld(
+                "ST1", build.offer(), WorkRun.HOLDS_WORK, "2 commits never reached the gate\u0007");
 
         final Run run = java.util.Objects.requireNonNull(f.run.work("ST1"));
         assertThat(run.issues().get("AA1").reason())
@@ -1482,6 +1483,44 @@ class WorkRunTest extends WorkRunSupport {
     }
 
     @Test
+    void theStopOfAHeldTaskThatLaterEndsClearsTheAskAndTheRefusal() {
+        // Harm: the person is asked about held work for ever, after its task has ended.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+        f.start(build);
+        f.run.stop("ST1");
+        f.run.stopHeld("ST1", build.offer(), WorkRun.HOLDS_WORK, "held");
+
+        f.run.report("task", new Report(build.offer(), Event.STOPPED, "box", "workstation", null));
+
+        final Run run = java.util.Objects.requireNonNull(f.run.work("ST1"));
+        assertThat(run.issues().get("AA1").reason())
+                .as("no longer asked for held work")
+                .isNotEqualTo(WorkRun.STOP_HELD);
+        assertThat(run.offers())
+                .as("no refusal stands on the ended offer")
+                .allSatisfy(o -> assertThat(o.startRefusal()).isNull());
+    }
+
+    @Test
+    void aStopPendingOnAStartedOfferIsKeptAndAsksThePersonLikeAHeldOne() {
+        // Harm: a stop Porelo did not answer is said nowhere, so the person thinks the task
+        // stopped.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+        f.start(build);
+        f.run.stop("ST1");
+
+        f.run.stopHeld("ST1", build.offer(), WorkRun.STOP_PENDING, "not answered");
+
+        final Run run = java.util.Objects.requireNonNull(f.run.work("ST1"));
+        assertThat(run.issues().get("AA1").reason()).isEqualTo(WorkRun.STOP_HELD);
+        assertThat(run.offers().getFirst().startRefusal().name())
+                .as("named as pending, not as held work")
+                .isEqualTo(WorkRun.STOP_PENDING);
+    }
+
+    @Test
     void aStopHeldOfAnOfferNotStartedChangesNothing() {
         // Harm: an offer that never started, or one that ended, asks the person about work that
         // no task holds.
@@ -1490,7 +1529,7 @@ class WorkRunTest extends WorkRunSupport {
         f.run.stop("ST1");
         final Run before = java.util.Objects.requireNonNull(f.run.work("ST1"));
 
-        f.run.stopHeld("ST1", build.offer(), "held");
+        f.run.stopHeld("ST1", build.offer(), WorkRun.HOLDS_WORK, "held");
 
         assertThat(f.run.work("ST1")).as("nothing changed").isEqualTo(before);
     }

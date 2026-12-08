@@ -153,8 +153,23 @@ final class RecordValidation {
                                 }
                                 final StartRefusal startRefusal = offer.startRefusal();
                                 if (startRefusal != null) {
-                                    // A refusal stands on an offer never started, or on one
-                                    // whose task Porelo would not stop as it holds work.
+                                    // A refusal stands on an offer never started, or on a started
+                                    // one whose task is not stopped: it holds work, or Porelo has
+                                    // not answered the stop.
+                                    final boolean startedOk =
+                                            offer.status().equals("STARTED")
+                                                    && (startRefusal
+                                                                    .name()
+                                                                    .equals(WorkRun.HOLDS_WORK)
+                                                            || startRefusal
+                                                                    .name()
+                                                                    .equals(WorkRun.STOP_PENDING));
+                                    if (!startedOk
+                                            && !offer.status().equals("OFFERED")
+                                            && !offer.status().equals("VOID")) {
+                                        throw new IllegalArgumentException(
+                                                "an offer fails its check");
+                                    }
                                     try {
                                         WorkInputs.checkedStartRefusal(startRefusal);
                                     } catch (final WorkRefusal invalid) {

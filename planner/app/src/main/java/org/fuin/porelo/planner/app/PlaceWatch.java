@@ -257,6 +257,13 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
         return polls.containsKey(project);
     }
 
+    /**
+     * @return whether no read of a project's places runs now
+     */
+    synchronized boolean quiet() {
+        return reading.isEmpty();
+    }
+
     /** Reads a project's places off the caller's thread, once more if a read runs now. */
     private void ask(final String project) {
         synchronized (this) {

@@ -1,18 +1,30 @@
 package org.fuin.porelo.planner.app;
 
-import java.net.InetAddress;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.StartResult;
+import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.git.LogText;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,12 +33,15 @@ import org.slf4j.LoggerFactory;
  * as the caller key. A pass runs on its own thread for each project; changes that come meanwhile
  * are one more pass, and an offer Porelo holds or has no key for is asked again after a pause.
  */
-final class OfferStarter implements AutoCloseable {
+final class OfferStarter implements AutoCloseable, OfferHandover {
 
     private static final Logger LOG = LoggerFactory.getLogger(OfferStarter.class);
 
     /** How long an offer Porelo holds back waits before it is asked again. */
-    private static final java.time.Duration RETRY = java.time.Duration.ofSeconds(5);
+    private static final Duration RETRY = Duration.ofSeconds(5);
+
+    /** How long an order's answer waits for the first pass over its offers. */
+    private static final Duration FIRST_PASS = Duration.ofSeconds(60);
 
     private final Projects projects;
 
@@ -38,13 +53,37 @@ final class OfferStarter implements AutoCloseable {
 
     private final StockEnds stockEnds;
 
+    private final StartsHolds holds;
+
     private final String machine;
 
     private final Map<String, OfferStarts> rules = new HashMap<>();
 
     private final Set<String> running = new HashSet<>();
 
+    /** The ids of the runs each project's last pass saw, to find those that left the record. */
+    private final Map<String, Set<String>> seen = new HashMap<>();
+
     private final Set<String> again = new HashSet<>();
+
+    /** The projects with a pass that starts offers under way right now, not one that waits. */
+    private final Set<String> inPass = new HashSet<>();
+
+    /** Orders' answers waiting for the pass that runs now, by project. */
+    private final Map<String, List<CompletableFuture<Void>>> flying = new HashMap<>();
+
+    /** The ids of the offers the person ordered by pressing for them, kept as long as we run. */
+    private final Set<String> pressed = new HashSet<>();
+
+    /** The offers of discussions, which no run holds, by project and id, until they are settled. */
+    private final Map<String, Map<String, Offered>> discussions = new HashMap<>();
+
+    /** Orders' answers that wait for the next pass of a project to end. */
+    private final Map<String, List<CompletableFuture<Void>>> waiters = new HashMap<>();
+
+    private final Duration firstPass;
+
+    private final Duration retry;
 
     private boolean closed;
 
@@ -56,28 +95,48 @@ final class OfferStarter implements AutoCloseable {
      * @param starts Porelo's Start
      * @param lookup finds a task by the key of its offer
      * @param stockEnds ends the stocks of runs that are over
+     * @param holds what Porelo says keeps the starts back
      */
     OfferStarter(
             final Projects projects,
             final WorkService service,
             final PoreloStarts starts,
             final TaskLookup lookup,
-            final StockEnds stockEnds) {
+            final StockEnds stockEnds,
+            final StartsHolds holds) {
+        this(projects, service, starts, lookup, stockEnds, holds, FIRST_PASS, RETRY);
+    }
+
+    /**
+     * A starter with its own waits.
+     *
+     * @param projects the projects the planner plans
+     * @param service takes the report of a refused start
+     * @param starts Porelo's Start
+     * @param lookup finds a task by the key of its offer
+     * @param stockEnds ends the stocks of runs that are over
+     * @param holds what Porelo says keeps the starts back
+     * @param firstPass how long an order's answer waits for the first pass over its offers
+     * @param retry how long an offer Porelo holds back waits before it is asked again
+     */
+    OfferStarter(
+            final Projects projects,
+            final WorkService service,
+            final PoreloStarts starts,
+            final TaskLookup lookup,
+            final StockEnds stockEnds,
+            final StartsHolds holds,
+            final Duration firstPass,
+            final Duration retry) {
+        this.holds = holds;
+        this.firstPass = firstPass;
+        this.retry = retry;
         this.projects = projects;
         this.service = service;
         this.starts = starts;
         this.lookup = lookup;
         this.stockEnds = stockEnds;
-        this.machine = machineName();
-    }
-
-    private static String machineName() {
-        try {
-            final String name = InetAddress.getLocalHost().getHostName();
-            return name.isBlank() ? "localhost" : name;
-        } catch (final java.io.IOException unknown) {
-            return "localhost";
-        }
+        this.machine = MachineName.get();
     }
 
     /**
@@ -85,13 +144,75 @@ final class OfferStarter implements AutoCloseable {
      *
      * @param project the project's name
      */
-    void changed(final String project) {
+    @Override
+    public void changed(final String project) {
+        request(project, null);
+    }
+
+    @Override
+    public Map<String, StartResult> order(final String project, final List<Offered> offers) {
+        synchronized (this) {
+            offers.stream()
+                    .filter(offer -> !offer.task().mode().equals("UNATTENDED"))
+                    .forEach(offer -> pressed.add(offer.offer()));
+        }
+        // What an earlier pass found of an offer nobody had pressed yet is no answer to the press.
+        offers.stream()
+                .filter(offer -> !offer.task().mode().equals("UNATTENDED"))
+                .forEach(offer -> rule(project).forget(project, offer.offer()));
+        awaitPass(project);
+        final Map<String, StartResult> answer = new LinkedHashMap<>();
+        offers.forEach(offer -> answer.put(offer.offer(), result(project, offer.offer())));
+        return answer;
+    }
+
+    @Override
+    public StartResult discussion(final String project, final Offered offer) {
+        synchronized (this) {
+            pressed.add(offer.offer());
+            discussions.computeIfAbsent(project, name -> new HashMap<>()).put(offer.offer(), offer);
+        }
+        rule(project).forget(project, offer.offer());
+        awaitPass(project);
+        return result(project, offer.offer());
+    }
+
+    private StartResult result(final String project, final String offer) {
+        return rule(project).result(project, offer);
+    }
+
+    /** Asks for a pass that begins now and waits for it to end, at most the first-pass bound. */
+    private void awaitPass(final String project) {
+        final CompletableFuture<Void> ended = new CompletableFuture<>();
+        request(project, ended);
+        try {
+            ended.get(firstPass.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (final TimeoutException late) {
+            LOG.info(
+                    "The first start of project {} is still running; its offers go on.",
+                    LogText.of(project));
+        } catch (final InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        } catch (final ExecutionException failed) {
+            LOG.warn("The first start of project {} failed.", LogText.of(project), failed);
+        }
+    }
+
+    private void request(final String project, final @Nullable CompletableFuture<Void> waiter) {
         synchronized (this) {
             if (closed) {
+                if (waiter != null) {
+                    waiter.complete(null);
+                }
                 return;
+            }
+            if (waiter != null) {
+                waiters.computeIfAbsent(project, name -> new ArrayList<>()).add(waiter);
             }
             if (!running.add(project)) {
                 again.add(project);
+                // A pass that waits to ask Porelo again starts at once.
+                notifyAll();
                 return;
             }
         }
@@ -99,30 +220,60 @@ final class OfferStarter implements AutoCloseable {
     }
 
     private void passes(final String project) {
-        boolean more = true;
-        while (more) {
-            boolean waiting = false;
-            try {
-                waiting = pass(project) == OfferStarts.Next.AGAIN;
-            } catch (final RuntimeException failed) {
-                LOG.warn(
-                        "The offers of project {} were not started: {}",
-                        LogText.of(project),
-                        LogText.of(String.valueOf(failed.getMessage())));
-            }
-            synchronized (this) {
-                more = !closed && (again.remove(project) || waiting);
-                if (!more) {
-                    running.remove(project);
+        try {
+            boolean more = true;
+            while (more) {
+                final List<CompletableFuture<Void>> asked;
+                synchronized (this) {
+                    asked = waiters.remove(project);
+                    if (asked != null) {
+                        flying.put(project, asked);
+                    }
+                    inPass.add(project);
                 }
-            }
-            if (more && waiting) {
+                // A pass that fails is asked again after the pause, never taken as done.
+                boolean waiting = true;
                 try {
-                    Thread.sleep(RETRY);
-                } catch (final InterruptedException stopped) {
-                    Thread.currentThread().interrupt();
-                    return;
+                    waiting = pass(project) == OfferStarts.Next.AGAIN;
+                } catch (final RuntimeException failed) {
+                    LOG.warn(
+                            "The offers of project {} were not started: {}",
+                            LogText.of(project),
+                            LogText.of(String.valueOf(failed)));
+                } finally {
+                    synchronized (this) {
+                        inPass.remove(project);
+                        flying.remove(project);
+                    }
+                    if (asked != null) {
+                        asked.forEach(waiter -> waiter.complete(null));
+                    }
                 }
+                synchronized (this) {
+                    final boolean changed = again.remove(project);
+                    more = !closed && (changed || waiting);
+                    if (more && !changed) {
+                        try {
+                            wait(retry.toMillis());
+                        } catch (final InterruptedException stopped) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                        // A change that came while we waited is another pass, an unchanged wait
+                        // too.
+                        again.remove(project);
+                    }
+                }
+            }
+        } finally {
+            final List<CompletableFuture<Void>> left;
+            synchronized (this) {
+                running.remove(project);
+                inPass.remove(project);
+                left = waiters.remove(project);
+            }
+            if (left != null) {
+                left.forEach(waiter -> waiter.complete(null));
             }
         }
     }
@@ -132,58 +283,201 @@ final class OfferStarter implements AutoCloseable {
         if (!projects.known(project)) {
             return OfferStarts.Next.DONE;
         }
-        final OfferStarts rule;
+        final OfferStarts rule = rule(project);
+        final Snapshot snapshot = projects.work(project).snapshot();
+        final Set<String> present = new HashSet<>();
+        snapshot.runs().values().forEach(run -> present.add(run.id()));
+        final OfferStarts.Waiting waiting =
+                OfferStarts.waiting(snapshot, projects.store(project).board());
+        waiting.skipped()
+                .forEach(
+                        line ->
+                                LOG.warn(
+                                        "An offer of project {} cannot be started: {}",
+                                        LogText.of(project),
+                                        LogText.of(line)));
+        final List<String> over = new ArrayList<>(waiting.ended());
         synchronized (this) {
-            rule =
-                    rules.computeIfAbsent(
-                            project,
-                            name ->
-                                    new OfferStarts(
-                                            starts,
-                                            lookup,
-                                            report -> refused(name, report),
-                                            machine,
-                                            stockEnds));
-        }
-        final OfferStarts.Waiting waiting;
-        try {
-            waiting = OfferStarts.waiting(projects.work(project).snapshot());
-        } catch (final IllegalStateException unplaced) {
-            LOG.warn(
-                    "The offers of project {} cannot be started: {}",
-                    LogText.of(project),
-                    LogText.of(String.valueOf(unplaced.getMessage())));
-            return OfferStarts.Next.DONE;
-        }
-        rule.runsEnded(project, waiting.ended());
-        return rule.pass(project, waiting.candidates());
-    }
-
-    private void refused(final String project, final Report report) {
-        final String repository = repository(project, report.offer());
-        service.taskEvent(project, repository, report);
-    }
-
-    private String repository(final String project, final String offer) {
-        for (final Run run : projects.work(project).snapshot().runs().values()) {
-            for (final Offer each : run.offers()) {
-                if (each.id().equals(offer)) {
-                    return each.arguments().repository();
-                }
+            // A run replaced by a new order or dropped with its story is gone from the record, and
+            // no offer of it can start any more.
+            final Set<String> before = seen.put(project, present);
+            if (before != null) {
+                before.stream().filter(id -> !present.contains(id)).forEach(over::add);
             }
         }
-        return "porelo";
+        rule.runsEnded(project, over);
+        final List<OfferStarts.Candidate> candidates = new ArrayList<>();
+        final Map<String, Offered> talks;
+        synchronized (this) {
+            waiting.candidates()
+                    .forEach(
+                            candidate ->
+                                    candidates.add(
+                                            pressed.contains(candidate.offered().offer())
+                                                    ? new OfferStarts.Candidate(
+                                                            candidate.offered(),
+                                                            candidate.rerun(),
+                                                            candidate.run(),
+                                                            true,
+                                                            candidate.barred())
+                                                    : candidate));
+            talks = new LinkedHashMap<>(discussions.getOrDefault(project, Map.of()));
+        }
+        talks.values()
+                .forEach(
+                        talk ->
+                                candidates.add(
+                                        new OfferStarts.Candidate(talk, null, talk.offer(), true)));
+        final OfferStarts.Next next =
+                rule.pass(project, candidates, candidate -> wanted(project, candidate));
+        rule.problems()
+                .forEach(
+                        line ->
+                                LOG.warn(
+                                        "An offer of project {} was not handled: {}",
+                                        LogText.of(project),
+                                        LogText.of(line)));
+        synchronized (this) {
+            talks.keySet()
+                    .removeIf(
+                            offer -> {
+                                final StartResult result = rule.result(project, offer);
+                                return result instanceof StartResult.Started
+                                        || result instanceof StartResult.Refused;
+                            });
+            final Map<String, Offered> kept = discussions.get(project);
+            if (kept != null) {
+                kept.keySet().removeIf(offer -> !talks.containsKey(offer));
+            }
+        }
+        return next;
     }
 
     /**
-     * @return whether no pass that starts offers runs now
+     * Whether the offer still waits when its turn comes: a discussion not given up, or an offer its
+     * run, neither stopped nor halted, still holds offered with no refusal. The record is read
+     * afresh, since a person may stop the run or replace its offers while a pass is under way.
+     */
+    private boolean wanted(final String project, final OfferStarts.Candidate candidate) {
+        synchronized (this) {
+            if (closed) {
+                return false;
+            }
+            if (discussions.getOrDefault(project, Map.of()).containsKey(key(candidate))) {
+                return true;
+            }
+        }
+        if (!projects.known(project)) {
+            return false;
+        }
+        for (final Run run : projects.work(project).snapshot().runs().values()) {
+            if (run.stopped() || run.halted()) {
+                continue;
+            }
+            for (final Offer each : run.offers()) {
+                if (each.id().equals(key(candidate))) {
+                    return each.status().equals("OFFERED")
+                            && each.startRefusal() == null
+                            && each.refusal() == null;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String key(final OfferStarts.Candidate candidate) {
+        return candidate.offered().offer();
+    }
+
+    private OfferStarts rule(final String project) {
+        synchronized (this) {
+            return rules.computeIfAbsent(
+                    project,
+                    name ->
+                            new OfferStarts(
+                                    starts,
+                                    lookup,
+                                    report -> refused(name, report),
+                                    machine,
+                                    stockEnds,
+                                    holds));
+        }
+    }
+
+    private void refused(final String project, final Report report) {
+        synchronized (this) {
+            // A discussion's offer stands in no run; its refusal is the answer to its request.
+            if (discussions.getOrDefault(project, Map.of()).containsKey(report.offer())) {
+                return;
+            }
+        }
+        if (!inARun(project, report.offer())) {
+            LOG.info(
+                    "The refusal of an offer of project {} is not reported: no run holds it.",
+                    LogText.of(project));
+            return;
+        }
+        service.taskEvent(project, report.offer(), report);
+    }
+
+    private boolean inARun(final String project, final String offer) {
+        for (final Run run : projects.work(project).snapshot().runs().values()) {
+            for (final Offer each : run.offers()) {
+                if (each.id().equals(offer)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @return whether no pass that starts offers is under way, a project whose offer waits for
+     *     Porelo between two passes included
      */
     synchronized boolean idle() {
-        return running.isEmpty();
+        return inPass.isEmpty();
+    }
+
+    /**
+     * Closes the starter when no pass that starts offers is under way, in the same step as the
+     * check, so no pass can begin between the two.
+     *
+     * @return whether it was idle and is now closed
+     */
+    synchronized boolean closeIfIdle() {
+        if (!idle()) {
+            return false;
+        }
+        closed = true;
+        notifyAll();
+        return true;
     }
 
     @Override
-    public synchronized void close() {
-        closed = true;
+    public void close() {
+        final List<CompletableFuture<Void>> pending = new ArrayList<>();
+        final List<String> names;
+        synchronized (this) {
+            closed = true;
+            waiters.values().forEach(pending::addAll);
+            waiters.clear();
+            flying.values().forEach(pending::addAll);
+            flying.clear();
+            names = List.copyOf(rules.keySet());
+            notifyAll();
+        }
+        pending.forEach(waiter -> waiter.complete(null));
+        // A press not settled is not kept over the restart, so its keys are given back.
+        for (final String project : names) {
+            try {
+                rule(project).endPresses(project);
+            } catch (final RuntimeException failed) {
+                LOG.warn(
+                        "The keys of unsettled presses of project {} were not given back: {}",
+                        LogText.of(project),
+                        LogText.of(String.valueOf(failed.getMessage())));
+            }
+        }
     }
 }

@@ -40,7 +40,7 @@ branch, whichever branch the project names. They define the roles of the project
 
 ## The work tools
 
-The same executable runs a work tool when its first argument names one. It starts no server, opens no port and
+The same executable runs a work tool when its first argument names one. It starts no server, opens no socket and
 reads no planner configuration; it answers and exits.
 
 `release-notes --after <yyyy-mm-dd> --project <name> --repository <clone-url> [--branch <branch>]` prints, as
@@ -75,7 +75,11 @@ What it answers:
   planned tasks produced.
 - **The planner follows and stops the tasks of its runs itself.** At each change of porelod's list of tasks and at each
   connection it reads the project's task records and takes each start, end, stop and landing once, as the window's
-  report was taken: a record's end alone ends a run, and an answer it could not read ends and starts nothing. A stop of
+  report was taken: a record's end alone ends a run, except that a task Porelo cannot bring back after a restart of
+  the host ends as not finished, and an answer it could not read ends and starts nothing. A task a restart of the host
+  interrupted keeps its lane while Porelo holds it, waits for it or has it back; one Porelo cannot bring back ends
+  under Needs you with Porelo's reason, cut to what an end may say, and no rework is offered by itself. The person may
+  start or resume it by hand; that run lands and ends like any other. A stop of
   a run also stops the tasks the run started, by the key their offers started them with; a task that holds work stays,
   and its issue asks the person with `STOP_HELD` and Porelo's words.
 - **The block reaches this account's planner over the window's connection**: it asks the window to connect to
@@ -87,8 +91,13 @@ What it answers:
   `/usr/lib/systemd/user/porelo-planner.service`, enabled for no account; once the person opts in, it runs always, the
   window uses it and starts none of its own, and closing the window leaves it running. The unit starts the planner
   after porelod's when both start, with `PORELO_EXECUTABLE=/usr/bin/porelo` for the lent login alone, restarts it
-  after a failure, and never after exit code 64 (a refused command line) or 75 (another planner already runs for the account, which a start beside it says on its standard error). The planner ends itself with exit code 3, between two steps of its work, once its executable was replaced or the limits line porelod gave and it keeps changed while it runs on that line, so the unit starts it anew. On a stop
-  the planner deletes its sockets before it ends.
+  after a failure, and never after exit code 64 (a refused command line) or 75 (another planner already runs for the account, which a start beside it says on its standard error). The planner ends itself with exit code 3 once its executable was replaced (a new file, by its size, time and inode) or the
+  limits line porelod gave and it keeps changed while it runs on that line, so the unit starts it anew. It waits for
+  every step that writes: a pass that starts tasks, a pass that takes a task's events, and a read of reports or of
+  places; a request in flight finishes in the shutdown the end asks for, as at a stop. A planner started by hand ends
+  the same way and nothing starts it again. The unit file is read again by the user manager only at its reload
+  (`systemctl --user daemon-reload`) or the next sign-in, which no package script asks for, so a changed unit file
+  takes effect then. On a stop the planner deletes its sockets before it ends.
 - **It asks porelod over its socket**, `porelo/porelod.sock` in the runtime directory: task records, reports, what is
   open at a review, the limits line and the judging of a task's signature. porelod's stream of tasks tells it at once
   of a change; only a review's decision, which no stream tells, is asked for every minute. While porelod does not

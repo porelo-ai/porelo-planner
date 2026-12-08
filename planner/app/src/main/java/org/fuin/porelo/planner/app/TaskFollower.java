@@ -1,6 +1,5 @@
 package org.fuin.porelo.planner.app;
 
-import java.net.InetAddress;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.HashMap;
@@ -32,8 +31,11 @@ final class TaskFollower implements AutoCloseable {
 
     private static final Logger LOG = LoggerFactory.getLogger(TaskFollower.class);
 
-    /** How long a result Porelo did not answer waits before it is asked again. */
+    /** How long a read or an event that did not go through waits before it is tried again. */
     private static final java.time.Duration RETRY = java.time.Duration.ofSeconds(5);
+
+    /** The pause doubles while nothing goes through, up to this many times the first. */
+    private static final int MOST_DOUBLED = 8;
 
     private final Projects projects;
 
@@ -45,6 +47,8 @@ final class TaskFollower implements AutoCloseable {
 
     private final String machine;
 
+    private final java.time.Duration retry;
+
     private final Map<String, TaskFollow> follows = new HashMap<>();
 
     /** The projects whose pass runs, and of those the ones a change came to meanwhile. */
@@ -52,13 +56,16 @@ final class TaskFollower implements AutoCloseable {
 
     private final Set<String> again = new HashSet<>();
 
+    /** The projects with a pass under way right now, not one that waits to try again. */
+    private final Set<String> inPass = new HashSet<>();
+
     private boolean closed;
 
     /**
      * A follower of the planner's own tasks.
      *
      * @param projects the projects the planner plans
-     * @param service takes each event as the window's report was taken
+     * @param service takes each event as a task's report is taken
      * @param look reads the tasks of a project
      * @param taking takes a stage task's result before its end is taken
      */
@@ -67,20 +74,31 @@ final class TaskFollower implements AutoCloseable {
             final WorkService service,
             final PoreloTaskLook look,
             final ResultTaking taking) {
+        this(projects, service, look, taking, RETRY);
+    }
+
+    /**
+     * A follower with its own pause.
+     *
+     * @param projects the projects the planner plans
+     * @param service takes each event
+     * @param look reads the tasks of a project
+     * @param taking takes a stage task's result before its end is taken
+     * @param retry how long a read or an event that did not go through waits before it is tried
+     *     again
+     */
+    TaskFollower(
+            final Projects projects,
+            final WorkService service,
+            final PoreloTaskLook look,
+            final ResultTaking taking,
+            final java.time.Duration retry) {
         this.projects = projects;
         this.service = service;
         this.look = look;
         this.taking = taking;
-        this.machine = machineName();
-    }
-
-    private static String machineName() {
-        try {
-            final String name = InetAddress.getLocalHost().getHostName();
-            return name.isBlank() ? "localhost" : name;
-        } catch (final java.io.IOException unknown) {
-            return "localhost";
-        }
+        this.retry = retry;
+        this.machine = MachineName.get();
     }
 
     /**
@@ -102,30 +120,44 @@ final class TaskFollower implements AutoCloseable {
     }
 
     private void passes(final String project) {
-        boolean more = true;
-        while (more) {
-            boolean waiting = false;
-            try {
-                waiting = pass(project);
-            } catch (final RuntimeException failed) {
-                LOG.warn(
-                        "The tasks of project {} were not followed: {}",
-                        LogText.of(project),
-                        LogText.of(String.valueOf(failed.getMessage())));
-            }
-            synchronized (this) {
-                more = !closed && (again.remove(project) || waiting);
-                if (!more) {
-                    running.remove(project);
+        try {
+            boolean more = true;
+            int waited = 0;
+            while (more) {
+                // A pass that fails is asked again after the pause, never taken as done.
+                boolean waiting = true;
+                synchronized (this) {
+                    inPass.add(project);
                 }
-            }
-            if (more && waiting) {
                 try {
-                    Thread.sleep(RETRY);
-                } catch (final InterruptedException stopped) {
-                    Thread.currentThread().interrupt();
-                    return;
+                    waiting = pass(project);
+                } catch (final RuntimeException failed) {
+                    LOG.warn(
+                            "The tasks of project {} were not followed: {}",
+                            LogText.of(project),
+                            LogText.of(String.valueOf(failed.getMessage())));
+                } finally {
+                    synchronized (this) {
+                        inPass.remove(project);
+                    }
                 }
+                waited = waiting ? Math.min(waited + 1, MOST_DOUBLED) : 0;
+                synchronized (this) {
+                    final boolean changed = again.remove(project);
+                    more = !closed && (changed || waiting);
+                    if (more && !changed) {
+                        try {
+                            wait(retry.toMillis() * Math.max(1, 1L << (waited - 1)));
+                        } catch (final InterruptedException stopped) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                    }
+                }
+            }
+        } finally {
+            synchronized (this) {
+                running.remove(project);
             }
         }
     }
@@ -133,16 +165,20 @@ final class TaskFollower implements AutoCloseable {
     /**
      * One pass over a project's tasks.
      *
-     * @return whether a result Porelo did not answer is asked again after a pause
+     * @return whether something did not go through, a result Porelo did not answer, a look that
+     *     could not be read, an event that was refused, or a stop still owed: it is tried again
+     *     after a pause
      */
     private boolean pass(final String project) {
         if (!projects.known(project)) {
             return false;
         }
+        // A stop the person pressed and Porelo did not answer is asked again here.
+        boolean waiting = service.stopsOwed(project);
         final Instant since = since(projects.work(project).snapshot());
         if (since == null) {
             // No offer waits on a task, so nothing of Porelo's is read.
-            return false;
+            return waiting;
         }
         final TaskFollow.Look seen = look.look(project, since);
         final TaskFollow follow;
@@ -162,9 +198,8 @@ final class TaskFollower implements AutoCloseable {
                     "The tasks of project {} could not be read, so nothing is taken: {}",
                     LogText.of(project),
                     LogText.of(unread.why()));
-            return false;
+            return true;
         }
-        boolean waiting = false;
         for (final TaskRecord record : ((TaskFollow.Seen) seen).records()) {
             try {
                 if (!resultTaken(project, record)) {
@@ -176,8 +211,9 @@ final class TaskFollower implements AutoCloseable {
                         new TaskFollow.Seen(List.of(record)),
                         event -> service.taskEvent(project, event.task(), event.report()));
             } catch (final RuntimeException refused) {
-                // One task's refusal never keeps the others from being followed; it is shown again
-                // by the next pass.
+                // One task's refusal never keeps the others from being followed; the next pass
+                // shows it again, after the pause.
+                waiting = true;
                 LOG.warn(
                         "An event of task {} in project {} was not taken: {}",
                         LogText.of(record.task()),
@@ -250,13 +286,19 @@ final class TaskFollower implements AutoCloseable {
                 if (!waits(offer)) {
                     continue;
                 }
-                final Instant began = instant(offer.since() == null ? run.since() : offer.since());
+                // A task that started is read from before its start, whatever was saved or failed
+                // since: its end may be older than the planner's note of the start.
+                final Instant began =
+                        instant(
+                                offer.status().equals("OFFERED") && offer.since() != null
+                                        ? offer.since()
+                                        : run.since());
                 if (began != null && (earliest == null || began.isBefore(earliest))) {
                     earliest = began;
                 }
             }
         }
-        return earliest;
+        return earliest == null ? null : earliest.minus(PlaceWatch.SKEW);
     }
 
     /** Whether an offer waits on its task: not started yet, at work, or ended and not landed. */
@@ -275,6 +317,13 @@ final class TaskFollower implements AutoCloseable {
         } catch (final DateTimeParseException unread) {
             return null;
         }
+    }
+
+    /**
+     * @return whether no pass over a project's tasks runs now, one that waits to try again excluded
+     */
+    synchronized boolean idle() {
+        return inPass.isEmpty();
     }
 
     @Override

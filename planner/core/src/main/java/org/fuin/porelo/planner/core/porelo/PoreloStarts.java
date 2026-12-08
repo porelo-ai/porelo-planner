@@ -28,7 +28,7 @@ public interface PoreloStarts {
      * @param runMinutes how long the run may take, in minutes
      * @param more whether the start is called as a stream, so its steps can be read
      * @param certifiedAhead the purpose of the stock whose oldest key names the task, or null to
-     *     start as before
+     *     start with no stock's key
      */
     record Offer(
             String project,
@@ -141,6 +141,14 @@ public interface PoreloStarts {
             @Override
             public String name() {
                 return "NoCertifiedKey";
+            }
+        }
+
+        /** The person's Porelo-Vault is locked, so no start is made until it is unlocked. */
+        record VaultLocked() implements Refusal {
+            @Override
+            public String name() {
+                return "VaultLocked";
             }
         }
 

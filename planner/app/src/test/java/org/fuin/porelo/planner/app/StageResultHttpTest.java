@@ -288,6 +288,77 @@ class StageResultHttpTest {
                 .isNotNull();
     }
 
+    // Harm: a result Porelo holds is lost when a save of its story is in flight, since the refusal
+    // of that moment is taken as the offer's outcome and the end goes on without it.
+    @Test
+    void aResultMetWhileASaveOfItsStoryIsInFlightIsAskedAgainNotTaken() throws Exception {
+        final String offer = ordered("In analysis");
+        store.moveHeld = new CountDownLatch(1);
+        store.moveRelease = new CountDownLatch(1);
+        final CompletableFuture<JsonNode> event =
+                CompletableFuture.supplyAsync(
+                        () -> {
+                            try {
+                                return call("/tasks/analyze/events", startedEvent(offer), 200);
+                            } catch (final Exception e) {
+                                throw new IllegalStateException(e);
+                            }
+                        });
+        try {
+            assertThat(store.moveHeld.await(10, TimeUnit.SECONDS))
+                    .as("the run's save reached the store")
+                    .isTrue();
+            porelo.script()
+                    .then(new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Missing());
+
+            final var outcome = taking.take("project", "analyze", offer);
+
+            assertThat(outcome)
+                    .as("the save in flight is no outcome: the result is asked again")
+                    .isEqualTo(org.fuin.porelo.planner.core.ResultTaking.Outcome.AGAIN);
+        } finally {
+            store.moveRelease.countDown();
+        }
+        event.get(10, TimeUnit.SECONDS);
+        assertThat(projects.work("project").snapshot().results().get(offer))
+                .as("nothing was taken as the offer's outcome")
+                .isNull();
+    }
+
+    // Harm: a client's report of the end of a stage task goes round the wait for its result, so the
+    // end is recorded as a task that handed no result.
+    @Test
+    void aReportedEndOfATaskWhoseResultIsStillToBeTakenIsRefused() throws Exception {
+        final String offer = started();
+
+        call(
+                "/tasks/analyze/events",
+                "{\"offer\":\""
+                        + offer
+                        + "\",\"event\":\"ENDED\",\"container\":\"box\",\"machine\":\"workstation\","
+                        + "\"ended\":{\"at\":\"2026-01-01T00:00:00Z\",\"finished\":true,\"why\":\"\","
+                        + "\"answer\":\"Done\",\"unpushed\":0}}",
+                409);
+
+        assertThat(status(offer)).as("the offer still works").isEqualTo("STARTED");
+    }
+
+    // Harm: the endpoint a task handed its result to answers, so a result goes round Porelo.
+    @Test
+    void theEndpointATaskHandedItsResultToIsGone() throws Exception {
+        final String offer = started();
+
+        final var response =
+                mvc.perform(
+                                post("/projects/project/tasks/analyze/result")
+                                        .contentType("application/json")
+                                        .content(handIn(offer, "M")))
+                        .andReturn()
+                        .getResponse();
+
+        assertThat(response.getStatus()).as("no such endpoint").isEqualTo(404);
+    }
+
     // Harm: a result asked for on every pass, so the person's confirmation is overwritten, or
     // Porelo is asked for ever.
     @Test

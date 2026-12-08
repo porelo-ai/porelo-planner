@@ -63,7 +63,24 @@ public record TaskRecord(
         /** It cannot come back by itself; the person's own start is the way. */
         NOT_BACK,
         /** A task a person drove, which waits for the person to open it. */
-        PERSON
+        PERSON,
+        /** A state a later Porelo names; the task is taken as interrupted, never as ended. */
+        UNKNOWN;
+
+        /**
+         * The state Porelo's word names; a word this planner does not know is {@link #UNKNOWN}.
+         *
+         * @param word Porelo's afterRestart
+         * @return the state
+         */
+        public static AfterRestart of(final String word) {
+            for (final AfterRestart state : values()) {
+                if (state != UNKNOWN && state.name().equals(word)) {
+                    return state;
+                }
+            }
+            return UNKNOWN;
+        }
     }
 
     /**

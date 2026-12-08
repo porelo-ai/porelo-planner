@@ -813,6 +813,43 @@ class PlaceWatchTest {
         assertThat(watch.watches("project")).as("not polled once left").isFalse();
     }
 
+    @Test
+    void aWatchIsNotQuietWhileAReadRunsAndQuietAgainAfterIt() throws Exception {
+        // Harm: the planner ends for its update in the middle of a read that writes what it found
+        // into the work record.
+        final CountDownLatch entered = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final PlaceWatch watch =
+                new PlaceWatch(
+                        p -> new Fake(WorkRun.PlaceOutcome.UNCHANGED),
+                        (project, from) -> List.of(),
+                        (project, place, task) -> {
+                            entered.countDown();
+                            try {
+                                release.await(5, TimeUnit.SECONDS);
+                            } catch (final InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                            }
+                            return answer();
+                        },
+                        saved::add,
+                        helds,
+                        scheduler,
+                        Duration.ofHours(1));
+        assertThat(watch.quiet()).as("before any read").isTrue();
+
+        watch.reported("project");
+        assertThat(entered.await(5, TimeUnit.SECONDS)).as("the read runs").isTrue();
+
+        assertThat(watch.quiet()).as("a read runs").isFalse();
+        release.countDown();
+        final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!watch.quiet() && System.nanoTime() < end) {
+            Thread.sleep(10);
+        }
+        assertThat(watch.quiet()).as("quiet again once it ended").isTrue();
+    }
+
     /** A project's work answering every read with one outcome, one issue waiting at the gate. */
     private static final class Fake implements PlaceWatch.Places {
         final List<Waits> waits = new ArrayList<>(List.of(waits("AA1")));

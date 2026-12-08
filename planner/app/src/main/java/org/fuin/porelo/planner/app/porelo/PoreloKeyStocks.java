@@ -42,6 +42,9 @@ public final class PoreloKeyStocks implements KeyStocks {
         try {
             calls.call("EndStock", Map.of("project", project, "purpose", purpose), LIMIT);
             return new EndStock.Done();
+        } catch (final PoreloCalls.Refusal refused) {
+            // An error is an answer: a stock never certified has nothing to end, so no retry.
+            return new EndStock.Done();
         } catch (final TaskRecords.Unanswered unknown) {
             return new EndStock.Failed(String.valueOf(unknown.getMessage()));
         }

@@ -287,7 +287,7 @@ final class StageResults {
         try {
             saved = store.saveResult(flight.result());
         } catch (final UnsupportedOperationException notOffered) {
-            // A store that saves no result saved nothing, so the window may hand it in again.
+            // A store that saves no result saved nothing, so the result is taken again.
             throw RunSaves.settledAfter(
                     notOffered,
                     () ->
@@ -312,7 +312,8 @@ final class StageResults {
                                                     List.of(),
                                                     "")));
         } catch (final StoreException.Busy | StoreException.StaleRevision notStarted) {
-            // The store refuses these before it writes anything, so the window tries again later.
+            // The store refuses these before it writes anything, so the result is taken again
+            // later.
             throw RunSaves.settledAfter(
                     notStarted,
                     () ->

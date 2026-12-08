@@ -17,7 +17,6 @@ What holds and why: one row per decision, and its full text below.
 | Access | [Only its account reaches the planner](#only-its-account-reaches-the-planner) |
 | Access | [A lent login is Porelo's alone](#a-lent-login-is-porelos-alone) |
 | Access | [A save takes a token held for one poll interval](#a-save-takes-a-token-held-for-one-poll-interval) |
-| Access | [The planner ends with the window that started it](#the-planner-ends-with-the-window-that-started-it) |
 | Work | [A reported idea is saved once per task and report number, not per read](#a-reported-idea-is-saved-once-per-task-and-report-number-not-per-read) |
 | Work | [A story is the sum of its issues](#a-story-is-the-sum-of-its-issues) |
 | Build | [The planner is built for Linux alone](#the-planner-is-built-for-linux-alone) |
@@ -82,8 +81,8 @@ that cannot be read changes nothing, since reading it as empty would close the p
 
 ## One planner per person
 
-A planner serves one person, on their own computer or under their own account on a host, with their own Git login,
-clones and token; several people on one host each start their own. A planner shared by every user of a host would
+A planner serves one person, on their own computer or under their own account on a host, with their own Git login
+and clones; several people on one host each start their own. A planner shared by every user of a host would
 have to keep each user's Git login or write under an account of its own, which no longer shows who moved a story, so
 it stays an idea until that is decided.
 
@@ -174,11 +173,23 @@ never an empty list. The socket is used only in a directory of the account alone
 listener runs as the account. The lent login stays with Porelo's executable, since no value of the vault crosses the
 socket.
 
-## The planner ends with the window that started it
+## Porelo holds unattended starts, the planner holds attended ones too
 
-A planner the window started ends when the window's end of its input pipe closes, a hard kill included, so a planner
-of an older install never keeps serving a newer window. A planner started by hand reads nothing on its input and runs
-until it is stopped.
+While Porelo lists a hold on the account's starts, such as the one after a restart of the host, the planner starts no
+offer: unattended ones, which Porelo's own refusal would stop, and those the person pressed (With you, a discussion),
+which Porelo's hold does not cover. It reads the holds before its first start and at each pass; an answer that names
+none, cannot be read or holds a kind it does not know counts as a hold, and only an empty list says none. A kept offer
+moves no issue, asks nobody and shows no refusal; the answer of its order says the start waits on the hold, so the
+person sees why, and never a refusal left by an earlier look. The planner lifts no hold and says nothing of a
+restart. The two rules lie together so that a person's restart of the host holds every start the planner makes, and
+neither drifts from the other.
+
+## A press lasts as long as the planner runs
+
+A start the person pressed for (With you, a discussion) is kept in the planner's memory only, so that a restart never
+starts a task ordered hours before, with nobody there. A press that waits when the planner ends is given up: the planner
+gives back the keys its stock holds and tells in the order's answer that a waiting press ends with the restart and is
+pressed for again. Offers the planner starts by itself, unattended ones, are kept in the run's record and go on.
 
 ## A reported idea is saved once per task and report number, not per read
 

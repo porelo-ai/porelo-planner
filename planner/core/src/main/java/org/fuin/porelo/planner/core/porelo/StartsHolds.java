@@ -19,10 +19,10 @@ public interface StartsHolds {
      *
      * @param kind its kind; today restart
      * @param id names this hold
-     * @param since when it began
+     * @param since when it began, or null when Porelo gave no readable time
      * @param by who set it, or null for a restart
      */
-    record Hold(String kind, String id, Instant since, @Nullable String by) {}
+    record Hold(String kind, String id, @Nullable Instant since, @Nullable String by) {}
 
     /** What Porelo said of the holds. */
     sealed interface Held {

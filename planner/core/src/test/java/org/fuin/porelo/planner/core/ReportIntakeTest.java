@@ -562,6 +562,120 @@ class ReportIntakeTest extends WorkRunSupport {
                 .containsExactly(Map.entry("AA1", IssuePlace.atGate("task", build.offer())));
     }
 
+    /**
+     * Follows the record of a task Porelo cannot bring back after a restart of the host, as the
+     * planner does, and takes the one end it gives into the run.
+     */
+    private static Answer notBack(
+            final Fixture f, final String task, final Offered offer, final String why) {
+        final TaskFollow follow =
+                new TaskFollow(
+                        offer.offer()::equals,
+                        key -> new TaskFollow.Standing("STARTED", false, "workstation"),
+                        "workstation",
+                        f.clock);
+        final Answer[] answered = new Answer[1];
+        final Instant began = Instant.parse("2025-12-31T23:00:00Z");
+        follow.take(
+                new TaskFollow.Seen(
+                        List.of(
+                                new TaskRecord(
+                                                "box",
+                                                "example",
+                                                null,
+                                                List.of(),
+                                                began,
+                                                null,
+                                                null,
+                                                List.of(),
+                                                offer.offer())
+                                        .withRestart(TaskRecord.AfterRestart.NOT_BACK, why, null))),
+                followed -> answered[0] = f.run.report(task, followed.report()));
+        assertThat(answered[0]).as("the one end was taken into the run").isNotNull();
+        return answered[0];
+    }
+
+    @Test
+    void aBuildPorelosHostCouldNotBringBackAsksThePersonWithPorelosReasonAndOffersNoRework() {
+        // Harm: a task the restart took offered for rework by itself, its lane held, or its
+        // reason lost to the person.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+        f.start(build);
+        final String before = f.store.board().issue("AA1").orElseThrow().state();
+
+        final Answer answer = notBack(f, "task", build, "its certificate has ended");
+
+        final NextStep.Progress progress = answer.work().issues().get("AA1");
+        assertThat(progress.needsYou()).as("the person is asked").isTrue();
+        assertThat(progress.reason()).as("as a task that did not finish").isEqualTo("FAILED");
+        assertThat(answer.tasks()).as("no rework is offered by itself").isEmpty();
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("the issue stays where it stands")
+                .isEqualTo(before);
+        final Ended ended =
+                answer.work().offers().stream()
+                        .filter(o -> o.id().equals(build.offer()))
+                        .findFirst()
+                        .orElseThrow()
+                        .ended();
+        assertThat(ended).as("the offer ended").isNotNull();
+        assertThat(ended.why()).as("Porelo's reason").isEqualTo("its certificate has ended");
+        assertThat(f.run.active("ST1")).as("its lane is free").isEmpty();
+    }
+
+    @Test
+    void aReasonPorelosHostGivesTooLongOrWithControlCharactersStillFreesTheLaneAndAsks() {
+        // Harm: a refused end is tried again at every pass, so the lane stays taken for ever and
+        // the person is never asked.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+        f.start(build);
+        final String why = "echo marker\u0007\u001b[2J" + "a".repeat(WorkEnds.MOST_TEXT + 100);
+
+        final Answer answer = notBack(f, "task", build, why);
+
+        assertThat(answer.work().issues().get("AA1").needsYou())
+                .as("the person is asked all the same")
+                .isTrue();
+        final String kept =
+                answer.work().offers().stream()
+                        .filter(o -> o.id().equals(build.offer()))
+                        .findFirst()
+                        .orElseThrow()
+                        .ended()
+                        .why();
+        assertThat(kept.codePointCount(0, kept.length()))
+                .as("kept within the most an end may say")
+                .isLessThanOrEqualTo(WorkEnds.MOST_TEXT);
+        assertThat(kept).as("the reason's start is kept").startsWith("echo marker");
+        assertThat(kept.codePoints().anyMatch(Character::isISOControl))
+                .as("no control character reaches a screen")
+                .isFalse();
+        assertThat(f.run.active("ST1")).as("its lane is free").isEmpty();
+    }
+
+    @Test
+    void aReaderPorelosHostCouldNotBringBackStopsItsReadingWithoutAnotherRound() {
+        // Harm: a reader the restart took read as a clean reading passes an issue nobody read, or
+        // is sent for another round by itself.
+        final Fixture f = new Fixture();
+        final Offered build = waiting(f);
+        final Offered reader = f.run.report("task", landed(build, "work/built")).tasks().getFirst();
+        f.run.report(
+                "reader", new Report(reader.offer(), Event.STARTED, "box", "workstation", null));
+
+        final Answer answer = notBack(f, "reader", reader, "its container is gone");
+
+        final NextStep.Progress progress = answer.work().issues().get("AA1");
+        assertThat(progress.needsYou()).as("the person is asked").isTrue();
+        assertThat(progress.reason()).as("as a reading that did not finish").isEqualTo("FAILED");
+        assertThat(answer.tasks()).as("no further round is offered by itself").isEmpty();
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("the issue does not reach review")
+                .isEqualTo("Reading");
+    }
+
     @Test
     void aBuildersEndAtAnotherTaskWhileTheKeptPushStillWaitsKeepsThePlaceMovesNothingAndAsks() {
         // Harm: a second author's end takes the issue's place, or moves the issue on, while the

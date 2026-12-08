@@ -393,7 +393,7 @@ class WorkServiceTest {
     @Test
     void aStopEndsTheRunsKeyStockOnceAndAgainAtTheNextPassWhereItFailed() {
         // Harm: a stopped plan's certified keys stay valid, so its stock is drawn from for ever.
-        final String offer = offer();
+        offer();
         final String run = projects.work("project").snapshot().runs().get("ST1").id();
         final var stocks = new org.fuin.porelo.planner.core.porelo.FakeKeyStocks();
         stocks.ends()
@@ -410,16 +410,19 @@ class WorkServiceTest {
         stopping.stopStoryWork("project", "ST1", null);
         stopping.stopStoryWork("project", "ST1", null);
         assertThat(stocks.ends().calls())
-                .as("a second stop of the same run asks nothing while the first is waiting")
+                .as("a stop never waits for Porelo: the starter's pass makes the call")
+                .isEmpty();
+        stopping.stockEnds().pass();
+        assertThat(stocks.ends().calls())
+                .as("a second stop of the same run asked for nothing more")
                 .containsExactly(List.of("project", "planner/" + run));
-        stopping.endStocksAgain();
-        stopping.endStocksAgain();
+        stopping.stockEnds().pass();
+        stopping.stockEnds().pass();
 
         assertThat(stocks.ends().calls())
                 .as("the failed end is tried again, once, and no more once it is done")
                 .containsExactly(
                         List.of("project", "planner/" + run), List.of("project", "planner/" + run));
-        assertThat(offer).as("the run had its offer").isNotBlank();
     }
 
     @Test
@@ -529,11 +532,330 @@ class WorkServiceTest {
         assertThat(taken.containerId()).as("bound by the record's task").isEqualTo("box-" + offer);
     }
 
+    private static void until(final java.util.function.BooleanSupplier condition)
+            throws InterruptedException {
+        final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!condition.getAsBoolean()) {
+            if (System.nanoTime() > end) {
+                throw new AssertionError("the condition did not hold within 10 seconds");
+            }
+            Thread.sleep(20);
+        }
+    }
+
+    private TaskFollower followerOver(
+            final WorkService through, final org.fuin.porelo.planner.core.TaskRecords reading) {
+        return new TaskFollower(
+                projects,
+                through,
+                new org.fuin.porelo.planner.app.porelo.PoreloTaskLook(reading),
+                new org.fuin.porelo.planner.core.ResultTaking(
+                        new org.fuin.porelo.planner.core.porelo.FakeTaskResults(),
+                        WorkRequests::resultFromBytes,
+                        through::takeStageResult),
+                Duration.ofMillis(20));
+    }
+
+    private static org.fuin.porelo.planner.core.TaskRecord recordOf(
+            final String offer, final Instant began, final Instant ended) {
+        final var record =
+                new org.fuin.porelo.planner.core.TaskRecord(
+                        "box-" + offer,
+                        "project",
+                        null,
+                        List.of(),
+                        began,
+                        ended,
+                        ended == null ? null : org.fuin.porelo.planner.core.TaskRecord.End.DONE,
+                        List.of(),
+                        offer);
+        return ended == null
+                ? record
+                : record.withClosing(
+                        new org.fuin.porelo.planner.core.TaskRecord.Closing(
+                                new Ended(ended.toString(), true, "", "Built", 0), List.of()));
+    }
+
+    private String statusOf(final String offer) {
+        return projects.work("project").snapshot().runs().get("ST1").offers().stream()
+                .filter(o -> o.id().equals(offer))
+                .findFirst()
+                .orElseThrow()
+                .status();
+    }
+
+    @Test
+    void theFollowReadsBackToBeforeAStartedTasksStartWhateverWasSavedMeanwhile() throws Exception {
+        // Harm: an end that came before the planner noted the start is never read, so the run
+        // never goes on.
+        final String offer = offer();
+        final Instant began = Instant.now();
+        final List<Instant> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            asked.add(since);
+                            return List.of(recordOf(offer, began, null));
+                        });
+
+        follower.changed("project");
+        until(() -> statusOf(offer).equals("STARTED"));
+        follower.changed("project");
+        until(() -> asked.size() >= 2);
+        follower.close();
+
+        assertThat(asked.getLast())
+                .as("the read of a started task reaches back to before its start")
+                .isBefore(began);
+    }
+
+    @Test
+    void theFollowOfAnEndedTaskWaitingForItsLandingReadsBackToBeforeItsEndAndTakesALaterLanding()
+            throws Exception {
+        // Harm: the person approves the work after the task's run ended, and Porelo writes the
+        // landing into the ended record then; a read that starts after that end never sees the
+        // record again, so the landing is never taken and the readers never come.
+        final String offer = offer();
+        final Instant began = Instant.now().minusSeconds(120);
+        final Instant ended = began.plusSeconds(60);
+        final List<Instant> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        final java.util.concurrent.atomic.AtomicReference<org.fuin.porelo.planner.core.TaskRecord>
+                record =
+                        new java.util.concurrent.atomic.AtomicReference<>(
+                                recordOf(offer, began, ended));
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            asked.add(since);
+                            final var each = record.get();
+                            return since == null || !each.endedAt().isBefore(since)
+                                    ? List.of(each)
+                                    : List.of();
+                        });
+
+        follower.changed("project");
+        until(() -> statusOf(offer).equals("ENDED"));
+        final int before = asked.size();
+        record.set(
+                new org.fuin.porelo.planner.core.TaskRecord(
+                                "box-" + offer,
+                                "project",
+                                null,
+                                List.of(),
+                                began,
+                                ended,
+                                org.fuin.porelo.planner.core.TaskRecord.End.DONE,
+                                List.of(),
+                                offer)
+                        .withClosing(
+                                new org.fuin.porelo.planner.core.TaskRecord.Closing(
+                                        new Ended(ended.toString(), true, "", "Built", 0),
+                                        List.of(
+                                                new org.fuin.porelo.planner.core.NextStep.Landing(
+                                                        "porelo/box-" + offer,
+                                                        "refs/porelo/landed/box-"
+                                                                + offer
+                                                                + "/porelo/box-"
+                                                                + offer,
+                                                        "origin/landed/box-"
+                                                                + offer
+                                                                + "/porelo/box-"
+                                                                + offer,
+                                                        "a".repeat(40))))));
+        follower.changed("project");
+        until(() -> asked.size() > before && landed(offer));
+        follower.close();
+
+        assertThat(asked.getLast())
+                .as("the read of an ended task waiting for its landing reaches back before its end")
+                .isBeforeOrEqualTo(ended);
+        assertThat(landed(offer)).as("the landing written after the end is taken").isTrue();
+    }
+
+    private boolean landed(final String offer) {
+        return projects.work("project").snapshot().runs().get("ST1").offers().stream()
+                .filter(o -> o.id().equals(offer))
+                .map(Offer::ended)
+                .anyMatch(e -> e != null && !e.landed().isEmpty());
+    }
+
+    @Test
+    void aLookThatCouldNotBeReadIsTriedAgainByTheFollowerItselfAfterAPause() throws Exception {
+        // Harm: with no window and no other change, an end Porelo answered badly once is never
+        // taken.
+        final String offer = offer();
+        final Instant began = Instant.now().minusSeconds(60);
+        final AtomicInteger looks = new AtomicInteger();
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            if (looks.getAndIncrement() == 0) {
+                                throw new org.fuin.porelo.planner.core.TaskRecords.Unanswered(
+                                        "echo marker");
+                            }
+                            return List.of(recordOf(offer, began, began.plusSeconds(30)));
+                        });
+
+        follower.changed("project");
+
+        until(() -> statusOf(offer).equals("ENDED"));
+        follower.close();
+        assertThat(looks.get()).as("read again without a second change").isGreaterThan(1);
+    }
+
+    @Test
+    void aFollowerIsNotIdleWhileAPassTakesAnEventAndIdleAgainBetweenItsPasses() throws Exception {
+        // Harm: the planner ends for its update in the middle of a pass that writes a task's event
+        // into the work record and moves its issue.
+        final String offer = offer();
+        final Instant began = Instant.now().minusSeconds(60);
+        final java.util.concurrent.CountDownLatch entered =
+                new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch release =
+                new java.util.concurrent.CountDownLatch(1);
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            entered.countDown();
+                            try {
+                                release.await();
+                            } catch (final InterruptedException stopped) {
+                                Thread.currentThread().interrupt();
+                            }
+                            return List.of(recordOf(offer, began, null));
+                        });
+        assertThat(follower.idle()).as("before any pass").isTrue();
+
+        follower.changed("project");
+        assertThat(entered.await(10, TimeUnit.SECONDS)).as("the pass reads").isTrue();
+
+        assertThat(follower.idle()).as("a pass is under way").isFalse();
+        release.countDown();
+        until(follower::idle);
+        follower.close();
+    }
+
+    private WorkService stopping(
+            final org.fuin.porelo.planner.core.porelo.FakeTaskLookup lookup,
+            final org.fuin.porelo.planner.core.porelo.FakeTaskStops stops) {
+        return new WorkService(
+                projects,
+                changes,
+                ReportReading.idle(),
+                new TaskHelds(),
+                new org.fuin.porelo.planner.core.RunStops(lookup, stops));
+    }
+
+    private static final org.fuin.porelo.planner.core.porelo.TaskLookup.Found.Task LISTED =
+            new org.fuin.porelo.planner.core.porelo.TaskLookup.Found.Task(
+                    "box-x", org.fuin.porelo.planner.core.porelo.TaskLookup.State.RUNNING);
+
+    @Test
+    void aStopPorelosAnswerCouldNotBeReadIsSaidOnTheOfferAndAskedAgainWithNoSecondPress()
+            throws Exception {
+        // Harm: a stop that failed is neither said nor tried again, and the task runs on.
+        final String offer = offer();
+        service.taskEvent("project", "build", started(offer));
+        final var lookup = new org.fuin.porelo.planner.core.porelo.FakeTaskLookup();
+        final var stops = new org.fuin.porelo.planner.core.porelo.FakeTaskStops();
+        lookup.script()
+                .then(
+                        new org.fuin.porelo.planner.core.porelo.TaskLookup.Found.NotReadable(),
+                        new org.fuin.porelo.planner.core.porelo.TaskLookup.Found.Task(
+                                "box-" + offer,
+                                org.fuin.porelo.planner.core.porelo.TaskLookup.State.RUNNING));
+        stops.script().then(new org.fuin.porelo.planner.core.porelo.TaskStops.Outcome.Stopped());
+        final WorkService through = stopping(lookup, stops);
+        final TaskFollower follower = followerOver(through, (project, since) -> List.of());
+        through.owingStops(follower::changed);
+
+        through.stopStoryWork("project", "ST1", null);
+
+        final Offer said =
+                projects.work("project").snapshot().runs().get("ST1").offers().getFirst();
+        assertThat(said.startRefusal())
+                .as("said on the offer")
+                .isNotNull()
+                .satisfies(r -> assertThat(r.name()).isEqualTo("StopPending"));
+        until(() -> !stops.script().calls().isEmpty());
+        follower.close();
+        assertThat(stops.script().calls())
+                .as("the task was stopped by the planner's own second ask")
+                .containsExactly(List.of("project", "box-" + offer));
+    }
+
+    @Test
+    void aTaskWhoseOfferWasVoidedBeforeItsStartWasReportedIsFoundByItsKeyAndStopped() {
+        // Harm: a task started but not yet reported runs on unfollowed after the run was stopped.
+        final String offer = offer();
+        final var lookup = new org.fuin.porelo.planner.core.porelo.FakeTaskLookup();
+        final var stops = new org.fuin.porelo.planner.core.porelo.FakeTaskStops();
+        lookup.script().then(LISTED);
+        stops.script().then(new org.fuin.porelo.planner.core.porelo.TaskStops.Outcome.Stopped());
+
+        stopping(lookup, stops).stopStoryWork("project", "ST1", null);
+
+        assertThat(
+                        projects.work("project")
+                                .snapshot()
+                                .runs()
+                                .get("ST1")
+                                .offers()
+                                .getFirst()
+                                .status())
+                .as("the offer was voided")
+                .isEqualTo("VOID");
+        assertThat(stops.script().calls())
+                .as("the task its key names is stopped")
+                .containsExactly(List.of("project", "box-x"));
+    }
+
+    @Test
+    void aStartedOfferWhoseKeyNamesNoTaskAnyMoreEndsAsStoppedByThePlanner() {
+        // Harm: the stopped run waits for an end that never comes and its lane stays taken.
+        final String offer = offer();
+        service.taskEvent("project", "build", started(offer));
+        final var lookup = new org.fuin.porelo.planner.core.porelo.FakeTaskLookup();
+        final var stops = new org.fuin.porelo.planner.core.porelo.FakeTaskStops();
+
+        stopping(lookup, stops).stopStoryWork("project", "ST1", null);
+
+        assertThat(statusOf(offer)).as("ended by the planner's own report").isEqualTo("STOPPED");
+    }
+
+    @Test
+    void aTaskOfAnotherContainerCarryingTheOffersKeyIsNotStoppedAndTheOfferSaysSo() {
+        // Harm: any program of the account gives its task an offer's key and gets it stopped.
+        final String offer = offer();
+        service.taskEvent("project", "build", started(offer));
+        final var lookup = new org.fuin.porelo.planner.core.porelo.FakeTaskLookup();
+        final var stops = new org.fuin.porelo.planner.core.porelo.FakeTaskStops();
+        lookup.script().then(LISTED);
+
+        stopping(lookup, stops).stopStoryWork("project", "ST1", null);
+
+        assertThat(stops.script().calls()).as("nothing was stopped").isEmpty();
+        assertThat(
+                        projects.work("project")
+                                .snapshot()
+                                .runs()
+                                .get("ST1")
+                                .offers()
+                                .getFirst()
+                                .startRefusal())
+                .as("the offer says so")
+                .isNotNull();
+    }
+
     @Test
     void aDiscussionRecordsOnlyItsOfferAndTheCoreRefusesAnEmptyIdea() throws Exception {
         // Harm: reports would be lost if their discussion offer was not followed.
         try (var window = changes.subscribe("project")) {
-            service.discussIdea("project", "Keep the data.", false);
+            service.discussIdea("project", "Keep the data.", false, null, null);
             assertThat(projects.work("project").snapshot().followed())
                     .as("discussion reports will be read")
                     .hasSize(1);
@@ -541,7 +863,7 @@ class WorkServiceTest {
                     .as("a discussion announces no board change")
                     .isEmpty();
         }
-        assertThat(catchThrowable(() -> service.discussIdea("project", "", false)))
+        assertThat(catchThrowable(() -> service.discussIdea("project", "", false, null, null)))
                 .as("core rejects an empty discussion")
                 .isInstanceOf(WorkRefusal.class);
         assertThat(store.saves).as("a discussion writes no planning state").isEqualTo(1);
@@ -664,7 +986,7 @@ class WorkServiceTest {
                                         "project", "ST1", start(Basis.of(store.board()))),
                         () -> service.taskEvent("project", "build", started(offer)),
                         () -> service.stopStoryWork("project", "ST1", null),
-                        () -> service.discussIdea("project", "Keep the data.", false),
+                        () -> service.discussIdea("project", "Keep the data.", false, null, null),
                         () ->
                                 service.chooseReading(
                                         "project", "AA1", choice(1, Basis.of(store.board()))),

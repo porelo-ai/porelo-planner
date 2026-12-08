@@ -496,6 +496,24 @@ final class WritePaths {
                         }));
         all.add(
                 path(
+                        "taskEvent REFUSED",
+                        "taskEvent",
+                        "ReportIntake.report",
+                        (rig, n) -> {
+                            final String offer = ordered(rig, "Building", n);
+                            return () ->
+                                    report(
+                                            rig,
+                                            "build",
+                                            "{\"offer\":\""
+                                                    + offer
+                                                    + "\",\"event\":\"REFUSED\","
+                                                    + "\"machine\":\"workstation\",\"refusal\":"
+                                                    + "{\"name\":\"Refused\",\"parameters\":{},"
+                                                    + "\"detail\":\"no\"}}");
+                        }));
+        all.add(
+                path(
                         "taskEvent LANDED",
                         "taskEvent",
                         "RunSaves.landed",
@@ -790,6 +808,7 @@ final class WritePaths {
                                                         "/ideas/discussion",
                                                         List.of(),
                                                         "{\"idea\":\"Tag stories\"}")
+                                                .path("task")
                                                 .path("offer")
                                                 .asString());
                             }

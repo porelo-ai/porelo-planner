@@ -23,6 +23,7 @@ import org.fuin.porelo.planner.app.answers.PlanWorkTask;
 import org.fuin.porelo.planner.app.answers.PlanWorker;
 import org.fuin.porelo.planner.app.answers.PlanningStartParameters;
 import org.fuin.porelo.planner.app.answers.PlanningStartTask;
+import org.fuin.porelo.planner.app.answers.StartedTask;
 import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
 import org.fuin.porelo.planner.app.answers.StoryWorkProposal;
 import org.fuin.porelo.planner.app.answers.TaskEnded;
@@ -38,6 +39,7 @@ import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Order;
@@ -195,8 +197,67 @@ public final class WorkAnswers {
     }
 
     /** Answers a person's order; its tasks are new, so none runs a kept task again. */
-    static StoryWorkOrder order(final Order order) {
-        return new StoryWorkOrder(order.revision(), starts(order.tasks(), Map.of()));
+    static StoryWorkOrder order(final Order order, final Map<String, StartResult> started) {
+        return new StoryWorkOrder(
+                order.revision(),
+                starts(order.tasks(), Map.of()),
+                order.tasks().stream()
+                        .map(
+                                offer ->
+                                        startedTask(
+                                                offer.offer(),
+                                                started.getOrDefault(
+                                                        offer.offer(), new StartResult.Starting())))
+                        .toList());
+    }
+
+    /**
+     * Answers what became of the start of one offer.
+     *
+     * @param offer the offer's id, which is Start's caller key
+     * @param result what became of it
+     * @return the answer
+     */
+    static StartedTask startedTask(final String offer, final StartResult result) {
+        return switch (result) {
+            case StartResult.Starting starting ->
+                    new StartedTask(
+                            offer, offer, StartedTask.StateEnum.STARTING, null, null, null, null);
+            case StartResult.Started started ->
+                    new StartedTask(
+                            offer,
+                            offer,
+                            StartedTask.StateEnum.STARTED,
+                            started.container(),
+                            started.machine(),
+                            null,
+                            null);
+            case StartResult.Waiting waiting ->
+                    new StartedTask(
+                            offer,
+                            offer,
+                            StartedTask.StateEnum.WAITING,
+                            null,
+                            null,
+                            switch (waiting.on()) {
+                                case VAULT_LOCKED -> StartedTask.WaitsOnEnum.VAULT_LOCKED;
+                                case STARTS_HELD -> StartedTask.WaitsOnEnum.STARTS_HELD;
+                                case NO_CERTIFIED_KEY -> StartedTask.WaitsOnEnum.NO_CERTIFIED_KEY;
+                            },
+                            null);
+            case StartResult.Refused refused ->
+                    new StartedTask(
+                            offer,
+                            offer,
+                            StartedTask.StateEnum.REFUSED,
+                            null,
+                            null,
+                            null,
+                            new org.fuin.porelo.planner.app.answers.TaskRefusal(
+                                    refused.refusal().name(),
+                                    refused.refusal().parameters(),
+                                    refused.refusal().detail()));
+        };
     }
 
     /**

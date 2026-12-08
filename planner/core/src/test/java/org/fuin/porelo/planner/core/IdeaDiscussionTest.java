@@ -47,6 +47,96 @@ class IdeaDiscussionTest {
     }
 
     @Test
+    void theTaskStartsOverEveryRepositoryReadOnlyWithItsReportAloneAndNoRepositoryOfItsOwn() {
+        // Harm: a discussion started with a role that may push or start others, or in a workspace
+        // of its own, so the person's talk changes work.
+        final IdeaDiscussion offer =
+                IdeaDiscussion.offer(
+                        WorkProposalTest.board(WorkRule.Per.REPOSITORY), "Let people tag stories");
+
+        final WorkOrder.Task task = offer.task();
+
+        assertThat(task.repository()).as("it names no repository").isEmpty();
+        assertThat(task.issues()).as("it works no issue").isEmpty();
+        assertThat(List.of(task.agent(), task.model(), task.mode(), task.prompt()))
+                .as("the offer's agent, model, mode and brief, as chosen by the rule")
+                .containsExactly(offer.agent(), offer.model(), offer.mode(), offer.prompt());
+        assertThat(task.role().workspace())
+                .as("every repository, read only")
+                .isEqualTo(org.fuin.porelo.planner.store.Role.Workspace.ALL_REPOSITORIES);
+        assertThat(task.role().rights())
+                .as("only its report")
+                .containsExactly(org.fuin.porelo.planner.store.Role.Right.REPORT);
+        assertThat(task.role().projectServices()).as("with the project's services").isTrue();
+    }
+
+    @Test
+    void theAgentAndModelThePersonChoseAreTakenWhenTheRulesOfferTheAgent() {
+        // Harm: the person's choice in the form is dropped, or a model of their own refused.
+        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+
+        final IdeaDiscussion offer =
+                IdeaDiscussion.offer(board, "Let people tag stories", "alpha", "medium");
+
+        assertThat(List.of(offer.agent(), offer.model()))
+                .as("the agent a rule offers with the person's own plain model name")
+                .containsExactly("alpha", "medium");
+        assertThat(offer.task().agent()).as("the task starts with it").isEqualTo("alpha");
+    }
+
+    @Test
+    void anAgentNoRuleOffersIsRefusedBeforeAnythingIsOffered() {
+        // Harm: a discussion started with an agent the project's work rules never allowed.
+        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+
+        assertThatThrownBy(
+                        () ->
+                                IdeaDiscussion.offer(
+                                        board, "Let people tag stories", "rogue", "large"))
+                .as("refused as an invalid choice")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refusal -> assertThat(refusal.name()).isEqualTo("InvalidSettings"));
+    }
+
+    @Test
+    void withOnlyOneOfAgentAndModelTheRequestIsRefused() {
+        // Harm: half a choice is dropped without a word, or an agent no rule offers is started.
+        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+
+        for (final var half :
+                List.of(
+                        new String[] {"alpha", null},
+                        new String[] {"rogue", null},
+                        new String[] {null, "small"})) {
+            assertThatThrownBy(
+                            () ->
+                                    IdeaDiscussion.offer(
+                                            board, "Let people tag stories", half[0], half[1]))
+                    .as("refused as an invalid choice")
+                    .isInstanceOfSatisfying(
+                            WorkRefusal.class,
+                            refusal -> assertThat(refusal.name()).isEqualTo("InvalidSettings"));
+        }
+    }
+
+    @Test
+    void aChosenAgentKeepsNeitherTheRulesEffortNorItsBasis() {
+        // Harm: the chosen agent runs with another agent's effort and a basis that says rule.
+        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final IdeaDiscussion byRule = IdeaDiscussion.offer(board, "Let people tag stories");
+
+        final IdeaDiscussion chosen =
+                IdeaDiscussion.offer(board, "Let people tag stories", "alpha", "small");
+
+        assertThat(chosen.effort()).as("no effort of the rule's first choice").isNull();
+        assertThat(chosen.basis())
+                .as("says the person chose")
+                .isNotEqualTo(byRule.basis())
+                .containsIgnoringCase("chose");
+    }
+
+    @Test
     void theBriefNamesEachRepositoryBesideTheFolderTheTaskReadsItFrom() {
         // Harm: an agent sent to a folder that does not exist, or writing a name the planner
         // refuses, when a repository's folder is not its name.

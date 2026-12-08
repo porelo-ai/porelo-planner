@@ -79,4 +79,20 @@ class PoreloKeyStocksTest {
                 .as("no answer is not done")
                 .isInstanceOf(EndStock.Failed.class);
     }
+
+    // Harm: a stock porelod refuses to end (none was ever certified) is asked again at every pass.
+    @Test
+    void aRefusalOfEndStockIsAnAnswerAndIsNotAskedAgain() {
+        final FakeCalls refusing =
+                new FakeCalls(
+                        method -> {
+                            throw new org.fuin.porelo.planner.app.PoreloCalls.Refusal(
+                                    method, "NoSuchStock", Map.of(), new RuntimeException("no"));
+                        });
+
+        assertThat(new PoreloKeyStocks(refusing).end("example", "planner/r1"))
+                .as(
+                        "porelod answered, with an error: nothing is left to end, so nothing is retried")
+                .isInstanceOf(EndStock.Done.class);
+    }
 }

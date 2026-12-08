@@ -125,6 +125,10 @@ taskEvent STOPPED
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
 
+taskEvent REFUSED
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+
 taskEvent LANDED
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -

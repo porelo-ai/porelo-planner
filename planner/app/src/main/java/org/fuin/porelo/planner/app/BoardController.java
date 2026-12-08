@@ -11,12 +11,12 @@ import org.fuin.porelo.planner.app.answers.BatchSaved;
 import org.fuin.porelo.planner.app.answers.ChangedItem;
 import org.fuin.porelo.planner.app.answers.CorrectionPreview;
 import org.fuin.porelo.planner.app.answers.CorrectionSaved;
+import org.fuin.porelo.planner.app.answers.IdeaDiscussionStarted;
 import org.fuin.porelo.planner.app.answers.IssueAdded;
 import org.fuin.porelo.planner.app.answers.IssueList;
 import org.fuin.porelo.planner.app.answers.IssueReply;
 import org.fuin.porelo.planner.app.answers.ItemRefreshed;
 import org.fuin.porelo.planner.app.answers.Moved;
-import org.fuin.porelo.planner.app.answers.PlanningStartTask;
 import org.fuin.porelo.planner.app.answers.PrioritySaved;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
@@ -35,6 +35,7 @@ import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.WorkInputs;
@@ -786,16 +787,16 @@ public class BoardController {
     }
 
     /**
-     * Offers one task that discusses an idea over every repository of the project; it records only
-     * the offer, so the reports of the task started with it are read and its idea saved, and saves
-     * or announces nothing.
+     * Offers one task that discusses an idea over every repository of the project and starts it;
+     * the reports of the task started with the offer are read and its idea saved, and nothing is
+     * saved or announced on the board.
      */
     @PostMapping("/projects/{project}/ideas/discussion")
-    public PlanningStartTask discussIdea(
+    public IdeaDiscussionStarted discussIdea(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
         final WorkRequests.Discussion idea = WorkRequests.idea(WorkRequests.read(request));
-        return work.discussIdea(name, idea.idea(), idea.confirm());
+        return work.discussIdea(name, idea.idea(), idea.confirm(), idea.agent(), idea.model());
     }
 
     /** Computes the proposal from one board without starting or recording work. */
@@ -810,7 +811,8 @@ public class BoardController {
     }
 
     /**
-     * Answers the validated arguments the window starts, leaving board state and revision alone.
+     * Answers the validated offers and what became of their starts, leaving board state and
+     * revision alone.
      */
     @PostMapping("/projects/{project}/stories/{story}/work")
     public StoryWorkOrder orderStoryWork(
@@ -841,6 +843,14 @@ public class BoardController {
         final String name = name(project);
         final Report report = WorkRequests.event(WorkRequests.read(request, 131072));
         WorkInputs.checkedReport(task, report);
+        // An end waits for the result Porelo holds, which the planner takes itself first.
+        if ((report.event() == Event.ENDED || report.event() == Event.STOPPED)
+                && work.resultAwaited(name, report.offer())) {
+            throw WorkRefusal.eventConflict(
+                    task,
+                    report.event().name(),
+                    "The planner takes this task's end after it has taken the task's result.");
+        }
         return work.taskEvent(name, task, report);
     }
 

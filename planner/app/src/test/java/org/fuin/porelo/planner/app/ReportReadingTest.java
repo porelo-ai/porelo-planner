@@ -34,6 +34,41 @@ class ReportReadingTest {
     }
 
     @Test
+    void aReadingIsNotQuietWhileAReadRunsAndQuietAgainAfterIt() throws Exception {
+        // Harm: the planner ends for its update in the middle of a read that takes reports into
+        // the work record.
+        final CountDownLatch entered = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final ReportReading reading =
+                new ReportReading(
+                        project -> {
+                            entered.countDown();
+                            try {
+                                release.await();
+                            } catch (final InterruptedException stopped) {
+                                Thread.currentThread().interrupt();
+                            }
+                            return NOTHING;
+                        },
+                        Set::of,
+                        saved::add,
+                        reads,
+                        null);
+        assertThat(reading.quiet()).as("before any read").isTrue();
+
+        reading.soon("p");
+        assertThat(entered.await(10, TimeUnit.SECONDS)).as("the read runs").isTrue();
+
+        assertThat(reading.quiet()).as("a read runs").isFalse();
+        release.countDown();
+        final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!reading.quiet() && System.nanoTime() < end) {
+            Thread.sleep(10);
+        }
+        assertThat(reading.quiet()).as("quiet again once it ended").isTrue();
+    }
+
+    @Test
     void aReadAskedWhileOneRunsRunsOnceAfterItNeverBeside() throws Exception {
         // Harm: two reads of one project take the same report side by side, or a task's event
         // during a read is lost until the next minute.

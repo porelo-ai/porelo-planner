@@ -113,10 +113,10 @@ shows each `Status` change with its time, its actor and the states before and af
 - **Bounds:** The bounds are one rule for the board and the save: `Minutes` and `VM minutes` from 0 to 10,000,000,
   `Tokens` and `Stages` whole numbers from 0.
 - **Retry after interruption:** A stage whose comment, found by its key, already stands is not written again, and its
-  figures are added only to a field that still stands at the comment's base, so a result handed in again after a save
+  figures are added only to a field that still stands at the comment's base, so a result taken again after a save
   cut off between the comment and the fields counts the stage once; with a comment that names no base, none is added
   again.
-- **Changed totals:** A summed field that no longer stands at the base when the result is handed in again counts the
+- **Changed totals:** A summed field that no longer stands at the base when the result is taken again counts the
   stage as added there, so a person's edit of it between the two tries, or another stage of the issue saved in between,
   is kept and the stage's figure for that field is not added; such a field, one the board reads as none too, does not
   refuse the save.
@@ -289,7 +289,7 @@ Every other item a person edited into something the board cannot hold is shown, 
   answering, is refused as partly saved, naming the repositories a part was saved in, and the board is read anew.
 - **Write order:** An issue's body is written first, a stage's comment next, then its close or its reopen, and its
   field values after that, so a body or a stage comment GitHub refuses leaves the issue in its state, and the same
-  result can be handed in again; a stage comment refused after the body was written makes the save partly saved. A
+  result is taken again; a stage comment refused after the body was written makes the save partly saved. A
   write cut off between the close or the reopen and the field values leaves the issue warned, closed under its open
   `Status` or open under its closed one, and the same move again writes the `Status`.
 - **Fields and options:** A save sets values and never creates a field or replaces its options.

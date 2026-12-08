@@ -1,25 +1,33 @@
 package org.fuin.porelo.planner.core.porelo;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.StartRefusal;
+import org.fuin.porelo.planner.store.Board;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Hands each unattended offer of an ordered run to Porelo's Start once, with the offer's id as its
- * caller key, so a start whose answer was lost, or one a crash cut off, is found again by that key
- * and never made twice.
+ * Hands each offer of an ordered run that the planner starts, the unattended ones and those the
+ * person pressed for, to Porelo's Start once, with the offer's id as its caller key, so a start
+ * whose answer was lost, or one a crash cut off, is found again by that key and never made twice.
  */
 public final class OfferStarts {
 
     /** The run length of a start, in minutes, which Porelo bounds the task's run by. */
     public static final int RUN_MINUTES = 240;
+
+    /** The name of the planner's own refusal where it starts no task of an offer. */
+    public static final String NOT_STARTED = "NotStartedByPlanner";
 
     /**
      * An offer that waits to be started.
@@ -30,7 +38,22 @@ public final class OfferStarts {
      * @param pressed whether the person pressed the start of this one offer (With you, a
      *     discussion), which draws from a stock of its own
      */
-    public record Candidate(Offered offered, @Nullable String rerun, String run, boolean pressed) {}
+    public record Candidate(
+            Offered offered,
+            @Nullable String rerun,
+            String run,
+            boolean pressed,
+            @Nullable String barred) {
+
+        /** A candidate nothing bars. */
+        public Candidate(
+                final Offered offered,
+                final @Nullable String rerun,
+                final String run,
+                final boolean pressed) {
+            this(offered, rerun, run, pressed, null);
+        }
+    }
 
     /** Whether the pass leaves something to try again. */
     public enum Next {
@@ -46,35 +69,87 @@ public final class OfferStarts {
      * What a snapshot's runs ask to be started or ended.
      *
      * @param candidates the offers of runs that go on, OFFERED and not refused
-     * @param ended the ids of the runs that are stopped or halted
+     * @param ended the ids of the runs that are stopped, which no offer can start again
+     * @param skipped why an offer was left out that cannot be started, one line each
      */
-    public record Waiting(List<Candidate> candidates, List<String> ended) {}
+    public record Waiting(List<Candidate> candidates, List<String> ended, List<String> skipped) {}
 
     /**
-     * Reads which offers wait to be started and which runs are over.
+     * Reads which offers wait to be started and which runs are over. An offer a run made by itself
+     * waits while its issue is not free on the board as it stands, as the served starts do.
      *
      * @param snapshot the work record
+     * @param board the board as it stands
      * @return both
      */
-    public static Waiting waiting(final org.fuin.porelo.planner.core.work.Snapshot snapshot) {
-        final List<Candidate> candidates = new java.util.ArrayList<>();
-        final List<String> ended = new java.util.ArrayList<>();
+    public static Waiting waiting(
+            final org.fuin.porelo.planner.core.work.Snapshot snapshot, final Board board) {
+        final List<Candidate> candidates = new ArrayList<>();
+        final List<String> ended = new ArrayList<>();
+        final List<String> skipped = new ArrayList<>();
+        final Set<String> agents = agentsOffered(board);
         for (final org.fuin.porelo.planner.core.work.Run run : snapshot.runs().values()) {
-            if (run.stopped() || run.halted()) {
+            if (run.stopped()) {
                 ended.add(run.id());
                 continue;
             }
+            // A halted run goes on where a person moves one of its issues, so its stock stays.
+            if (run.halted()) {
+                continue;
+            }
             for (final org.fuin.porelo.planner.core.work.Offer offer : run.offers()) {
-                if (offer.status().equals("OFFERED")
-                        && offer.startRefusal() == null
-                        && offer.refusal() == null) {
+                if (StartRule.waits(run, offer, board)) {
                     final Offered offered = new Offered(offer.id(), offer.arguments());
-                    candidates.add(
-                            new Candidate(offered, offered.rerun(run.places()), run.id(), false));
+                    final String agent = offer.arguments().agent();
+                    try {
+                        candidates.add(
+                                new Candidate(
+                                        offered,
+                                        offered.rerun(run.places()),
+                                        run.id(),
+                                        false,
+                                        agents.contains(agent)
+                                                ? null
+                                                : "No work rule offers the agent " + agent + "."));
+                    } catch (final IllegalStateException unplaced) {
+                        skipped.add("offer " + offer.id() + ": " + unplaced.getMessage());
+                    }
                 }
             }
         }
-        return new Waiting(candidates, ended);
+        return new Waiting(candidates, ended, skipped);
+    }
+
+    /** Every agent a sound work rule offers for some risk. */
+    private static Set<String> agentsOffered(final Board board) {
+        final Set<String> agents = new HashSet<>();
+        for (final Map.Entry<String, org.fuin.porelo.planner.store.WorkRule> rule :
+                org.fuin.porelo.planner.core.WorkRules.check(board.workflow(), board.work())
+                        .rules()
+                        .entrySet()) {
+            for (final org.fuin.porelo.planner.store.Risk risk :
+                    org.fuin.porelo.planner.store.Risk.values()) {
+                agents.addAll(
+                        org.fuin.porelo.planner.core.Choice.of(rule.getKey(), rule.getValue(), risk)
+                                .offered()
+                                .keySet());
+            }
+        }
+        return agents;
+    }
+
+    /** Why the planner starts no task of an offer, and whether that is told on the offer. */
+    private record Not(String detail, boolean told) {}
+
+    /**
+     * One pass in which every candidate still waits.
+     *
+     * @param project the project's name
+     * @param candidates its offers not started, in the order the runs hold them
+     * @return whether to come back
+     */
+    public Next pass(final String project, final List<Candidate> candidates) {
+        return pass(project, candidates, each -> true);
     }
 
     private final PoreloStarts starts;
@@ -82,7 +157,15 @@ public final class OfferStarts {
     private final Consumer<Report> refusals;
     private final String machine;
     private final StockEnds stockEnds;
+    private final StartsHolds holds;
     private final Set<List<String>> settled = new HashSet<>();
+    // Read by the call that waits for the first pass while that pass is inside Start.
+    private final Map<List<String>, StartResult> results =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<List<String>, String> runOf = new HashMap<>();
+    private final Map<List<String>, Report> unreported = new LinkedHashMap<>();
+    private final Set<List<String>> pressing = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final List<String> problems = new ArrayList<>();
 
     /**
      * @param starts Porelo's Start
@@ -90,13 +173,16 @@ public final class OfferStarts {
      * @param refusals takes the report of each refused start
      * @param machine the machine the planner and its tasks run on
      * @param stockEnds ends the stock of a press once its start was answered
+     * @param holds what Porelo says keeps the starts back, read at each pass
      */
     public OfferStarts(
             final PoreloStarts starts,
             final TaskLookup lookup,
             final Consumer<Report> refusals,
             final String machine,
-            final StockEnds stockEnds) {
+            final StockEnds stockEnds,
+            final StartsHolds holds) {
+        this.holds = holds;
         this.stockEnds = stockEnds;
         this.starts = starts;
         this.lookup = lookup;
@@ -105,8 +191,8 @@ public final class OfferStarts {
     }
 
     /**
-     * Tells that runs are over, so each plan's stock of keys ends, once, and again where Porelo did
-     * not answer.
+     * Tells that runs are over, so each plan's stock of keys ends, once in each life of the
+     * planner, and again where Porelo did not answer, and what was kept of their offers is dropped.
      *
      * @param project the project's name
      * @param runs the planner's ids of the runs that ended
@@ -116,27 +202,167 @@ public final class OfferStarts {
         for (final String run : runs) {
             stockEnds.ended(project, StockPurposes.plan(run));
         }
+        final Set<List<String>> gone = new HashSet<>();
+        runOf.forEach(
+                (key, run) -> {
+                    if (key.get(0).equals(project) && runs.contains(run)) {
+                        gone.add(key);
+                    }
+                });
+        gone.forEach(
+                key -> {
+                    runOf.remove(key);
+                    settled.remove(key);
+                    results.remove(key);
+                    unreported.remove(key);
+                    pressing.remove(key);
+                });
     }
 
     /**
-     * One pass over the offers of a project that wait.
+     * Forgets what a pass found of an offer that was not settled, as the person presses for it now:
+     * the planner's refusal of an offer nobody pressed is no answer to the press.
+     *
+     * @param project the project's name
+     * @param offer the offer's id
+     */
+    public synchronized void forget(final String project, final String offer) {
+        final List<String> key = List.of(project, offer);
+        if (!settled.contains(key)) {
+            results.remove(key);
+        }
+    }
+
+    /**
+     * Ends the stock of each press that is not settled, as the planner ends and forgets presses:
+     * the person presses again after a restart. It never waits for a pass that is under way.
+     *
+     * @param project the project's name
+     */
+    public void endPresses(final String project) {
+        for (final List<String> key : List.copyOf(pressing)) {
+            if (key.get(0).equals(project)) {
+                pressing.remove(key);
+                stockEnds.ended(project, StockPurposes.press(key.get(1)));
+            }
+        }
+        // The planner is ending, so no later pass would end what was just told.
+        stockEnds.pass();
+    }
+
+    /**
+     * Takes the lines about offers a pass could not handle, which the caller logs.
+     *
+     * @return the lines, emptied by the call
+     */
+    public synchronized List<String> problems() {
+        final List<String> taken = List.copyOf(problems);
+        problems.clear();
+        return taken;
+    }
+
+    /**
+     * One pass over the offers of a project that wait. An offer that fails is asked for again, and
+     * never ends the pass for the others.
      *
      * @param project the project's name
      * @param candidates its offers not started, in the order the runs hold them
+     * @param wanted whether an offer still waits when its turn comes, read afresh by the caller
      * @return whether to come back
      */
-    public synchronized Next pass(final String project, final List<Candidate> candidates) {
-        stockEnds.pass();
+    public synchronized Next pass(
+            final String project,
+            final List<Candidate> candidates,
+            final Predicate<Candidate> wanted) {
         Next next = Next.DONE;
-        for (final Candidate candidate : candidates) {
-            if (!ours(candidate) || settled.contains(List.of(project, key(candidate)))) {
-                continue;
-            }
-            if (!startOne(project, candidate)) {
+        for (final Map.Entry<List<String>, Report> again : List.copyOf(unreported.entrySet())) {
+            if (again.getKey().get(0).equals(project)
+                    && !report(again.getKey(), again.getValue())) {
                 next = Next.AGAIN;
             }
         }
-        return next;
+        final boolean held = holds.read().blocksStarts();
+        for (final Candidate candidate : candidates) {
+            final List<String> key = List.of(project, key(candidate));
+            if (settled.contains(key)) {
+                continue;
+            }
+            try {
+                if (!handle(project, candidate, held, wanted)) {
+                    next = Next.AGAIN;
+                }
+            } catch (final RuntimeException failed) {
+                problems.add("offer " + key(candidate) + ": " + failed);
+                next = Next.AGAIN;
+            }
+        }
+        // Here, so a press's end follows its answer at once and a failed end is tried again.
+        stockEnds.pass();
+        return stockEnds.pending() > 0 ? Next.AGAIN : next;
+    }
+
+    /** One candidate; whether it is settled, false where it must be asked again. */
+    private boolean handle(
+            final String project,
+            final Candidate candidate,
+            final boolean held,
+            final Predicate<Candidate> wanted) {
+        final List<String> key = List.of(project, key(candidate));
+        runOf.put(key, candidate.run());
+        final Not not = notOurs(candidate);
+        if (not != null && !not.told()) {
+            results.put(
+                    key,
+                    new StartResult.Refused(new StartRefusal(NOT_STARTED, Map.of(), not.detail())));
+            return true;
+        }
+        if (!wanted.test(candidate)) {
+            return true;
+        }
+        if (not != null) {
+            final boolean told =
+                    settleRefused(
+                            project,
+                            candidate,
+                            new StartRefusal(NOT_STARTED, Map.of(), not.detail()));
+            // Nothing will draw from the stock of a press the planner does not start.
+            if (candidate.pressed()) {
+                stockEnds.ended(project, StockPurposes.press(key(candidate)));
+            }
+            return told;
+        }
+        if (candidate.pressed()) {
+            pressing.add(key);
+        }
+        if (held) {
+            // A hold keeps every offer, a pressed one too: nothing is moved, asked or shown.
+            results.put(key, new StartResult.Waiting(StartResult.WaitsOn.STARTS_HELD));
+            return false;
+        }
+        return startOne(project, candidate);
+    }
+
+    /** Keeps a refusal as the offer's result, settled, and reports it; false where that failed. */
+    private boolean settleRefused(
+            final String project, final Candidate candidate, final StartRefusal refusal) {
+        final List<String> key = List.of(project, key(candidate));
+        results.put(key, new StartResult.Refused(refusal));
+        settled.add(key);
+        pressing.remove(key);
+        return report(key, Report.refused(key(candidate), machine, refusal));
+    }
+
+    private boolean report(final List<String> key, final Report report) {
+        try {
+            refusals.accept(report);
+            unreported.remove(key);
+            return true;
+        } catch (final RuntimeException failed) {
+            // The refusal stands as the answer; the report is made again at the next pass.
+            unreported.put(key, report);
+            problems.add("report of offer " + key.get(1) + ": " + failed);
+            return false;
+        }
     }
 
     private static String key(final Candidate candidate) {
@@ -144,17 +370,30 @@ public final class OfferStarts {
     }
 
     /**
-     * Whether the planner starts the offer: unattended or pressed, by a role that starts no one.
+     * What the planner started of an offer, as of the last pass that looked at it.
+     *
+     * @param project the project's name
+     * @param offer the offer's id, its key
+     * @return the result, starting where no pass has looked at the offer or Start has not answered
      */
-    private static boolean ours(final Candidate candidate) {
-        final var task = candidate.offered().task();
-        final var role = task.role();
-        if (role == null
-                || role.rights().contains(org.fuin.porelo.planner.store.Role.Right.START)
-                || role.rights().contains(org.fuin.porelo.planner.store.Role.Right.STOP)) {
-            return false;
+    public StartResult result(final String project, final String offer) {
+        return results.getOrDefault(List.of(project, offer), new StartResult.Starting());
+    }
+
+    /**
+     * Why the planner does not start the offer, or null where it does. A reason of the task's role
+     * or of a bar is told on the offer, since the person starts such a task.
+     */
+    private static @Nullable Not notOurs(final Candidate candidate) {
+        final String byRole = StartRule.notOurs(candidate.offered(), true);
+        if (byRole != null) {
+            return new Not(byRole, true);
         }
-        return candidate.pressed() || task.mode().equals("UNATTENDED");
+        if (candidate.barred() != null) {
+            return new Not(Objects.requireNonNull(candidate.barred()), true);
+        }
+        final String unpressed = StartRule.notOurs(candidate.offered(), candidate.pressed());
+        return unpressed == null ? null : new Not(unpressed, false);
     }
 
     /** Starts one offer; answers whether it is settled, false where it must be asked again. */
@@ -172,39 +411,57 @@ public final class OfferStarts {
                                 RUN_MINUTES,
                                 true,
                                 purpose));
-        final boolean settledNow =
-                switch (outcome) {
-                    case PoreloStarts.Outcome.Started started -> true;
-                    case PoreloStarts.Outcome.NoAnswer none ->
-                            lookup.byCallerKey(project, key(candidate))
-                                    instanceof TaskLookup.Found.Task;
-                    case PoreloStarts.Outcome.Refused refused ->
-                            switch (refused.refusal()) {
-                                case PoreloStarts.Refusal.StartsHeld held -> false;
-                                case PoreloStarts.Refusal.NoCertifiedKey missing -> false;
-                                case PoreloStarts.Refusal.CallerKeyUsed used -> true;
-                                case PoreloStarts.Refusal.Other other -> {
-                                    final Map<String, String> parameters = new LinkedHashMap<>();
-                                    other.parameters()
-                                            .forEach(p -> parameters.put(p.name(), p.value()));
-                                    refusals.accept(
-                                            Report.refused(
-                                                    key(candidate),
-                                                    machine,
-                                                    new StartRefusal(
-                                                            other.name(),
-                                                            parameters,
-                                                            other.detail())));
-                                    yield true;
-                                }
-                            };
-                };
+        final List<String> key = List.of(project, key(candidate));
+        if (outcome instanceof PoreloStarts.Outcome.Refused refused
+                && refused.refusal() instanceof PoreloStarts.Refusal.Other other) {
+            final Map<String, String> parameters = new LinkedHashMap<>();
+            other.parameters().forEach(p -> parameters.put(p.name(), p.value()));
+            final boolean told =
+                    settleRefused(
+                            project,
+                            candidate,
+                            StartRefusal.clipped(other.name(), parameters, other.detail()));
+            if (candidate.pressed()) {
+                stockEnds.ended(project, purpose);
+            }
+            return told;
+        }
+        final StartResult result = resultOf(project, candidate, outcome);
+        results.put(key, result);
+        final boolean settledNow = result instanceof StartResult.Started;
         if (settledNow) {
-            settled.add(List.of(project, key(candidate)));
+            settled.add(key);
+            pressing.remove(key);
             if (candidate.pressed()) {
                 stockEnds.ended(project, purpose);
             }
         }
         return settledNow;
+    }
+
+    private StartResult resultOf(
+            final String project, final Candidate candidate, final PoreloStarts.Outcome outcome) {
+        return switch (outcome) {
+            case PoreloStarts.Outcome.Started started ->
+                    new StartResult.Started(started.container(), machine);
+            case PoreloStarts.Outcome.NoAnswer none ->
+                    lookup.byCallerKey(project, key(candidate))
+                                    instanceof TaskLookup.Found.Task found
+                            ? new StartResult.Started(found.container(), machine)
+                            : new StartResult.Starting();
+            case PoreloStarts.Outcome.Refused refused ->
+                    switch (refused.refusal()) {
+                        case PoreloStarts.Refusal.StartsHeld held ->
+                                new StartResult.Waiting(StartResult.WaitsOn.STARTS_HELD);
+                        case PoreloStarts.Refusal.NoCertifiedKey missing ->
+                                new StartResult.Waiting(StartResult.WaitsOn.NO_CERTIFIED_KEY);
+                        case PoreloStarts.Refusal.VaultLocked locked ->
+                                new StartResult.Waiting(StartResult.WaitsOn.VAULT_LOCKED);
+                        case PoreloStarts.Refusal.CallerKeyUsed used ->
+                                new StartResult.Started(used.task(), machine);
+                        case PoreloStarts.Refusal.Other other ->
+                                throw new IllegalStateException("handled before");
+                    };
+        };
     }
 }

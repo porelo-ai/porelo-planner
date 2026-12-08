@@ -141,6 +141,10 @@ class ApiMatchesDescriptionTest {
                     Map.entry(
                             "StoryWorkOrder",
                             org.fuin.porelo.planner.app.answers.StoryWorkOrder.class),
+                    Map.entry("StartedTask", org.fuin.porelo.planner.app.answers.StartedTask.class),
+                    Map.entry(
+                            "IdeaDiscussionStarted",
+                            org.fuin.porelo.planner.app.answers.IdeaDiscussionStarted.class),
                     Map.entry(
                             "PlanRepositoryWork",
                             org.fuin.porelo.planner.app.answers.PlanRepositoryWork.class),

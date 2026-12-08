@@ -12,11 +12,12 @@ class StockEndsTest {
     private final FakeKeyStocks stocks = new FakeKeyStocks();
     private final StockEnds ends = new StockEnds(stocks);
 
-    // Harm: the keys of a plan another program's start could draw stay valid after the run is over.
+    // Harm: the keys of a finished plan stay valid for the planner's own starts.
     @Test
     void aRunsStockIsEndedOnceWhateverHowOftenItsEndIsTold() {
         ends.ended("example", StockPurposes.plan("r1"));
         ends.ended("example", StockPurposes.plan("r1"));
+        ends.pass();
         ends.pass();
 
         assertThat(stocks.ends().calls())
@@ -30,6 +31,7 @@ class StockEndsTest {
         stocks.ends().then(new KeyStocks.EndStock.Failed("porelod is down"));
 
         ends.ended("example", StockPurposes.plan("r1"));
+        ends.pass();
         assertThat(ends.pending()).as("kept for the next pass").isEqualTo(1);
         ends.pass();
         ends.pass();
@@ -42,13 +44,80 @@ class StockEndsTest {
 
     // Harm: one stock's failure holds back the end of another's.
     @Test
-    void eachStockIsEndedByItsOwnProjectAndPurpose() {
+    void aStockWhoseEndFailedDoesNotHoldBackAnotherStocksEnd() {
+        stocks.ends().then(new KeyStocks.EndStock.Failed("porelod is down"));
+
         ends.ended("one", StockPurposes.plan("r1"));
         ends.ended("two", StockPurposes.press("o1"));
+        ends.pass();
 
         assertThat(stocks.ends().calls())
-                .as("the plan's and the press's stock, each in its project")
+                .as(
+                        "the plan's and the press's stock, each in its project, though the first failed")
                 .containsExactly(List.of("one", "planner/r1"), List.of("two", "planner/press/o1"));
+        assertThat(ends.pending()).as("only the failed one waits").isEqualTo(1);
+    }
+
+    // Harm: a stop on the person's request waits for porelod, up to a minute for each stock.
+    @Test
+    void tellingThatAStockIsOverMakesNoCallToPorelo() {
+        ends.ended("example", StockPurposes.plan("r1"));
+
+        assertThat(stocks.ends().calls())
+                .as("the call is made by the pass that ends stocks, not by whoever tells")
+                .isEmpty();
+        assertThat(ends.pending()).as("kept for that pass").isEqualTo(1);
+    }
+
+    // Harm: a stop on the person's request waits for the end another thread's pass is inside.
+    @Test
+    void tellingThatAStockIsOverDoesNotWaitForAnEndThatPorelosAnswerHolds() throws Exception {
+        final java.util.concurrent.CountDownLatch inside =
+                new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch release =
+                new java.util.concurrent.CountDownLatch(1);
+        final StockEnds slow =
+                new StockEnds(
+                        new KeyStocks() {
+                            @Override
+                            public StockLeft left(final String project, final String purpose) {
+                                return new StockLeft.NotReadable();
+                            }
+
+                            @Override
+                            public EndStock end(final String project, final String purpose) {
+                                inside.countDown();
+                                try {
+                                    release.await();
+                                } catch (final InterruptedException stopped) {
+                                    Thread.currentThread().interrupt();
+                                }
+                                return new EndStock.Done();
+                            }
+                        });
+        final Thread pass =
+                Thread.ofVirtual()
+                        .start(
+                                () -> {
+                                    slow.ended("example", StockPurposes.plan("r1"));
+                                    slow.pass();
+                                });
+        try {
+            assertThat(inside.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                    .as("the pass is inside Porelo's answer")
+                    .isTrue();
+
+            final java.util.concurrent.CompletableFuture<Void> told =
+                    java.util.concurrent.CompletableFuture.runAsync(
+                            () -> slow.ended("example", StockPurposes.plan("r2")));
+
+            assertThat(told)
+                    .as("the telling returns while the pass waits")
+                    .succeedsWithin(java.time.Duration.ofSeconds(2));
+        } finally {
+            release.countDown();
+            pass.join();
+        }
     }
 
     // Harm: a plan draws from a press's stock or the reverse, or from another program's.
