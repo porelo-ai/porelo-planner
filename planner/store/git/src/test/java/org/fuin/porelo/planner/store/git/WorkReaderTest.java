@@ -141,6 +141,23 @@ class WorkReaderTest {
                 .contains("own repository");
     }
 
+    // Harm: a rule per repository that names one loads and does nothing with it, so the person
+    // takes its work for pinned to that repository.
+    @Test
+    void aRuleNamingARepositoryThatWorksPerRepositoryIsDroppedWithItsName() {
+        final Work work =
+                WorkReader.read(
+                        naming("lib").replace("per: story", "per: repository"),
+                        List.of("project", "lib"));
+        assertThat(work.rules()).as("the rule is dropped").isEmpty();
+        assertThat(work.faults())
+                .as("the fault names the rule, the key and why")
+                .singleElement()
+                .asString()
+                .startsWith("stories/work.yml: Building: repository 'lib'")
+                .contains("per story");
+    }
+
     // Harm: a task is started in a repository the project does not name.
     @Test
     void aRuleNamingARepositoryTheProjectDoesNotNameIsDroppedWithItsName() {

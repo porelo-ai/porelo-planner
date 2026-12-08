@@ -302,19 +302,28 @@ public final class WorkReader {
             throw new Fault("is no mapping");
         }
         known(node, KEYS);
+        final WorkRule.Per per = per(text(node, "per"));
+        final String repository = optional(node, "repository");
+        if (repository != null && per != WorkRule.Per.STORY) {
+            throw new Fault(
+                    "repository '"
+                            + shown(repository)
+                            + "' names the repository of a task per story, and this rule's tasks are"
+                            + " not per story");
+        }
         return new WorkRule(
                 strings(node, "from", "states"),
                 text(node, "done"),
                 optional(node, "then"),
                 optional(node, "blocked"),
-                per(text(node, "per")),
+                per,
                 strings(node, "modes", "modes"),
                 text(node, "order"),
                 models(node),
                 risks(node),
                 result(optional(node, "result")),
                 offered(text(node, "role"), roles, refused),
-                repository(optional(node, "repository"), repositories));
+                repository(repository, repositories));
     }
 
     /**
