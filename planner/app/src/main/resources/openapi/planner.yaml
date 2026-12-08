@@ -6328,7 +6328,8 @@ components:
           description: >-
             The agents of the planner's machine that take no model, by name, sorted: Porelo lists them without a model
             flag and refuses any model for them. The planner starts them with none, whatever a rule or an order names;
-            the window asks no model for them and sends an empty one. Empty where Porelo could not list its agents.
+            the window asks no model for them and sends the one their rule offers. Empty where Porelo could not list
+            its agents.
           items:
             type: string
     PlanRepositoryWork:
@@ -6369,7 +6370,7 @@ components:
           minLength: 1
         model:
           type: string
-          description: The model, or empty for an agent the proposal names under `noModel`.
+          minLength: 1
         brief:
           type: string
           maxLength: 4000

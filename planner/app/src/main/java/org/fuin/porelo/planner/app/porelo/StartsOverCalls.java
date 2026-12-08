@@ -31,9 +31,6 @@ public final class StartsOverCalls implements PoreloStarts {
     /** The origin Porelo records for a parameter the planner gave. */
     private static final String ORIGIN = "planner";
 
-    /** The most characters of Porelo's last words a refusal keeps. */
-    private static final int MOST_SAID = 400;
-
     private final PoreloCalls calls;
 
     /** Which agents take no model, asked before each start. */
@@ -65,6 +62,7 @@ public final class StartsOverCalls implements PoreloStarts {
         final AtomicReference<Object> exitCode = new AtomicReference<>();
         final AtomicReference<String> reason = new AtomicReference<>();
         final AtomicReference<String> last = new AtomicReference<>();
+        final AtomicReference<String> failed = new AtomicReference<>();
         try {
             calls.follow(
                     "Start",
@@ -77,11 +75,16 @@ public final class StartsOverCalls implements PoreloStarts {
                             exitCode.set(reply.get("exitCode"));
                         }
                         if (reply.get("reason") instanceof String word && !word.isBlank()) {
-                            reason.set(word);
+                            reason.set(LogText.of(word));
                         }
                         final String said = said(reply);
                         if (said != null) {
                             last.set(said);
+                            // The failed step says why the start failed, whatever follows it.
+                            if (reply.get("step") instanceof Map<?, ?> step
+                                    && "FAILED".equals(step.get("state"))) {
+                                failed.set(said);
+                            }
                         }
                         return true;
                     });
@@ -108,14 +111,20 @@ public final class StartsOverCalls implements PoreloStarts {
                                     + code
                                     + (reason.get() == null ? "" : " (" + reason.get() + ")")
                                     + " and made no task"
-                                    + (last.get() == null ? "." : ": " + last.get())));
+                                    + (words(failed.get(), last.get()))));
         }
         return new Outcome.NoAnswer();
     }
 
+    /** The end of the refusal's sentence: the failed step's words, else the last said. */
+    private static String words(final @Nullable String failed, final @Nullable String last) {
+        final String said = failed != null ? failed : last;
+        return said == null ? "." : ": " + said;
+    }
+
     /**
-     * What one reply said for a person: a step's text with its cause, or a line; one line, at most
-     * {@value #MOST_SAID} characters, so a refusal stays a sentence.
+     * What one reply said for a person: a step's text with its cause, or a line; one line, bounded
+     * as a log line is, so a refusal stays a sentence.
      */
     private static @Nullable String said(final Map<String, Object> reply) {
         String words = null;
@@ -126,11 +135,7 @@ public final class StartsOverCalls implements PoreloStarts {
         } else if (reply.get("line") instanceof String line) {
             words = line.strip();
         }
-        if (words == null || words.isEmpty()) {
-            return null;
-        }
-        final String oneLine = words.replaceAll("\\p{Cntrl}+", " ");
-        return oneLine.length() > MOST_SAID ? oneLine.substring(0, MOST_SAID) + "…" : oneLine;
+        return words == null || words.isEmpty() ? null : LogText.of(words);
     }
 
     private static Map<String, Object> parameters(final Offer offer) {

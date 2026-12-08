@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import org.fuin.porelo.planner.app.PoreloCalls;
+import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,7 +44,7 @@ public final class PoreloAgents {
         } catch (final RuntimeException unread) {
             LOG.warn(
                     "Porelo's agents could not be listed, so each start keeps the model ordered: {}",
-                    unread.toString());
+                    LogText.of(unread.toString()));
             return null;
         }
         if (!(answer.get("agents") instanceof Iterable<?> listed)) {
@@ -54,7 +55,8 @@ public final class PoreloAgents {
         for (final Object each : listed) {
             if (each instanceof Map<?, ?> agent
                     && agent.get("name") instanceof String name
-                    && !(agent.get("modelFlag") instanceof String flag && !flag.isBlank())) {
+                    && (agent.get("modelFlag") == null
+                            || agent.get("modelFlag") instanceof String flag && flag.isBlank())) {
                 none.add(name);
             }
         }

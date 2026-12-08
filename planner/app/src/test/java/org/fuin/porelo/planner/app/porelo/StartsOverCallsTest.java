@@ -402,4 +402,70 @@ class StartsOverCallsTest {
                 .as("without Porelo's list the ordered model goes to Start")
                 .containsEntry("model", "opus");
     }
+
+    private static PoreloStarts.Refusal.Other refusedBy(final Stream calls) {
+        return (PoreloStarts.Refusal.Other)
+                ((PoreloStarts.Outcome.Refused) new StartsOverCalls(calls).start(offer(null)))
+                        .refusal();
+    }
+
+    // Harm: a later step's words hide why the start failed.
+    @Test
+    void theFailedStepsWordsStandEvenWhenALaterStepFollows() {
+        final Stream calls = new Stream();
+        calls.replies =
+                List.of(
+                        Map.of(
+                                "step",
+                                Map.of(
+                                        "step",
+                                        "CHECKS",
+                                        "state",
+                                        "FAILED",
+                                        "text",
+                                        "Checking the project",
+                                        "cause",
+                                        "no model flag")),
+                        Map.of(
+                                "step",
+                                Map.of("step", "CLEANUP", "state", "DONE", "text", "Cleaning up")),
+                        Map.of("exitCode", 2, "reason", "agent_refused"));
+        assertThat(refusedBy(calls).detail())
+                .as("the failed step says why, not the one after it")
+                .contains("no model flag")
+                .doesNotContain("Cleaning up");
+    }
+
+    // Harm: Porelo's words turn the window's text around or start a line of their own.
+    @Test
+    void porelosWordsReachTheRefusalAsOneBoundedLine() {
+        final Stream calls = new Stream();
+        calls.replies =
+                List.of(
+                        Map.of("line", "first\u2028second\u202Eturned " + "x".repeat(1000)),
+                        Map.of("exitCode", 2, "reason", "agent\u2029refused" + "y".repeat(500)));
+        final PoreloStarts.Refusal.Other refused = refusedBy(calls);
+        assertThat(refused.detail())
+                .as("no line or direction character of Porelo's reaches the window")
+                .doesNotContain("\u2028", "\u2029", "\u202E")
+                .hasSizeLessThan(600);
+        assertThat(refused.parameters())
+                .as("the reason word is cleaned and bounded too")
+                .allSatisfy(
+                        each ->
+                                assertThat(each.value())
+                                        .doesNotContain("\u2029")
+                                        .hasSizeLessThan(260));
+    }
+
+    // Harm: an answer of another form than Porelo's drops a model the agent takes.
+    @Test
+    void aModelFlagOfAnotherFormThanTextKeepsTheModel() {
+        final Stream calls = new Stream();
+        calls.agents = Map.of("agents", List.of(Map.of("name", "claude", "modelFlag", 7)));
+        new StartsOverCalls(calls).start(offer(null));
+        assertThat(calls.asked.get(0))
+                .as("only an absent or blank flag says the agent takes no model")
+                .containsEntry("model", "opus");
+    }
 }
