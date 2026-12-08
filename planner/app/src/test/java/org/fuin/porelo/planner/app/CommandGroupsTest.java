@@ -237,7 +237,8 @@ class CommandGroupsTest {
     @Test
     void aPartlySavedGroupNamesAnIssueWhoseMoveStoodOnceAsSaved() {
         // Harm: an issue whose move stands named both saved and not saved, so the caller cannot
-        // tell whether to move it again.
+        // tell whether to move it again, or its blocker links left unwritten without the answer
+        // saying so.
         final String group = java.util.UUID.randomUUID().toString();
         final Command moveA = moved(group + "/0", "AB01");
         final Command moveC = moved(group + "/1", "CD01");
@@ -261,8 +262,15 @@ class CommandGroupsTest {
                                     .as("each issue that stands, once, with its state")
                                     .containsExactly("AB01=Review", "CD01=Review");
                             assertThat(e.getMessage())
-                                    .as("the issue whose move stood is not named as not saved")
-                                    .startsWith("AB01, CD01 saved; the rest not saved: ");
+                                    .as("the issue whose move stood is named saved first")
+                                    .startsWith("AB01, CD01 saved;");
+                            final String message = e.getMessage();
+                            assertThat(
+                                            message.substring(
+                                                    "AB01, CD01 saved;".length(),
+                                                    message.indexOf(" not saved:")))
+                                    .as("what of the issue whose move stood was not saved")
+                                    .contains("CD01");
                         });
         assertThatThrownBy(
                         () ->

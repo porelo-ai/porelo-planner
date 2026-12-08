@@ -107,7 +107,7 @@ final class CommandGroups {
                 }
                 throw partly(
                         refused.done(),
-                        target(refused.refused()),
+                        refused.refused(),
                         refused.cause().getMessage(),
                         store.board(),
                         refused.cause());
@@ -120,7 +120,7 @@ final class CommandGroups {
                 // Part of it stands: never told as a plain wait, so it is not made again.
                 throw partly(
                         held.done(),
-                        held.unsent().isEmpty() ? "" : target(held.unsent().getFirst()),
+                        held.unsent().isEmpty() ? null : held.unsent().getFirst(),
                         held.why(),
                         board,
                         null);
@@ -299,14 +299,16 @@ final class CommandGroups {
     /**
      * The answer for a group written in part: the repositories that hold what was written, each
      * item that stands once, with the state it was moved to, and the repository not written. An
-     * item one of whose commands stood is named saved alone, since the board shows it so.
+     * item one of whose commands stood is named saved once, and what of it the refused command
+     * would have written is named not saved.
      */
     private static StoreException.PartlySaved partly(
             final List<Command> done,
-            final String failed,
+            final @Nullable Command refused,
             final @Nullable String why,
             final Board board,
             final @Nullable Throwable cause) {
+        final String failed = refused == null ? "" : target(refused);
         final Set<String> pushed = new LinkedHashSet<>();
         final Map<String, String> stand = new LinkedHashMap<>();
         for (final Command command : done) {
@@ -323,15 +325,35 @@ final class CommandGroups {
                         List.copyOf(stand.values()),
                         String.join(", ", stand.keySet())
                                 + " saved; "
-                                + (failed.isEmpty() || stand.containsKey(failed)
-                                        ? "the rest"
-                                        : failed)
+                                + notSaved(refused, failed, stand.keySet())
                                 + " not saved: "
                                 + why);
         if (cause != null) {
             partly.initCause(cause);
         }
         return partly;
+    }
+
+    /**
+     * What the refused command would have written: its item when none of the item's commands stood,
+     * else the part of the item it would have written, so a part left unwritten is never hidden
+     * behind the item's saved name.
+     */
+    private static String notSaved(
+            final @Nullable Command refused, final String failed, final Set<String> saved) {
+        if (refused == null) {
+            return "the rest";
+        }
+        if (!saved.contains(failed)) {
+            return failed;
+        }
+        return switch (refused) {
+            case Command.SetBlockers _ -> failed + "'s blocker links";
+            case Command.SetFields _ -> failed + "'s fields";
+            case Command.SetStoryIssues _ -> failed + "'s issue list";
+            case Command.SetText _ -> failed + "'s text";
+            default -> "the rest of " + failed;
+        };
     }
 
     /** An issue moved by a window's write as {@code id=state}; any other command by its id. */
@@ -354,6 +376,7 @@ final class CommandGroups {
             case Command.SetBlockers set -> set.issue();
             case Command.SetFields set -> set.issue();
             case Command.SetStoryIssues set -> set.story();
+            case Command.SetText set -> set.item();
             default -> command.id();
         };
     }
