@@ -67,9 +67,9 @@ What it answers:
 
 ## How the window reaches it
 
-- **Only its owner reaches it.** It listens on the loopback address alone, on a port the system chooses, and refuses
-  to start on any other address. One planner runs per account and serves every project; a second start refuses
-  while the first runs.
+- **Only its account reaches it.** It listens on no port, only on the Unix sockets `planner.sock` (the person) and
+  `tasks.sock` (tasks) in `porelo-planner` of the account's runtime directory. One planner runs per account and
+  serves every project; a second start refuses while the first runs.
 - **The window's planning screen is one building block of the window**: the window draws its entries, keeps its place
   and shows its pages, and the screen asks the window through the contract `porelo_block` alone. It starts, follows and stops the planned
   tasks, hands in what they produced and reports them to the planner.
@@ -82,7 +82,7 @@ What it answers:
   window uses it and starts none of its own, and closing the window leaves it running. The unit starts the planner
   after porelod's when both start, with `PORELO_EXECUTABLE=/usr/bin/porelo` for the lent login alone, restarts it
   after a failure, and never after exit code 64 (a refused command line) or 75 (another planner already runs for the account, which a start beside it says on its standard error). On a stop
-  the planner deletes its address file before it ends.
+  the planner deletes its sockets before it ends.
 - **It asks porelod over its socket**, `porelo/porelod.sock` in the runtime directory: task records, reports, what is
   open at a review, the limits line and the judging of a task's signature. porelod's stream of tasks tells it at once
   of a change; only a review's decision, which no stream tells, is asked for every minute. While porelod does not
@@ -98,40 +98,29 @@ What it answers:
   start the planner opens every kept project and polls it with no window open, trying a project again about every
   30 s while its vault is locked or its remote unreachable. A file it did not write, a link or one over 256 KiB opens
   no project, and the log says why. `DELETE /projects/{project}` forgets a project there and in the running planner.
-- **The address file** is `porelo-planner/planner.json` in the account's runtime directory (`XDG_RUNTIME_DIR`),
-  written once the planner listens and deleted when it stops:
-
-      {"port":<port>,"token":"<43 base64url characters>","log":"<the log file's absolute path>"}
-
-  `log` names the planner's log file, which may not exist until the planner first writes; the mock mode keeps no log
-  and writes no `log`.
-  With `XDG_RUNTIME_DIR` unset, the runtime directory is `/run/user/<uid>`, as the window reads it. The file is
-  readable by the account alone, in a directory of mode `0700`; the planner refuses to start when the runtime
-  directory is missing, is a link, or can be read by another account.
-- **No call carries the token; every call is signed under it.** A process that binds the port of a planner that
-  ended learns no token, and nothing of the person's: before its first call, after a connection error, a timeout, a
-  stream it opens again, a `401`, a change of the address file's port or token, and before each new connection, the
-  window asks `POST /proof` with 32 random bytes, and the planner answers an HMAC-SHA256 under the token over its port
-  and those bytes. A listener whose answer is not that proof is sent nothing more and is shown as not this account's
-  planner, or an older one; the window asks again only after a back-off of up to 30 s, or at once when the address
-  file changes.
-- **Each request is signed in its `Porelo-Signature` header**: an HMAC-SHA256 under the token over the method, the
-  raw target, `Host`, `Content-Type`, the body's SHA-256, a time and a nonce, as `openapi/planner.yaml` gives the form.
-  - **Refused with `401`**, `WWW-Authenticate: porelo-planner-request-1`, an empty body and one line in the log: a
-    request without one valid signature, with two, with an `Authorization` header, more than 60 s off the planner's
-    clock, with a nonce already taken, or with a body larger than 267264 bytes. That is the longest title and body
-    GitHub takes with their JSON; the bounds are 1048576 bytes for a new idea, story or issue and 1052672 bytes for
-    a stage's result.
-  - **No CORS header is ever sent.**
-  - **Every other answer carries `Porelo-Answer`**, an HMAC under the token over the request's nonce, the status and
-    the body, so the window takes no board or result from a stranger; the changes stream proves its opening this way.
-  - **Only `POST /proof` needs no signature**; a proof asked with anything but one challenge gets `400`, empty and
-    unlogged.
-  - **The token is new on every start**, the mock mode's too.
+- **The sockets** are `porelo-planner/planner.sock` and `porelo-planner/tasks.sock` in the account's runtime
+  directory (`XDG_RUNTIME_DIR`, else `/run/user/<uid>`), bound once the planner holds the folder's lock
+  `planner.lock` and deleted when it stops; a socket a dead planner left is removed under the lock before the new
+  one binds. Each socket has mode `0600` in a folder of mode `0700`; the planner refuses to start when the runtime
+  directory is missing, is a link, or can be read by another account, and when a socket's path is longer than the
+  106 bytes the JDK binds. The client jar's `PlannerSockets` finds them by the same rules and checks owner, type and
+  mode of each before a call.
+- **The socket decides the caller.** Every call over `planner.sock` is the person's, with no token and no signature.
+  Over `tasks.sock`, `GET /run` answers the 32 random bytes of this start, and every other call must carry one
+  `Porelo-Task-Signature`, as `openapi/planner.yaml` gives the form: a task's SSH signature over the method, the raw
+  target, `Host: localhost`, `Content-Type`, the body's SHA-256, a time and a nonce, closed by the SHA-256 of the run's
+  bytes, so a signature made for an earlier start fails.
+  - **Refused with `401`**, an empty body and one line in the log: a call over `tasks.sock` without one valid task's
+    signature, with an `Authorization` header or another `Host`, more than 60 s off the planner's clock, with a nonce
+    already taken, and a call over either socket with a body larger than 267264 bytes. That is the longest title and
+    body GitHub takes with their JSON; the bounds are 1048576 bytes for a new idea, story or issue and 1052672 bytes
+    for a stage's result. `GET /run` over `planner.sock` answers `404`.
+  - **The run is new on every start**, the mock mode's too.
 
 - **`GET /health` names the planner the window talks to**: its status, the package version (`x.y.z` or
-  `x.y.z~snapshot.<run>`, as the packages carry it) and the commit it was built from, `null` for a build without a
-  checkout, so a planner left running from an older install is seen at once.
+  `x.y.z~snapshot.<run>`, as the packages carry it), the commit it was built from, `null` for a build without a
+  checkout, so a planner left running from an older install is seen at once, and its log file's path, absent in the
+  mock mode, which keeps no log.
 - **`GET /projects/{project}/work` reads a project's running work in one answer**: each run with a task at work or
   an issue asking the person, with its tasks, every open item asking the person with the board's reason, and the keys
   the runs still want by purpose. A task that ended stays named while such an item names its issue; a task no run of
@@ -172,7 +161,7 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 
 | What | Where |
 |---|---|
-| The address file and its lock | `$XDG_RUNTIME_DIR/porelo-planner/planner.json` |
+| The sockets and their lock | `$XDG_RUNTIME_DIR/porelo-planner/planner.sock`, `tasks.sock`, `planner.lock` |
 | The work record | `$XDG_STATE_HOME/porelo-planner/<project>/` |
 | The kept projects | `$XDG_STATE_HOME/porelo-planner/projects.json` |
 | The limits line porelod last gave | `$XDG_STATE_HOME/porelo-planner/limits` |
@@ -180,7 +169,7 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 | The copies of tracked boards | `$XDG_CACHE_HOME/porelo-planner/_boards/` |
 | The log, beside the window's | `$XDG_STATE_HOME/porelo/logs/planner.log` |
 
-- Every base is an absolute path read from the environment; a relative path or `..` is refused. The property `planner.runtime-directory` overrides the base of the address file, `planner.log.base`
+- Every base is an absolute path read from the environment; a relative path or `..` is refused. The property `planner.runtime-directory` overrides the base of the sockets, `planner.log.base`
   the base of the log, and `planner.state.base` the base of the kept log level and the kept projects.
 - **Only the account reads or writes them.**
   - Each directory is the account's own, of mode `0700`, reached through no link.

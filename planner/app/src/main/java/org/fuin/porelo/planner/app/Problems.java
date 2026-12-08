@@ -415,7 +415,7 @@ public class Problems {
                     .body(answer.getBody());
         }
         if (refusal instanceof StoreException.VaultLocked) {
-            // The same seconds as the body's, which a task's answer proof covers.
+            // The same seconds as the body's, so a caller reading either is told the same.
             return ResponseEntity.status(answer.getStatusCode())
                     .header(
                             org.springframework.http.HttpHeaders.RETRY_AFTER,
@@ -708,8 +708,8 @@ public class Problems {
 
     /**
      * The directory an ItemsDirectoryRefused refusal names, absolute: the person's own choice,
-     * named to them over loopback to a signed request; none where it names none or a text outside
-     * the rule a directory follows, so no refusal carries what a body or a file put there.
+     * named to them over the person's socket; none where it names none or a text outside the rule a
+     * directory follows, so no refusal carries what a body or a file put there.
      *
      * @param refused the refusal
      * @return the parameters

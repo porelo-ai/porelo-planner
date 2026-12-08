@@ -6,15 +6,12 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.AppenderBase;
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.apache.catalina.Context;
-import org.jspecify.annotations.Nullable;
+import org.fuin.porelo.planner.client.PlannerClient;
+import org.fuin.porelo.planner.client.PlannerSockets;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
@@ -60,17 +57,13 @@ class AccessThroughServerTest {
     }
 
     @Test
-    void aSignedCallReachesThePlannerAndItsAnswersProveThemselves() throws Exception {
-        // Harm: the owner's window could not reach its planner, or could not tell an answer or an
-        // error from a stranger's.
-        final RuntimeDirectories.Address address = RuntimeDirectories.read(RUNTIME);
-        final HttpResponse<String> health =
-                Signing.sign(address, "GET", "/health", null, null).send();
-        assertThat(health.statusCode()).as("the status of a signed call").isEqualTo(200);
-        final HttpResponse<String> unknown =
-                Signing.sign(address, "GET", "/nothing-here", null, null).send();
-        assertThat(unknown.statusCode())
-                .as("the status of a signed call on an unknown path, its proof held by send")
+    void aCallOverThePersonsSocketIsThePersonsWithNoSignature() throws Exception {
+        // Harm: the person's own programs could not reach their planner, or an unknown path
+        // answered as anything but not found.
+        final PlannerClient.Answer health = Sockets.person(RUNTIME, "GET", "/health", null, null);
+        assertThat(health.status()).as("the status of the person's call").isEqualTo(200);
+        assertThat(Sockets.person(RUNTIME, "GET", "/nothing-here", null, null).status())
+                .as("an unknown path over the person's socket")
                 .isEqualTo(404);
     }
 
@@ -78,51 +71,95 @@ class AccessThroughServerTest {
     void aPercentEncodedReferenceReachesTheIdCheckDecodedThroughTheServer() throws Exception {
         // Harm: the server keeping or refusing the encoded '#', so no item a tracker keeps can be
         // opened, or one that is no id passing it.
-        final RuntimeDirectories.Address address = RuntimeDirectories.read(RUNTIME);
-        final HttpResponse<String> taken =
-                Signing.sign(address, "GET", "/projects/alpha/stories/porelo-store%237", null, null)
-                        .send();
-        assertThat(taken.statusCode())
-                .as("a reference taken as an id, the project then unknown: %s", taken.body())
+        final PlannerClient.Answer taken =
+                Sockets.person(
+                        RUNTIME, "GET", "/projects/alpha/stories/porelo-store%237", null, null);
+        assertThat(taken.status())
+                .as("a reference taken as an id, the project then unknown: %s", Sockets.text(taken))
                 .isEqualTo(404);
-        assertThat(taken.body()).as("the refusal's type").contains("NoSuchProject");
-        final HttpResponse<String> refused =
-                Signing.sign(address, "GET", "/projects/alpha/issues/porelo-store%2307", null, null)
-                        .send();
-        assertThat(refused.statusCode())
-                .as("a reference with a leading zero refused as no id: %s", refused.body())
+        assertThat(Sockets.text(taken)).as("the refusal's type").contains("NoSuchProject");
+        final PlannerClient.Answer refused =
+                Sockets.person(
+                        RUNTIME, "GET", "/projects/alpha/issues/porelo-store%2307", null, null);
+        assertThat(refused.status())
+                .as("a reference with a leading zero refused as no id: %s", Sockets.text(refused))
                 .isEqualTo(400);
-        assertThat(refused.body()).as("the refusal's type").contains("InvalidName");
+        assertThat(Sockets.text(refused)).as("the refusal's type").contains("InvalidName");
     }
 
     @Test
-    void theProofOverTheServerNamesThePortItListensOn() throws Exception {
-        // Harm: a proof bound to no port could be relayed by a process on another port.
-        final RuntimeDirectories.Address address = RuntimeDirectories.read(RUNTIME);
-        assertThat(Signing.askProof(address.port(), address.token()))
-                .as("the proof's answer for the port and token of the address file")
-                .isEqualTo("200 proven");
-    }
-
-    @Test
-    void aCallWithoutASignatureIsRefusedOnAnyPathBeforeAnythingAnswers() throws Exception {
-        // Harm: a stranger reaching an operation; the check must sit ahead of everything,
-        // unknown paths included, and a bearer with the right token counts for nothing.
-        final RuntimeDirectories.Address address = RuntimeDirectories.read(RUNTIME);
-        assertRefused(call("/health", null, "application/json"), "no signature on a known path");
+    void aCallWithoutATasksSignatureOverTheTasksSocketIsRefusedOnAnyPath() throws Exception {
+        // Harm: a program reaching the tasks' socket acting as the person, on a known path or an
+        // unknown one, or a header naming the person counting for anything there.
         assertRefused(
-                call("/nothing-here", null, "text/event-stream"),
+                Sockets.tasks(RUNTIME, "GET", "/health", null, null),
+                "no signature on a known path");
+        assertRefused(
+                Sockets.tasks(RUNTIME, "GET", "/nothing-here", null, null),
                 "no signature on an unknown path");
         assertRefused(
-                call("/health", "Bearer " + address.token(), "application/json"),
-                "the right token as a bearer");
+                Sockets.tasks(
+                        RUNTIME,
+                        "GET",
+                        "/health",
+                        null,
+                        null,
+                        new PlannerClient.Header("Authorization", "Bearer person")),
+                "a bearer");
     }
 
     @Test
-    void theServerLogsACallThatProvedItselfAndNoOther() throws Exception {
+    void theRunIsItsThirtyTwoBytesOnTheTasksSocketAlone() throws Exception {
+        // Harm: a task signing for no run, or the run's bytes answered where the person's calls go.
+        final byte[] run =
+                new PlannerClient(Sockets.of(RUNTIME).tasks(), java.time.Duration.ofSeconds(30))
+                        .run();
+        assertThat(run).as("the run's bytes").hasSize(32);
+        assertThat(
+                        new PlannerClient(
+                                        Sockets.of(RUNTIME).tasks(),
+                                        java.time.Duration.ofSeconds(30))
+                                .run())
+                .as("the same run asked again")
+                .isEqualTo(run);
+        assertThat(Sockets.person(RUNTIME, "GET", "/run", null, null).status())
+                .as("GET /run over the person's socket")
+                .isEqualTo(404);
+    }
+
+    @Test
+    void thePlannerListensOnItsTwoSocketsAndNoPort(
+            @Autowired final ServletWebServerApplicationContext application) throws Exception {
+        // Harm: a port any local account can open, or a socket others may connect to.
+        final TomcatWebServer server = (TomcatWebServer) application.getWebServer();
+        assertThat(server.getTomcat().getService().findConnectors())
+                .as("the person's socket and the tasks', and no third")
+                .hasSize(2);
+        assertThat(RUNTIME.resolve("porelo-planner").resolve("planner.json"))
+                .as("no address file: there is no port to name")
+                .doesNotExist();
+        for (final org.apache.catalina.connector.Connector connector :
+                server.getTomcat().getService().findConnectors()) {
+            assertThat(connector.getProtocolHandler())
+                    .as("every connector on the planner's socket protocol")
+                    .isInstanceOf(SocketProtocol.class);
+            assertThat(((SocketProtocol) connector.getProtocolHandler()).socketPath())
+                    .as("every connector on a socket, never a port")
+                    .isNotNull();
+        }
+        final PlannerSockets sockets = Sockets.of(RUNTIME);
+        for (final Path socket : List.of(sockets.planner(), sockets.tasks())) {
+            assertThat(java.nio.file.Files.getPosixFilePermissions(socket))
+                    .as("%s for the account alone", socket.getFileName())
+                    .isEqualTo(
+                            java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        }
+    }
+
+    @Test
+    void theServerLogsACallOfTheRightCallerAndNoOther() throws Exception {
         // Harm: the log filter not reached or placed ahead of the check, so no call has its line,
-        // or a stranger's call writes one.
-        final RuntimeDirectories.Address address = RuntimeDirectories.read(RUNTIME);
+        // or a refused call writes one.
         final Logger logger = (Logger) LoggerFactory.getLogger(CallLog.class);
         final List<String> lines = new CopyOnWriteArrayList<>();
         final AppenderBase<ILoggingEvent> kept =
@@ -135,8 +172,8 @@ class AccessThroughServerTest {
         kept.start();
         logger.addAppender(kept);
         try {
-            call("/projects/alpha/stories", null, "application/json");
-            Signing.sign(address, "GET", "/health", null, null).send();
+            Sockets.tasks(RUNTIME, "GET", "/projects/alpha/stories", null, null);
+            Sockets.person(RUNTIME, "GET", "/health", null, null);
             // The line is written once the answer is, which may reach the caller first.
             for (int tries = 0; lines.isEmpty() && tries < 500; tries++) {
                 Thread.sleep(10);
@@ -148,30 +185,12 @@ class AccessThroughServerTest {
         assertThat(lines).singleElement().asString().startsWith("Call GET /health answered 200: ");
     }
 
-    private static void assertRefused(final HttpResponse<String> answer, final String what) {
-        assertThat(answer.statusCode()).as("the status with %s", what).isEqualTo(401);
-        assertThat(answer.headers().firstValue("WWW-Authenticate"))
+    private static void assertRefused(final PlannerClient.Answer answer, final String what) {
+        assertThat(answer.status()).as("the status with %s", what).isEqualTo(401);
+        assertThat(answer.values("WWW-Authenticate"))
                 .as("the challenge with %s", what)
-                .hasValue("porelo-planner-request-1");
+                .containsExactly("porelo-service-planner-task-request-1");
         assertThat(answer.body()).as("the body with %s, which must say nothing", what).isEmpty();
-        assertThat(answer.headers().firstValue("Access-Control-Allow-Origin"))
-                .as("a CORS header with %s", what)
-                .isEmpty();
-    }
-
-    private static HttpResponse<String> call(
-            final String path, final @Nullable String authorization, final String accept)
-            throws IOException, InterruptedException {
-        final int port = RuntimeDirectories.read(RUNTIME).port();
-        final HttpRequest.Builder request =
-                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
-                        .header("Accept", accept)
-                        .header("Origin", "http://example.org");
-        if (authorization != null) {
-            request.header("Authorization", authorization);
-        }
-        return HttpClient.newHttpClient()
-                .send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private static Path create() {

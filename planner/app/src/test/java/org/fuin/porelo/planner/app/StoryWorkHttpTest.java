@@ -51,7 +51,6 @@ class StoryWorkHttpTest {
                             "brief":"AA1.1 — Child\\nKeep the data.","choice":"KEEP"}]}],
              "comment":"Keep the proposal.","readingRounds":2,"issueReadingRounds":[{"issue":"AA1.1","rounds":3}]}
             """;
-    private final AccessToken token = AccessToken.random();
     private @Nullable RuntimeException failure;
     private MockMvc mvc;
     private Projects projects;
@@ -133,7 +132,7 @@ class StoryWorkHttpTest {
                                                 java.util.concurrent.Executors
                                                         .newSingleThreadScheduledExecutor())))
                         .setControllerAdvice(new Problems(projects))
-                        .addFilters(new AccessFilter(token))
+                        .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
     }
 
@@ -501,7 +500,7 @@ class StoryWorkHttpTest {
                 .isEqualTo("codex");
         final JsonNode work =
                 JSON.readTree(
-                        mvc.perform(get(BASE + "/work").with(Signing.mvc(token.text())))
+                        mvc.perform(get(BASE + "/work").with(PersonCalls.mvc()))
                                 .andReturn()
                                 .getResponse()
                                 .getContentAsString());
@@ -541,7 +540,7 @@ class StoryWorkHttpTest {
     private String replacing(final String body) throws Exception {
         final String run =
                 JSON.readTree(
-                                mvc.perform(get(BASE + "/work").with(Signing.mvc(token.text())))
+                                mvc.perform(get(BASE + "/work").with(PersonCalls.mvc()))
                                         .andReturn()
                                         .getResponse()
                                         .getContentAsString())
@@ -708,7 +707,7 @@ class StoryWorkHttpTest {
                                         .put("/projects/BAD")
                                         .contentType("application/json")
                                         .content("{private-password")
-                                        .with(Signing.mvc(token.text())))
+                                        .with(PersonCalls.mvc()))
                         .andReturn()
                         .getResponse();
         assertThat(json(unreadableSource, 400).get("title").asString())
@@ -760,17 +759,19 @@ class StoryWorkHttpTest {
     }
 
     @Test
-    void missingSignaturesOrBearerTokensRefuseBothOperationsBeforeTheRulesReadTheBody()
+    void unsignedTaskCallsOrUnmarkedOnesRefuseBothOperationsBeforeTheRulesReadTheBody()
             throws Exception {
-        // Unauthenticated work bodies must never reach the planning rules.
+        // Work bodies of a caller that is not the person, nor a certified task, must never reach
+        // the planning rules.
         for (final String operation : List.of("proposal", "work")) {
-            for (final String bearer : List.of("", "Bearer " + token.text())) {
+            for (final boolean tasks : List.of(false, true)) {
                 final MockHttpServletRequestBuilder request =
                         post(BASE + "/" + operation)
                                 .contentType("application/json")
                                 .content("{private-password");
-                if (!bearer.isEmpty()) {
-                    request.header("Authorization", bearer);
+                if (tasks) {
+                    request.with(PersonCalls.socket(PlannerSocket.TASKS))
+                            .header("Authorization", "Bearer person");
                 }
                 final MockHttpServletResponse response =
                         mvc.perform(request).andReturn().getResponse();
@@ -839,7 +840,7 @@ class StoryWorkHttpTest {
                                                 .replace(
                                                         "\"seen\":\"STALE\"",
                                                         "\"seen\":" + Seens.stale(board)))
-                                .with(Signing.mvc(token.text())))
+                                .with(PersonCalls.mvc()))
                 .andReturn()
                 .getResponse();
     }
@@ -861,6 +862,6 @@ class StoryWorkHttpTest {
             final String path,
             final String body)
             throws Exception {
-        return Signing.sign(address, method, path, "application/json", body).send();
+        return PersonCalls.call(address, method, path, "application/json", body).send();
     }
 }

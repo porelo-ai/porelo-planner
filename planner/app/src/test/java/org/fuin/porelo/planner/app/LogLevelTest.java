@@ -98,6 +98,6 @@ class LogLevelTest {
     private static HttpResponse<String> call(
             final RuntimeDirectories.Address address, final String method, final String body)
             throws Exception {
-        return Signing.sign(address, method, "/log/level", "application/json", body).send();
+        return PersonCalls.call(address, method, "/log/level", "application/json", body).send();
     }
 }

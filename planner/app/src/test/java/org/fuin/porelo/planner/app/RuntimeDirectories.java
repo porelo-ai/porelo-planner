@@ -1,20 +1,16 @@
 package org.fuin.porelo.planner.app;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Map;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Runtime directories of the tests' own, as the system makes them, and reading what is in them. */
 final class RuntimeDirectories {
-
-    private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -27,7 +23,7 @@ final class RuntimeDirectories {
                 PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
     }
 
-    /** What points a planner at a test's directory for its address file, log and work record. */
+    /** What points a planner at a test's directory for its sockets, log and work record. */
     static Map<String, String> environment(final Path runtime) {
         return Map.of("XDG_RUNTIME_DIR", runtime.toString(), "XDG_STATE_HOME", runtime.toString());
     }
@@ -37,31 +33,37 @@ final class RuntimeDirectories {
         return Map.of("PATH", "/usr/bin:/bin");
     }
 
-    /** The port and token a planner wrote under a runtime directory. */
-    static Address read(final Path runtime) throws IOException {
-        final String text =
-                Files.readString(
-                        runtime.resolve(AddressFile.DIRECTORY).resolve(AddressFile.FILE),
-                        StandardCharsets.UTF_8);
-        final JsonNode json = JSON.readTree(text);
-        if (!text.endsWith("}\n")
-                || !json.path("port").isInt()
-                || !TOKEN.matcher(json.path("token").asString("")).matches()) {
-            throw new IllegalStateException("the address file holds no port and token");
-        }
-        return new Address(json.path("port").asInt(), json.path("token").asString());
+    /**
+     * The sockets of the planner a test started, once they are bound.
+     *
+     * @param runtime The runtime directory it was started with.
+     * @return Its sockets.
+     */
+    static Address read(final Path runtime) throws Exception {
+        final org.fuin.porelo.planner.client.PlannerSockets sockets = Sockets.of(runtime);
+        return new Address(sockets.planner(), sockets.tasks());
     }
 
-    /** The log file a planner named in its address file, or {@code null} when it named none. */
-    static @Nullable String log(final Path runtime) throws IOException {
-        final JsonNode log =
-                JSON.readTree(
-                                Files.readString(
-                                        runtime.resolve(AddressFile.DIRECTORY)
-                                                .resolve(AddressFile.FILE),
-                                        StandardCharsets.UTF_8))
-                        .path("log");
+    /**
+     * Where the planner a test started keeps its log, as its health answer says.
+     *
+     * @param runtime The runtime directory it was started with.
+     * @return The log's path, or {@code null} where it keeps none.
+     */
+    static @Nullable String log(final Path runtime) throws Exception {
+        final JsonNode log = health(runtime).path("log");
         return log.isString() ? log.asString() : null;
+    }
+
+    /**
+     * The planner's health answer.
+     *
+     * @param runtime The runtime directory it was started with.
+     * @return The answer's JSON.
+     */
+    static JsonNode health(final Path runtime) throws Exception {
+        return JSON.readTree(
+                PersonCalls.call(read(runtime), "GET", "/health", null, null).send().body());
     }
 
     /** Deletes a test's runtime directory and everything in it. */
@@ -73,6 +75,6 @@ final class RuntimeDirectories {
         }
     }
 
-    /** Where a planner listens and what it lets in. */
-    record Address(int port, String token) {}
+    /** The planner's two sockets. */
+    record Address(Path planner, Path tasks) {}
 }

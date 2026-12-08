@@ -12,7 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ConfigurableApplicationContext;
 
-/** The log file of a started planner, as the window finds it through the address file. */
+/** The log file of a started planner, as its health answer names it. */
 class PlannerLogTest {
 
     private Path runtime;
@@ -28,33 +28,43 @@ class PlannerLogTest {
     }
 
     @Test
-    void neitherTheTokenNorAWrongOneReachesTheLogAtDebug() throws Exception {
-        // The log is kept for days; a token written there lets anyone who reads it call the
-        // planner as its owner.
+    void aRefusedTasksSignatureDoesNotReachTheLogAtDebug() throws Exception {
+        // The log is kept for days; a signature written there hands what a caller sent to anyone
+        // who reads it.
         final Path log = runtime.resolve("porelo/logs/planner.log");
-        final String wrong = "wrong-token-" + "q".repeat(31);
-        final RuntimeDirectories.Address address;
+        final String sent = "porelo-service-planner-task-request-1;t=1;n=marker" + "q".repeat(31);
         try (ConfigurableApplicationContext planner =
                 PlannerApplication.run(
                         "--planner.runtime-directory=" + runtime,
                         "--planner.log.base=" + runtime,
                         "--logging.level.org.fuin.porelo.planner=DEBUG")) {
-            address = RuntimeDirectories.read(runtime);
+            final RuntimeDirectories.Address address = RuntimeDirectories.read(runtime);
             assertThat(RuntimeDirectories.log(runtime))
-                    .as("the log file the address file names")
+                    .as("the log file the health answer names")
                     .isEqualTo(log.toString());
-            assertThat(health(address.port(), address.token()))
-                    .as("an authorized call")
+            assertThat(PersonCalls.call(address, "GET", "/health", null, null).send().statusCode())
+                    .as("the person's call")
                     .isEqualTo(200);
-            assertThat(health(address.port(), wrong)).as("an unauthorized call").isEqualTo(401);
+            assertThat(
+                            Sockets.call(
+                                            address.tasks(),
+                                            "GET",
+                                            "/health",
+                                            null,
+                                            null,
+                                            new org.fuin.porelo.planner.client.PlannerClient.Header(
+                                                    "Porelo-Task-Signature", sent))
+                                    .status())
+                    .as("a task's call with a malformed signature")
+                    .isEqualTo(401);
         }
         final List<String> lines = Files.readAllLines(log, StandardCharsets.UTF_8);
         assertThat(lines)
                 .as("the log's lines: the start and the refused call at least")
                 .hasSizeGreaterThanOrEqualTo(2);
         assertThat(lines)
-                .as("lines holding the token or the wrong one")
-                .noneMatch(line -> line.contains(address.token()) || line.contains(wrong));
+                .as("lines holding the signature sent")
+                .noneMatch(line -> line.contains(sent));
     }
 
     @Test
@@ -65,14 +75,10 @@ class PlannerLogTest {
                         "--planner.runtime-directory=" + runtime,
                         "--planner.log.base=" + runtime,
                         "--mock")) {
-            assertThat(RuntimeDirectories.log(runtime))
-                    .as("the log file the mock's address file names")
-                    .isNull();
+            assertThat(RuntimeDirectories.health(runtime).has("log"))
+                    .as("the mock's health answer has no log member, not a null one")
+                    .isFalse();
         }
         assertThat(runtime.resolve("porelo")).as("a log directory of the mock").doesNotExist();
-    }
-
-    private static int health(final int port, final String token) throws Exception {
-        return Signing.sign(port, token, "GET", "/health", null, null).send().statusCode();
     }
 }

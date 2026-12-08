@@ -11,7 +11,7 @@ final class LockProbe {
      * @param args The runtime directory.
      */
     public static void main(final String[] args) {
-        try (AddressFile file = AddressFile.open(args[0])) {
+        try (SocketFolder file = SocketFolder.open(args[0])) {
             System.out.println("locked");
         } catch (IllegalStateException e) {
             System.out.println(

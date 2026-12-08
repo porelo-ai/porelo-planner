@@ -31,15 +31,13 @@ class AccessFilterTaskTest {
 
     private static final String BOARD = "{\"board\":1}";
 
-    private AccessToken token;
+    private PlannerRun run;
 
     private JsonNode vector;
 
     private JsonNode sent;
 
     private long time;
-
-    private byte[] nonce;
 
     /** What the stand-in was asked, and what it answers. */
     private final List<String> asked = new ArrayList<>();
@@ -51,16 +49,15 @@ class AccessFilterTaskTest {
     private AccessFilter filter;
 
     @BeforeEach
-    void read() throws IOException, ReflectiveOperationException {
+    void read() throws IOException {
         vector = TaskVectors.vector();
-        token = TaskVectors.token(vector.get("plannerToken").asString());
+        run = TaskVectors.run(vector.get("runHex").asString());
         sent = vector.get("request");
         time = Long.parseLong(sent.get("time").asString());
-        nonce = HexFormat.of().parseHex(sent.get("nonceHex").asString());
         verdict = new TaskVerifier.Certified(new TaskPrincipal("walk357", "coord"));
         filter =
                 new AccessFilter(
-                        token,
+                        run,
                         Clock.fixed(Instant.ofEpochSecond(time), ZoneOffset.UTC),
                         (project, form, signature) -> {
                             asked.add(project);
@@ -105,6 +102,7 @@ class AccessFilterTaskTest {
         request.addHeader("Content-Type", sent.get("contentType").asString());
         request.setContent(sent.get("body").asString().getBytes(StandardCharsets.UTF_8));
         request.addHeader(TaskSignature.HEADER, header());
+        request.setAttribute(PlannerSocket.ATTRIBUTE, PlannerSocket.TASKS);
         return request;
     }
 
@@ -118,9 +116,8 @@ class AccessFilterTaskTest {
     }
 
     @Test
-    void theVectorsCallIsHandedOnNamingItsTaskAndItsAnswerIsProvenUnderTheToken() throws Exception {
-        // Harm: a certified task could not call, its writes would name no caller, or porelo-mcp
-        // could not tell the planner's answer from a stranger's.
+    void theVectorsCallIsHandedOnNamingItsTask() throws Exception {
+        // Harm: a certified task could not call, or its writes would name no caller.
         final MockHttpServletResponse response = new MockHttpServletResponse();
         final Chain chain = new Chain();
         filter.doFilter(vectorRequest(), response, chain);
@@ -131,10 +128,42 @@ class AccessFilterTaskTest {
         assertThat(HexFormat.of().formatHex(forms.getFirst()))
                 .as("the bytes judged")
                 .isEqualTo(vector.get("formHex").asString());
-        assertThat(response.getHeader(Signing.ANSWER_HEADER))
-                .isEqualTo(
-                        Signing.answer(
-                                token.text(), nonce, 200, BOARD.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    void aSignatureMadeForAnotherRunIsJudgedOverThisRunsBytes() throws Exception {
+        // Harm: a planner judging the bytes a task names instead of its own run lets a signature
+        // of an earlier run pass.
+        final AccessFilter other =
+                new AccessFilter(
+                        TaskVectors.run(vector.at("/otherRun/runHex").asString()),
+                        Clock.fixed(Instant.ofEpochSecond(time), ZoneOffset.UTC),
+                        (project, form, signature) -> {
+                            forms.add(form);
+                            return new TaskVerifier.Refused("signature does not verify");
+                        },
+                        AgentOperations.described());
+        final MockHttpServletResponse response = new MockHttpServletResponse();
+        final Chain chain = new Chain();
+        other.doFilter(vectorRequest(), response, chain);
+        assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(chain.bodies).isEmpty();
+        assertThat(HexFormat.of().formatHex(forms.getFirst()))
+                .as("the bytes judged, the other run's")
+                .isEqualTo(vector.at("/otherRun/formHex").asString());
+    }
+
+    @Test
+    void aHostOtherThanLocalhostIsRefusedEmptyWithoutAskingPorelo() throws Exception {
+        // Harm: a request relayed from elsewhere, naming another host, judged as a local task's.
+        final MockHttpServletRequest request = vectorRequest();
+        request.removeHeader("Host");
+        request.addHeader("Host", "127.0.0.1:47123");
+        final MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, new Chain());
+        assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(response.getContentLength()).isZero();
+        assertThat(asked).isEmpty();
     }
 
     @Test
@@ -147,7 +176,6 @@ class AccessFilterTaskTest {
         assertThat(response.getStatus()).isEqualTo(401);
         assertThat(chain.bodies).as("nothing handed on").isEmpty();
         assertThat(response.getHeader("WWW-Authenticate")).isEqualTo(TaskSignature.REQUEST);
-        assertThat(response.getHeader(Signing.ANSWER_HEADER)).isNull();
         final JsonNode problem = problem(response);
         assertThat(problem.get("type").asString()).isEqualTo("urn:porelo-planner:NotCertified");
         assertThat(problem.get("status").asInt()).isEqualTo(401);
@@ -220,15 +248,13 @@ class AccessFilterTaskTest {
     }
 
     @Test
-    void bothFormsOrTwoTaskSignaturesAreRefusedEmpty() throws Exception {
-        // Harm: a request read under two forms could pass by the weaker one, or by either of two.
-        final MockHttpServletRequest both = vectorRequest();
-        both.addHeader(Signing.HEADER, "porelo-planner-request-1;t=1;n=x;s=y");
+    void twoTaskSignaturesOrABearerAreRefusedEmpty() throws Exception {
+        // Harm: a request read under two signatures could pass by either of them.
         final MockHttpServletRequest two = vectorRequest();
         two.addHeader(TaskSignature.HEADER, header());
         final MockHttpServletRequest bearer = vectorRequest();
         bearer.addHeader("Authorization", "Bearer x");
-        for (final MockHttpServletRequest request : List.of(both, two, bearer)) {
+        for (final MockHttpServletRequest request : List.of(two, bearer)) {
             final MockHttpServletResponse response = new MockHttpServletResponse();
             final Chain chain = new Chain();
             filter.doFilter(request, response, chain);
@@ -273,21 +299,11 @@ class AccessFilterTaskTest {
     }
 
     @Test
-    void aWindowsCallNamesNoCaller() throws Exception {
+    void thePersonsCallNamesNoTask() throws Exception {
         // Harm: the person's own writes would be named as a task's.
         final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/health");
-        request.addHeader("Host", "127.0.0.1:4711");
-        request.addHeader(
-                Signing.HEADER,
-                Signing.header(
-                        token.text(),
-                        "GET",
-                        "/health",
-                        "127.0.0.1:4711",
-                        "",
-                        new byte[0],
-                        time,
-                        Signing.nonce()));
+        request.addHeader("Host", "localhost");
+        request.setAttribute(PlannerSocket.ATTRIBUTE, PlannerSocket.PLANNER);
         final Chain chain = new Chain();
         final MockHttpServletResponse response = new MockHttpServletResponse();
         filter.doFilter(request, response, chain);
@@ -296,15 +312,15 @@ class AccessFilterTaskTest {
     }
 
     @Test
-    void aTaskCallBeyondTheVerificationsInFlightIsBusyAtOnceWhileTheWindowGoesOn()
+    void aTaskCallBeyondTheVerificationsInFlightIsBusyAtOnceWhileThePersonGoesOn()
             throws Exception {
         // Harm: any local process can mint a certificate of its own and make the planner start
-        // one Porelo per request, unbounded, starving the window's calls of their threads.
+        // one Porelo per request, unbounded, starving the person's calls of their threads.
         final CountDownLatch entered = new CountDownLatch(AccessFilter.MOST_VERIFICATIONS);
         final CountDownLatch release = new CountDownLatch(1);
         final AccessFilter blocked =
                 new AccessFilter(
-                        token,
+                        run,
                         Clock.fixed(Instant.ofEpochSecond(time), ZoneOffset.UTC),
                         (project, form, signature) -> {
                             entered.countDown();
@@ -339,26 +355,15 @@ class AccessFilterTaskTest {
             answered.get(5, TimeUnit.SECONDS);
             assertThat(busy.getStatus()).as("the call beyond them").isEqualTo(503);
             assertThat(busy.getHeader("Retry-After")).isEqualTo("1");
-            assertThat(busy.getHeader(Signing.ANSWER_HEADER)).isNull();
             assertThat(problem(busy).get("type").asString())
                     .isEqualTo("urn:porelo-planner:VerifierBusy");
 
             final MockHttpServletRequest window = new MockHttpServletRequest("GET", "/health");
-            window.addHeader("Host", "127.0.0.1:4711");
-            window.addHeader(
-                    Signing.HEADER,
-                    Signing.header(
-                            token.text(),
-                            "GET",
-                            "/health",
-                            "127.0.0.1:4711",
-                            "",
-                            new byte[0],
-                            time,
-                            Signing.nonce()));
+            window.addHeader("Host", "localhost");
+            window.setAttribute(PlannerSocket.ATTRIBUTE, PlannerSocket.PLANNER);
             final MockHttpServletResponse passed = new MockHttpServletResponse();
             blocked.doFilter(window, passed, new Chain());
-            assertThat(passed.getStatus()).as("the window's call meanwhile").isEqualTo(200);
+            assertThat(passed.getStatus()).as("the person's call meanwhile").isEqualTo(200);
         } finally {
             release.countDown();
         }

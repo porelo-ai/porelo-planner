@@ -43,8 +43,6 @@ class FinishedStoriesHttpTest {
     private MockMvc mvc;
 
     /** A credential independent of the workstation. */
-    private final AccessToken token = AccessToken.random();
-
     /** Serves a store with deliberately misleading states and completion times. */
     @BeforeEach
     void serveTheReleaseThroughTheExistingBoardController() {
@@ -92,7 +90,7 @@ class FinishedStoriesHttpTest {
                                                 java.util.concurrent.Executors
                                                         .newSingleThreadScheduledExecutor())))
                         .setControllerAdvice(new Problems(projects))
-                        .addFilters(new AccessFilter(token))
+                        .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
     }
 
@@ -161,7 +159,7 @@ class FinishedStoriesHttpTest {
     void missingAndRepeatedDaysAreRefused() throws Exception {
         for (final String[] days :
                 List.of(new String[0], new String[] {"2026-01-02", "2026-01-03"})) {
-            final var request = get(PATH).with(Signing.mvc(token.text()));
+            final var request = get(PATH).with(PersonCalls.mvc());
             if (days.length > 0) {
                 request.param("after", days);
             }
@@ -193,7 +191,7 @@ class FinishedStoriesHttpTest {
                         mvc.perform(
                                         get("/projects/missing/stories/finished")
                                                 .param("after", "2026-01-02")
-                                                .with(Signing.mvc(token.text())))
+                                                .with(PersonCalls.mvc()))
                                 .andReturn()
                                 .getResponse()
                                 .getStatus())
@@ -208,9 +206,9 @@ class FinishedStoriesHttpTest {
                 .isEqualTo(401);
     }
 
-    /** Calls the endpoint with the project's access token. */
+    /** Calls the endpoint as the person. */
     private MockHttpServletResponse call(final String after) throws Exception {
-        return mvc.perform(get(PATH).param("after", after).with(Signing.mvc(token.text())))
+        return mvc.perform(get(PATH).param("after", after).with(PersonCalls.mvc()))
                 .andReturn()
                 .getResponse();
     }

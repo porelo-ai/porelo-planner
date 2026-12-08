@@ -13,7 +13,7 @@ What holds and why: one row per decision, and its full text below.
 | Access | [One planner per person](#one-planner-per-person) |
 | Store | [The planner keeps its own clone](#the-planner-keeps-its-own-clone) |
 | Store | [The store owns the checks and records of its stories and issues](#the-store-owns-the-checks-and-records-of-its-stories-and-issues) |
-| Access | [The window never sends the planner's token](#the-window-never-sends-the-planners-token) |
+| Access | [Only its account reaches the planner](#only-its-account-reaches-the-planner) |
 | Access | [A lent login is Porelo's alone](#a-lent-login-is-porelos-alone) |
 | Access | [A save takes a token held for one poll interval](#a-save-takes-a-token-held-for-one-poll-interval) |
 | Access | [The planner ends with the window that started it](#the-planner-ends-with-the-window-that-started-it) |
@@ -114,24 +114,26 @@ The block finds, starts and follows this account's planner itself, so the window
 only to run a command, type a line and name the runtime directory; where none is named it looks for none, so it never
 reaches a planner the window did not mean.
 
-## The window never sends the planner's token
+## Only its account reaches the planner
 
-A planner that ended leaves its port free, and another account's process may bind it on the loopback address. So the
-token never travels: each request is signed under it, each answer proves itself under it, and before the window sends
-anything on a new connection the listener proves it holds the token. A listener that cannot is sent nothing more.
+The planner listens on no port, only on two Unix sockets in a folder of the account's runtime directory that only the
+account may enter: `planner.sock` for the person and `tasks.sock` for tasks. What the socket a call came through is
+decides who the caller is, never a header: every call over `planner.sock` is the person's, and over `tasks.sock` only
+`GET /run` and a call a task signed with its certified key pass. A loopback port, which every account of the computer
+reaches and which another account's process may bind once the planner ended, needed a token, a signature on every
+call and a proof of every answer; a folder of the account needs none of them. A task's signature closes with the
+digest of the 32 random bytes `GET /run` answers, new at each start, so a signature made for an earlier start fails.
+The JDK binds a socket's path of at most 106 bytes; a runtime directory too long for that stops the start with a
+line naming the path.
 
 Accepted risks:
 
-- **A slow body holds a thread.** The planner reads a body of up to 1052672 bytes before it checks the signature, so
-  another local account can hold a thread per slow connection until the connection times out. The exposure is the
-  planner's availability on the loopback address alone, never the token or the person's data; a planner reachable
-  from more than the loopback address would change the answer.
-- **One connection's opening.** The proof and the request travel on different connections, so a listener swapped in
-  between them gets one request: its signature but never the token, with the project's name and the body. Its
-  answer is refused for want of a proof. It stays because the window is kept to one connection's opening; a proof
-  bound to the request's own connection would change the answer.
-- **The changes stream's events are unproven.** Only the stream's opening is proven; an event cannot be forged
-  without first taking the connection, and every reopen proves the planner again.
+- **Every program of the account is the person.** A program running as the account reaches `planner.sock` and acts
+  as the person, as it could read the person's files and clones anyway; a task, which runs apart from the account,
+  reaches only `tasks.sock`. A task given the account's own runtime directory would change the answer.
+- **A slow body holds a thread.** The planner reads a body of up to 1052672 bytes before it checks a task's
+  signature, so a program of the account can hold a thread per slow connection; the exposure is the planner's
+  availability to its own account.
 
 ## A lent login is Porelo's alone
 

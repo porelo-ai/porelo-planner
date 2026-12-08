@@ -11,6 +11,6 @@ Homepage: https://github.com/porelo-ai/porelo-planner
 Depends: libc6 (>= [[package.glibc.floor]]), zlib1g (>= 1:[[package.zlib.floor]])
 Description: Porelo's planner: a project's stories and issues for the Porelo window
  Serves a project's stories and issues to the Porelo window over a REST API on
- the loopback address, and writes their state changes to the planning store in
+ Unix sockets only its account reaches, and writes their state changes to the planning store in
  Git with the person's own login. Installs into /usr/libexec/porelo as
  'planner', with a systemd user unit an account opts in to.

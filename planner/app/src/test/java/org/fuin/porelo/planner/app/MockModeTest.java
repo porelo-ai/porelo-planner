@@ -232,7 +232,7 @@ class MockModeTest {
         call(runtime, "PUT", "/projects/any", SOURCE);
         final RuntimeDirectories.Address address = RuntimeDirectories.read(runtime);
         final HttpResponse<java.util.stream.Stream<String>> stream =
-                Signing.stream(address, "/projects/any/events");
+                PersonCalls.stream(address, "/projects/any/events");
         try (java.util.stream.Stream<String> lines = stream.body()) {
             final CompletableFuture<Boolean> told =
                     CompletableFuture.supplyAsync(
@@ -544,7 +544,7 @@ class MockModeTest {
     private static JsonNode heldSaves(final String project) throws Exception {
         final RuntimeDirectories.Address address = RuntimeDirectories.read(runtime);
         final HttpResponse<java.util.stream.Stream<String>> stream =
-                Signing.stream(address, "/projects/" + project + "/events");
+                PersonCalls.stream(address, "/projects/" + project + "/events");
         try (java.util.stream.Stream<String> lines = stream.body()) {
             final String board =
                     CompletableFuture.supplyAsync(
@@ -649,7 +649,7 @@ class MockModeTest {
             call(own, "PUT", "/projects/any", SOURCE);
             final RuntimeDirectories.Address address = RuntimeDirectories.read(own);
             final HttpResponse<java.util.stream.Stream<String>> stream =
-                    Signing.stream(address, "/projects/any/events");
+                    PersonCalls.stream(address, "/projects/any/events");
             assertThat(stream.statusCode()).as("the stream's status").isEqualTo(200);
             final long start = System.nanoTime();
             planner.close();
@@ -715,8 +715,7 @@ class MockModeTest {
      * Reads every page of a project's stories and answers them as one list beside the first page's
      * revision.
      */
-    private static JsonNode allStories(final String project)
-            throws IOException, InterruptedException {
+    private static JsonNode allStories(final String project) throws Exception {
         return allStories(project, new int[1]);
     }
 
@@ -724,8 +723,7 @@ class MockModeTest {
      * Reads every page as {@link #allStories(String)} does and counts the pages read into the first
      * element of the array given.
      */
-    private static JsonNode allStories(final String project, final int[] pages)
-            throws IOException, InterruptedException {
+    private static JsonNode allStories(final String project, final int[] pages) throws Exception {
         final JsonNode first =
                 json(call(runtime, "GET", "/projects/" + project + "/stories", null));
         final ArrayNode all = JSON.createArrayNode();
@@ -762,26 +760,25 @@ class MockModeTest {
 
     /** Moves as the window does: the batch's preview first, then the save with its digest. */
     private static HttpResponse<String> move(
-            final Path runtime, final String project, final String batch)
-            throws IOException, InterruptedException {
+            final Path runtime, final String project, final String batch) throws Exception {
         final HttpResponse<String> preview =
                 call(runtime, "POST", project + "/moves/preview", batch);
         return call(runtime, "POST", project + "/moves", Previewed.moves(batch, preview.body()));
     }
 
     /** The versions of the project's items as its board answers them, as the window keeps them. */
-    private static String seen(final Path runtime, final String project)
-            throws IOException, InterruptedException {
+    private static String seen(final Path runtime, final String project) throws Exception {
         return Seens.ofAnswer(allStories(project.substring("/projects/".length())).toString());
     }
 
     private static HttpResponse<String> call(
             final Path runtime, final String method, final String path, final String body)
-            throws IOException, InterruptedException {
+            throws Exception {
         final RuntimeDirectories.Address address = RuntimeDirectories.read(runtime);
-        final Signing.Signed request =
-                Signing.sign(address, method, path, "application/json", body);
-        request.builder().header("Accept", "application/json");
-        return request.send();
+        final PersonCalls.Call request =
+                PersonCalls.call(address, method, path, "application/json", body);
+        return request.send(
+                new org.fuin.porelo.planner.client.PlannerClient.Header(
+                        "Accept", "application/json"));
     }
 }

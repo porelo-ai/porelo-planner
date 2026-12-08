@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The planner's directories and files that only its account may read or change - the address file
- * with its token, the work record, the clones and the log - made and checked by owner and mode.
+ * The planner's directories and files that only its account may read or change - the sockets and
+ * their lock, the work record, the clones and the log - made and checked by owner and mode.
  */
 public interface PrivateFiles {
 
@@ -101,7 +101,7 @@ public interface PrivateFiles {
 
     /** The planner's kinds of private directories. */
     enum Kind {
-        /** The address file and its lock, which the window reads. */
+        /** The sockets and their lock. */
         RUNTIME,
         /** The local work record. */
         STATE,

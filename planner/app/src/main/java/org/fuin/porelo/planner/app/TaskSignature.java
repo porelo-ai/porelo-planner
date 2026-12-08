@@ -4,14 +4,14 @@ import org.fuin.porelo.planner.client.PlannerSignature;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The form a Porelo task signs a request in: the window's form's fields under a label of its own,
- * signed as an OpenSSH signature with the task's certified key instead of an HMAC under the token,
- * so a task calls without ever holding the token and neither form can stand for the other. The
- * planner's client jar defines the form once for the planner and its callers.
+ * The form a Porelo task signs a request in over the tasks' socket: the request's method, target,
+ * host, content type, body, time and nonce, and the planner's run, under a label of its own, signed
+ * as an OpenSSH signature with the task's certified key. The planner's client jar defines the form
+ * once for the planner and its callers.
  */
 final class TaskSignature {
 
-    /** The header a task's request carries instead of the window's. */
+    /** The header a task's request carries its signature in. */
     static final String HEADER = PlannerSignature.TASK_HEADER;
 
     /** The label of a task's request form, and the first word of its header. */
@@ -71,7 +71,7 @@ final class TaskSignature {
      * @param body The body's bytes as read, empty when absent.
      * @param time The UTC time in seconds.
      * @param nonce The nonce.
-     * @param token The token of the planner run called, whose run digest closes the form.
+     * @param run The planner run called, whose bytes' digest closes the form.
      * @return The bytes signed.
      */
     static byte[] form(
@@ -82,11 +82,10 @@ final class TaskSignature {
             final byte[] body,
             final long time,
             final byte[] nonce,
-            final AccessToken token) {
-        // The run's digest closes the form, never sent: a signature made for an earlier run on this
-        // port fails against this run's.
+            final PlannerRun run) {
+        // The run's digest closes the form: a signature made for an earlier run fails at this one.
         return PlannerSignature.taskRequestBytes(
                 new PlannerSignature.Request(method, target, host, contentType, body, time, nonce),
-                token.text());
+                run.bytes());
     }
 }

@@ -20,7 +20,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
@@ -33,17 +32,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import tools.jackson.databind.json.JsonMapper;
 
 class AccessFilterTest {
 
     private static final long NOW = 1_800_000_000L;
-
-    private static final String HOST = "127.0.0.1:4711";
 
     private static final String JSON_TYPE = "application/json; charset=utf-8";
 
@@ -51,10 +43,11 @@ class AccessFilterTest {
 
     private static final String BOARD = "{\"board\":1}";
 
-    private final AccessToken token = AccessToken.random();
+    private static final byte[] RUN = new byte[32];
 
     private final AccessFilter filter =
-            new AccessFilter(token, Clock.fixed(Instant.ofEpochSecond(NOW), ZoneOffset.UTC));
+            new AccessFilter(
+                    PlannerRun.of(RUN), Clock.fixed(Instant.ofEpochSecond(NOW), ZoneOffset.UTC));
 
     private final Logger logger = (Logger) LoggerFactory.getLogger(AccessFilter.class);
 
@@ -95,67 +88,134 @@ class AccessFilterTest {
     }
 
     @Test
-    void aSignedRequestIsHandedOnWithItsBodyAndItsAnswerProvesItself() throws Exception {
-        // Harm: the owner's window could not reach its planner, or could not tell its answer from a
-        // stranger's forged board.
-        final byte[] nonce = Signing.nonce();
-        final MockHttpServletRequest request = signed("POST", "/projects/p/ideas", BODY, nonce);
+    void aCallOverThePersonsSocketIsHandedOnWithItsBodyAsThePersons() throws Exception {
+        // Harm: the person's own programs could not reach their planner, or their call counted as
+        // anyone's but the person's.
+        final MockHttpServletRequest request = person("POST", "/projects/p/ideas", BODY);
         final MockHttpServletResponse response = new MockHttpServletResponse();
         final Chain chain = new Chain(AccessFilterTest::answerBoard);
         filter.doFilter(request, response, chain);
         assertThat(chain.bodies).as("the body the controller read").containsExactly(BODY);
         assertThat(response.getStatus()).as("the status").isEqualTo(200);
         assertThat(response.getContentAsString()).as("the board").isEqualTo(BOARD);
-        assertThat(response.getHeader(Signing.ANSWER_HEADER))
-                .as("the answer's proof over the nonce, the status and the body")
-                .isEqualTo(Signing.answer(token.text(), nonce, 200, bytes(BOARD)));
+        assertThat(AccessFilter.caller(request)).as("the caller").isEqualTo(Caller.WINDOW);
         assertThat(lines.list).as("the lines of a call let through").isEmpty();
+    }
+
+    @Test
+    void aCallNoSocketMarkedIsRefusedAndHandedOnNowhere() throws Exception {
+        // Harm: a request that came through no socket of the planner's, such as a connector added
+        // by mistake, would count as the person's.
+        final MockHttpServletRequest request = person("POST", "/projects/p/ideas", BODY);
+        request.removeAttribute(PlannerSocket.ATTRIBUTE);
+        final MockHttpServletResponse response = new MockHttpServletResponse();
+        final Chain chain = new Chain();
+        filter.doFilter(request, response, chain);
+        assertThat(chain.bodies).as("what was handed on").isEmpty();
+        assertThat(response.getStatus()).as("the status").isEqualTo(401);
+        assertThat(response.getContentAsByteArray()).as("the body").isEmpty();
+        assertThat(lines.list)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .contains("A call that came through no socket of the planner's was refused");
     }
 
     @ParameterizedTest
     @ValueSource(
             strings = {
                 "no signature",
-                "a bearer beside the signature",
-                "two signatures",
-                "another method",
-                "another target",
-                "another query",
-                "another host",
-                "another content type",
-                "no content type signed",
-                "another body",
-                "a time past the window",
-                "a time ahead of the window",
-                "another token",
-                "an unknown label",
-                "a padded nonce",
-                "a proof's answer as the signature",
-                "an answer's proof as the signature"
+                "a bearer",
+                "the person's GET on a known path",
+                "a POST on the run's path",
+                "the run's path with a query"
             })
-    void aRequestNotSignedForItselfIsRefusedAndHandedOnNowhere(final String kind) throws Exception {
-        // Harm: any program of any account reaches the loopback address, and a caught signature
-        // must not carry another request, a later one or one to another planner.
+    void aCallOverTheTasksSocketWithoutATasksSignatureIsRefused(final String kind)
+            throws Exception {
+        // Harm: a program reaching the tasks' socket acting as the person.
+        final MockHttpServletRequest request =
+                switch (kind) {
+                    case "a POST on the run's path" -> tasks("POST", "/run", null);
+                    case "the run's path with a query" -> {
+                        final MockHttpServletRequest run = tasks("GET", "/run", null);
+                        run.setQueryString("a=1");
+                        yield run;
+                    }
+                    case "the person's GET on a known path" -> tasks("GET", "/health", null);
+                    default -> tasks("POST", "/projects/p/ideas", BODY);
+                };
+        if (kind.equals("a bearer")) {
+            request.addHeader("Authorization", "Bearer person");
+        }
         final MockHttpServletResponse response = new MockHttpServletResponse();
         final Chain chain = new Chain(AccessFilterTest::answerBoard);
-        filter.doFilter(forged(kind), response, chain);
+        filter.doFilter(request, response, chain);
+        assertRefused(response, chain, kind);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"another host", "no host", "two hosts", "a bearer"})
+    void theRunsPathOverTheTasksSocketHoldsTheSameHostAndNoAuthorizationAsEveryTaskCall(
+            final String kind) throws Exception {
+        // Harm: the one call that needs no signature is the one a page in a browser or a proxy
+        // could still make, under a host name of its own or with a person's bearer.
+        final MockHttpServletRequest request = tasks("GET", "/run", null);
+        switch (kind) {
+            case "another host" -> {
+                request.removeHeader("Host");
+                request.addHeader("Host", "evil.example");
+            }
+            case "no host" -> request.removeHeader("Host");
+            case "two hosts" -> request.addHeader("Host", "localhost");
+            default -> request.addHeader("Authorization", "Bearer person");
+        }
+        final MockHttpServletResponse response = new MockHttpServletResponse();
+        final Chain chain = new Chain(AccessFilterTest::answerBoard);
+        filter.doFilter(request, response, chain);
+        assertRefused(response, chain, kind);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"another host", "no host", "two hosts"})
+    void aCallOverThePersonsSocketHoldsTheOneHostTheDescriptionTakes(final String kind)
+            throws Exception {
+        // Harm: a page in a browser reaching the person's socket through a name of its own, which
+        // the description says no call sends.
+        final MockHttpServletRequest request = person("GET", "/health", null);
+        switch (kind) {
+            case "another host" -> {
+                request.removeHeader("Host");
+                request.addHeader("Host", "evil.example");
+            }
+            case "no host" -> request.removeHeader("Host");
+            default -> request.addHeader("Host", "localhost");
+        }
+        final MockHttpServletResponse response = new MockHttpServletResponse();
+        final Chain chain = new Chain(AccessFilterTest::answerBoard);
+        filter.doFilter(request, response, chain);
         assertRefused(response, chain, kind);
     }
 
     @Test
-    void aSignedRequestSentAgainIsRefused() throws Exception {
-        // Harm: a caught request would be carried out a second time, such as a move or a start.
-        final byte[] nonce = Signing.nonce();
-        final Chain first = new Chain();
-        filter.doFilter(
-                signed("POST", "/projects/p/ideas", BODY, nonce),
-                new MockHttpServletResponse(),
-                first);
-        assertThat(first.bodies).as("the first request handed on").hasSize(1);
-        final MockHttpServletResponse again = new MockHttpServletResponse();
+    void aSignedCallOfTwoContentTypesIsRefusedOverTheTasksSocket() throws Exception {
+        // Harm: a call whose signed content type is one header and whose handled one is another.
+        final MockHttpServletRequest request = tasks("POST", "/projects/p/ideas", BODY);
+        request.addHeader(TaskSignature.HEADER, "porelo-service-planner-task-request-1 x");
+        request.addHeader("Content-Type", JSON_TYPE);
+        final MockHttpServletResponse response = new MockHttpServletResponse();
         final Chain chain = new Chain();
-        filter.doFilter(signed("POST", "/projects/p/ideas", BODY, nonce), again, chain);
-        assertRefused(again, chain, "the same request again");
+
+        filter.doFilter(request, response, chain);
+
+        assertRefused(response, chain, "two content types");
+    }
+
+    @Test
+    void theRunsPathPassesOverTheTasksSocketWithoutASignature() throws Exception {
+        // Harm: a task could not learn the run it must sign for, so none of its calls passes.
+        final MockHttpServletRequest request = tasks("GET", "/run", null);
+        final Chain chain = new Chain();
+        filter.doFilter(request, new MockHttpServletResponse(), chain);
+        assertThat(chain.bodies).as("the run's request handed on").hasSize(1);
+        assertThat(lines.list).as("the lines of the run's request").isEmpty();
     }
 
     @Test
@@ -198,9 +258,8 @@ class AccessFilterTest {
         final Counted declared = new Counted(most + 1);
         final MockHttpServletResponse response = new MockHttpServletResponse();
         final Chain chain = new Chain();
-        filter.doFilter(
-                withBody(signed(method, path, BODY, null), declared, most + 1), response, chain);
-        assertRefused(response, chain, "a declared length past the bound of " + call);
+        filter.doFilter(withBody(person(method, path, BODY), declared, most + 1), response, chain);
+        assertTooLarge(response, chain, "a declared length past the bound of " + call);
         assertThat(declared.read)
                 .as("the bytes read of a declared length past the bound of %s", call)
                 .isZero();
@@ -209,9 +268,8 @@ class AccessFilterTest {
         final Counted endless = new Counted(Long.MAX_VALUE);
         final MockHttpServletResponse chunked = new MockHttpServletResponse();
         final Chain chunkedChain = new Chain();
-        filter.doFilter(
-                withBody(signed(method, path, BODY, null), endless, -1), chunked, chunkedChain);
-        assertRefused(chunked, chunkedChain, "an endless body without a length on " + call);
+        filter.doFilter(withBody(person(method, path, BODY), endless, -1), chunked, chunkedChain);
+        assertTooLarge(chunked, chunkedChain, "an endless body without a length on " + call);
         assertThat(endless.read)
                 .as("the bytes read of an endless body on %s", call)
                 .isEqualTo(most + 1);
@@ -225,7 +283,7 @@ class AccessFilterTest {
                 "PUT /projects/p/stories/S1/text"
             })
     void theLargestTextGitHubTakesPassesWithItsJsonEnvelope(final String call) throws Exception {
-        // Harm: a comment or an edit GitHub takes, refused by the signing filter as unsigned
+        // Harm: a comment or an edit GitHub takes, refused by the access filter
         // before its parser sees it.
         final String method = call.substring(0, call.indexOf(' '));
         final String path = call.substring(call.indexOf(' ') + 1);
@@ -239,7 +297,7 @@ class AccessFilterTest {
                         + "\",\"revision\":\"r1\"}";
         final Chain chain = new Chain();
         final MockHttpServletResponse response = new MockHttpServletResponse();
-        filter.doFilter(signed(method, path, body, null), response, chain);
+        filter.doFilter(person(method, path, body), response, chain);
         assertThat(response.getStatus()).as("the status of %s", call).isEqualTo(200);
         assertThat(chain.bodies).as("the body handed on for %s", call).containsExactly(body);
     }
@@ -266,7 +324,7 @@ class AccessFilterTest {
         for (final boolean declared : List.of(true, false)) {
             final Chain accepted = new Chain();
             filter.doFilter(
-                    length(signed(method, path, body, null), declared),
+                    length(person(method, path, body), declared),
                     new MockHttpServletResponse(),
                     accepted);
             assertThat(accepted.bodies)
@@ -274,9 +332,8 @@ class AccessFilterTest {
                     .containsExactly(body);
             final Chain rejected = new Chain();
             final MockHttpServletResponse response = new MockHttpServletResponse();
-            filter.doFilter(
-                    length(signed(method, path, body + " ", null), declared), response, rejected);
-            assertRefused(response, rejected, "one byte beyond the bound of " + call);
+            filter.doFilter(length(person(method, path, body + " "), declared), response, rejected);
+            assertTooLarge(response, rejected, "one byte beyond the bound of " + call);
             lines.list.clear();
         }
     }
@@ -300,9 +357,9 @@ class AccessFilterTest {
     void anAsyncOrErrorDispatchPassesOnlyAfterTheRequestWasVerifiedAndIsNotVerifiedAgain()
             throws Exception {
         // Harm: a dispatch the filter let through unchecked is a way around it; one it checked
-        // again would refuse the changes stream and an error status, whose nonce it has taken.
+        // again would refuse the changes stream and an error status.
         for (final DispatcherType type : List.of(DispatcherType.ASYNC, DispatcherType.ERROR)) {
-            final MockHttpServletRequest bare = signed("GET", "/projects/p/events", null, null);
+            final MockHttpServletRequest bare = tasks("GET", "/projects/p/events", null);
             bare.setDispatcherType(type);
             final MockHttpServletResponse refused = new MockHttpServletResponse();
             final Chain bareChain = new Chain();
@@ -311,8 +368,7 @@ class AccessFilterTest {
             lines.list.clear();
         }
 
-        final byte[] nonce = Signing.nonce();
-        final MockHttpServletRequest request = signed("GET", "/projects/p/events", null, nonce);
+        final MockHttpServletRequest request = person("GET", "/projects/p/events", null);
         filter.doFilter(request, new MockHttpServletResponse(), new Chain());
         final Chain async = new Chain();
         request.setDispatcherType(DispatcherType.ASYNC);
@@ -325,168 +381,11 @@ class AccessFilterTest {
         final Chain errorChain = new Chain(AccessFilterTest::answerBoard);
         filter.doFilter(request, error, errorChain);
         assertThat(errorChain.bodies).as("the error dispatch handed on").hasSize(1);
-        assertThat(error.getHeader(Signing.ANSWER_HEADER))
-                .as("the error answer's proof")
-                .isEqualTo(Signing.answer(token.text(), nonce, 500, bytes(BOARD)));
         assertThat(lines.list).as("the lines of the dispatches of a verified request").isEmpty();
-    }
-
-    @Test
-    void theOpeningOfAnEventStreamProvesItselfBeforeItsFirstEvent() throws Exception {
-        // Harm: a stranger on the port could feed the screen a forged board through the stream.
-        final byte[] nonce = Signing.nonce();
-        final MockHttpServletResponse response = new MockHttpServletResponse();
-        filter.doFilter(
-                signed("GET", "/projects/p/events", null, nonce),
-                response,
-                new Chain(
-                        answer -> {
-                            answer.setContentType("text/event-stream");
-                            try {
-                                answer.getOutputStream().write(bytes("event:board\n"));
-                                answer.flushBuffer();
-                            } catch (final IOException e) {
-                                throw new UncheckedIOException(e);
-                            }
-                        }));
-        assertThat(response.isCommitted()).as("the stream sent at once").isTrue();
-        assertThat(response.getContentAsString()).as("the event").isEqualTo("event:board\n");
-        assertThat(response.getHeader(Signing.ANSWER_HEADER))
-                .as("the opening's proof over the status and the nonce")
-                .isEqualTo(Signing.answer(token.text(), nonce, 200, null));
-    }
-
-    @Test
-    void theProofAnswersTheHmacOverThePortAndTheChallenge() throws Exception {
-        // Harm: the window could not tell its planner from a process that took a freed port.
-        final byte[] challenge = new byte[32];
-        Arrays.fill(challenge, (byte) 7);
-        final MockHttpServletResponse response =
-                proof("{\"challenge\":\"" + Signing.base64(challenge) + "\"}", "application/json");
-        assertThat(response.getStatus()).as("the proof's status").isEqualTo(200);
-        assertThat(
-                        JsonMapper.builder()
-                                .build()
-                                .readTree(response.getContentAsString())
-                                .get("proof")
-                                .asString())
-                .as("the proof")
-                .isEqualTo(Signing.proof(token.text(), 4711, challenge));
-        assertThat(lines.list).as("the lines of a proof").isEmpty();
-    }
-
-    @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "a challenge of 31 bytes",
-                "a challenge of 33 bytes",
-                "a challenge not in its canonical form",
-                "a padded challenge",
-                "a challenge in base64 not base64url",
-                "an extra key",
-                "the challenge twice",
-                "a challenge that is no text",
-                "no object",
-                "not JSON",
-                "a body past the bound",
-                "another content type",
-                "no content type"
-            })
-    void aProofWithAnythingButOneCanonicalChallengeIsRefusedEmptyAndUnlogged(final String kind)
-            throws Exception {
-        // Harm: a lax proof is an HMAC oracle under the token for whatever a stranger sends, and a
-        // logged refusal lets any account fill the person's log.
-        final String good = Signing.base64(new byte[32]);
-        final String body =
-                switch (kind) {
-                    case "a challenge of 31 bytes" -> challenge(Signing.base64(new byte[31]));
-                    case "a challenge of 33 bytes" -> challenge(Signing.base64(new byte[33]));
-                    case "a challenge not in its canonical form" ->
-                            challenge(good.substring(0, 42) + "B");
-                    case "a padded challenge" -> challenge(good + "=");
-                    case "a challenge in base64 not base64url" -> challenge("/".repeat(42) + "w");
-                    case "an extra key" -> "{\"challenge\":\"" + good + "\",\"more\":1}";
-                    case "the challenge twice" ->
-                            "{\"challenge\":\"" + good + "\",\"challenge\":\"" + good + "\"}";
-                    case "a challenge that is no text" -> "{\"challenge\":7}";
-                    case "no object" -> "[\"" + good + "\"]";
-                    case "not JSON" -> "challenge=" + good;
-                    case "a body past the bound" ->
-                            "{\"challenge\":\"" + good + "\"" + " ".repeat(100) + "}";
-                    default -> challenge(good);
-                };
-        final String type =
-                switch (kind) {
-                    case "another content type" -> "text/plain";
-                    case "no content type" -> null;
-                    default -> "application/json";
-                };
-        final MockHttpServletResponse response = proof(body, type);
-        assertThat(response.getStatus()).as("the status with %s", kind).isEqualTo(400);
-        assertThat(response.getContentAsByteArray()).as("the body with %s", kind).isEmpty();
-        assertThat(lines.list).as("the lines with %s", kind).isEmpty();
-    }
-
-    @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "POST /proof/",
-                "POST /proof;a=b",
-                "POST //proof",
-                "POST /%70roof",
-                "POST /PROOF",
-                "POST /proof?x=1",
-                "GET /proof",
-                "OPTIONS /proof",
-                "PUT /proof"
-            })
-    void onlyAPostOnTheRawPathOfTheProofIsExemptFromTheSignature(final String call)
-            throws Exception {
-        // Harm: a path the server maps to an operation but the exemption also matched would let an
-        // unsigned call in.
-        final String method = call.substring(0, call.indexOf(' '));
-        final String target = call.substring(call.indexOf(' ') + 1);
-        final int query = target.indexOf('?');
-        final MockHttpServletRequest request =
-                new MockHttpServletRequest(method, query < 0 ? target : target.substring(0, query));
-        if (query >= 0) {
-            request.setQueryString(target.substring(query + 1));
-        }
-        request.addHeader("Host", HOST);
-        request.setContentType("application/json");
-        request.setContent(bytes(challenge(Signing.base64(new byte[32]))));
-        final MockHttpServletResponse response = new MockHttpServletResponse();
-        final Chain chain = new Chain();
-        filter.doFilter(request, response, chain);
-        assertRefused(response, chain, call);
-    }
-
-    private static String challenge(final String text) {
-        return "{\"challenge\":\"" + text + "\"}";
     }
 
     private static byte[] bytes(final String text) {
         return text.getBytes(StandardCharsets.UTF_8);
-    }
-
-    private MockHttpServletResponse proof(final String body, final @Nullable String type)
-            throws Exception {
-        final MockMvc mvc =
-                MockMvcBuilders.standaloneSetup(new ProofController(token))
-                        .addFilters(filter)
-                        .build();
-        final MockHttpServletRequestBuilder request =
-                MockMvcRequestBuilders.post("/proof")
-                        .content(body)
-                        .with(
-                                each -> {
-                                    each.setLocalPort(4711);
-                                    return each;
-                                });
-        if (type != null) {
-            request.contentType(type);
-        }
-        return mvc.perform(request).andReturn().getResponse();
     }
 
     private void assertRefused(
@@ -495,123 +394,54 @@ class AccessFilterTest {
         assertThat(response.getStatus()).as("the status with %s", kind).isEqualTo(401);
         assertThat(response.getHeader("WWW-Authenticate"))
                 .as("the challenge with %s", kind)
-                .isEqualTo("porelo-planner-request-1");
+                .isEqualTo("porelo-service-planner-task-request-1");
         assertThat(response.getContentAsByteArray())
                 .as("the body with %s, which must say nothing", kind)
                 .isEmpty();
-        assertThat(response.getHeader(Signing.ANSWER_HEADER))
-                .as("an answer's proof with %s", kind)
-                .isNull();
-        assertThat(response.getHeader("Access-Control-Allow-Origin"))
-                .as("a CORS header with %s", kind)
-                .isNull();
         assertThat(lines.list)
                 .as("the lines with %s", kind)
                 .extracting(ILoggingEvent::getFormattedMessage)
                 .containsExactly("A call without a valid signature was refused");
     }
 
-    /** A request signed as the window signs it, under the token, at the filter's time. */
-    private MockHttpServletRequest signed(
-            final String method,
-            final String target,
-            final @Nullable String body,
-            final byte @Nullable [] nonce) {
-        final MockHttpServletRequest request = new MockHttpServletRequest(method, target);
-        request.addHeader("Host", HOST);
-        request.addHeader("Origin", "http://example.org");
-        final byte[] content = body == null ? new byte[0] : bytes(body);
-        if (body != null) {
-            request.addHeader("Content-Type", JSON_TYPE);
-            request.setContent(content);
-        }
-        request.addHeader(
-                Signing.HEADER,
-                Signing.header(
-                        token.text(),
-                        method,
-                        target,
-                        HOST,
-                        body == null ? "" : JSON_TYPE,
-                        content,
-                        NOW,
-                        nonce == null ? Signing.nonce() : nonce));
-        return request;
+    private void assertTooLarge(
+            final MockHttpServletResponse response, final Chain chain, final String kind) {
+        assertThat(chain.bodies).as("what was handed on with %s", kind).isEmpty();
+        assertThat(response.getStatus()).as("the status with %s", kind).isEqualTo(401);
+        assertThat(response.getContentAsByteArray())
+                .as("the body with %s, which must say nothing", kind)
+                .isEmpty();
+        assertThat(lines.list)
+                .as("the lines with %s", kind)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly(
+                        "A call whose body is larger than its operation takes was refused");
     }
 
-    /** A request whose signature was made for something other than it is. */
-    private MockHttpServletRequest forged(final String kind) {
-        final String target = "/projects/p/ideas";
-        final byte[] body = bytes(BODY);
-        final byte[] nonce = Signing.nonce();
-        final String signedTarget =
-                switch (kind) {
-                    case "another target" -> "/projects/q/ideas";
-                    default -> target;
-                };
-        final String type =
-                switch (kind) {
-                    case "another content type" -> "text/plain";
-                    case "no content type signed" -> "";
-                    default -> JSON_TYPE;
-                };
-        final long time =
-                switch (kind) {
-                    case "a time past the window" -> NOW - AccessFilter.WINDOW - 1;
-                    case "a time ahead of the window" -> NOW + AccessFilter.WINDOW + 1;
-                    default -> NOW;
-                };
-        final String header =
-                Signing.header(
-                        kind.equals("another token") ? "x" + token.text() : token.text(),
-                        kind.equals("another method") ? "PUT" : "POST",
-                        signedTarget,
-                        kind.equals("another host") ? "127.0.0.1:4712" : HOST,
-                        type,
-                        kind.equals("another body") ? bytes("{\"idea\":\"another\"}") : body,
-                        time,
-                        nonce);
-        final String unsigned = header.substring(0, header.indexOf(";s=") + 3);
-        final String sent =
-                switch (kind) {
-                    case "an unknown label" ->
-                            header.replace("porelo-planner-request-1", "porelo-planner-request-2");
-                    case "a padded nonce" -> header.replace(";s=", "==;s=");
-                    case "a proof's answer as the signature" ->
-                            unsigned + Signing.proof(token.text(), 4711, new byte[32]);
-                    case "an answer's proof as the signature" -> {
-                        final String answer = Signing.answer(token.text(), nonce, 200, body);
-                        yield unsigned + answer.substring(answer.indexOf(";s=") + 3);
-                    }
-                    default -> header;
-                };
-        final MockHttpServletRequest request = new MockHttpServletRequest("POST", target);
-        request.addHeader("Host", HOST);
-        request.addHeader("Content-Type", JSON_TYPE);
-        request.setContent(body);
-        if (kind.equals("another query")) {
-            // Signed without the query it is sent with.
-            request.setQueryString("a=1");
+    /** A request that came through the person's socket. */
+    private static MockHttpServletRequest person(
+            final String method, final String target, final @Nullable String body) {
+        return marked(PlannerSocket.PLANNER, method, target, body);
+    }
+
+    /** A request that came through the tasks' socket, without a signature. */
+    private static MockHttpServletRequest tasks(
+            final String method, final String target, final @Nullable String body) {
+        return marked(PlannerSocket.TASKS, method, target, body);
+    }
+
+    private static MockHttpServletRequest marked(
+            final PlannerSocket socket,
+            final String method,
+            final String target,
+            final @Nullable String body) {
+        final MockHttpServletRequest request = new MockHttpServletRequest(method, target);
+        request.addHeader("Host", "localhost");
+        if (body != null) {
+            request.addHeader("Content-Type", JSON_TYPE);
+            request.setContent(bytes(body));
         }
-        if (!kind.equals("no signature")) {
-            request.addHeader(Signing.HEADER, sent);
-        }
-        if (kind.equals("a bearer beside the signature")) {
-            request.addHeader("Authorization", "Bearer " + token.text());
-        }
-        if (kind.equals("two signatures")) {
-            request.addHeader(
-                    Signing.HEADER,
-                    Signing.header(
-                            token.text(),
-                            "POST",
-                            target,
-                            HOST,
-                            JSON_TYPE,
-                            body,
-                            NOW,
-                            Signing.nonce()));
-        }
+        request.setAttribute(PlannerSocket.ATTRIBUTE, socket);
         return request;
     }
 
@@ -639,6 +469,7 @@ class AccessFilterTest {
                         return length;
                     }
                 };
+        copy.setAttribute(PlannerSocket.ATTRIBUTE, request.getAttribute(PlannerSocket.ATTRIBUTE));
         for (final String name : Collections.list(request.getHeaderNames())) {
             for (final String value : Collections.list(request.getHeaders(name))) {
                 copy.addHeader(name, value);

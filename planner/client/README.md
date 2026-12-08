@@ -13,12 +13,11 @@ The planner's app uses the same code to check what callers send, so each form ex
   `Host: localhost`, answers framed by length, by chunks or by the close, at most 16 MiB. A call that wrote nothing
   fails as `NotConnected`, one that wrote a byte and got no whole answer as `NoAnswer`. `run()` reads the 32 bytes
   of `GET /run` on the tasks' socket.
-- `PlannerSignature` builds and reads the signed forms: a request under the token (`Porelo-Signature`), a request
-  signed by a task's key (`Porelo-Task-Signature`, whose form ends with the SHA-256 of the 32 bytes `GET /run`
-  answers, its Host `localhost`), an
-  answer (`Porelo-Answer`) and a proof. A task's request form starts with the label
+- `PlannerSignature` builds and reads the one signed form: a request signed by a task's key
+  (`Porelo-Task-Signature`), whose form ends with the SHA-256 of the 32 bytes `GET /run` answers, its Host
+  `localhost`. A task's request form starts with the label
   `porelo-service-planner-task-request-1` and its SSH signature is made in the namespace `porelo-service-planner`,
   which Porelo builds from the service name `planner` that a project lists under its top-level key `signed`. Their
-  fixed values are in `PlannerSignatureTest`; the window's tests hold its own forms to the same values.
+  fixed values are in `PlannerSignatureTest`; the tests of whatever else signs a task's request hold its form to the same values.
 
 Its native test, `ClientNativeTest`, runs with `-Pnative`.

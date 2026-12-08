@@ -58,7 +58,7 @@ public class PoreloConfiguration {
         return mode.getIfAvailable() != null
                 ? NONE
                 : new PoreloConnection(
-                        AddressFile.runtime(runtimeDirectory, Path.of("/run/user")),
+                        SocketFolder.runtime(runtimeDirectory, Path.of("/run/user")),
                         files,
                         limits.getIfAvailable(() -> LimitFactors.DEFAULT));
     }

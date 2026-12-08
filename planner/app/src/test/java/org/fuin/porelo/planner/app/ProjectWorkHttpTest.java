@@ -37,7 +37,6 @@ class ProjectWorkHttpTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private final AccessToken token = AccessToken.random();
     private Store store;
     private Projects projects;
     private ChangesRegistry changes;
@@ -58,7 +57,7 @@ class ProjectWorkHttpTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
                         .setControllerAdvice(new Problems(projects))
-                        .addFilters(new AccessFilter(token))
+                        .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
     }
 
@@ -169,7 +168,7 @@ class ProjectWorkHttpTest {
 
     private JsonNode read() throws Exception {
         final var response =
-                mvc.perform(get("/projects/project/work").with(Signing.mvc(token.text())))
+                mvc.perform(get("/projects/project/work").with(PersonCalls.mvc()))
                         .andReturn()
                         .getResponse();
         assertThat(response.getStatus())

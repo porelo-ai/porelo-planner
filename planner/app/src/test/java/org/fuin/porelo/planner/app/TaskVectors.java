@@ -2,8 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.Constructor;
-import java.nio.charset.StandardCharsets;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -28,17 +26,12 @@ final class TaskVectors {
     }
 
     /**
-     * The planner token the vector's form is bound to, as a planner run that holds it.
+     * The planner run the vector's form is bound to.
      *
-     * @param text The token's text, the vector's {@code plannerToken} or another run's.
-     * @return The token.
-     * @throws ReflectiveOperationException when the token cannot be made
+     * @param hex The run's bytes in hex, the vector's {@code runHex} or another run's.
+     * @return The run.
      */
-    static AccessToken token(final String text) throws ReflectiveOperationException {
-        // A real run's token is random; the vector pins one, so it is made as the run holds it.
-        final Constructor<AccessToken> made =
-                AccessToken.class.getDeclaredConstructor(byte[].class);
-        made.setAccessible(true);
-        return made.newInstance((Object) text.getBytes(StandardCharsets.US_ASCII));
+    static PlannerRun run(final String hex) {
+        return PlannerRun.of(java.util.HexFormat.of().parseHex(hex));
     }
 }

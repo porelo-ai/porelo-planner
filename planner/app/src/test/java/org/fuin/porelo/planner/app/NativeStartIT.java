@@ -2,10 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,7 +26,7 @@ class NativeStartIT {
 
     /**
      * How long a stop may take: well within the user unit's {@code TimeoutStopSec=30}, so systemd
-     * never kills a planner before it deleted its address file.
+     * never kills a planner before it deleted its sockets.
      */
     private static final Duration STOP = Duration.ofSeconds(5);
 
@@ -43,14 +39,15 @@ class NativeStartIT {
     private static final Duration END = Duration.ofSeconds(10);
 
     @Test
-    void theNativeExecutableIsFoundThroughItsAddressFileAndLetsInOnlyItsToken() throws Exception {
+    void theNativeExecutableListensOnItsSocketsAndLetsNoUnsignedTaskIn() throws Exception {
         // An executable that builds but does not start - missing metadata, a wrong CPU target -
-        // ships broken; one without the token check lets every account on this computer in; one
-        // that ignores being stopped outlives the window that started it.
+        // ships broken; one that lets an unsigned call through the tasks' socket hands every
+        // program of the account the person's rights; one that ignores being stopped outlives the
+        // window that started it.
         final String first = startCallAndStop(true);
         final String second = startCallAndStop(false);
         assertThat(second)
-                .as("the token of a second start; one made at build time would be the same")
+                .as("the run of a second start; one made at build time would be the same")
                 .isNotEqualTo(first);
     }
 
@@ -547,7 +544,7 @@ class NativeStartIT {
                         .as("the project given" + log)
                         .startsWith("204 ");
                 final HttpResponse<java.util.stream.Stream<String>> stream =
-                        Signing.stream(address, "/projects/alpha/events");
+                        PersonCalls.stream(address, "/projects/alpha/events");
                 assertThat(stream.statusCode()).as("the stream's status" + log).isEqualTo(200);
                 final java.util.Iterator<String> lines = stream.body().iterator();
                 final tools.jackson.databind.json.JsonMapper json =
@@ -622,17 +619,15 @@ class NativeStartIT {
         return read.get(30, TimeUnit.SECONDS);
     }
 
-    /** The status and body of a signed call, its answer held to its proof. */
+    /** The status and body of the person's call. */
     private static String call(
             final RuntimeDirectories.Address address,
             final String method,
             final String path,
             final @Nullable String body)
-            throws IOException, InterruptedException {
-        final Signing.Signed request =
-                Signing.sign(address, method, path, "application/json", body);
-        request.builder().timeout(Duration.ofSeconds(30));
-        final HttpResponse<String> answer = request.send();
+            throws Exception {
+        final HttpResponse<String> answer =
+                PersonCalls.call(address, method, path, "application/json", body).send();
         return answer.statusCode() + " " + answer.body();
     }
 
@@ -733,8 +728,8 @@ class NativeStartIT {
         }
     }
 
-    /** Starts the planner, calls it with and without its token, stops it; returns the token. */
-    private static String startCallAndStop(final boolean callWithoutToken) throws Exception {
+    /** Starts the planner, calls it over both sockets, stops it; returns its run in hex. */
+    private static String startCallAndStop(final boolean callTheTasksSocket) throws Exception {
         final Path executable = Path.of(System.getProperty("planner.executable", "missing"));
         assertThat(executable).as("the native executable the build wrote").isExecutable();
         final Path runtime = RuntimeDirectories.create();
@@ -744,34 +739,40 @@ class NativeStartIT {
                     new ProcessBuilder(executable.toString())
                             .redirectErrorStream(true)
                             .redirectOutput(output.toFile());
-            // The test's address file, log and work record, never the person's.
+            // The test's sockets, log and work record, never the person's.
             builder.environment().putAll(RuntimeDirectories.environment(runtime));
             final Process planner = builder.start();
             final RuntimeDirectories.Address address;
+            final byte[] run;
             try {
                 address = addressWithin(runtime, planner, output);
                 // An executable without its build resource fails to start or names another build.
-                assertThat(health(address.port(), address.token()))
+                final HttpResponse<String> health =
+                        PersonCalls.call(address, "GET", "/health", null, null).send();
+                assertThat(health.statusCode() + " " + health.body())
                         .as(
-                                "the health answer with the token; the planner wrote:%n%s",
+                                "the person's health answer; the planner wrote:%n%s",
                                 Files.readString(output))
-                        .isEqualTo("200 " + expectedHealth());
-                if (callWithoutToken) {
-                    assertThat(health(address.port(), null))
-                            .as("the health answer without the token")
-                            .isEqualTo("401 ");
-                    // A proof the image cannot answer leaves the window refusing its own planner.
-                    assertThat(Signing.askProof(address.port(), address.token()))
-                            .as("the native executable's proof")
-                            .isEqualTo("200 proven");
+                        .startsWith("200 " + expectedHealth());
+                run =
+                        new org.fuin.porelo.planner.client.PlannerClient(
+                                        address.tasks(), Duration.ofSeconds(5))
+                                .run();
+                if (callTheTasksSocket) {
+                    assertThat(Sockets.call(address.tasks(), "GET", "/health", null, null).status())
+                            .as("an unsigned call over the tasks' socket")
+                            .isEqualTo(401);
                 }
             } finally {
                 stop(planner);
             }
-            assertThat(runtime.resolve(AddressFile.DIRECTORY).resolve(AddressFile.FILE))
-                    .as("the address file after the planner stopped")
+            assertThat(address.planner())
+                    .as("the person's socket after the planner stopped")
                     .doesNotExist();
-            return address.token();
+            assertThat(address.tasks())
+                    .as("the tasks' socket after the planner stopped")
+                    .doesNotExist();
+            return java.util.HexFormat.of().formatHex(run);
         } finally {
             Files.deleteIfExists(output);
             RuntimeDirectories.delete(runtime);
@@ -787,10 +788,10 @@ class NativeStartIT {
         assertThat(stopped).as("the planner stopped within %s of being asked", STOP).isTrue();
     }
 
-    /** The address the planner wrote once it listens, or a failure saying why there is none. */
+    /** The planner's sockets once it listens, or a failure saying why there are none. */
     private static RuntimeDirectories.Address addressWithin(
             final Path runtime, final Process planner, final Path output) throws Exception {
-        final Path file = runtime.resolve(AddressFile.DIRECTORY).resolve(AddressFile.FILE);
+        final Path file = runtime.resolve(SocketFolder.DIRECTORY).resolve(SocketFolder.TASKS);
         final long end = System.nanoTime() + START.toNanos();
         while (System.nanoTime() < end && planner.isAlive()) {
             if (Files.exists(file)) {
@@ -801,7 +802,7 @@ class NativeStartIT {
         final String wrote = Files.readString(output);
         throw new AssertionError(
                 (planner.isAlive()
-                                ? "no address file within " + START
+                                ? "no sockets within " + START
                                 : "the planner ended with exit code " + planner.exitValue())
                         + "; it wrote:\n"
                         + wrote);
@@ -815,26 +816,6 @@ class NativeStartIT {
                 + version
                 + "\",\"commit\":"
                 + (commit.isEmpty() ? "null" : "\"" + commit + "\"")
-                + ",\"poreloAnswers\":false}";
-    }
-
-    /** The status and body of a health call, signed under the token when there is one. */
-    private static String health(final int port, final @Nullable String token)
-            throws IOException, InterruptedException {
-        if (token != null) {
-            final Signing.Signed signed = Signing.sign(port, token, "GET", "/health", null, null);
-            signed.builder().timeout(Duration.ofSeconds(1));
-            final HttpResponse<String> answer = signed.send();
-            return answer.statusCode() + " " + answer.body();
-        }
-        final HttpResponse<String> answer =
-                HttpClient.newHttpClient()
-                        .send(
-                                HttpRequest.newBuilder(
-                                                URI.create("http://127.0.0.1:" + port + "/health"))
-                                        .timeout(Duration.ofSeconds(1))
-                                        .build(),
-                                HttpResponse.BodyHandlers.ofString());
-        return answer.statusCode() + " " + answer.body();
+                + ",\"poreloAnswers\":false,\"log\":\"";
     }
 }

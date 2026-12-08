@@ -1,24 +1,15 @@
 package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
-import java.net.Inet4Address;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.NetworkInterface;
-import java.net.Socket;
-import java.net.SocketException;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
-import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -27,8 +18,6 @@ import org.springframework.test.context.DynamicPropertySource;
 class PlannerStartsTest {
 
     private static final Path RUNTIME = create();
-
-    @LocalServerPort private int port;
 
     @Autowired private ApplicationContext context;
 
@@ -56,33 +45,13 @@ class PlannerStartsTest {
     }
 
     @Test
-    void thePlannerStartsAndSaysItIsUpOnTheLoopbackAddress() throws Exception {
+    void thePlannerStartsAndSaysItIsUpOnThePersonsSocket() throws Exception {
         // A planner that does not start leaves the window without a board.
         final HttpResponse<String> answer =
-                Signing.sign(
-                                port,
-                                RuntimeDirectories.read(RUNTIME).token(),
-                                "GET",
-                                "/health",
-                                null,
-                                null)
+                PersonCalls.call(RuntimeDirectories.read(RUNTIME), "GET", "/health", null, null)
                         .send();
         assertThat(answer.statusCode()).as("the health call's status").isEqualTo(200);
         assertThat(answer.body()).as("the health call's answer").contains("\"status\":\"UP\"");
-    }
-
-    @Test
-    void thePlannerCannotBeReachedOnAnotherAddressOfThisComputer() throws Exception {
-        // A planner on every address could be reached from another computer on the network.
-        final InetAddress other = anotherAddress();
-        assertThatThrownBy(
-                        () -> {
-                            try (Socket socket = new Socket()) {
-                                socket.connect(new InetSocketAddress(other, port), 1000);
-                            }
-                        })
-                .as("a connection to %s:%d", other.getHostAddress(), port)
-                .isInstanceOf(IOException.class);
     }
 
     @Test
@@ -106,21 +75,5 @@ class PlannerStartsTest {
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    /** An address of this computer other than the loopback one; the test fails without one. */
-    private static InetAddress anotherAddress() throws SocketException {
-        for (final NetworkInterface face :
-                Collections.list(NetworkInterface.getNetworkInterfaces())) {
-            if (face.isUp() && !face.isLoopback()) {
-                for (final InetAddress address : Collections.list(face.getInetAddresses())) {
-                    if (address instanceof Inet4Address) {
-                        return address;
-                    }
-                }
-            }
-        }
-        throw new IllegalStateException(
-                "this computer has no IPv4 address but the loopback one to try the planner on");
     }
 }

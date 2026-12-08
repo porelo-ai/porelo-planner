@@ -70,7 +70,5 @@ check:
 exempt:
   - file: tool/artifactory.sh
     reason: Its calls run inside functions handed to pinned_retry, or in a caller's own loop of tries.
-  - file: tool/planner-sign.sh
-    reason: Asks only the planner on this computer, never an outside host.
   - file: .github/workflows/publishing-preconditions.yml
     reason: Started by hand without a checkout, so the shared scripts are not there; it asks only the publish target.

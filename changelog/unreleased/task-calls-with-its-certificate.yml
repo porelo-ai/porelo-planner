@@ -1,2 +1,2 @@
-title: A Porelo task calls the planner with its own certified key instead of the window's token, its signature bound to the planner run it was made for, only for the operations offered to agents, and never puts an issue or a story into a closed state.
+title: A Porelo task calls the planner with its own certified key over the tasks' socket, its signature bound to the planner run it was made for, only for the operations offered to agents, and never puts an issue or a story into a closed state.
 type: added

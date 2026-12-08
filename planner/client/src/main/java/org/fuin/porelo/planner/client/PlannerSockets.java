@@ -61,6 +61,9 @@ public record PlannerSockets(Path planner, Path tasks) {
         TOO_LONG
     }
 
+    /** How long a socket found open waits before it is looked at once more. */
+    private static final long MODE_PAUSE_MILLIS = 100;
+
     /** The sockets cannot be used, for a {@link Reason}. */
     public static final class Unreachable extends RuntimeException {
 
@@ -159,8 +162,8 @@ public record PlannerSockets(Path planner, Path tasks) {
         }
         ownOnly(real, uid, DIRECTORY_TYPE, planner);
         ownOnly(directory, uid, DIRECTORY_TYPE, planner);
-        ownOnly(planner, uid, SOCKET_TYPE, planner);
-        ownOnly(tasks, uid, SOCKET_TYPE, tasks);
+        ownSocket(planner, uid);
+        ownSocket(tasks, uid);
         return new PlannerSockets(planner, tasks);
     }
 
@@ -211,6 +214,29 @@ public record PlannerSockets(Path planner, Path tasks) {
         }
         if ((entry.mode() & OTHERS_WRITE) != 0 && (entry.mode() & STICKY) == 0) {
             throw refused(path + " may be changed by other accounts");
+        }
+    }
+
+    /**
+     * Refuses a socket unless it is closed to all others. A server binds with the process's umask
+     * and closes the mode a moment later; a socket found open in that moment is looked at once more
+     * after a short pause, and refused only if it is still open. Another account cannot reach it
+     * meanwhile, as the folder above is closed to it.
+     */
+    private static void ownSocket(final Path socket, final long own) {
+        try {
+            ownOnly(socket, own, SOCKET_TYPE, socket);
+        } catch (final Unreachable open) {
+            if (open.reason() != Reason.REFUSED || (entry(socket, socket).mode() & 0x3f) == 0) {
+                throw open;
+            }
+            try {
+                Thread.sleep(MODE_PAUSE_MILLIS);
+            } catch (final InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                throw open;
+            }
+            ownOnly(socket, own, SOCKET_TYPE, socket);
         }
     }
 

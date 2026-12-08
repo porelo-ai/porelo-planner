@@ -47,24 +47,35 @@ public class HealthController {
 
     private final TaskWatch watch;
 
+    private final LogFile log;
+
     /**
      * Answers for the given build.
      *
      * @param build the build the planner runs
      * @param watch the watch of porelod, whose state is told
+     * @param log the planner's log file, whose path is told
      */
-    HealthController(final PlannerBuild build, final TaskWatch watch) {
+    HealthController(final PlannerBuild build, final TaskWatch watch, final LogFile log) {
         this.build = build;
         this.watch = watch;
+        this.log = log;
     }
 
     /**
-     * Answers that the planner is up, its version and commit, and whether porelod answers it.
+     * Answers that the planner is up, its version and commit, whether porelod answers it and where
+     * its log lies.
      *
      * @return the health answer
      */
     @GetMapping("/health")
     public Health health() {
-        return new Health(Health.StatusEnum.UP, build.version(), build.commit(), watch.answers());
+        final java.nio.file.Path path = log.path();
+        return new Health(
+                Health.StatusEnum.UP,
+                build.version(),
+                build.commit(),
+                watch.answers(),
+                path == null ? null : path.toString());
     }
 }

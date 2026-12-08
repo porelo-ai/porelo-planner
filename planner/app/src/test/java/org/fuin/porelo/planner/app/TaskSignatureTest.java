@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
@@ -36,13 +37,17 @@ class TaskSignatureTest {
     }
 
     @Test
-    void theFormIsTheVectorsBytes() throws IOException, ReflectiveOperationException {
+    void theFormIsTheVectorsBytes() throws IOException {
         // Harm: a planner that builds other bytes than the task's signer refuses every task call
         // as not certified, found only once a real task calls.
         final JsonNode vector = vector();
         final JsonNode request = vector.get("request");
         final byte[] body = request.get("body").asString().getBytes(StandardCharsets.UTF_8);
-        assertThat(HexFormat.of().formatHex(CallSignature.sha256(body)))
+        assertThat(
+                        HexFormat.of()
+                                .formatHex(
+                                        org.fuin.porelo.planner.client.PlannerSignature.sha256(
+                                                body)))
                 .as("the body's digest")
                 .isEqualTo(request.get("bodySha256Hex").asString());
         assertThat(
@@ -58,8 +63,7 @@ class TaskSignatureTest {
                                                 HexFormat.of()
                                                         .parseHex(
                                                                 request.get("nonceHex").asString()),
-                                                TaskVectors.token(
-                                                        vector.get("plannerToken").asString()))))
+                                                TaskVectors.run(vector.get("runHex").asString()))))
                 .as("the signed bytes")
                 .isEqualTo(vector.get("formHex").asString());
         assertThat(TaskSignature.REQUEST).isEqualTo(vector.get("label").asString());
@@ -67,31 +71,26 @@ class TaskSignatureTest {
     }
 
     @Test
-    void theRunFieldIsTheVectorsDigestOfThePlannersToken()
-            throws IOException, ReflectiveOperationException {
+    void theRunFieldIsTheDigestOfTheRunsBytes() throws IOException {
         // Harm: a run field the signer computes otherwise binds no signature to a run, or refuses
         // every task call after the planner's next start.
         final JsonNode vector = vector();
-        assertThat(
-                        HexFormat.of()
-                                .formatHex(
-                                        TaskVectors.token(vector.get("plannerToken").asString())
-                                                .runDigest()))
-                .isEqualTo(vector.get("runDigestHex").asString());
-        assertThat(
-                        HexFormat.of()
-                                .formatHex(
-                                        TaskVectors.token(
-                                                        vector.at("/otherRun/plannerToken")
-                                                                .asString())
-                                                .runDigest()))
-                .isEqualTo(vector.at("/otherRun/runDigestHex").asString());
+        for (final String run : List.of("", "/otherRun")) {
+            final byte[] bytes = HexFormat.of().parseHex(vector.at(run + "/runHex").asString());
+            assertThat(
+                            HexFormat.of()
+                                    .formatHex(
+                                            org.fuin.porelo.planner.client.PlannerSignature.sha256(
+                                                    bytes)))
+                    .as("the digest of the run %s", run)
+                    .isEqualTo(vector.at(run + "/runDigestHex").asString());
+        }
     }
 
     @Test
-    void anotherRunsTokenMakesAnotherForm() throws IOException, ReflectiveOperationException {
+    void anotherRunMakesAnotherForm() throws IOException {
         // Harm: a request signed for a planner run that ended would pass a later run on the same
-        // port within the time window, a replay its nonce cache no longer holds.
+        // socket within the time window, a replay its nonce cache no longer holds.
         final JsonNode vector = vector();
         final JsonNode request = vector.get("request");
         final byte[] body = request.get("body").asString().getBytes(StandardCharsets.UTF_8);
@@ -104,7 +103,7 @@ class TaskSignatureTest {
                         body,
                         Long.parseLong(request.get("time").asString()),
                         HexFormat.of().parseHex(request.get("nonceHex").asString()),
-                        TaskVectors.token(vector.at("/otherRun/plannerToken").asString()));
+                        TaskVectors.run(vector.at("/otherRun/runHex").asString()));
         assertThat(HexFormat.of().formatHex(other))
                 .isEqualTo(vector.at("/otherRun/formHex").asString())
                 .isNotEqualTo(vector.get("formHex").asString());
@@ -185,7 +184,7 @@ class TaskSignatureTest {
     @Test
     void aHeaderOfAnyOtherShapeIsNotRead() throws IOException {
         // Harm: a second spelling of one signature lets one signed request pass as a new one, and
-        // the window's form read as a task's lets a stolen HMAC stand for a certified task.
+        // another form's label read as a task's lets another form's signature stand for one.
         final String value = headerValue(vector());
         final String signature = value.substring(value.indexOf(";s=") + 3);
         assertThat(TaskSignature.read(value + "=")).as("padded").isNull();
@@ -197,9 +196,9 @@ class TaskSignatureTest {
                 .isNull();
         assertThat(
                         TaskSignature.read(
-                                CallSignature.REQUEST
+                                "porelo-planner-request-1"
                                         + value.substring(TaskSignature.REQUEST.length())))
-                .as("the window's label")
+                .as("the label of an earlier form")
                 .isNull();
         assertThat(TaskSignature.read(value.replace(signature, signature.replace('_', '/'))))
                 .as("plain base64")
@@ -208,7 +207,7 @@ class TaskSignatureTest {
                         TaskSignature.read(
                                 value.replace(
                                         signature,
-                                        CallSignature.base64(
+                                        org.fuin.porelo.planner.client.PlannerSignature.base64(
                                                 "NOTSIG-anything"
                                                         .getBytes(StandardCharsets.US_ASCII)))))
                 .as("no SSHSIG")
@@ -230,6 +229,6 @@ class TaskSignatureTest {
         final byte[] made = new byte[bytes];
         final byte[] magic = "SSHSIG".getBytes(StandardCharsets.US_ASCII);
         System.arraycopy(magic, 0, made, 0, magic.length);
-        return CallSignature.base64(made);
+        return org.fuin.porelo.planner.client.PlannerSignature.base64(made);
     }
 }

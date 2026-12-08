@@ -389,8 +389,8 @@
             </build>
         </profile>
         <!-- The planner from the source, for a person who works on it: DevTools restarts it in a moment when any
-             module's classes change, and nothing of it reaches a package, which never has this profile. It writes the
-             account's own address file, so the window on this computer uses it once no other planner runs. -->
+             module's classes change, and nothing of it reaches a package, which never has this profile. It listens on the
+             account's own sockets, so the window on this computer uses it once no other planner runs. -->
         <profile>
             <id>dev</id>
             <properties>
@@ -683,7 +683,7 @@
                             <snapshotVersion>${planner.package.version}</snapshotVersion>
                             <release>1</release>
                             <summary>Porelo's planner: a project's stories and issues for the Porelo window</summary>
-                            <description>Serves a project's stories and issues to the Porelo window over a REST API on the loopback address. Installs into /usr/libexec/porelo as 'planner', with a systemd user unit an account opts in to.</description>
+                            <description>Serves a project's stories and issues to the Porelo window over a REST API on Unix sockets only its account reaches. Installs into /usr/libexec/porelo as 'planner', with a systemd user unit an account opts in to.</description>
                             <!-- Without this a snapshot gets a timestamp release, and the rpm and the deb disagree. -->
                             <forceRelease>true</forceRelease>
                             <architecture>x86_64</architecture>

@@ -18,7 +18,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.util.unit.DataSize;
 
-/** Who may reach the planner: its owner, on the loopback address, with the token. */
+/** Who may reach the planner: its account, on its two sockets; a task only with its signature. */
 @Configuration(proxyBeanMethods = false)
 public class AccessConfiguration {
 
@@ -36,13 +36,13 @@ public class AccessConfiguration {
     }
 
     /**
-     * The token of this start.
+     * The planner's run, which a task's signature names so it holds for this start alone.
      *
-     * @return A new token.
+     * @return A new run.
      */
     @Bean
-    public AccessToken accessToken() {
-        return AccessToken.random();
+    public PlannerRun plannerRun() {
+        return PlannerRun.random();
     }
 
     /**
@@ -59,18 +59,19 @@ public class AccessConfiguration {
     }
 
     /**
-     * The address file, its lock taken at once, so a second planner stops before it listens.
+     * The sockets' folder, its lock taken at once, so a second planner stops before it listens.
      *
      * @param runtimeDirectory The account's runtime directory.
      * @param mode Present only in the mock mode, which never writes where the person's window
      *     looks.
      * @param files The start's files.
-     * @param lock The lock the start took before Spring's refresh, whose address file is this one;
-     *     none when the context was made without {@link PlannerApplication#run}.
-     * @return The address file, written once the server listens and deleted when the planner stops.
+     * @param lock The lock the start took before Spring's refresh, whose folder is this one; none
+     *     when the context was made without {@link PlannerApplication#run}.
+     * @return The folder, whose sockets the server binds and which are deleted when the planner
+     *     stops.
      */
     @Bean(destroyMethod = "close")
-    public AddressFile addressFile(
+    public SocketFolder socketFolder(
             @Value("${planner.runtime-directory:${XDG_RUNTIME_DIR:}}")
                     final String runtimeDirectory,
             final ObjectProvider<MockMode> mode,
@@ -81,17 +82,17 @@ public class AccessConfiguration {
             return taken.address();
         }
         if (mode.getIfAvailable() != null) {
-            AddressFile.requireApartFromTheAccount(runtimeDirectory, Path.of("/run/user"));
+            SocketFolder.requireApartFromTheAccount(runtimeDirectory, Path.of("/run/user"));
         }
-        return AddressFile.open(runtimeDirectory, Path.of("/run/user"), files);
+        return SocketFolder.open(runtimeDirectory, Path.of("/run/user"), files);
     }
 
     /**
-     * The log file, opened only once this planner holds the address file's lock, so a second
-     * planner that fails to start never writes the first one's log; none in the mock mode, which
-     * writes nothing of the person's.
+     * The log file, opened only once this planner holds the sockets' lock, so a second planner that
+     * fails to start never writes the first one's log; none in the mock mode, which writes nothing
+     * of the person's.
      *
-     * @param address The address file, its lock taken.
+     * @param address The sockets' folder, its lock taken.
      * @param mode Present only in the mock mode.
      * @param base A base for {@code porelo/logs} instead of the platform's, such as a test's own.
      * @param maxFileSize The size at which the file is rolled over.
@@ -101,7 +102,7 @@ public class AccessConfiguration {
      */
     @Bean(destroyMethod = "close")
     public LogFile logFile(
-            final AddressFile address,
+            final SocketFolder address,
             final ObjectProvider<MockMode> mode,
             @Value("${planner.log.base:}") final String base,
             @Value("${planner.log.max-file-size:10MB}") final DataSize maxFileSize,
@@ -141,58 +142,53 @@ public class AccessConfiguration {
     }
 
     /**
-     * Writes the address file once the server listens, so a window reading it can call at once.
+     * Logs where the planner listens once its sockets are bound.
      *
-     * @param file The address file.
-     * @param token The token.
-     * @param log The log file, whose path the window reads from the address file.
-     * @return The listener.
+     * @param folder the sockets' folder
+     * @return the listener
      */
     @Bean
-    public ApplicationListener<WebServerInitializedEvent> addressPublisher(
-            final AddressFile file, final AccessToken token, final LogFile log) {
-        return event -> {
-            file.publish(event.getWebServer().getPort(), token, log.path());
-            LOG.info(
-                    "The planner listens on port {}; its address file is {}",
-                    event.getWebServer().getPort(),
-                    LogText.of(file.path()));
-        };
+    public ApplicationListener<WebServerInitializedEvent> listening(final SocketFolder folder) {
+        return event ->
+                LOG.info(
+                        "The planner listens on {} and {}",
+                        LogText.of(folder.planner()),
+                        LogText.of(folder.tasks()));
     }
 
     /**
-     * The signature check, ahead of everything else, on every dispatch: the window's under the
-     * token, a task's judged by Porelo.
+     * The planner's listeners: the person's socket and the tasks', and no port.
      *
-     * @param token The token.
+     * @param folder the sockets' folder, its lock held
+     * @return the listeners
+     */
+    @Bean
+    static SocketListeners socketListeners(final SocketFolder folder) {
+        return new SocketListeners(folder);
+    }
+
+    /**
+     * The access check, ahead of everything else, on every dispatch: the socket a call came
+     * through, its one Host, and a task's signature, which Porelo judges.
+     *
+     * @param run The planner's run, which a task's signature names.
      * @param mode present only in the mock mode, which reaches no Porelo and lets no task in
      * @param calls the calls to porelod
      * @return Its registration.
      */
     @Bean
     public FilterRegistrationBean<AccessFilter> accessFilter(
-            final AccessToken token, final ObjectProvider<MockMode> mode, final PoreloCalls calls) {
+            final PlannerRun run, final ObjectProvider<MockMode> mode, final PoreloCalls calls) {
         final TaskVerifier verifier =
                 mode.getIfAvailable() != null
                         ? TaskVerifier.none("the mock mode reaches no Porelo")
                         : new PoreloTaskVerifier(calls);
         final FilterRegistrationBean<AccessFilter> registration =
-                new FilterRegistrationBean<>(new AccessFilter(token, verifier));
+                new FilterRegistrationBean<>(new AccessFilter(run, verifier));
         registration.addUrlPatterns("/*");
         registration.setDispatcherTypes(
                 DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR);
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
         return registration;
-    }
-
-    /**
-     * The loopback check of the server's address, before it binds.
-     *
-     * @param address {@code server.address}.
-     * @return The check.
-     */
-    @Bean
-    public LoopbackBinding loopbackBinding(@Value("${server.address:}") final String address) {
-        return new LoopbackBinding(address);
     }
 }

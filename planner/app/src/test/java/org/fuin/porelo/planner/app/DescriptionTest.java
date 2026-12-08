@@ -7,9 +7,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,7 +15,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -76,8 +72,6 @@ class DescriptionTest {
 
         private static final Path RUNTIME = create();
 
-        @LocalServerPort private int port;
-
         @DynamicPropertySource
         static void runtimeDirectory(final DynamicPropertyRegistry registry) {
             registry.add("planner.runtime-directory", RUNTIME::toString);
@@ -90,15 +84,10 @@ class DescriptionTest {
         }
 
         @Test
-        void aSignedReadAnswersTheDescriptionAsJsonWithEveryMarker() throws Exception {
+        void thePersonsReadAnswersTheDescriptionAsJsonWithEveryMarker() throws Exception {
             final HttpResponse<String> answer =
-                    Signing.sign(
-                                    port,
-                                    RuntimeDirectories.read(RUNTIME).token(),
-                                    "GET",
-                                    "/openapi",
-                                    null,
-                                    null)
+                    PersonCalls.call(
+                                    RuntimeDirectories.read(RUNTIME), "GET", "/openapi", null, null)
                             .send();
             assertThat(answer.statusCode()).as("the description's status").isEqualTo(200);
             assertThat(answer.headers().firstValue("Content-Type"))
@@ -125,20 +114,11 @@ class DescriptionTest {
         }
 
         @Test
-        void anUnsignedReadIsRefused() throws Exception {
-            final HttpResponse<String> answer =
-                    HttpClient.newHttpClient()
-                            .send(
-                                    HttpRequest.newBuilder(
-                                                    URI.create(
-                                                            "http://127.0.0.1:"
-                                                                    + port
-                                                                    + "/openapi"))
-                                            .GET()
-                                            .build(),
-                                    HttpResponse.BodyHandlers.ofString());
-            assertThat(answer.statusCode())
-                    .as("an unsigned read of the description")
+        void anUnsignedReadOverTheTasksSocketIsRefused() throws Exception {
+            final org.fuin.porelo.planner.client.PlannerClient.Answer answer =
+                    Sockets.tasks(RUNTIME, "GET", "/openapi", null, null);
+            assertThat(answer.status())
+                    .as("an unsigned read of the description by a task")
                     .isEqualTo(401);
             assertThat(answer.body()).as("the refusal's body").isEmpty();
         }

@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -42,8 +41,6 @@ class HealthAnswerTest {
             }
         }
 
-        @LocalServerPort private int port;
-
         @DynamicPropertySource
         static void runtimeDirectory(final DynamicPropertyRegistry registry) {
             registry.add("planner.runtime-directory", RUNTIME::toString);
@@ -58,10 +55,10 @@ class HealthAnswerTest {
         @Test
         void theHealthAnswerNamesTheVersionAndTheCommit() throws Exception {
             // A window naming another planner than the one it talks to.
-            final JsonNode answer = health(port, RUNTIME);
+            final JsonNode answer = health(RUNTIME);
             assertThat(fields(answer))
-                    .as("the health answer's fields, all required")
-                    .isEqualTo(Set.of("commit", "poreloAnswers", "status", "version"));
+                    .as("the health answer's fields: all required, and the log the planner keeps")
+                    .isEqualTo(Set.of("commit", "log", "poreloAnswers", "status", "version"));
             assertThat(answer.get("status").asText()).as("the status").isEqualTo("UP");
             assertThat(answer.get("poreloAnswers")).as("no porelod runs").hasToString("false");
             assertThat(answer.get("version").asText())
@@ -91,8 +88,6 @@ class HealthAnswerTest {
             }
         }
 
-        @LocalServerPort private int port;
-
         @DynamicPropertySource
         static void runtimeDirectory(final DynamicPropertyRegistry registry) {
             registry.add("planner.runtime-directory", RUNTIME::toString);
@@ -107,24 +102,18 @@ class HealthAnswerTest {
         @Test
         void aBuildWithoutACommitAnswersAnExplicitNull() throws Exception {
             // A build without a checkout answering 500, or leaving out a field the window requires.
-            final JsonNode answer = health(port, RUNTIME);
+            final JsonNode answer = health(RUNTIME);
             assertThat(fields(answer))
-                    .as("the health answer's fields, all required")
-                    .isEqualTo(Set.of("commit", "poreloAnswers", "status", "version"));
+                    .as("the health answer's fields: all required, and the log the planner keeps")
+                    .isEqualTo(Set.of("commit", "log", "poreloAnswers", "status", "version"));
             assertThat(answer.get("version").asText()).as("the version").isEqualTo("1.2.3");
             assertThat(answer.get("commit").isNull()).as("the commit is JSON null").isTrue();
         }
     }
 
-    private static JsonNode health(final int port, final Path runtime) throws Exception {
+    private static JsonNode health(final Path runtime) throws Exception {
         final HttpResponse<String> answer =
-                Signing.sign(
-                                port,
-                                RuntimeDirectories.read(runtime).token(),
-                                "GET",
-                                "/health",
-                                null,
-                                null)
+                PersonCalls.call(RuntimeDirectories.read(runtime), "GET", "/health", null, null)
                         .send();
         assertThat(answer.statusCode()).as("the health call's status").isEqualTo(200);
         return new ObjectMapper().readTree(answer.body());

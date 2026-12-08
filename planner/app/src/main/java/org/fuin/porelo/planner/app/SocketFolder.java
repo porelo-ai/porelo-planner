@@ -1,44 +1,40 @@
 package org.fuin.porelo.planner.app;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
-import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import org.fuin.porelo.planner.client.PlannerSockets;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.jspecify.annotations.Nullable;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Where the window finds the planner: {@code porelo-planner/planner.json} in the account's runtime
- * directory, with the port and the token, readable by the account alone.
+ * Where the planner listens: {@code porelo-planner/planner.sock} for the person and {@code
+ * tasks.sock} for tasks, in the account's runtime directory, which only the account may enter.
  *
- * <p>One planner per account: it holds a lock on {@code planner.lock} beside the file for as long
- * as it runs, which the kernel lets go when it dies, so a file found while holding the lock is a
- * dead planner's.
+ * <p>One planner per account: it holds a lock on {@code planner.lock} beside the sockets for as
+ * long as it runs, which the kernel lets go when it dies, so a socket found while holding the lock
+ * is a dead planner's and is removed before the planner binds its own.
  */
-public final class AddressFile implements AutoCloseable {
+public final class SocketFolder implements AutoCloseable {
 
     /** The directory under the runtime directory. */
     static final String DIRECTORY = "porelo-planner";
 
-    /** The file the window reads. */
-    static final String FILE = "planner.json";
+    /** The person's socket. */
+    static final String PLANNER = PlannerSockets.PLANNER;
+
+    /** The tasks' socket. */
+    static final String TASKS = PlannerSockets.TASKS;
 
     private static final String LOCK = "planner.lock";
-
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** The lock files this process holds. */
     private static final Set<Path> HELD = ConcurrentHashMap.newKeySet();
@@ -51,30 +47,27 @@ public final class AddressFile implements AutoCloseable {
 
     private final FileLock lock;
 
-    private final PrivateFiles files;
-
-    /** Deletes the file at the process's end, before Spring waits for the calls in flight. */
+    /** Deletes the sockets at the process's end, before Spring waits for the calls in flight. */
     private final Thread atEnd;
 
     /**
-     * Set once {@link #close()} began, so the end's deletion never takes a later planner's file.
+     * Set once {@link #close()} began, so the end's deletion never takes a later planner's sockets.
      */
     private boolean closed;
 
-    private AddressFile(
+    private SocketFolder(
             final Path directory,
             final Path lockFile,
             final FileChannel lockChannel,
-            final FileLock lock,
-            final PrivateFiles files) {
-        this.files = files;
+            final FileLock lock) {
         this.directory = directory;
         this.lockFile = lockFile;
         this.lockChannel = lockChannel;
         this.lock = lock;
-        // A window gives its planner a few seconds after SIGTERM, then kills it; the file goes
-        // first, so a killed planner leaves none. Spring's own hook runs beside this one.
-        this.atEnd = Thread.ofPlatform().name("planner-address-end").unstarted(this::deleteAtEnd);
+        // A planner is given a few seconds after SIGTERM, then killed; the sockets go first, so a
+        // killed planner leaves none a caller would wait on. Spring's own hook runs beside this
+        // one.
+        this.atEnd = Thread.ofPlatform().name("planner-sockets-end").unstarted(this::deleteAtEnd);
         try {
             Runtime.getRuntime().addShutdownHook(atEnd);
         } catch (final IllegalStateException ending) {
@@ -87,7 +80,7 @@ public final class AddressFile implements AutoCloseable {
             return;
         }
         try {
-            Files.deleteIfExists(directory.resolve(FILE));
+            deleteSockets();
         } catch (final IOException | RuntimeException e) {
             // Close tries again, if Spring gets to it.
         }
@@ -98,11 +91,11 @@ public final class AddressFile implements AutoCloseable {
      *
      * @param runtimeDirectory The account's runtime directory, {@code XDG_RUNTIME_DIR}; may be
      *     empty when it is not set.
-     * @return The address file, not yet written.
+     * @return The folder, its lock held and no socket in it.
      * @throws IllegalStateException When the directory is not the account's alone, or a planner
      *     already runs.
      */
-    public static AddressFile open(final String runtimeDirectory) {
+    public static SocketFolder open(final String runtimeDirectory) {
         return open(runtimeDirectory, Path.of("/run/user"), PrivateFiles.ofSystem());
     }
 
@@ -111,9 +104,9 @@ public final class AddressFile implements AutoCloseable {
      *
      * @param runtimeDirectory The account's runtime directory; may be empty when it is not set.
      * @param runUser Where the system makes each account's runtime directory, named by its uid.
-     * @return The address file, not yet written.
+     * @return The folder, its lock held and no socket in it.
      */
-    static AddressFile open(final String runtimeDirectory, final Path runUser) {
+    static SocketFolder open(final String runtimeDirectory, final Path runUser) {
         return open(runtimeDirectory, runUser, PrivateFiles.ofSystem());
     }
 
@@ -175,9 +168,9 @@ public final class AddressFile implements AutoCloseable {
      * @param runtimeDirectory The account's runtime directory; may be empty when it is not set.
      * @param runUser Where the system makes each account's runtime directory, named by its uid.
      * @param files The platform's private files.
-     * @return The address file, not yet written.
+     * @return The folder, its lock held and no socket in it.
      */
-    static AddressFile open(
+    static SocketFolder open(
             final String runtimeDirectory, final Path runUser, final PrivateFiles files) {
         final Path runtime = runtime(runtimeDirectory, runUser);
         try {
@@ -187,6 +180,7 @@ public final class AddressFile implements AutoCloseable {
                             false,
                             PrivateFiles.Kind.RUNTIME,
                             files.steps(PrivateFiles.Kind.RUNTIME));
+            checkLengths(directory);
             final Path lockFile = directory.resolve(LOCK);
             // A second channel on the lock file, even one closed at once, would let go of this
             // process's lock; so a start here is refused before it opens one.
@@ -199,9 +193,17 @@ public final class AddressFile implements AutoCloseable {
                 if (lock == null) {
                     throw alreadyRuns(directory);
                 }
-                // Held, so a file here is a dead planner's; gone before a window reads its port.
-                Files.deleteIfExists(directory.resolve(FILE));
-                return new AddressFile(directory, lockFile, channel, lock, files);
+                final SocketFolder folder = new SocketFolder(directory, lockFile, channel, lock);
+                try {
+                    // Held, so a socket here is a dead planner's; gone before this one binds.
+                    folder.deleteSockets();
+                } catch (IOException | RuntimeException e) {
+                    // A start that never began lets go of its lock and its hook, and deletes no
+                    // more.
+                    folder.release();
+                    throw e;
+                }
+                return folder;
             } catch (IOException | RuntimeException e) {
                 HELD.remove(lockFile);
                 throw e;
@@ -213,63 +215,49 @@ public final class AddressFile implements AutoCloseable {
     }
 
     /**
-     * Writes the port and the token for the window, replacing a dead planner's file in one step.
+     * The person's socket.
      *
-     * @param port The port the planner listens on.
-     * @param token The token every call must carry.
-     * @param log The planner's log file, which the window may open; {@code null} when it keeps
-     *     none.
+     * @return Its path.
      */
-    public void publish(final int port, final AccessToken token, final @Nullable Path log) {
-        final Map<String, Object> fields = new LinkedHashMap<>();
-        fields.put("port", port);
-        fields.put("token", token.text());
-        // The window tells a dead planner's file by these: the process and when it started.
-        final ProcessHandle self = ProcessHandle.current();
-        fields.put("pid", self.pid());
-        self.info().startInstant().ifPresent(started -> fields.put("started", started.toString()));
-        if (log != null) {
-            fields.put("log", log.toAbsolutePath().toString());
-        }
-        // Written by Jackson, so a path holding a quote or a backslash stays one string.
-        final String json = JSON.writeValueAsString(fields) + "\n";
-        Path temporary = null;
-        try {
-            temporary = directory.resolve("planner-" + UUID.randomUUID() + ".tmp");
-            // Written through the channel that made it, never opened again by its name.
-            try (SeekableByteChannel out =
-                    Files.newByteChannel(
-                            temporary,
-                            Set.of(
-                                    StandardOpenOption.CREATE_NEW,
-                                    StandardOpenOption.WRITE,
-                                    LinkOption.NOFOLLOW_LINKS),
-                            files.ownerOnlyFile())) {
-                final ByteBuffer bytes = ByteBuffer.wrap(json.getBytes(StandardCharsets.UTF_8));
-                while (bytes.hasRemaining()) {
-                    out.write(bytes);
-                }
-            }
-            final Path written = temporary;
-            Files.move(
-                    written,
-                    directory.resolve(FILE),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException e) {
-            throw new IllegalStateException(
-                    "the address file " + directory.resolve(FILE) + " cannot be written: " + e, e);
-        } finally {
-            deleteQuietly(temporary);
-        }
+    Path planner() {
+        return directory.resolve(PLANNER);
     }
 
-    /** The file the window reads. */
+    /**
+     * The tasks' socket.
+     *
+     * @return Its path.
+     */
+    Path tasks() {
+        return directory.resolve(TASKS);
+    }
+
+    /** The folder of the sockets. */
     Path path() {
-        return directory.resolve(FILE);
+        return directory;
     }
 
-    /** Deletes the address file while the lock is still held, then lets the lock go. */
+    /** Refuses the start when a socket's path cannot be a socket's address, naming it. */
+    private static void checkLengths(final Path directory) {
+        for (final Path socket : List.of(directory.resolve(PLANNER), directory.resolve(TASKS))) {
+            if (socket.toString().getBytes(StandardCharsets.UTF_8).length
+                    > PlannerSockets.MOST_PATH) {
+                throw new IllegalStateException(
+                        "the planner's socket "
+                                + socket
+                                + " is longer than a socket's address holds ("
+                                + PlannerSockets.MOST_PATH
+                                + " bytes); start it with a shorter XDG_RUNTIME_DIR");
+            }
+        }
+    }
+
+    private void deleteSockets() throws IOException {
+        Files.deleteIfExists(planner());
+        Files.deleteIfExists(tasks());
+    }
+
+    /** Deletes the sockets while the lock is still held, then lets the lock go. */
     @Override
     public void close() {
         synchronized (this) {
@@ -284,22 +272,42 @@ public final class AddressFile implements AutoCloseable {
         } catch (final IllegalStateException ending) {
             // The process ends; the hook runs or ran, and found the file closed or deleted it.
         }
-        org.slf4j.LoggerFactory.getLogger(AddressFile.class)
-                .info("The planner ends; its address file {} is removed", directory.resolve(FILE));
+        org.slf4j.LoggerFactory.getLogger(SocketFolder.class)
+                .info("The planner ends; its sockets in {} are removed", directory);
         try {
-            Files.deleteIfExists(directory.resolve(FILE));
+            deleteSockets();
         } catch (IOException e) {
             throw new IllegalStateException(
-                    "the address file " + directory.resolve(FILE) + " cannot be deleted: " + e, e);
+                    "the planner's sockets in " + directory + " cannot be deleted: " + e, e);
         } finally {
-            try {
-                lock.release();
-                lockChannel.close();
-            } catch (IOException e) {
-                // The kernel lets the lock go when the process ends, which is about to happen.
-            } finally {
-                HELD.remove(lockFile);
+            letGo();
+        }
+    }
+
+    /** Lets go of the lock and the end hook of a start that never began; no socket is touched. */
+    private void release() {
+        synchronized (this) {
+            if (closed) {
+                return;
             }
+            closed = true;
+        }
+        try {
+            Runtime.getRuntime().removeShutdownHook(atEnd);
+        } catch (final IllegalStateException ending) {
+            // The process ends; the hook finds the folder closed.
+        }
+        letGo();
+    }
+
+    private void letGo() {
+        try {
+            lock.release();
+            lockChannel.close();
+        } catch (IOException e) {
+            // The kernel lets the lock go when the process ends, which is about to happen.
+        } finally {
+            HELD.remove(lockFile);
         }
     }
 
@@ -326,8 +334,7 @@ public final class AddressFile implements AutoCloseable {
 
     private static AlreadyRuns alreadyRuns(final Path directory) {
         return new AlreadyRuns(
-                "a planner already runs for this account; its address is in "
-                        + directory.resolve(FILE));
+                "a planner already runs for this account; its sockets are in " + directory);
     }
 
     /** The refusal of a start while another planner holds the account's lock. */
@@ -351,7 +358,7 @@ public final class AddressFile implements AutoCloseable {
                                 LinkOption.NOFOLLOW_LINKS),
                         files.ownerOnlyFile());
         try {
-            files.requireOwnFile(file, false);
+            files.requireOwnFile(file, true);
             return channel;
         } catch (RuntimeException e) {
             channel.close();
@@ -370,17 +377,6 @@ public final class AddressFile implements AutoCloseable {
         } catch (IOException | RuntimeException e) {
             channel.close();
             throw e;
-        }
-    }
-
-    private static void deleteQuietly(final @Nullable Path temporary) {
-        if (temporary != null) {
-            try {
-                Files.deleteIfExists(temporary);
-            } catch (IOException e) {
-                // Owner-only in an owner-only directory, and gone with the runtime directory at
-                // logout.
-            }
         }
     }
 }

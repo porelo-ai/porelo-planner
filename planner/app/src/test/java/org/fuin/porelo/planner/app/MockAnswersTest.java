@@ -160,7 +160,7 @@ class MockAnswersTest {
     private static String firstBoardEvent() throws Exception {
         final RuntimeDirectories.Address address = RuntimeDirectories.read(runtime);
         final HttpResponse<Stream<String>> stream =
-                Signing.stream(address, "/projects/demo/events");
+                PersonCalls.stream(address, "/projects/demo/events");
         try (Stream<String> lines = stream.body()) {
             final CompletableFuture<String> data =
                     CompletableFuture.supplyAsync(
@@ -195,12 +195,12 @@ class MockAnswersTest {
             "{\"moves\": [{\"issue\": \"B542\", \"to\": \"Review\"}]}";
 
     private static HttpResponse<String> call(
-            final String method, final String path, final String body)
-            throws IOException, InterruptedException {
+            final String method, final String path, final String body) throws Exception {
         final RuntimeDirectories.Address address = RuntimeDirectories.read(runtime);
-        final Signing.Signed request =
-                Signing.sign(address, method, path, "application/json", body);
-        request.builder().timeout(WAIT).header("Accept", "application/json");
-        return request.send();
+        final PersonCalls.Call request =
+                PersonCalls.call(address, method, path, "application/json", body);
+        return request.send(
+                new org.fuin.porelo.planner.client.PlannerClient.Header(
+                        "Accept", "application/json"));
     }
 }

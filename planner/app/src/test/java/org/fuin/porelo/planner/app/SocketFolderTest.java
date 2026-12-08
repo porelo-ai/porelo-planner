@@ -14,7 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-class AddressFileTest {
+class SocketFolderTest {
 
     private Path runtime;
 
@@ -30,61 +30,46 @@ class AddressFileTest {
     }
 
     @Test
-    void theAddressFileIsReadableByTheAccountAloneAndHoldsPortAndToken() throws Exception {
-        // A token another account can read lets that account act as the planner's owner.
-        final AccessToken token = AccessToken.random();
-        try (AddressFile file = AddressFile.open(runtime.toString())) {
-            file.publish(4711, token, null);
-            assertThat(mode(file.path())).as("the address file's mode").isEqualTo("rw-------");
-            assertThat(mode(file.path().getParent()))
+    void theSocketsFolderIsTheAccountsAloneAndHoldsTheLockAndTheSocketsPaths() throws Exception {
+        // A folder another account can enter lets that account reach the person's socket.
+        try (SocketFolder folder = SocketFolder.open(runtime.toString())) {
+            assertThat(mode(folder.path()))
                     .as("the planner's directory's mode")
                     .isEqualTo("rwx------");
-            assertThat(RuntimeDirectories.read(runtime))
-                    .as("what the window reads")
-                    .isEqualTo(new RuntimeDirectories.Address(4711, token.text()));
-            assertThat(names(file.path().getParent()))
-                    .as("the files beside the address file; no temporary file is left")
-                    .containsExactlyInAnyOrder("planner.json", "planner.lock");
+            assertThat(folder.planner())
+                    .as("the person's socket")
+                    .isEqualTo(folder.path().resolve("planner.sock"));
+            assertThat(folder.tasks())
+                    .as("the tasks' socket")
+                    .isEqualTo(folder.path().resolve("tasks.sock"));
+            assertThat(names(folder.path()))
+                    .as("the files of the folder before the server binds")
+                    .containsExactly("planner.lock");
         }
     }
 
     @Test
-    void aLogPathWithAQuoteOrABackslashStaysOneStringTheWindowReads() throws Exception {
-        // A path written into the JSON unescaped could end its string and add fields of its own.
-        final AccessToken token = AccessToken.random();
-        final Path log = runtime.resolve("a\\b\",\"port\":1,\"x\":\"").resolve("planner.log");
-        try (AddressFile file = AddressFile.open(runtime.toString())) {
-            file.publish(4714, token, log);
-            assertThat(RuntimeDirectories.read(runtime))
-                    .as("the port and token beside the log path")
-                    .isEqualTo(new RuntimeDirectories.Address(4714, token.text()));
-            assertThat(RuntimeDirectories.log(runtime))
-                    .as("the log path the window reads")
-                    .isEqualTo(log.toString());
-        }
+    void stoppingDeletesTheSockets() throws Exception {
+        // A socket left behind makes a caller wait on a planner that is gone.
+        final SocketFolder folder = SocketFolder.open(runtime.toString());
+        Files.writeString(folder.planner(), "");
+        Files.writeString(folder.tasks(), "");
+        folder.close();
+        assertThat(folder.planner()).as("the person's socket after the stop").doesNotExist();
+        assertThat(folder.tasks()).as("the tasks' socket after the stop").doesNotExist();
     }
 
     @Test
-    void stoppingDeletesTheAddressFile() throws Exception {
-        // A file left behind sends the window to a port another program may now hold.
-        final AddressFile file = AddressFile.open(runtime.toString());
-        file.publish(4711, AccessToken.random(), null);
-        file.close();
-        assertThat(file.path()).as("the address file after the planner stopped").doesNotExist();
-    }
-
-    @Test
-    void aSecondCloseLeavesTheNextPlannersFileAndLock() throws Exception {
-        // Harm: the start's lock and the address file bean close one file; a second close after
-        // a new planner took the lock deletes that planner's address and lets its lock go.
-        final AddressFile first = AddressFile.open(runtime.toString());
-        first.publish(4711, AccessToken.random(), null);
+    void aSecondCloseLeavesTheNextPlannersSocketsAndLock() throws Exception {
+        // Harm: the start's lock and the folder bean close one folder; a second close after a new
+        // planner took the lock deletes that planner's sockets and lets its lock go.
+        final SocketFolder first = SocketFolder.open(runtime.toString());
         first.close();
-        try (AddressFile next = AddressFile.open(runtime.toString())) {
-            next.publish(4712, AccessToken.random(), null);
+        try (SocketFolder next = SocketFolder.open(runtime.toString())) {
+            Files.writeString(next.planner(), "");
             first.close();
-            assertThat(next.path()).as("the next planner's address file").exists();
-            assertThatThrownBy(() -> AddressFile.open(runtime.toString()))
+            assertThat(next.planner()).as("the next planner's socket").exists();
+            assertThatThrownBy(() -> SocketFolder.open(runtime.toString()))
                     .as("a start while the next planner runs")
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("already runs");
@@ -92,53 +77,23 @@ class AddressFileTest {
     }
 
     @Test
-    void aDeadPlannersFileIsReplaced() throws Exception {
-        // A dead planner's file would hand the window the wrong port and token.
-        final Path directory =
-                Files.createDirectory(runtime.resolve("porelo-planner"), ownerOnly());
-        Files.writeString(directory.resolve("planner.json"), "{\"port\":1,\"token\":\"old\"}\n");
-        final AccessToken token = AccessToken.random();
-        try (AddressFile file = AddressFile.open(runtime.toString())) {
-            file.publish(4712, token, null);
-            assertThat(RuntimeDirectories.read(runtime))
-                    .as("the address file after a new start")
-                    .isEqualTo(new RuntimeDirectories.Address(4712, token.text()));
-        }
-    }
-
-    @Test
-    void aFailedWriteLeavesNoCopyOfTheToken() throws Exception {
-        // Every copy of the token left on disk is one more place it can be read from.
-        try (AddressFile file = AddressFile.open(runtime.toString())) {
-            Files.createDirectories(file.path().resolve("blocks-the-move"));
-            assertThatThrownBy(() -> file.publish(4713, AccessToken.random(), null))
-                    .as("a write over a directory of the address file's name")
-                    .isInstanceOf(IllegalStateException.class);
-            assertThat(names(file.path().getParent()))
-                    .as("the files beside the address file after the failed write")
-                    .containsExactlyInAnyOrder("planner.json", "planner.lock");
-            Files.delete(file.path().resolve("blocks-the-move"));
-        }
-    }
-
-    @Test
     void aSecondPlannerRefusesWhileTheFirstRuns() throws Exception {
-        // Two planners would overwrite each other's address file and write the store twice.
-        try (AddressFile first = AddressFile.open(runtime.toString())) {
-            assertThatThrownBy(() -> AddressFile.open(runtime.toString()))
+        // Two planners would take each other's sockets and write the store twice.
+        try (SocketFolder first = SocketFolder.open(runtime.toString())) {
+            assertThatThrownBy(() -> SocketFolder.open(runtime.toString()))
                     .as("a second start while the first holds the lock")
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("already runs");
         }
-        AddressFile.open(runtime.toString()).close();
+        SocketFolder.open(runtime.toString()).close();
     }
 
     @Test
     void anotherProcessIsRefusedEvenAfterARefusedStartInThisOne() throws Exception {
         // Closing any channel on the lock file lets go of the process's lock; a refused second
         // start that closed one would let a third planner in beside the first.
-        try (AddressFile first = AddressFile.open(runtime.toString())) {
-            assertThatThrownBy(() -> AddressFile.open(runtime.toString()))
+        try (SocketFolder first = SocketFolder.open(runtime.toString())) {
+            assertThatThrownBy(() -> SocketFolder.open(runtime.toString()))
                     .as("a second start in this process")
                     .isInstanceOf(IllegalStateException.class);
             assertThat(probe())
@@ -151,31 +106,106 @@ class AddressFileTest {
     }
 
     @Test
-    void aDeadPlannersFileIsGoneAsSoonAsTheLockIsHeld() throws Exception {
-        // Until the new planner listens, a window would read the dead one's port, which another
-        // program may have taken by then.
+    void aDeadPlannersSocketsAreGoneAsSoonAsTheLockIsHeld() throws Exception {
+        // A dead planner's socket would make the server's bind fail, and a caller wait on it.
         final Path directory =
                 Files.createDirectory(runtime.resolve("porelo-planner"), ownerOnly());
-        Files.writeString(directory.resolve("planner.json"), "{\"port\":1,\"token\":\"old\"}\n");
-        try (AddressFile file = AddressFile.open(runtime.toString())) {
-            assertThat(file.path())
-                    .as("the dead planner's file before the new one listens")
+        Files.writeString(directory.resolve("planner.sock"), "");
+        Files.writeString(directory.resolve("tasks.sock"), "");
+        try (SocketFolder folder = SocketFolder.open(runtime.toString())) {
+            assertThat(folder.planner()).as("the dead planner's socket").doesNotExist();
+            assertThat(folder.tasks()).as("the dead planner's tasks' socket").doesNotExist();
+        }
+    }
+
+    @Test
+    void aStartThatCannotClearAStaleSocketLetsGoOfItsLockSoTheNextStartCanTake() throws Exception {
+        // Harm: a refused start keeps the lock in its process, so the start that follows, once the
+        // person has cleared the path, is refused as another planner.
+        final Path directory =
+                Files.createDirectory(runtime.resolve("porelo-planner"), ownerOnly());
+        final Path stale = Files.createDirectory(directory.resolve("planner.sock"), ownerOnly());
+        Files.writeString(stale.resolve("kept"), "x");
+        assertThatThrownBy(() -> SocketFolder.open(runtime.toString()))
+                .as("a path at the socket's name that cannot be deleted")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageNotContaining("already runs");
+
+        Files.delete(stale.resolve("kept"));
+        try (SocketFolder folder = SocketFolder.open(runtime.toString())) {
+            assertThat(folder.planner())
+                    .as("the next start, once the path is clear, holds the lock")
                     .doesNotExist();
         }
     }
 
     @Test
-    void theTokenNeverShowsInItsText() {
-        // A token in a log line or an exception message is readable by whoever reads the log.
-        final AccessToken token = AccessToken.random();
-        assertThat(token.toString()).as("the token's text form").doesNotContain(token.text());
+    void aTooLongPathIsRefusedBeforeAnySocketOfTheFolderIsTouchedOrThePlannerSaidToEnd()
+            throws Exception {
+        // Harm: a start that never began deletes what lies in the folder and says it ends.
+        final Path deep =
+                Files.createDirectories(
+                        runtime.resolve("d".repeat(60)).resolve("e".repeat(40)), ownerOnly());
+        final Path folder = Files.createDirectory(deep.resolve("porelo-planner"), ownerOnly());
+        Files.writeString(folder.resolve("planner.sock"), "");
+
+        assertThatThrownBy(() -> SocketFolder.open(deep.toString()))
+                .as("refused for its length")
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(folder.resolve("planner.sock"))
+                .as("nothing was deleted by a start that never began")
+                .exists();
+    }
+
+    @Test
+    void aRuntimeDirectoryTheGroupCanWriteIsRefused() throws Exception {
+        // Harm: a group member renames the folder aside and puts its own in its place.
+        Files.setPosixFilePermissions(runtime, PosixFilePermissions.fromString("rwxrwx---"));
+        assertThatThrownBy(() -> SocketFolder.open(runtime.toString()))
+                .as("a runtime directory of mode rwxrwx---")
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void aRuntimeDirectoryUnderOneTheGroupCanWriteIsRefused() throws Exception {
+        // Harm: a group member renames this directory aside between the check and the write.
+        final Path shared = Files.createDirectory(runtime.resolve("shared"));
+        Files.setPosixFilePermissions(shared, PosixFilePermissions.fromString("rwxrwxr-x"));
+        final Path inner = Files.createDirectory(shared.resolve("runtime"), ownerOnly());
+        try {
+            assertThatThrownBy(() -> SocketFolder.open(inner.toString()))
+                    .as("a runtime directory under one of mode rwxrwxr-x without the sticky bit")
+                    .isInstanceOf(IllegalStateException.class);
+        } finally {
+            Files.setPosixFilePermissions(shared, PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+    @Test
+    void aRuntimeDirectoryTooLongForASocketsAddressIsRefusedByName() throws Exception {
+        // Harm: a start that binds a path the kernel cuts, so callers find no planner and no line
+        // says why.
+        final Path deep =
+                Files.createDirectories(
+                        runtime.resolve("d".repeat(60)).resolve("e".repeat(40)), ownerOnly());
+        assertThatThrownBy(() -> SocketFolder.open(deep.toString()))
+                .as("a start under a runtime directory too long for a socket's address")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("planner.sock")
+                .hasMessageContaining(
+                        Integer.toString(org.fuin.porelo.planner.client.PlannerSockets.MOST_PATH));
+        assertThatThrownBy(() -> SocketFolder.open(deep.toString()))
+                .as("a second start there, the first's lock let go")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageNotContaining("already runs");
     }
 
     @Test
     void aRuntimeDirectoryThatOthersCanReadIsRefused() throws Exception {
-        // In a directory others can list or enter, the token could be read by them.
+        // In a directory others can list or enter, they could reach the person's socket.
         Files.setPosixFilePermissions(runtime, PosixFilePermissions.fromString("rwxr-xr-x"));
-        assertThatThrownBy(() -> AddressFile.open(runtime.toString()))
+        assertThatThrownBy(() -> SocketFolder.open(runtime.toString()))
                 .as("a runtime directory of mode rwxr-xr-x")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("not rwx------");
@@ -190,7 +220,7 @@ class AddressFileTest {
         Files.createDirectory(real.resolve("inner"), ownerOnly());
         for (final String given :
                 new String[] {link + "/.", link + "/inner", real + "/../real", real + "/."}) {
-            assertThatThrownBy(() -> AddressFile.open(given))
+            assertThatThrownBy(() -> SocketFolder.open(given))
                     .as("the runtime directory given as %s", given)
                     .isInstanceOf(IllegalStateException.class);
         }
@@ -204,7 +234,7 @@ class AddressFileTest {
         Files.setPosixFilePermissions(shared, PosixFilePermissions.fromString("rwxrwxrwx"));
         final Path inner = Files.createDirectory(shared.resolve("runtime"), ownerOnly());
         try {
-            assertThatThrownBy(() -> AddressFile.open(inner.toString()))
+            assertThatThrownBy(() -> SocketFolder.open(inner.toString()))
                     .as("a runtime directory under one of mode rwxrwxrwx without the sticky bit")
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("others can write");
@@ -217,7 +247,7 @@ class AddressFileTest {
     void aRuntimeDirectoryThatIsALinkIsRefused() throws Exception {
         // A link can point the file into a directory another account controls.
         final Path link = Files.createSymbolicLink(runtime.resolve("link"), runtime);
-        assertThatThrownBy(() -> AddressFile.open(link.toString()))
+        assertThatThrownBy(() -> SocketFolder.open(link.toString()))
                 .as("a runtime directory that is a link")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("is a link");
@@ -226,7 +256,7 @@ class AddressFileTest {
     @Test
     void aMissingRuntimeDirectoryIsRefused() {
         // Making it would give it the umask's mode, not the system's owner-only one.
-        assertThatThrownBy(() -> AddressFile.open(runtime.resolve("missing").toString()))
+        assertThatThrownBy(() -> SocketFolder.open(runtime.resolve("missing").toString()))
                 .as("a runtime directory that does not exist")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("not a directory");
@@ -234,22 +264,21 @@ class AddressFileTest {
 
     @Test
     void anUnsetRuntimeDirectoryFallsBackToTheAccountsOwnUnderRunUser() throws Exception {
-        // The window reads the address file at /run/user/<uid> when XDG_RUNTIME_DIR is unset;
-        // written
-        // anywhere else, the window would not find the planner and start a second one.
+        // A caller looks for the sockets at /run/user/<uid> when XDG_RUNTIME_DIR is unset; bound
+        // anywhere else, it would not find the planner and start a second one.
         final Path account =
                 Files.createDirectory(runtime.resolve(String.valueOf(ownUid())), ownerOnly());
-        try (AddressFile file = AddressFile.open("", runtime)) {
-            assertThat(file.path())
-                    .as("the address file with XDG_RUNTIME_DIR unset")
-                    .isEqualTo(account.resolve("porelo-planner").resolve("planner.json"));
+        try (SocketFolder file = SocketFolder.open("", runtime)) {
+            assertThat(file.planner())
+                    .as("the person's socket with XDG_RUNTIME_DIR unset")
+                    .isEqualTo(account.resolve("porelo-planner").resolve("planner.sock"));
         }
     }
 
     @Test
     void anUnsetRuntimeDirectoryWithoutTheAccountsOwnIsRefused() {
         // Without it there is no place only this account can read.
-        assertThatThrownBy(() -> AddressFile.open("", runtime))
+        assertThatThrownBy(() -> SocketFolder.open("", runtime))
                 .as("an unset runtime directory and no /run/user/<uid>")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("not a directory");
@@ -258,7 +287,7 @@ class AddressFileTest {
     @Test
     void aRelativeRuntimeDirectoryIsRefused() {
         // A relative path depends on where the planner was started.
-        assertThatThrownBy(() -> AddressFile.open("relative"))
+        assertThatThrownBy(() -> SocketFolder.open("relative"))
                 .as("a relative runtime directory")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("not an absolute path");
@@ -266,11 +295,11 @@ class AddressFileTest {
 
     @Test
     void aPlannerDirectoryThatOthersCanReadIsRefused() throws Exception {
-        // The planner's own directory is where the token is; others must not enter it.
+        // The planner's own directory holds its sockets; others must not enter it.
         Files.createDirectory(runtime.resolve("porelo-planner"));
         Files.setPosixFilePermissions(
                 runtime.resolve("porelo-planner"), PosixFilePermissions.fromString("rwxr-x---"));
-        assertThatThrownBy(() -> AddressFile.open(runtime.toString()))
+        assertThatThrownBy(() -> SocketFolder.open(runtime.toString()))
                 .as("a planner directory of mode rwxr-x---")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("not rwx------");
@@ -281,7 +310,7 @@ class AddressFileTest {
         // A link can point the file into a directory another account controls.
         final Path elsewhere = Files.createDirectory(runtime.resolve("elsewhere"), ownerOnly());
         Files.createSymbolicLink(runtime.resolve("porelo-planner"), elsewhere);
-        assertThatThrownBy(() -> AddressFile.open(runtime.toString()))
+        assertThatThrownBy(() -> SocketFolder.open(runtime.toString()))
                 .as("a planner directory that is a link")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("is a link");
@@ -294,7 +323,7 @@ class AddressFileTest {
                 Files.createDirectory(runtime.resolve("porelo-planner"), ownerOnly());
         final Path target = runtime.resolve("target");
         Files.createSymbolicLink(directory.resolve("planner.lock"), target);
-        assertThatThrownBy(() -> AddressFile.open(runtime.toString()))
+        assertThatThrownBy(() -> SocketFolder.open(runtime.toString()))
                 .as("a lock file that is a link")
                 .isInstanceOf(IllegalStateException.class);
         assertThat(Files.exists(target, LinkOption.NOFOLLOW_LINKS))
@@ -356,27 +385,27 @@ class AddressFileTest {
         final Path own =
                 runUser.resolve(
                         String.valueOf(Files.getAttribute(Path.of("/proc/self"), "unix:uid")));
-        assertThatThrownBy(() -> AddressFile.requireApartFromTheAccount("", runUser))
+        assertThatThrownBy(() -> SocketFolder.requireApartFromTheAccount("", runUser))
                 .as("no runtime directory, which falls back to the account's own")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("--mock needs a runtime directory of its own");
-        assertThatThrownBy(() -> AddressFile.requireApartFromTheAccount(own + "/./", runUser))
+        assertThatThrownBy(() -> SocketFolder.requireApartFromTheAccount(own + "/./", runUser))
                 .as("the account's own, written another way")
                 .isInstanceOf(IllegalStateException.class);
-        AddressFile.requireApartFromTheAccount(runUser.resolve("test").toString(), runUser);
+        SocketFolder.requireApartFromTheAccount(runUser.resolve("test").toString(), runUser);
     }
 
     @Test
     void theMockModeRefusesTheAccountsOwnRuntimeDirectoryReachedThroughALink(
             @TempDir final Path runUser, @TempDir final Path elsewhere) throws Exception {
-        // A mock started there would replace and then delete the person's own planner.json.
+        // A mock started there would replace and then delete the person's own sockets.
         final Path own =
                 Files.createDirectory(
                         runUser.resolve(
                                 String.valueOf(
                                         Files.getAttribute(Path.of("/proc/self"), "unix:uid"))));
         final Path link = Files.createSymbolicLink(elsewhere.resolve("runtime"), own);
-        assertThatThrownBy(() -> AddressFile.requireApartFromTheAccount(link.toString(), runUser))
+        assertThatThrownBy(() -> SocketFolder.requireApartFromTheAccount(link.toString(), runUser))
                 .as("the account's own directory under another name")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("--mock needs a runtime directory of its own");

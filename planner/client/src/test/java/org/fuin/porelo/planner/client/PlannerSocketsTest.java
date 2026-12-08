@@ -75,6 +75,35 @@ class PlannerSocketsTest {
 
     // Harm: a socket another account placed, or one others may connect to, taken for the planner.
     @Test
+    void aSocketFoundBetweenTheServersBindAndItsChmodIsFoundOnceTheModeIsSet() throws Exception {
+        // Harm: a caller that starts with the planner is told its socket may be opened by other
+        // accounts, in the instant the server has bound it and not yet closed it.
+        final Path planner = listen(PlannerSockets.PLANNER);
+        listen(PlannerSockets.TASKS);
+        Files.setPosixFilePermissions(planner, PosixFilePermissions.fromString("rwxrwxrwx"));
+        final Thread server =
+                Thread.ofPlatform()
+                        .start(
+                                () -> {
+                                    try {
+                                        Thread.sleep(20);
+                                        Files.setPosixFilePermissions(
+                                                planner,
+                                                PosixFilePermissions.fromString("rw-------"));
+                                    } catch (final Exception e) {
+                                        throw new IllegalStateException(e);
+                                    }
+                                });
+
+        final PlannerSockets sockets = PlannerSockets.find(runtime, own);
+        server.join();
+
+        assertThat(sockets.planner())
+                .as("the socket, once only the account may open it")
+                .isEqualTo(planner);
+    }
+
+    @Test
     void aSocketOthersCouldPlaceOrOpenIsRefused() throws Exception {
         final Path planner = listen(PlannerSockets.PLANNER);
         final Path tasks = listen(PlannerSockets.TASKS);

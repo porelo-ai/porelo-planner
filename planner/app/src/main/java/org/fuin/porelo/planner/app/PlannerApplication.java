@@ -127,7 +127,7 @@ public class PlannerApplication {
      *
      * @param args optionally {@code --limits <line>} first, then {@code release-notes} and its
      *     arguments, {@code check-serialization}, or Spring Boot's command line arguments, such as
-     *     {@code --server.port=0}, and {@code --mock} for the mock mode
+     *     {@code --planner.runtime-directory=...}, and {@code --mock} for the mock mode
      */
     public static void main(final String[] args) {
         // Before Spring: a refused line or a repository's check starts no server and reads no
@@ -152,7 +152,7 @@ public class PlannerApplication {
                     },
                     launch.rest().toArray(String[]::new));
         } catch (final RuntimeException failed) {
-            final AddressFile.AlreadyRuns running = alreadyRuns(failed);
+            final SocketFolder.AlreadyRuns running = alreadyRuns(failed);
             if (running == null) {
                 throw failed;
             }
@@ -195,9 +195,9 @@ public class PlannerApplication {
     }
 
     /** The refusal of a second planner for the account, wherever Spring's start wrapped it. */
-    static AddressFile.@Nullable AlreadyRuns alreadyRuns(final Throwable failed) {
+    static SocketFolder.@Nullable AlreadyRuns alreadyRuns(final Throwable failed) {
         for (Throwable cause = failed; cause != null; cause = cause.getCause()) {
-            if (cause instanceof AddressFile.AlreadyRuns running) {
+            if (cause instanceof SocketFolder.AlreadyRuns running) {
                 return running;
             }
             if (cause.getCause() == cause) {

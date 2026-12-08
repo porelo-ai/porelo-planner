@@ -51,7 +51,6 @@ class ApiMatchesDescriptionTest {
     private static final Map<String, Class<?>> SCHEMAS =
             Map.ofEntries(
                     Map.entry("Health", org.fuin.porelo.planner.app.answers.Health.class),
-                    Map.entry("Proof", org.fuin.porelo.planner.app.answers.Proof.class),
                     Map.entry("Workflow", org.fuin.porelo.planner.app.answers.Workflow.class),
                     Map.entry("Tracker", org.fuin.porelo.planner.app.answers.Tracker.class),
                     Map.entry(

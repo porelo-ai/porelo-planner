@@ -7,9 +7,9 @@ import org.springframework.core.env.PropertyResolver;
 
 /**
  * The account's one planner lock, taken before Spring reads a bean, so a second start ends before
- * Spring writes a line: the address file with its lock and the private files it was checked with,
- * which the start's beans then take as they are. Closing it lets the lock go, as a start that fails
- * after it needs.
+ * Spring writes a line: the sockets' folder with its lock and the private files it was checked
+ * with, which the start's beans then take as they are. Closing it lets the lock go, as a start that
+ * fails after it needs.
  */
 final class StartLock implements DisposableBean {
 
@@ -18,9 +18,9 @@ final class StartLock implements DisposableBean {
 
     private final PrivateFiles files;
 
-    private final AddressFile address;
+    private final SocketFolder address;
 
-    private StartLock(final PrivateFiles files, final AddressFile address) {
+    private StartLock(final PrivateFiles files, final SocketFolder address) {
         this.files = files;
         this.address = address;
     }
@@ -32,7 +32,7 @@ final class StartLock implements DisposableBean {
      * @param mock whether the planner runs in the mock mode, which needs a runtime directory apart
      *     from the account's own
      * @return the lock
-     * @throws AddressFile.AlreadyRuns when a planner already runs for the account
+     * @throws SocketFolder.AlreadyRuns when a planner already runs for the account
      * @throws IllegalStateException when the directory is not the account's alone
      */
     static StartLock take(final PropertyResolver properties, final boolean mock) {
@@ -40,10 +40,10 @@ final class StartLock implements DisposableBean {
                 properties.resolvePlaceholders("${planner.runtime-directory:${XDG_RUNTIME_DIR:}}");
         final PrivateFiles files = PrivateFiles.ofSystem();
         if (mock) {
-            AddressFile.requireApartFromTheAccount(runtimeDirectory, Path.of("/run/user"));
+            SocketFolder.requireApartFromTheAccount(runtimeDirectory, Path.of("/run/user"));
         }
         return new StartLock(
-                files, AddressFile.open(runtimeDirectory, Path.of("/run/user"), files));
+                files, SocketFolder.open(runtimeDirectory, Path.of("/run/user"), files));
     }
 
     /** The private files the lock was taken with. */
@@ -51,14 +51,14 @@ final class StartLock implements DisposableBean {
         return files;
     }
 
-    /** The address file, its lock held. */
-    AddressFile address() {
+    /** The sockets' folder, its lock held. */
+    SocketFolder address() {
         return address;
     }
 
     /**
-     * Lets the lock go: on an ordinary stop the address file bean closed it first, and a second
-     * close does nothing.
+     * Lets the lock go: on an ordinary stop the folder bean closed it first, and a second close
+     * does nothing.
      */
     @Override
     public void destroy() {

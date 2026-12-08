@@ -835,10 +835,6 @@ final class WritePaths {
                 undriven(
                         "deleteProject",
                         "It closes the record and the store and asks GitHub nothing."));
-        all.add(
-                undriven(
-                        "proveToken",
-                        "It answers the window's challenge from the planner's own token."));
         all.add(undriven("putLogLevel", "It sets a logger of the running planner."));
         all.add(
                 undriven(
