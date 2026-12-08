@@ -13,7 +13,28 @@ class RestartWatchTest {
     private Optional<String> limits = Optional.of("services=2");
 
     private RestartWatch watch(final boolean followsLimits) {
-        return new RestartWatch(() -> executable, () -> limits, followsLimits);
+        return new RestartWatch(() -> executable, () -> limits, "services=2", followsLimits);
+    }
+
+    // Harm: a first start with no kept line ends the planner as soon as it keeps porelod's first
+    // line, though it already runs on those limits; a planner the window started stays gone.
+    @Test
+    void theFirstKeptLineEndsNothingWhenThePlannerAlreadyRunsOnIt() {
+        limits = Optional.empty();
+        final RestartWatch watch = watch(true);
+        limits = Optional.of("services=2");
+
+        assertThat(watch.check()).as("the line it runs on").isInstanceOf(Decision.Stay.class);
+    }
+
+    // Harm: a first start on the defaults that never takes the other limits porelod gave.
+    @Test
+    void theFirstKeptLineOtherThanTheRunningOneEndsThePlanner() {
+        limits = Optional.empty();
+        final RestartWatch watch = watch(true);
+        limits = Optional.of("services=3");
+
+        assertThat(watch.check()).as("other limits").isInstanceOf(Decision.Restart.class);
     }
 
     // Harm: a planner that keeps running an executable the package replaced.

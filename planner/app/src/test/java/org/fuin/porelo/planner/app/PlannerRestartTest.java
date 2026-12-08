@@ -17,7 +17,7 @@ class PlannerRestartTest {
 
     private PlannerRestart restart() {
         return new PlannerRestart(
-                new RestartWatch(() -> Optional.of("exe"), () -> limits, true),
+                new RestartWatch(() -> Optional.of("exe"), () -> limits, "a", true),
                 idle::get,
                 ends::incrementAndGet);
     }

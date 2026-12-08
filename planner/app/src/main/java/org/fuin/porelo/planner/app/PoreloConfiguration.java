@@ -260,7 +260,8 @@ public class PoreloConfiguration {
             final PrivateFiles files,
             @Value("${planner.state.base:}") final String base,
             final ConfigurableApplicationContext context,
-            final ObjectProvider<MockMode> mode) {
+            final ObjectProvider<MockMode> mode,
+            final ObjectProvider<LimitFactors> limits) {
         final boolean mock = mode.getIfAvailable() != null;
         final KeptLimits kept = new KeptLimits(files, System.getenv(), base);
         final PlannerRestart restart =
@@ -268,6 +269,7 @@ public class PoreloConfiguration {
                         new RestartWatch(
                                 ExecutableStamp::ofThisProcess,
                                 () -> Optional.ofNullable(kept.read()).map(LimitFactors::line),
+                                limits.getIfAvailable(() -> LimitFactors.DEFAULT).line(),
                                 PlannerApplication.limitsFollowKept),
                         // The starter, which calls Start, is closed last and in the step of its
                         // own check; a step another begins after its check ends in the shutdown

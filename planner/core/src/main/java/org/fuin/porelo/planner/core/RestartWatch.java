@@ -39,17 +39,21 @@ public final class RestartWatch {
      * @param executable the executable's stamp (such as size and time), empty while it cannot be
      *     read
      * @param limits the kept limits line, empty while none is kept or it cannot be read
+     * @param running the limits line the planner runs on
      * @param followsLimits whether the planner runs on the kept line, so a change of it matters
      */
     public RestartWatch(
             final Supplier<Optional<String>> executable,
             final Supplier<Optional<String>> limits,
+            final String running,
             final boolean followsLimits) {
         this.executable = executable;
         this.limits = limits;
         this.followsLimits = followsLimits;
         this.startedExecutable = executable.get();
-        this.startedLimits = limits.get();
+        // The line it runs on, not the kept one: a first start keeps none yet, and keeping
+        // porelod's first line is no change when the planner already runs on it.
+        this.startedLimits = Optional.of(running);
     }
 
     /**
