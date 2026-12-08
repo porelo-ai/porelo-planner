@@ -45,17 +45,7 @@ void main() {
       waitForOutcome: waitForOutcome ?? () async {},
       sourceNamed: (name) => name == _provider && (reached?.call() ?? true) ? planner : null,
       handResult:
-          (
-            project,
-            task,
-            offer, {
-            result,
-            missing,
-            runtimeDirectory,
-            projects,
-            limits = PlanningLimits.ones,
-            onNotProven,
-          }) async {
+          (project, task, offer, {result, missing, required open, projects, limits = PlanningLimits.ones}) async {
             stageResults.add((project, task, offer, result, missing));
             if (stageAnswers.isNotEmpty) throw stageAnswers.removeAt(0);
           },
@@ -67,7 +57,7 @@ void main() {
   }
 
   setUp(() {
-    machine = PlannedWindow()..runtimeDirectory = '/nowhere';
+    machine = PlannedWindow();
     addTearDown(machine.dispose);
     settings = KeptStarts(machine.store);
     planner = _Planner();
@@ -1672,18 +1662,6 @@ void main() {
     }
 
     List<PlanningTaskEvent> events() => [for (final call in planner.calls) call.event];
-
-    // Harm: a result handed to a planner the window did not mean, the account's own found by the environment.
-    test('is handed to no planner by a window that names no runtime directory, which says so', () async {
-      machine.runtimeDirectory = null;
-      final (reports, started, problems) = await staged();
-      results[started.container] = analysisFile('{}');
-      machine.end(started.container, {'at': 'the end', 'finished': true});
-      await sweeps(reports);
-      expect(stageResults, isEmpty);
-      expect(problems.single, contains('names no runtime directory'));
-      expect(events(), isNot(contains(PlanningTaskEvent.ended)));
-    });
 
     // Harm: the planner moves the issue on an end before it has what the stage produced, or never gets it; or gets it
     // twice, or changed, or under another task or offer.

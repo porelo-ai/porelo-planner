@@ -1,6 +1,7 @@
 // The test app shows the screen without a window.
 // ignore_for_file: implementation_imports
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -190,10 +191,13 @@ class _WindowFormState extends State<_WindowForm> {
 
   Future<void> _connect() async {
     try {
-      final address = await PlannerAddress.read(runtimeDirectory: await mockDirectory(directory.text));
+      final socket = InternetAddress(
+        '${await mockDirectory(directory.text)}/$plannerSocket',
+        type: InternetAddressType.unix,
+      );
       // The mock serves its own board for any repository, so no real one is ever named.
-      final source = HttpPlanningSource.at(
-        address,
+      final source = HttpPlanningSource(
+        () => Socket.connect(socket, 0),
         (project) => const PlannerProject('https://example.org/porelo/mock.git'),
         label: 'mock planner',
       );

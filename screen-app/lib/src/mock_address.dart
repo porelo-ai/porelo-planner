@@ -15,7 +15,7 @@ class MockDirectoryRefused implements Exception {
 /// The directory to read a `--mock` planner's address from: [entered] with every link resolved, so the address is
 /// read from the very path checked. Refused, as [mockDirectoryRefusal] says, for the path as entered and as resolved,
 /// and refused when the path, the account's own runtime directory or [runUser] cannot be resolved: a link anywhere
-/// above it, such as `/var/run` to `/run`, would otherwise lead the app to the real planner's address and token.
+/// above it, such as `/var/run` to `/run`, would otherwise lead the app to the real planner's socket.
 Future<String> mockDirectory(String entered, {Map<String, String>? environment, String runUser = '/run/user'}) async {
   final env = environment ?? Platform.environment;
   if (mockDirectoryRefusal(entered, environment: env, runUser: runUser) case final refused?) {

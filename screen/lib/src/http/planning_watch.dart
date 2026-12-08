@@ -8,10 +8,9 @@ import 'package:flutter/foundation.dart';
 import '../client.dart';
 import '../models.dart';
 import '../seconds.dart';
-import 'planner_link.dart';
 import 'planning_json.dart';
 import 'project_calls.dart';
-import 'signed_http.dart';
+import 'planner_http.dart';
 
 /// The open watches of one planner's projects: it opens each over the planner's event stream and knows which are
 /// recovering from a lost connection.
@@ -31,8 +30,8 @@ class PlannerWatches {
   /// The planner's project calls.
   final ProjectCalls calls;
 
-  /// The signed connection.
-  final SignedHttp http;
+  /// The calls over the window's connection.
+  final PlannerHttp http;
 
   /// How long a read the planner told may go untold before it counts as ended.
   final Duration loadStale;
@@ -199,8 +198,6 @@ class PlannerWatch {
       if (_ended) return;
       // Before any board, a failure is said at once, as a read's would be.
       if (_last == null) return _end(connection.lost);
-      // A stream opened again proves the planner again first: the listener on the port may be another one now.
-      watches.http.link.forget();
       if (connection.renewed) wait = watches.backoff;
       final now = DateTime.now();
       // A connection that brought a board was restored; the time allowed to restore the next starts at its end.
@@ -272,82 +269,62 @@ class PlannerWatch {
 
   /// Opens the stream; a refusal is thrown as the reads throw it, a lost connection as [_Lost].
   Future<HttpClientResponse> _open() async {
-    for (var sent = 0; ; sent++) {
-      final PlannerProven proven;
-      try {
-        proven = await watches.http.link.proven();
-      } on PlanningRefusal catch (refusal) {
-        throw _transient(refusal) ? _Lost(refusal) : refusal;
-      }
-      if (_ended) throw const _Lost(_cancelled);
-      final PlannerSigned signed;
-      final HttpClientResponse response;
-      try {
-        (signed, response) = await () async {
-          final signed = await watches.http.link.open(proven, 'GET', watches.calls.uri(project, const ['events']));
-          final request = _request = signed.request;
-          if (_ended) {
-            request.abort();
-            throw const _Lost(_cancelled);
-          }
-          request.headers.set(HttpHeaders.acceptHeader, 'text/event-stream, application/problem+json');
-          if (_last case final last?) request.headers.set('last-event-id', last);
-          return (signed, await request.close());
-        }().timeout(watches.http.timeout);
-      } on TimeoutException {
-        _request?.abort();
-        watches.http.link.forget(proven);
-        throw _Lost(
-          PlanningRefusal(
-            'TimedOut',
-            const {},
-            'the planner did not answer within ${secondsOf(watches.http.timeout)} s',
-          ),
-        );
-      } on SocketException catch (error) {
-        watches.http.link.forget(proven);
-        throw _Lost(
-          PlanningRefusal(
-            'PlannerUnreachable',
-            const {},
-            'the planner cannot be reached: ${error.osError?.message ?? error.message}',
-          ),
-        );
-      } on HttpException catch (error) {
-        watches.http.link.forget(proven);
-        throw _Lost(PlanningRefusal('PlannerUnreachable', const {}, 'the planner cannot be reached: ${error.message}'));
-      }
-      final status = response.statusCode;
-      String? type;
-      try {
-        type = response.headers.contentType?.mimeType;
-      } on HttpException {
-        type = null;
-      }
-      if (status == HttpStatus.ok && type == 'text/event-stream') {
-        if (PlannerLink.proves(signed, response, null)) return response;
-        await response.listen(null).cancel();
-        throw watches.http.link.unproven(proven);
-      }
-      final bytes = await _body(response);
-      if (status == HttpStatus.unauthorized) {
-        // Refused before anything ran, so it is opened again once at a planner that started anew.
-        if (sent == 0 && await watches.http.link.refused(proven)) continue;
-        throw PlannerNotProven(PlannerProofFailure.signatureRefused, proven.address.port);
-      }
-      if (!PlannerLink.proves(signed, response, bytes)) throw watches.http.link.unproven(proven);
-      if (status >= 200 && status < 300) {
-        throw PlanningRefusal('BadAnswer', const {}, 'the planner\'s stream is not text/event-stream (HTTP $status)');
-      }
-      try {
-        watches.http.readAnswer('GET', response, bytes);
-      } on PlanningRefusal catch (refusal) {
-        // A planner stopping or a store not answering may mend; one too large to read was thrown before.
-        if (status == HttpStatus.serviceUnavailable || status == HttpStatus.gatewayTimeout) throw _Lost(refusal);
-        rethrow;
-      }
-      throw PlanningRefusal('Http$status', const {}, 'the planner refused the stream');
+    if (_ended) throw const _Lost(_cancelled);
+    final HttpClientResponse response;
+    try {
+      response = await () async {
+        final HttpClientRequest request;
+        try {
+          request = _request = await watches.http.link.open(
+            'GET',
+            watches.calls.uri(project, const ['events']),
+            headers: {HttpHeaders.acceptHeader: 'text/event-stream, application/problem+json', 'last-event-id': ?_last},
+          );
+        } on PlanningRefusal catch (refusal) {
+          throw _transient(refusal) ? _Lost(refusal) : refusal;
+        }
+        if (_ended) {
+          request.abort();
+          throw const _Lost(_cancelled);
+        }
+        return request.close();
+      }().timeout(watches.http.timeout);
+    } on TimeoutException {
+      _request?.abort();
+      throw _Lost(
+        PlanningRefusal('TimedOut', const {}, 'the planner did not answer within ${secondsOf(watches.http.timeout)} s'),
+      );
+    } on SocketException catch (error) {
+      throw _Lost(
+        PlanningRefusal(
+          'PlannerUnreachable',
+          const {},
+          'the planner cannot be reached: ${error.osError?.message ?? error.message}',
+        ),
+      );
+    } on HttpException catch (error) {
+      throw _Lost(PlanningRefusal('PlannerUnreachable', const {}, 'the planner cannot be reached: ${error.message}'));
     }
+    final status = response.statusCode;
+    String? type;
+    try {
+      type = response.headers.contentType?.mimeType;
+    } on HttpException {
+      type = null;
+    }
+    if (status == HttpStatus.ok && type == 'text/event-stream') return response;
+    final bytes = await _body(response);
+    if (status >= 200 && status < 300) {
+      throw PlanningRefusal('BadAnswer', const {}, 'the planner\'s stream is not text/event-stream (HTTP $status)');
+    }
+    try {
+      watches.http.readAnswer('GET', response, bytes);
+    } on PlanningRefusal catch (refusal) {
+      // A planner stopping or a store not answering may mend; one too large to read was thrown before.
+      if (status == HttpStatus.serviceUnavailable || status == HttpStatus.gatewayTimeout) throw _Lost(refusal);
+      rethrow;
+    }
+    throw PlanningRefusal('Http$status', const {}, 'the planner refused the stream');
   }
 
   /// A refusal's body, within the bound and the time an answer may take; cancelling the watch ends it.

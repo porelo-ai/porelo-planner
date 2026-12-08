@@ -5,10 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/planning.dart';
 
-import 'support/signed_planner.dart';
-
-const _token = 'tOkEn-0123456789_abcdefghijklmnopqrstuvwxyz';
-
 /// The planner's mock mode as recorded by the planner's own test, which fails when the mock answers otherwise.
 final _served = Directory('test/served/mock');
 
@@ -53,9 +49,9 @@ final _sent = <String, Object>{
 class _RecordedMock {
   late final HttpServer _server;
   final unexpected = <String>[];
-  final refused = <String>[];
 
-  Uri get base => Uri(scheme: 'http', host: '127.0.0.1', port: _server.port);
+  /// Opens one socket to it, as the window's connection does.
+  Future<Socket> open() => Socket.connect(_server.address, _server.port);
 
   Future<void> start() async {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -64,21 +60,11 @@ class _RecordedMock {
 
   Future<void> stop() => _server.close(force: true);
 
-  final signing = SignedPlanner(_token);
-
   Future<void> _answer(HttpRequest request) async {
     final call = '${request.method} ${request.uri.path}';
     final bytes = [for (final chunk in await request.toList()) ...chunk];
-    if (await signing.proof(request, bytes)) return;
     final body = utf8.decode(bytes);
     final response = request.response;
-    final nonce = signing.verified(request, bytes);
-    if (nonce == null) {
-      refused.add(call);
-      response.statusCode = HttpStatus.unauthorized;
-      await response.close();
-      return;
-    }
     final file = switch (call) {
       'PUT /projects/demo' => null,
       'GET /projects/demo/workflow' => 'workflow.json',
@@ -92,7 +78,6 @@ class _RecordedMock {
     if (file == '') {
       unexpected.add(call);
       response.statusCode = HttpStatus.notFound;
-      signing.prove(response, nonce, const []);
       await response.close();
       return;
     }
@@ -100,13 +85,11 @@ class _RecordedMock {
     if (_sent.containsKey(call) && jsonEncode(jsonDecode(body)) != jsonEncode(_sent[call])) {
       unexpected.add('$call $body');
       response.statusCode = HttpStatus.badRequest;
-      signing.prove(response, nonce, const []);
       await response.close();
       return;
     }
     if (file == null) {
       response.statusCode = HttpStatus.noContent;
-      signing.prove(response, nonce, const []);
       await response.close();
       return;
     }
@@ -114,7 +97,6 @@ class _RecordedMock {
       final data = jsonEncode(jsonDecode(_file(file)));
       final revision = (jsonDecode(data) as Map<String, dynamic>)['revision'];
       response.headers.contentType = ContentType('text', 'event-stream');
-      signing.prove(response, nonce, null);
       response.bufferOutput = false;
       response.add(utf8.encode('event:board\nid:$revision\ndata:$data\n\n'));
       await response.flush();
@@ -123,7 +105,6 @@ class _RecordedMock {
     }
     final answer = utf8.encode(_file(file));
     response.headers.contentType = ContentType.json;
-    signing.prove(response, nonce, answer);
     response.add(answer);
     await response.close();
   }
@@ -145,8 +126,7 @@ Future<(_RecordedMock, HttpPlanningSource)> _started() async {
   await mock.start();
   addTearDown(mock.stop);
   final source = HttpPlanningSource(
-    mock.base,
-    _token,
+    mock.open,
     (project) => PlannerProject('https://example.org/porelo/porelo.git', 'main'),
   );
   addTearDown(source.close);
@@ -173,7 +153,6 @@ void main() {
       reason: 'an issue\'s repository, worker and what it waits on, as the mock serves them',
     );
     expect(mock.unexpected, isEmpty, reason: 'the screen called only what the mock recorded');
-    expect(mock.refused, isEmpty, reason: 'every call carried the token');
   });
 
   test('the screen reads the mock\'s board event as the board it read', () async {

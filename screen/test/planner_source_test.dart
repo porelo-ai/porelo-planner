@@ -3,12 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_planning/src/planning.dart';
 
 import 'support/served_story_work.dart';
-import 'support/signed_planner.dart';
 
-const _token = 'tOkEn-0123456789_abcdefghijklmnopqrstuvwxyz';
 const _digest = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 /// The versions a write saw, as the window sends them back.
@@ -108,42 +107,40 @@ class _Reply {
 }
 
 /// One call the fake planner received.
-typedef _Call = ({String method, String target, bool signed, String? authorization, String body, String? lastEventId});
+typedef _Call = ({String method, String target, String? host, String body, String? lastEventId});
 
-/// A planner on 127.0.0.1 that answers the board as the REST description gives it and records every call.
+/// A planner that answers the board as the REST description gives it and records every call; the source reaches it
+/// through [open], as through the window's connection to its socket.
 class _Planner {
-  _Planner([String token = _token]) : signing = SignedPlanner(token);
-
   late final HttpServer _server;
-  final SignedPlanner signing;
+
+  /// How many sockets the source opened.
+  int opened = 0;
+
+  /// Opens one socket to it, as [BlockConnection.open] does.
+  Future<Socket> open() {
+    opened++;
+    return Socket.connect(_server.address, _server.port);
+  }
+
   final calls = <_Call>[];
   final Map<String, FutureOr<_Reply> Function()> routes = {};
   String workflowRevision = 'r1';
   String storiesRevision = 'r1';
 
-  Uri get base => Uri(scheme: 'http', host: '127.0.0.1', port: _server.port);
-
   Future<void> start() async {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     _server.listen((request) async {
       final bytes = [for (final chunk in await request.toList()) ...chunk];
-      if (await signing.proof(request, bytes)) return;
       final body = utf8.decode(bytes, allowMalformed: true);
       final target = request.uri.toString();
-      final nonce = signing.verified(request, bytes);
       calls.add((
         method: request.method,
         target: target,
-        signed: nonce != null,
-        authorization: request.headers.value(HttpHeaders.authorizationHeader),
+        host: request.headers.value(HttpHeaders.hostHeader),
         body: body,
         lastEventId: request.headers.value('last-event-id'),
       ));
-      if (nonce == null) {
-        request.response.statusCode = HttpStatus.unauthorized;
-        await request.response.close();
-        return;
-      }
       final route = '${request.method} ${request.uri.path}';
       final reply = await (routes[route] ?? () => answer(route))();
       request.response.statusCode = reply.status;
@@ -151,8 +148,6 @@ class _Planner {
         // Each chunk sent at once, as the planner flushes each event.
         request.response.bufferOutput = false;
         reply.headers.forEach(request.response.headers.set);
-        final stream = '${reply.headers['content-type']}'.startsWith('text/event-stream');
-        signing.prove(request.response, nonce, stream ? null : raw);
         try {
           request.response.add(raw);
           if (reply.more case final more?) await request.response.addStream(more);
@@ -165,7 +160,6 @@ class _Planner {
       final sent = reply.body == null
           ? const <int>[]
           : utf8.encode(reply.body is String ? reply.body as String : jsonEncode(reply.body));
-      signing.prove(request.response, nonce, sent);
       if (reply.body != null) {
         request.response.headers.contentType = ContentType.parse(reply.type);
         request.response.add(sent);
@@ -222,8 +216,7 @@ Future<(_Planner, HttpPlanningSource)> _started({
   await planner.start();
   addTearDown(planner.stop);
   final source = HttpPlanningSource(
-    planner.base,
-    _token,
+    planner.open,
     projects ?? (project) => PlannerProject('https://example.org/$project.git', 'main'),
     timeout: timeout,
     writeTimeout: writeTimeout ?? timeout,
@@ -333,20 +326,6 @@ Future<void> _until(bool Function() done, [String what = 'the condition']) async
   }
   fail('$what did not come within 5 s');
 }
-
-/// A runtime directory with its `porelo-planner` directory, both owner-only as the planner makes them.
-Future<Directory> _ownRuntime() async {
-  final runtime = await Directory.systemTemp.createTemp('planner-address');
-  addTearDown(() async {
-    await Process.run('chmod', ['-R', 'u+rwx', runtime.path]);
-    await runtime.delete(recursive: true);
-  });
-  await Directory('${runtime.path}/porelo-planner').create();
-  await Process.run('chmod', ['700', runtime.path, '${runtime.path}/porelo-planner']);
-  return runtime;
-}
-
-Future<int> _uid() async => int.parse(((await Process.run('id', ['-u'])).stdout as String).trim());
 
 Future<PlanningRefusal> _refusal(Future<Object?> call) async {
   try {
@@ -941,7 +920,7 @@ void main() {
       'digest': _digest,
       'confirm': true,
     });
-    expect(planner.calls.last.signed, isTrue);
+    expect(planner.calls.last.host, 'localhost');
     expect(saved.revision, 'r2');
     expect(saved.moved, ['PR1', 'PR2']);
     expect(
@@ -2814,8 +2793,7 @@ void main() {
     await planner.start();
     addTearDown(planner.stop);
     final source = HttpPlanningSource(
-      planner.base,
-      _token,
+      planner.open,
       (project) => PlannerProject('https://example.org/$project.git', 'main'),
       silence: const Duration(milliseconds: 600),
       limits: PlanningLimits(retries: 100),
@@ -2845,47 +2823,27 @@ void main() {
   });
 
   // Harm: the window's factors never reaching the limits of the planner's calls.
-  test('the limits of every factory follow their groups\' factors', () async {
+  test('the limits of the source follow their groups\' factors', () async {
     final limits = PlanningLimits(services: 2, retries: 0.5);
     final source = HttpPlanningSource(
-      Uri.parse('http://127.0.0.1:9'),
-      _token,
+      () => Completer<Socket>().future,
       (project) => PlannerProject('https://example.org/$project.git'),
       limits: limits,
     );
     addTearDown(source.close);
-    final at = HttpPlanningSource.at(
-      PlannerAddress(9, _token),
-      (project) => PlannerProject('https://example.org/$project.git'),
-      limits: limits,
-    );
-    addTearDown(at.close);
-    final runtime = await _ownRuntime();
-    final file = File('${runtime.path}/porelo-planner/planner.json');
-    await file.writeAsString('{"port": 9, "token": "$_token"}\n');
-    await Process.run('chmod', ['600', file.path]);
-    final read = await HttpPlanningSource.fromAddressFile(
-      (project) => PlannerProject('https://example.org/$project.git'),
-      runtimeDirectory: runtime.path,
-      limits: limits,
-    );
-    addTearDown(read.close);
 
-    for (final made in [source, at, read]) {
-      expect(made.limits, limits, reason: 'the factors each board made from it follows');
-      expect(made.timeout, const Duration(seconds: 60), reason: 'a request, times services');
-      expect(made.proofTimeout, const Duration(seconds: 120), reason: 'the proof, times services');
-      expect(made.writeTimeout, const Duration(minutes: 4), reason: 'a write, times services');
-      expect(made.backoff, const Duration(milliseconds: 500), reason: 'the first wait, times retries');
-      expect(made.backoffMost, const Duration(seconds: 15), reason: 'the longest wait, times retries');
-      expect(made.silence, const Duration(seconds: 45), reason: 'built on the planner\'s keep-alive, fixed');
-      expect(made.loadStale, const Duration(seconds: 20), reason: 'built on the planner\'s progress, fixed');
-    }
+    expect(source.limits, limits, reason: 'the factors each board made from it follows');
+    expect(source.timeout, const Duration(seconds: 60), reason: 'a request, times services');
+    expect(source.writeTimeout, const Duration(minutes: 4), reason: 'a write, times services');
+    expect(source.backoff, const Duration(milliseconds: 500), reason: 'the first wait, times retries');
+    expect(source.backoffMost, const Duration(seconds: 15), reason: 'the longest wait, times retries');
+    expect(source.silence, const Duration(seconds: 45), reason: 'built on the planner\'s keep-alive, fixed');
+    expect(source.loadStale, const Duration(seconds: 20), reason: 'built on the planner\'s progress, fixed');
   });
 
   // Harm: the window's own call to the planner, an idea or a stage result, held at the default limits on a computer
   // whose factors ask for shorter ones, or longer, so the person waits past what they set or is cut off before it.
-  test('the window\'s call waits for its proof and its answer as long as the services factor says', () async {
+  test('the window\'s call waits for its answer as long as the services factor says', () async {
     final limits = PlanningLimits(services: 0.1);
     final planner = _Planner();
     await planner.start();
@@ -2899,39 +2857,18 @@ void main() {
         'POST',
         const ['projects', 'demo', 'moves'],
         json: const {'move': 'm'},
-        address: () async => PlannerAddress(planner.base.port, _token),
+        open: planner.open,
         timeout: limits.servicesOf(const Duration(milliseconds: 2200)),
         limits: limits,
       ),
     );
-    expect(unanswered.name, 'TimedOut', reason: 'the planner proved itself, then held its answer');
+    expect(unanswered.name, 'TimedOut', reason: 'the planner took the call, then held its answer');
     expect(
       unanswered.description,
       contains('within 0.22 s'),
       reason: 'the fractional limit the request kept, so the timeout can be diagnosed',
     );
-
-    // A listener that never answers its proof.
-    final silent = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final requests = <HttpRequest>[];
-    silent.listen(requests.add);
-    addTearDown(() => silent.close(force: true));
-    final started = DateTime.now();
-    final unproven = await _refusal(
-      callPlanner(
-        'GET',
-        const ['projects', 'demo', 'stories'],
-        address: () async => PlannerAddress(silent.port, _token),
-        limits: limits,
-      ),
-    ).timeout(const Duration(seconds: 20));
-    expect(unproven, isA<PlannerNotProven>(), reason: 'the listener never proved itself');
-    expect(
-      DateTime.now().difference(started).inSeconds,
-      inInclusiveRange(5, 15),
-      reason: 'a tenth of the 60 s proof limit',
-    );
-  }, timeout: const Timeout(Duration(seconds: 40)));
+  });
 
   // Harm: one endless event fills the window's memory.
   test('an event past the bound ends the watch', () async {
@@ -3238,26 +3175,9 @@ void main() {
   });
 
   // Harm: a save that never left the window is told as still saving, and the person leaves a lost change behind.
-  test('a planner that takes no connection in time is refused as unreachable, not as unanswered', () async {
-    // A listener that never accepts, its queue filled, so the next connection waits in the handshake.
-    final silent = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0, backlog: 1);
-    addTearDown(silent.close);
-    final waiting = <Socket>[];
-    addTearDown(() {
-      for (final socket in waiting) {
-        socket.destroy();
-      }
-    });
-    for (var i = 0; i < 4; i++) {
-      try {
-        waiting.add(await Socket.connect(silent.address, silent.port, timeout: const Duration(milliseconds: 200)));
-      } on SocketException {
-        break;
-      }
-    }
+  test('a planner whose socket does not open in time is refused as unreachable, not as unanswered', () async {
     final source = HttpPlanningSource(
-      Uri.parse('http://127.0.0.1:${silent.port}'),
-      _token,
+      () => Completer<Socket>().future,
       (project) => PlannerProject('https://example.org/$project.git', 'main'),
       timeout: const Duration(milliseconds: 300),
     );
@@ -3270,6 +3190,36 @@ void main() {
     expect(refusal.name, 'PlannerUnreachable', reason: 'nothing was sent, so nothing can still be saving');
   });
 
+  // Harm: a planner the window cannot connect to is shown as a fault of the board, or without the window's words.
+  test('a connect the window refuses is refused in the planner\'s names with the window\'s words', () async {
+    for (final (failure, name) in const [
+      (BlockConnectFailure.unreachable, 'PlannerUnreachable'),
+      (BlockConnectFailure.absent, 'NoPlanner'),
+      (BlockConnectFailure.refused, 'PlannerRefused'),
+      (BlockConnectFailure.notProven, 'PlannerNotProven'),
+    ]) {
+      final source = HttpPlanningSource(
+        () async => throw BlockConnectRefused(failure, failure.name, 'the window\'s own words'),
+        (project) => PlannerProject('https://example.org/$project.git', 'main'),
+        machine: 'Build box',
+      );
+      addTearDown(source.close);
+
+      final refusal = await _refusal(source.getStory('demo', 'ST1'));
+
+      expect(refusal.name, name, reason: '$failure');
+      expect(refusal.description, contains('Build box'), reason: 'the machine it was asked of');
+      expect(refusal.description, contains('the window\'s own words'));
+    }
+    final notOffered = await _refusal(
+      callPlanner('GET', const [
+        'health',
+      ], open: () async => throw const BlockRefusal('NotOffered', 'this window cannot connect', notOffered: true)),
+    );
+    expect(notOffered.name, 'PlannerUnreachable');
+    expect(notOffered.notOffered, isTrue, reason: 'a window without connect, said as such');
+  });
+
   // Harm: an endless answer fills the window's memory.
   test('an answer larger than the bound is refused', () async {
     final (_, source) = await _started(maxBody: 64);
@@ -3279,27 +3229,22 @@ void main() {
     expect(refusal.name, 'AnswerTooLarge');
   });
 
-  // Harm: the token leaks into a header, a URL, a body, a log or an error text, where other programs or people read it.
-  test('the token is never sent, only signed under', () async {
+  // Harm: a call reaches the planner on a shared connection, through a proxy or under another host than the one the
+  // planner takes, so it is refused or answered by whatever listens there.
+  test('every call goes on a socket of its own from the window, to the host localhost and its path alone', () async {
     final (planner, source) = await _started();
     planner.routes['GET /projects/demo/stories/ST9'] = () =>
         _Reply.problem('NoSuchStory', {'story': 'ST9'}, 'The project has no such story.', 404);
 
     await source.stories('demo');
-    final refusal = await _refusal(source.getStory('demo', 'ST9'));
+    await _refusal(source.getStory('demo', 'ST9'));
 
     expect(planner.calls, isNotEmpty);
     for (final call in planner.calls) {
-      expect(call.signed, isTrue, reason: 'every call is signed under the token');
-      expect(call.authorization, isNull, reason: 'no call carries an Authorization header');
-      expect(call.target, isNot(contains(_token)), reason: 'no URL carries the token');
-      expect(call.body, isNot(contains(_token)), reason: 'no body carries the token');
+      expect(call.host, 'localhost', reason: 'the planner takes the host localhost alone');
+      expect(call.target, startsWith('/projects/'), reason: 'a path, never an absolute address');
     }
-    expect(planner.signing.proofBodies, isNotEmpty, reason: 'the planner was proven');
-    expect(planner.signing.proofBodies.join(), isNot(contains(_token)), reason: 'no proof carries the token');
-    expect(source.toString(), isNot(contains(_token)));
-    expect(PlannerAddress(8080, _token).toString(), isNot(contains(_token)));
-    expect(refusal.toString(), isNot(contains(_token)));
+    expect(planner.opened, planner.calls.length, reason: 'each call on a socket the window opened for it');
   });
 
   // Harm: no run is confused with a damaged record, or Stop clears activity before a runtime report.
@@ -3955,196 +3900,6 @@ void main() {
     streams.send('r2');
     await _until(() => replies.last.revision == 'r2', 'next revision');
     expect(replies, hasLength(3));
-  });
-
-  // Harm: the token is sent to another computer, which can then act on the person's planning.
-  test('a planner address off the loopback interface is refused', () {
-    PlanningSource at(String base) => HttpPlanningSource(Uri.parse(base), _token, (_) => const PlannerProject('x'));
-
-    for (final base in ['http://192.0.2.1:8080', 'http://example.org:8080', 'https://127.0.0.1:8080']) {
-      expect(() => at(base), throwsArgumentError, reason: '$base is refused');
-    }
-    expect(at('http://127.0.0.1:8080').label, 'planner', reason: 'the loopback address is taken');
-    expect(at('http://[::1]:8080').label, 'planner', reason: 'the IPv6 loopback address is taken');
-  });
-
-  // Harm: a damaged or planted address file sends the token somewhere unexpected or into a broken header.
-  test('an address file with a bad port or token is refused', () {
-    Matcher refused = throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'BadAddress'));
-
-    for (final text in [
-      '{"port": 0, "token": "$_token"}',
-      '{"port": 65536, "token": "$_token"}',
-      '{"port": "8080", "token": "$_token"}',
-      '{"port": 8080, "token": ""}',
-      '{"port": 8080, "token": "a\\r\\nX-Other: b"}',
-      '{"port": 8080}',
-      'not json',
-    ]) {
-      expect(() => PlannerAddress.parse(text), refused, reason: text);
-    }
-    final address = PlannerAddress.parse('{"port": 8080, "token": "$_token"}');
-    expect(address.base, Uri.parse('http://127.0.0.1:8080'), reason: 'the planner listens on the loopback address');
-    expect(address.token, _token);
-  });
-
-  // Harm: an address file others could read or write is trusted, though its token may be theirs or leaked.
-  test('the address file is read only when it is the account\'s own', () async {
-    final runtime = await _ownRuntime();
-    final file = File('${runtime.path}/porelo-planner/planner.json');
-
-    final missing = await _refusal(PlannerAddress.read(runtimeDirectory: runtime.path));
-    expect(missing.name, 'NoAddress', reason: 'no file, no planner');
-
-    await file.create(recursive: true);
-    await file.writeAsString('{"port": 4711, "token": "$_token"}\n');
-    await Process.run('chmod', ['644', file.path]);
-    final shared = await _refusal(PlannerAddress.read(runtimeDirectory: runtime.path));
-    expect(shared.name, 'BadAddress', reason: 'a file others may read is refused');
-
-    await Process.run('chmod', ['600', file.path]);
-    final address = await PlannerAddress.read(runtimeDirectory: runtime.path);
-    expect(address.port, 4711);
-  });
-
-  // Harm: a runtime directory pointed at a shared place hands the window another account's planner and its token.
-  test('the address is read only from directories and a file this account owns and others cannot open', () async {
-    final runtime = await _ownRuntime();
-    final own = await _uid();
-    final planner = '${runtime.path}/porelo-planner';
-    final file = File('$planner/planner.json');
-    await file.writeAsString('{"port": 4711, "token": "$_token"}');
-    await Process.run('chmod', ['600', file.path]);
-    Future<String> refused(String path, {int? uid}) async =>
-        (await _refusal(PlannerAddress.read(runtimeDirectory: path, uid: () async => uid ?? own))).name;
-
-    expect((await PlannerAddress.read(runtimeDirectory: runtime.path)).port, 4711, reason: 'all of it its own');
-
-    await Process.run('chmod', ['755', runtime.path]);
-    expect(await refused(runtime.path), 'BadAddress', reason: 'a runtime directory others may open');
-    await Process.run('chmod', ['700', runtime.path]);
-
-    await Process.run('chmod', ['755', planner]);
-    expect(await refused(runtime.path), 'BadAddress', reason: 'a porelo-planner directory others may open');
-    await Process.run('chmod', ['700', planner]);
-
-    expect(await refused(runtime.path, uid: own + 1), 'BadAddress', reason: 'owned by another account');
-
-    final elsewhere = await _ownRuntime();
-    await Directory('${elsewhere.path}/porelo-planner').delete();
-    await Link('${elsewhere.path}/porelo-planner').create(planner);
-    expect(await refused(elsewhere.path), 'BadAddress', reason: 'porelo-planner a symbolic link');
-
-    final linked = '${elsewhere.path}/runtime';
-    await Link(linked).create(runtime.path);
-    expect(await refused(linked), 'BadAddress', reason: 'the runtime directory a symbolic link');
-
-    expect(await refused('relative/run'), 'NoAddress', reason: 'a relative runtime directory');
-    expect(await refused('${runtime.path}/.'), 'BadAddress', reason: 'a path that would follow a link');
-    expect(await refused('${elsewhere.path}/../${runtime.path.split('/').last}'), 'BadAddress', reason: 'a ..');
-    final unknown = await _refusal(PlannerAddress.read(runtimeDirectory: runtime.path, uid: () async => null));
-    expect(unknown.name, 'NoAddress', reason: 'no uid, nothing to compare the owners with');
-
-    for (final (target, mode) in [(runtime.path, '750'), (planner, '705'), (file.path, '640'), (file.path, '604')]) {
-      await Process.run('chmod', [mode, target]);
-      expect(await refused(runtime.path), 'BadAddress', reason: '$target with mode $mode');
-      await Process.run('chmod', [target == file.path ? '600' : '700', target]);
-    }
-
-    await file.rename('$planner/real.json');
-    await Link(file.path).create('$planner/real.json');
-    expect(await refused(runtime.path), 'BadAddress', reason: 'planner.json a symbolic link');
-
-    await file.delete();
-    await Process.run('mkfifo', ['-m', '600', file.path]);
-    expect(await refused(runtime.path), 'BadAddress', reason: 'a pipe, whose read would wait for ever');
-  });
-
-  // Harm: a step on the way owned or changeable by another account lets it swap the address file after the checks.
-  test('every directory on the way is owned by root or this account, and one others may write is sticky', () async {
-    const own = 4242424;
-    const directory = 0x41c0, file = 0x8180, link = 0xa1ff;
-    Future<String> answer(Map<String, ({int owner, int mode})> differ) async {
-      final read = PlannerAddress.read(
-        runtimeDirectory: '/run/user/4242424',
-        uid: () async => own,
-        stat: (paths) async => [
-          for (final path in paths)
-            differ[path] ??
-                (path == '/run/user/4242424/porelo-planner/planner.json'
-                    ? (owner: own, mode: file)
-                    : path.startsWith('/run/user/4242424')
-                    ? (owner: own, mode: directory)
-                    : (owner: 0, mode: 0x41ed)),
-        ],
-      );
-      try {
-        await read;
-      } on PlanningRefusal catch (refusal) {
-        return refusal.name;
-      } on FileSystemException {
-        return 'read';
-      }
-      return 'read';
-    }
-
-    expect(await answer({}), 'NoAddress', reason: 'all checks passed; the fake file does not exist to read');
-    expect(await answer({'/run': (owner: 4242425, mode: 0x41ed)}), 'BadAddress', reason: 'an ancestor of another');
-    expect(await answer({'/run/user': (owner: 0, mode: 0x41ff)}), 'BadAddress', reason: 'world-writable, not sticky');
-    expect(await answer({'/run/user': (owner: 0, mode: 0x43ff)}), 'NoAddress', reason: 'sticky, as /tmp is');
-    expect(await answer({'/run': (owner: 0, mode: link)}), 'NoAddress', reason: 'root\'s link, as /var/run is');
-    expect(await answer({'/run': (owner: 4242425, mode: link)}), 'BadAddress', reason: 'another account\'s link');
-    expect(
-      await answer({'/run/user/4242424/porelo-planner': (owner: 4242425, mode: directory)}),
-      'BadAddress',
-      reason: 'porelo-planner of another',
-    );
-    expect(
-      await answer({'/run/user/4242424/porelo-planner/planner.json': (owner: 4242425, mode: file)}),
-      'BadAddress',
-      reason: 'planner.json of another',
-    );
-  });
-
-  // Harm: without XDG_RUNTIME_DIR the window looks elsewhere than the planner wrote, and finds no planner.
-  test(
-    'without a runtime directory the address is read where the planner falls back to, by this account\'s uid',
-    () async {
-      final runUser = await Directory.systemTemp.createTemp('run-user');
-      addTearDown(() => runUser.delete(recursive: true));
-      final uid = await _uid();
-      final file = File('${runUser.path}/$uid/porelo-planner/planner.json');
-      await file.create(recursive: true);
-      await file.writeAsString('{"port": 4712, "token": "$_token"}');
-      await Process.run('chmod', ['600', file.path]);
-      await Process.run('chmod', ['700', '${runUser.path}/$uid', '${runUser.path}/$uid/porelo-planner']);
-      // As /run/user is: no other account may change it.
-      await Process.run('chmod', ['755', runUser.path]);
-
-      final address = await PlannerAddress.read(runtimeDirectory: ' ', runUser: runUser.path);
-      final unknown = await _refusal(
-        PlannerAddress.read(runtimeDirectory: '', runUser: runUser.path, uid: () async => null),
-      );
-
-      expect(address.port, 4712, reason: 'the uid from /proc/self/status names the directory');
-      expect(unknown.name, 'NoAddress', reason: 'no uid, no place to look');
-    },
-  );
-
-  // Harm: an address file that cannot be read, or vanishes while it is read, crashes the window instead of saying so.
-  test('an address file that cannot be read is no address, and one too large is refused', () async {
-    final runtime = await _ownRuntime();
-    final file = File('${runtime.path}/porelo-planner/planner.json');
-    await file.create(recursive: true);
-    await file.writeAsString('{"port": 4711, "token": "$_token"}${' ' * 5000}');
-    await Process.run('chmod', ['600', file.path]);
-
-    final large = await _refusal(PlannerAddress.read(runtimeDirectory: runtime.path));
-    await Process.run('chmod', ['000', file.path]);
-    final unreadable = await _refusal(PlannerAddress.read(runtimeDirectory: runtime.path));
-
-    expect(large.name, 'BadAddress', reason: 'more than 4096 bytes is no address file the planner wrote');
-    expect(unreadable.name, 'NoAddress', reason: 'a file system failure is a refusal, not a crash');
   });
 
   // Harm: a compressed answer is inflated in memory far past the bound on what is received.

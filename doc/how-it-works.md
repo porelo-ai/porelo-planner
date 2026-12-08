@@ -78,8 +78,9 @@ What it answers:
   report was taken: a record's end alone ends a run, and an answer it could not read ends and starts nothing. A stop of
   a run also stops the tasks the run started, by the key their offers started them with; a task that holds work stays,
   and its issue asks the person with `STOP_HELD` and Porelo's words.
-- **The block reaches this account's planner itself**: it reads the address file, follows it to a new address, and
-  until one answers says whether the unit is missing, stopped, failed or coming up. It starts or restarts the unit
+- **The block reaches this account's planner over the window's connection**: it asks the window to connect to
+  `porelo-planner/planner.sock` of this computer, opens each call's socket through that connection, connects again
+  once the window lets it go, and until one answers says whether the unit is missing, stopped, failed or coming up. It starts or restarts the unit
   through the window's `runHere`, a start only after the person confirmed it, and has the install line typed into the
   window's terminal, never run. It gives the planner's version, log file and log level to the window.
 - **On Linux it is the system's service, not the window's.** The packages install the systemd user unit
@@ -179,7 +180,8 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
   the base of the log, and `planner.state.base` the base of the kept log level and the work record.
 - **Only the account reads or writes them.**
   - Each directory is the account's own, of mode `0700`, reached through no link.
-- **The window's planning screen reads the address file by the same rules** before it signs a call under the token.
+- **The window's planning screen reaches `planner.sock` only through the window's connection**, which says when the
+  planner is out of reach, absent, refused or not proven to be the account's own.
 
 ### The log
 

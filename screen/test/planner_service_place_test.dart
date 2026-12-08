@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -16,12 +15,13 @@ const _missing = UserService.missing;
 String _running(int mainPid) => UserService.running(mainPid);
 
 void main() {
-  late Directory runtime;
+  late PlannerPlace here;
+  late OwnPlanner own;
   final planners = <LocalPlanner>[];
 
   setUp(() async {
-    runtime = await Directory.systemTemp.createTemp('planner-service-');
-    await Process.run('chmod', ['700', runtime.path]);
+    here = PlannerPlace();
+    own = await OwnPlanner.start((_, _, _) => (HttpStatus.notFound, '{}'));
   });
 
   tearDown(() async {
@@ -29,25 +29,18 @@ void main() {
       planner.dispose();
     }
     planners.clear();
-    await runtime.delete(recursive: true);
+    await own.server.close(force: true);
   });
 
-  /// Writes the address file as the planner does, naming [pid] as its process: owner-only, in an owner-only
-  /// directory, renamed into place once its mode is set.
-  Future<void> announce({required int pid}) async {
-    final directory = Directory('${runtime.path}/porelo-planner')..createSync(recursive: true);
-    Process.runSync('chmod', ['700', directory.path]);
-    final written = File('${directory.path}/planner.json.new')
-      ..writeAsStringSync(jsonEncode({'port': 9, 'token': 't', 'pid': pid}));
-    Process.runSync('chmod', ['600', written.path]);
-    written.renameSync('${directory.path}/planner.json');
-  }
+  /// Lets the planner listen on its socket, as the service's planner does once it started.
+  void announce() => here.serve(own);
 
   LocalPlanner planner(
     UserService service, {
     String osRelease = 'ID=ubuntu\n',
     String? Function()? runningVersion,
     OpenPlanner? open,
+    ConnectPlanner? connect,
     Duration follow = const Duration(seconds: 30),
     Future<DateTime?> Function()? packagesChangedAt,
     Future<void> Function()? limitsAsked,
@@ -55,18 +48,11 @@ void main() {
     limitsAsked: limitsAsked,
     projects: () => ['demo'],
     repositories: (project) => PlannerProject('https://example.org/$project.git'),
-    runtimeDirectory: runtime.path,
+    connect: connect ?? here.connect,
     service: PlannerService(run: service.run, osRelease: () async => osRelease, user: 'person'),
     packagesChangedAt: packagesChangedAt ?? () async => null,
-    open:
-        open ??
-        (projects, {required runtimeDirectory}) async {
-          if (!File('${runtime.path}/porelo-planner/planner.json').existsSync()) {
-            throw const PlanningRefusal('NoAddress', {}, 'no address');
-          }
-          return HttpPlanningSource(Uri.parse('http://127.0.0.1:9'), 't', projects);
-        },
-    ask: ({runtimeDirectory}) async => PlannerBuild(version: runningVersion?.call()),
+    open: open ?? (projects, {required open}) => HttpPlanningSource(open, projects),
+    ask: () async => PlannerBuild(version: runningVersion?.call()),
     wait: const Duration(milliseconds: 400),
     poll: const Duration(milliseconds: 20),
     follow: follow,
@@ -97,7 +83,7 @@ void main() {
     expect(service.changes, isEmpty);
   });
 
-  test('a running service whose planner has not written its address yet is waited for, never started', () async {
+  test('a running service whose planner does not answer yet is waited for, never started', () async {
     final service = UserService(_running(4242));
     final planning = planner(service);
 
@@ -110,7 +96,7 @@ void main() {
   // Harm: a planner that answers is restarted, stopped or replaced by one the window starts, though the person asked
   // for nothing.
   test('a planner that answers is used as it is: nothing is changed and nothing started', () async {
-    await announce(pid: pid);
+    announce();
     final service = UserService(_stopped);
     final planning = planner(service);
 
@@ -126,7 +112,7 @@ void main() {
   test(
     'a running service is reached once this computer\'s Porelo was asked for its limits, though it gave none',
     () async {
-      await announce(pid: pid);
+      announce();
       final asked = Completer<void>();
       final planning = planner(UserService(_running(pid)), limitsAsked: () => asked.future);
 
@@ -150,7 +136,7 @@ void main() {
     service.afterwards = (arguments) {
       if (arguments.contains('--now')) {
         service.shown = _running(pid);
-        announce(pid: pid);
+        announce();
       }
     };
     final planning = planner(service);
@@ -181,7 +167,7 @@ void main() {
     expect(planning.serviceBusy, isFalse);
   });
 
-  test('a start whose planner never says where it answers is said with what systemctl says, and its journal', () async {
+  test('a start whose planner never answers is said with what systemctl says, and its journal', () async {
     final service = UserService(_stopped, answer: (_, _) => BlockRun(0, 'Linger=no\n', ''));
     service.afterwards = (arguments) {
       if (arguments.contains('--now')) {
@@ -211,7 +197,7 @@ void main() {
 
     final first = planning.startService();
     await accepted.future;
-    // systemctl has answered; the window now waits for the planner's address.
+    // systemctl has answered; the window now waits for the planner to answer.
     await Future<void>.delayed(const Duration(milliseconds: 60));
     expect(planning.serviceBusy, isTrue, reason: 'the start is under way until its planner answers or the wait ends');
     expect(planning.serviceState, isNot(isA<PlannerServiceStopped>()), reason: 'systemctl took the start');
@@ -224,14 +210,14 @@ void main() {
 
   // Harm: a look that never ends holds a start the person asked for for ever, the place waiting without end.
   test('a start while a look hangs waits for that look no longer than the start\'s bound', () async {
-    final hanging = Completer<HttpPlanningSource>();
-    var opens = 0;
+    final hanging = Completer<BlockConnection>();
+    var connects = 0;
     final service = UserService(_stopped, answer: (_, _) => BlockRun(0, 'Linger=no\n', ''));
     final planning = planner(
       service,
-      open: (projects, {required runtimeDirectory}) async {
-        if (++opens == 1) return hanging.future;
-        throw const PlanningRefusal('NoAddress', {}, 'no address');
+      connect: () async {
+        if (++connects == 1) return hanging.future;
+        throw const BlockConnectRefused(BlockConnectFailure.absent, 'absent', 'No planner.');
       },
     );
     unawaited(planning.reach());
@@ -242,7 +228,7 @@ void main() {
       onTimeout: () => fail('the start waited for the look that hangs'),
     );
 
-    expect(said, contains('did not say where it answers'));
+    expect(said, contains('did not answer within'));
   });
 
   group('the restart offer', () {
@@ -263,7 +249,7 @@ void main() {
     }) async {
       runs = running;
       installedNow = installed;
-      await announce(pid: pid);
+      announce();
       service = UserService(
         _running(mainPid),
         answer: (program, arguments) => switch (program) {
@@ -290,11 +276,6 @@ void main() {
       final planning = await reached(running: '0.4.0~snapshot.9', installed: '0.4.0~snapshot.12', mainPid: pid);
       expect(planning.restartOffered, (running: '0.4.0~snapshot.9', installed: '0.4.0~snapshot.12'));
       expect(planning.restartUnchanged, isFalse);
-    });
-
-    test('is not made where the planner that answers is not the service\'s process', () async {
-      final planning = await reached(running: '0.4.0~snapshot.9', installed: '0.4.0~snapshot.12', mainPid: pid + 1);
-      expect(planning.restartOffered, isNull);
     });
 
     test('is not made where the planner is the same build or newer', () async {
@@ -364,7 +345,7 @@ void main() {
     });
 
     // Harm: the follow every few seconds runs dpkg each time, though nothing was installed.
-    test('several follows of one address read the installed version once while the package database stands', () async {
+    test('several follows of one planner read the installed version once while the package database stands', () async {
       await reached(
         running: '0.4.0',
         installed: '0.4.0',

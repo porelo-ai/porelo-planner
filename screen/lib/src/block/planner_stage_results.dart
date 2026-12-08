@@ -12,10 +12,9 @@ typedef HandStageResult = Future<void> Function(
   String offer, {
   Map<String, Object?>? result,
   String? missing,
-  String? runtimeDirectory,
+  required PlannerOpen open,
   PlannerProjects? projects,
   PlanningLimits limits,
-  void Function(String words)? onNotProven,
 });
 
 /// Why the planner did not save a stage's result.
@@ -28,7 +27,7 @@ class StageResultNotSaved extends PlannerDidNotSave {
 const mostStageResultBytes = 1024 * 1024;
 
 /// The most bytes the hand-in's body may have: the file and 4096 for its offer and the JSON around it. The planner
-/// answers a larger body as an unsigned call, so it is never sent.
+/// refuses a larger body, so it is never sent.
 const mostStageResultBody = mostStageResultBytes + 4096;
 
 /// The most characters of the line that says why there is no result.
@@ -45,11 +44,10 @@ Future<void> handStageResult(
   String offer, {
   Map<String, Object?>? result,
   String? missing,
-  String? runtimeDirectory,
+  required PlannerOpen open,
   PlannerProjects? projects,
   Duration within = const Duration(seconds: 30),
   PlanningLimits limits = PlanningLimits.ones,
-  void Function(String words)? onNotProven,
 }) async {
   if ((result == null) == (missing == null)) {
     throw ArgumentError('A stage hands in either its result or why it has none.');
@@ -67,14 +65,13 @@ Future<void> handStageResult(
       project,
       ['projects', project, 'tasks', task, 'result'],
       body,
-      runtimeDirectory: runtimeDirectory,
+      open: open,
       projects: projects,
       within: within,
       limits: limits,
-      onNotProven: onNotProven,
     );
   } on PlannerDidNotSave catch (refusal) {
-    // A planner that could not be asked, or not proven, has not refused the result: its end waits and it is handed
+    // A planner that could not be asked has not refused the result: its end waits and it is handed
     // in again, never reported as if the planner had answered.
     throw StageResultNotSaved(refusal.words, faults: refusal.faults, transient: true);
   }

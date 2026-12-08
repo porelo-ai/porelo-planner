@@ -8,7 +8,7 @@ import '../planning_limits.dart';
 import 'planner_call.dart';
 
 /// Tells the planner of this account to log at [level] from now on, and answers the level its log is at then.
-typedef TellPlannerLevel = Future<BlockLogLevel> Function(BlockLogLevel level, {String? runtimeDirectory});
+typedef TellPlannerLevel = Future<BlockLogLevel> Function(BlockLogLevel level);
 
 /// Why the planner did not take a level, in words: its own where it gave some.
 class PlannerLevelRefused implements Exception {
@@ -22,32 +22,25 @@ class PlannerLevelRefused implements Exception {
   String toString() => words;
 }
 
-/// The planner's `PUT /log/level`, at the address its `planner.json` under [runtimeDirectory] names: the body
-/// `{"level": ...}`, one of ERROR, WARN, INFO and DEBUG, answered with the level in force.
-///
-/// Through [callOwnPlanner]: signed under the address file's token, only to a listener that proved it, never through a
-/// proxy; an answer is waited for [within].
+/// The planner's `PUT /log/level` over a socket [open] gives: the body `{"level": ...}`, one of ERROR, WARN, INFO and
+/// DEBUG, answered with the level in force. Through [callOwnPlanner]; an answer is waited for [within].
 Future<BlockLogLevel> tellPlannerLevel(
   BlockLogLevel level, {
-  String? runtimeDirectory,
+  required PlannerOpen open,
   Duration within = const Duration(seconds: 10),
   PlanningLimits limits = PlanningLimits.ones,
-  void Function(String words)? onNotProven,
 }) async {
   try {
     final answer = await callOwnPlanner(
       'PUT',
       const ['log', 'level'],
       json: {'level': _wordOf(level)},
-      runtimeDirectory: runtimeDirectory,
+      open: open,
       within: within,
       maxBody: 64 * 1024,
       limits: limits,
-      onNotProven: onNotProven,
     );
     return plannerLevelAnswered(answer.status, utf8.decode(answer.body, allowMalformed: true));
-  } on PlannerNotProven catch (notProven) {
-    throw PlannerLevelRefused(notProven.description);
   } on PlanningRefusal catch (refusal) {
     throw switch (refusal.name) {
       'TimedOut' => PlannerLevelRefused('the planner did not answer within ${limits.servicesOf(within).inSeconds} s'),

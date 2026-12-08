@@ -1,37 +1,49 @@
+import 'package:porelo_block/porelo_block.dart';
+
+import '../client.dart';
 import '../http/planner_source.dart';
 import '../planning_limits.dart';
 
-/// Calls this account's planner once, as the window's own calls do, through the planning package's [callPlanner]: it
-/// reads the address file under [runtimeDirectory], has the listener on its port prove the token, signs the request
-/// and checks the answer's proof, so the token itself is never sent.
-///
-/// A listener that is not this account's planner ([PlannerNotProven]) is given to [onNotProven] - why, its port
-/// and the package's line for it, never the token - and the call fails with it; any other refusal of the package is
-/// thrown as it is.
+/// Opens one socket to this computer's planner through [host]: the window's connection to the planner's socket of
+/// the machine it lists as this computer, let go once the socket is open. Throws the [PlanningRefusal]
+/// [plannerRefusalOfBlock] names where the window does not connect.
+PlannerOpen plannerOpenOf(BlockHost host) => () async {
+  final here = host.machines.value.where((machine) => machine.isThisComputer).firstOrNull;
+  if (here == null) {
+    throw const PlanningRefusal('PlannerUnreachable', {}, 'the window lists no machine for this computer');
+  }
+  final BlockConnection connection;
+  try {
+    connection = await host.connect(here.id, plannerService);
+  } on BlockRefusal catch (refusal) {
+    throw plannerRefusalOfBlock(refusal);
+  }
+  try {
+    return await connection.open();
+  } on BlockRefusal catch (refusal) {
+    throw plannerRefusalOfBlock(refusal);
+  } finally {
+    // The socket open stays open; only the way to open more is let go.
+    connection.close();
+  }
+};
+
+/// Calls this account's planner once over a socket [open] gives, through the planning package's [callPlanner],
+/// waiting [within] times [limits]' `services`; a refusal of the package is thrown as it is.
 Future<PlannerAnswer> callOwnPlanner(
   String method,
   List<String> segments, {
   Map<String, Object?>? json,
-  String? runtimeDirectory,
+  required PlannerOpen open,
   required Duration within,
   PlanningLimits limits = PlanningLimits.ones,
-  void Function(String words)? onNotProven,
   required int maxBody,
-}) async {
-  try {
-    return await callPlanner(
-      method,
-      segments,
-      json: json,
-      runtimeDirectory: runtimeDirectory,
-      timeout: limits.servicesOf(within),
-      limits: limits,
-      maxBody: maxBody,
-    );
-  } on PlannerNotProven catch (notProven) {
-    onNotProven?.call(
-      'porelo-planner is not trusted (${notProven.failure.name}, port ${notProven.port}): ${notProven.logLine}.',
-    );
-    rethrow;
-  }
-}
+}) => callPlanner(
+  method,
+  segments,
+  open: open,
+  json: json,
+  timeout: limits.servicesOf(within),
+  limits: limits,
+  maxBody: maxBody,
+);

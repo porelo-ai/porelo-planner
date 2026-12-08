@@ -23,7 +23,7 @@ class PlannerDidNotSave implements Exception {
   String toString() => faults.isEmpty ? words : '$words ${faults.join('; ')}';
 }
 
-/// Sends [body] as `POST` to [path] of the planner of this account, signed through [callOwnPlanner], and answers its
+/// Sends [body] as `POST` to [path] of the planner over sockets [open] gives, through [callOwnPlanner], and answers its
 /// status and body. A planner that was not given [project] since it started (`NoSuchProject`) is given it, with the
 /// repository [projects] names, as `PUT /projects/{project}`, and is asked once more, as the board's reads do. A planner
 /// that cannot be asked is a [PlannerDidNotSave], transient where a later try may reach it.
@@ -31,22 +31,20 @@ Future<(int, String)> postToPlanner(
   String project,
   List<String> path,
   Map<String, Object?> body, {
-  String? runtimeDirectory,
+  required PlannerOpen open,
   PlannerProjects? projects,
   Duration within = const Duration(seconds: 30),
   PlanningLimits limits = PlanningLimits.ones,
-  void Function(String words)? onNotProven,
 }) async {
   Future<(int, String)> send(String method, List<String> path, Map<String, Object?> json) async {
     final answer = await callOwnPlanner(
       method,
       path,
       json: json,
-      runtimeDirectory: runtimeDirectory,
+      open: open,
       within: within,
       maxBody: 256 * 1024,
       limits: limits,
-      onNotProven: onNotProven,
     );
     return (answer.status, utf8.decode(answer.body, allowMalformed: true));
   }
@@ -65,11 +63,9 @@ Future<(int, String)> postToPlanner(
       (status, answer) = await send('POST', path, body);
     }
     return (status, answer);
-  } on PlannerNotProven catch (notProven) {
-    throw PlannerDidNotSave(notProven.description);
   } on PlanningRefusal catch (refusal) {
     throw switch (refusal.name) {
-      'NoAddress' || 'BadAddress' => const PlannerDidNotSave('no planner is running for this account', transient: true),
+      'NoPlanner' => const PlannerDidNotSave('no planner is running for this account', transient: true),
       'TimedOut' => PlannerDidNotSave(
         'the planner did not answer within ${limits.servicesOf(within).inSeconds} s',
         transient: true,

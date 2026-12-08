@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_planning/src/planning.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_build.dart';
@@ -12,7 +13,6 @@ import 'support/own_planner.dart';
 const _commit = '0123456789abcdef0123456789abcdef01234567';
 
 void main() {
-  late Directory runtime;
   late OwnPlanner planner;
 
   /// The status and body `/health` answers.
@@ -20,27 +20,33 @@ void main() {
 
   setUp(() async {
     answer = (200, jsonEncode({'status': 'UP'}));
-    runtime = await Directory.systemTemp.createTemp('planner-build-');
-    await Process.run('chmod', ['700', runtime.path]);
     planner = await OwnPlanner.start((_, path, _) => path == '/health' ? answer : (HttpStatus.notFound, '{}'));
-    await planner.announce(runtime.path);
   });
 
   tearDown(() async {
     await planner.server.close(force: true);
-    await runtime.delete(recursive: true);
   });
 
-  Future<PlannerBuild?> ask() => askPlannerBuild(runtimeDirectory: runtime.path);
+  Future<PlannerBuild?> ask() => askPlannerBuild(open: planner.open);
 
-  // Harm: nothing in the window tells which planner build answers the planning, or About hands the planner's token to
-  // whatever listens on the port its address file names.
+  // Harm: nothing in the window tells which planner build answers the planning, or which log the planner keeps.
   group('the planner\'s health names its build', () {
-    test('its version and commit, asked as GET /health signed, the token never sent', () async {
-      answer = (200, jsonEncode({'status': 'UP', 'version': '0.2.0~snapshot.41', 'commit': _commit}));
+    test('its version, commit and log, asked as GET /health', () async {
+      answer = (
+        200,
+        jsonEncode({'status': 'UP', 'version': '0.2.0~snapshot.41', 'commit': _commit, 'log': '/run/p/planner.log'}),
+      );
 
-      expect(await ask(), const PlannerBuild(version: '0.2.0~snapshot.41', commit: _commit));
-      expect(planner.requests.single, ('GET', '/health', null), reason: 'no Authorization header');
+      expect(await ask(), const PlannerBuild(version: '0.2.0~snapshot.41', commit: _commit, log: '/run/p/planner.log'));
+      expect(planner.calls.single, ('GET', '/health', ''));
+    });
+
+    test('no log where it names none, or one that is no absolute path or holds a control character', () async {
+      for (final log in [null, 'planner.log', '/run/p/\u001b[2J.log']) {
+        answer = (200, jsonEncode({'status': 'UP', 'version': '0.2.0', 'commit': null, 'log': ?log}));
+
+        expect((await ask())?.log, isNull, reason: '$log');
+      }
     });
 
     test('its version alone where its commit is no full commit', () async {
@@ -87,11 +93,14 @@ void main() {
     expect(await ask(), const PlannerBuild());
   });
 
-  // Harm: a window with no planner's address reads as one whose planner names no version.
-  test('no address file answers none', () async {
-    await File('${runtime.path}/porelo-planner/planner.json').delete();
-
-    expect(await ask(), isNull);
+  // Harm: a window that cannot connect reads as one whose planner names no version.
+  test('a connect the window refuses answers none', () async {
+    expect(
+      await askPlannerBuild(
+        open: () async => throw const BlockConnectRefused(BlockConnectFailure.absent, 'absent', 'No planner.'),
+      ),
+      isNull,
+    );
   });
 
   // Harm: a planner that is not there reads as one that names no version.
@@ -99,15 +108,6 @@ void main() {
     await planner.server.close(force: true);
 
     expect(await ask(), isNull);
-  });
-
-  // Harm: a listener that cannot prove the planner's token is taken for the planner, and its words shown in About.
-  test('a listener that cannot prove the token is no planner reached, and is never asked', () async {
-    planner.signing.stranger = true;
-    answer = (200, jsonEncode({'status': 'UP', 'version': '9.9.9', 'commit': _commit}));
-
-    expect(await ask(), isNull);
-    expect(planner.requests, isEmpty, reason: 'nothing is sent to a listener that failed the proof');
   });
 
   // Harm: About says a planner answers while the window has reached none, or names a build it never asked.
@@ -118,7 +118,7 @@ void main() {
       final made = LocalPlanner(
         projects: () => ['demo'],
         repositories: (project) => PlannerProject('https://example.org/$project.git'),
-        runtimeDirectory: runtime.path,
+        connect: () async => PlannerWay(planner),
         service: PlannerService(run: UserService(UserService.missing).run, osRelease: () async => null),
         packagesChangedAt: () async => null,
         log: (_, words) => logged.add(words),
@@ -129,25 +129,25 @@ void main() {
     }
 
     test('answers none before it reached a planner, without asking', () async {
-      final planner = local(askBuild: ({runtimeDirectory}) async => fail('no planner may be asked'));
+      final planner = local(askBuild: () async => fail('no planner may be asked'));
 
       expect(await planner.build(), isNull);
     });
 
     // Harm: a fault in reading the planner's build reads as a planner not reached, and nothing says why.
     test('a failed ask answers none and says why in the window\'s log', () async {
-      final planner = local(askBuild: ({runtimeDirectory}) async => throw StateError('a fault of the reader'));
+      final planner = local(askBuild: () async => throw StateError('a fault of the reader'));
       await planner.reach();
 
       expect(await planner.build(), isNull);
       expect(logged.join('\n'), contains('a fault of the reader'));
     });
 
-    test('asks the planner it reached, under its own runtime directory', () async {
-      final asked = <String?>[];
+    test('asks the planner it reached', () async {
+      var asked = 0;
       final planner = local(
-        askBuild: ({runtimeDirectory}) async {
-          asked.add(runtimeDirectory);
+        askBuild: () async {
+          asked++;
           return const PlannerBuild(version: '0.2.0');
         },
       );
@@ -155,8 +155,7 @@ void main() {
 
       expect(await planner.build(), const PlannerBuild(version: '0.2.0'));
       // The window asks once more by itself, at the find, to compare the running build with the package installed.
-      expect(asked, isNotEmpty);
-      expect(asked.toSet(), {runtime.path});
+      expect(asked, greaterThan(0));
     });
   });
 }

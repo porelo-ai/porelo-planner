@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
@@ -24,13 +22,26 @@ class _Host extends FakeBlockHost {
 
 void main() {
   late _Host host;
-  late Directory runtime;
 
   setUp(() {
     host = _Host()..running = (argv) async => fail('the page itself runs nothing: $argv');
-    runtime = Directory.systemTemp.createTempSync('planner-page-');
+    // This computer, on which no planner listens until a test says so.
+    host.machines.value = const [
+      BlockMachine(
+        id: 'here',
+        name: 'here',
+        kind: 'local',
+        isThisComputer: true,
+        current: true,
+        watched: true,
+        reached: true,
+        reach: '',
+        projects: [],
+      ),
+    ];
+    host.connecting = (_, _) async =>
+        throw const BlockConnectRefused(BlockConnectFailure.absent, 'absent', 'No planner listens on this computer.');
   });
-  tearDown(() => runtime.deleteSync(recursive: true));
   tearDown(() => host.dispose());
 
   Future<_Service> opened(WidgetTester tester, _Service service, {double width = 800}) async {
@@ -257,7 +268,6 @@ void main() {
   group('the block\'s own planner', () {
     /// The block over its own planner, its window asked for its factors within the test's own time.
     PlanningBlock own() {
-      host.runtimeDirectory = runtime.path;
       host.limitsAsked = Future.value();
       return PlanningBlock(host);
     }
@@ -273,7 +283,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     }
 
-    /// Lets the block look for the address file, which is read from the real disk.
+    /// Lets the block look for its planner through the window's connection.
     Future<void> looked(WidgetTester tester) async {
       for (var turn = 0; turn < 30; turn++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -324,7 +334,6 @@ void main() {
       host.running = service.run;
       final asked = Future<void>.delayed(const Duration(seconds: 5));
       host.limitsAsked = asked;
-      host.runtimeDirectory = runtime.path;
       final block = PlanningBlock(host);
       await pumped(tester, block);
       expect(find.text(plannerWaitsForLimits), findsOneWidget);
@@ -349,6 +358,7 @@ void main() {
         projects: () => const [],
         repositories: (project) => throw StateError('no project is read'),
         service: PlannerService(run: UserService(UserService.missing).run),
+        connect: () async => throw StateError('no planner is reached'),
       );
       PlanningBlock(host, client: given).dispose();
       given.addListener(() {});

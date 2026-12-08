@@ -2,7 +2,7 @@ import 'dart:async';
 
 import '../client.dart';
 import 'planning_json.dart';
-import 'signed_http.dart';
+import 'planner_http.dart';
 
 /// Where a project's planning is kept, as the planner is told it before its first read.
 class PlannerProject {
@@ -34,11 +34,11 @@ typedef ProjectGiven = ({PlannerProject source, Future<void> done, int removal})
 /// it again once when the planner has forgotten the project, and holds a call back or refuses it when the window
 /// names another repository for the project meanwhile.
 class ProjectCalls {
-  /// Takes the signed calls, where each project is kept, how long a write may take and the planner's base address now.
+  /// Takes the calls, where each project is kept, how long a write may take and the planner's base address.
   ProjectCalls({required this.http, required this.projects, required this.writeTimeout, required this._base});
 
-  /// The signed calls it makes.
-  final SignedHttp http;
+  /// The calls it makes.
+  final PlannerHttp http;
 
   /// Where each project's planning is kept.
   final PlannerProjects projects;

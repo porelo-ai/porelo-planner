@@ -11,7 +11,7 @@ import 'planner_call.dart';
 /// each null where it names none.
 final class PlannerBuild {
   /// Takes what the planner named.
-  const PlannerBuild({this.version, this.commit});
+  const PlannerBuild({this.version, this.commit, this.log});
 
   /// The package's version, `x.y.z` or `x.y.z~snapshot.<run>`; null where the planner names none.
   final String? version;
@@ -19,14 +19,18 @@ final class PlannerBuild {
   /// The full commit the planner was built from; null where its build had no checkout or it names no version.
   final String? commit;
 
-  @override
-  bool operator ==(Object other) => other is PlannerBuild && other.version == version && other.commit == commit;
+  /// The planner's log file, an absolute path; null where it names none.
+  final String? log;
 
   @override
-  int get hashCode => Object.hash(version, commit);
+  bool operator ==(Object other) =>
+      other is PlannerBuild && other.version == version && other.commit == commit && other.log == log;
 
   @override
-  String toString() => 'PlannerBuild($version, $commit)';
+  int get hashCode => Object.hash(version, commit, log);
+
+  @override
+  String toString() => 'PlannerBuild($version, $commit, $log)';
 }
 
 /// The planner's line in About: the build [build] names, the commit by its first twelve characters, or in words why
@@ -40,44 +44,37 @@ String plannerInAbout(PlannerBuild? build) => switch (build) {
 };
 
 /// Asks the planner of this account what it was built as, answering null where no planner can be reached.
-typedef AskPlannerBuild = Future<PlannerBuild?> Function({String? runtimeDirectory});
+typedef AskPlannerBuild = Future<PlannerBuild?> Function();
 
-/// The planner's `GET /health`, at the address its `planner.json` under [runtimeDirectory] names: what it says of its
-/// build, or null where no planner of this account can be reached.
-///
-/// Through [callOwnPlanner]: signed under the address file's token, only to a listener that proved it, never through a
-/// proxy, so the token itself is never sent; an answer is waited for [within] and read up to 64 KiB.
+/// The planner's `GET /health` over a socket [open] gives: what it says of its build, or null where no planner can be
+/// reached. Through [callOwnPlanner]; an answer is waited for [within] and read up to 64 KiB.
 Future<PlannerBuild?> askPlannerBuild({
-  String? runtimeDirectory,
+  required PlannerOpen open,
   Duration within = const Duration(seconds: 5),
   PlanningLimits limits = PlanningLimits.ones,
-  void Function(String words)? onNotProven,
 }) async {
   try {
     final answer = await callOwnPlanner(
       'GET',
       const ['health'],
-      runtimeDirectory: runtimeDirectory,
+      open: open,
       within: within,
       maxBody: 64 * 1024,
       limits: limits,
-      onNotProven: onNotProven,
     );
     return plannerBuildAnswered(answer.status, utf8.decode(answer.body, allowMalformed: true));
-  } on PlannerNotProven {
-    // A listener that cannot prove the token is no planner of this account's.
-    return null;
   } on PlanningRefusal catch (refusal) {
     // A planner that answered past the bound was reached, and names no build.
     return refusal.name == 'AnswerTooLarge' ? const PlannerBuild() : null;
   } on Exception {
-    // No address file to read, or none of this account's.
+    // No planner the window connects to.
     return null;
   }
 }
 
 /// What the planner's answer [status] and [body] to `/health` say of its build: `version` a package version and
 /// `commit` 40 hex digits, else none; an older answer, a version of another shape or any other status names none.
+/// `log` is kept where it is an absolute path without control characters, with or without a version.
 PlannerBuild plannerBuildAnswered(int status, String body) {
   if (status != HttpStatus.ok) return const PlannerBuild();
   final Object? json;
@@ -86,8 +83,13 @@ PlannerBuild plannerBuildAnswered(int status, String body) {
   } on FormatException {
     return const PlannerBuild();
   }
+  final log = switch (json) {
+    {'log': final String log} when log.startsWith('/') && !_control.hasMatch(log) => log,
+    _ => null,
+  };
   return switch (json) {
     {'version': final String version} when _version.hasMatch(version) => PlannerBuild(
+      log: log,
       version: version,
       // A commit that is no full commit is dropped alone: the version still tells which build answers.
       commit: switch (json['commit']) {
@@ -95,9 +97,11 @@ PlannerBuild plannerBuildAnswered(int status, String body) {
         _ => null,
       },
     ),
-    _ => const PlannerBuild(),
+    _ => PlannerBuild(log: log),
   };
 }
+
+final _control = RegExp(r'[\x00-\x1f\x7f]');
 
 // The package's version as its .deb and .rpm carry it; anything else is not shown, being text from another program.
 final _version = RegExp(r'^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(~snapshot\.[0-9]{1,9})?$');

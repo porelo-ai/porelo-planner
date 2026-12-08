@@ -543,8 +543,7 @@ void main() {
       expect(planningLabelName(name), isTrue, reason: name);
     }
     final source = HttpPlanningSource(
-      Uri.parse('http://127.0.0.1:9'),
-      'tOkEn-0123456789_abcdefghijklmnopqrstuvwxyz',
+      () async => fail('no planner may be called'),
       (project) => PlannerProject('https://example.org/$project.git', 'main'),
     );
     addTearDown(source.close);

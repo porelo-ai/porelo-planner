@@ -1,34 +1,24 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:porelo_block/porelo_block.dart';
 
-import 'signed_planner.dart';
-
-/// A stand-in planner on the loopback address that proves and checks the token its address file names, as the planner
-/// does, records every call it took and answers what its test says.
+/// A stand-in planner that records every call it took and answers what its test says; it is reached through a
+/// [PlannerPlace], as the window's connection reaches the planner's socket.
 class OwnPlanner {
   OwnPlanner._(this.server, this.answer) {
     server.listen((request) async {
       final body = [for (final chunk in await request.toList()) ...chunk];
-      if (await signing.proof(request, body)) return;
-      requests.add((request.method, request.uri.path, request.headers.value(HttpHeaders.authorizationHeader)));
-      final response = request.response;
-      final nonce = signing.verified(request, body);
-      if (nonce == null) {
-        response.statusCode = HttpStatus.unauthorized;
-        await response.close();
-        return;
-      }
+      hosts.add(request.headers.value(HttpHeaders.hostHeader));
       final text = utf8.decode(body);
       calls.add((request.method, request.uri.path, text));
       final (status, answered) = answer(request.method, request.uri.path, text);
       final bytes = utf8.encode(answered);
-      response
+      final response = request.response
         ..statusCode = status
         // A refusal comes as a problem, as the planner sends it.
         ..headers.contentType = status >= 400 ? ContentType('application', 'problem+json') : ContentType.json;
-      signing.prove(response, nonce, bytes);
       response.add(bytes);
       await response.close();
     });
@@ -40,34 +30,85 @@ class OwnPlanner {
 
   final HttpServer server;
 
-  /// What it answers a signed request.
+  /// What it answers a request.
   (int, String) Function(String method, String path, String body) answer;
 
-  /// How it proves the token and checks each request's signature.
-  final signing = SignedPlanner('token-of-the-test');
-
-  /// Every request but a proof that reached it, signed or not: its method, its path and its `Authorization` header.
-  final requests = <(String, String, String?)>[];
-
-  /// Each call it took, signed under its token: its method, its path and its body.
+  /// Each call it took: its method, its path and its body.
   final calls = <(String, String, String)>[];
 
-  /// Writes the address file as the planner does: owner-only, in an owner-only directory, in one step.
-  Future<void> announce(
-    String runtime, {
-    String token = 'token-of-the-test',
-    int mode = 384,
-    Object? log,
-    Object? pid,
-  }) async {
-    signing.token = token;
-    final directory = await Directory('$runtime/porelo-planner').create(recursive: true);
-    await Process.run('chmod', ['700', directory.path]);
-    // Written beside it and renamed over, so a block looking meanwhile never sees it before its mode is set.
-    final written = File('${directory.path}/planner.json.new');
-    await written.writeAsString(jsonEncode({'port': server.port, 'token': token, 'log': ?log, 'pid': ?pid}));
-    await Process.run('chmod', [mode.toRadixString(8), written.path]);
-    await written.rename('${directory.path}/planner.json');
+  /// The `Host` of each call it took.
+  final hosts = <String?>[];
+
+  /// Opens one socket to it.
+  Future<Socket> open() => Socket.connect(server.address, server.port);
+}
+
+/// This computer's planner socket as the window reaches it: no planner serves until [serve], and [drop] lets every
+/// way the window holds to it go, as the window does when the planner's service leaves.
+class PlannerPlace {
+  OwnPlanner? _serving;
+
+  /// The ways handed out, in order.
+  final ways = <PlannerWay>[];
+
+  /// How many connects were asked.
+  int connects = 0;
+
+  /// A failure each connect throws in place of its answer, where set.
+  Object? refusing;
+
+  /// Lets [planner] serve on the socket; null for none.
+  void serve(OwnPlanner? planner) => _serving = planner;
+
+  /// Connects as [BlockHost.connect] does: refused as `absent` while no planner serves.
+  Future<BlockConnection> connect() async {
+    connects++;
+    if (refusing case final refusal?) throw refusal;
+    final planner = _serving;
+    if (planner == null) {
+      throw const BlockConnectRefused(BlockConnectFailure.absent, 'absent', 'No planner listens on this computer.');
+    }
+    final way = PlannerWay(planner);
+    ways.add(way);
+    return way;
+  }
+
+  /// Lets every way go and serves no planner, as when the planner ended.
+  void drop() {
+    _serving = null;
+    for (final way in ways) {
+      way.close();
+    }
+  }
+}
+
+/// One way the window holds to a planner.
+class PlannerWay implements BlockConnection {
+  PlannerWay(this._planner);
+
+  final OwnPlanner _planner;
+  final _done = Completer<void>();
+
+  @override
+  String get machine => 'here';
+
+  @override
+  BlockService get service => const BlockService(socket: 'porelo-planner/planner.sock');
+
+  @override
+  Future<Socket> open() async {
+    if (_done.isCompleted) {
+      throw const BlockConnectRefused(BlockConnectFailure.unreachable, 'unreachable', 'The way was let go.');
+    }
+    return _planner.open();
+  }
+
+  @override
+  Future<void> get done => _done.future;
+
+  @override
+  void close() {
+    if (!_done.isCompleted) _done.complete();
   }
 }
 

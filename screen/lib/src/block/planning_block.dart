@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
 
 import '../client.dart';
+import '../http/planner_source.dart' show plannerService;
 import '../hooks.dart';
 import '../plan_keys.dart';
 import '../planning_board.dart';
@@ -66,7 +67,17 @@ class PlanningBlock implements Block {
     changes: Listenable.merge([host.machines, host.chosenProject]),
     chosen: () => host.chosenProject.value,
     service: PlannerService(run: host.runHere),
-    runtimeDirectory: host.runtimeDirectory,
+    connect: () async {
+      final here = host.machines.value.where((machine) => machine.isThisComputer).firstOrNull;
+      if (here == null) {
+        throw const BlockConnectRefused(
+          BlockConnectFailure.unreachable,
+          'unreachable',
+          'The window lists no machine for this computer.',
+        );
+      }
+      return host.connect(here.id, plannerService);
+    },
     limits: () => limitsOf(host, host.machines.value.where((machine) => machine.isThisComputer).firstOrNull),
     limitsAsked: () => host.limitsAsked,
     logLevel: host.logLevel,

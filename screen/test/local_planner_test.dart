@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
@@ -16,6 +15,7 @@ import 'support/planned_orders.dart';
 
 void main() {
   late Directory runtime;
+  late PlannerPlace here;
   late List<String> logged;
 
   /// What the planner answers a removal of a project: removed, unless a test sets a refusal.
@@ -27,6 +27,7 @@ void main() {
   setUp(() async {
     logged = [];
     deleted = (HttpStatus.noContent, '');
+    here = PlannerPlace();
     runtime = await Directory.systemTemp.createTemp('planner-runtime-');
     // Closed to others, as /run/user is: the planner's package refuses a runtime directory others may write.
     await Process.run('chmod', ['700', runtime.path]);
@@ -72,12 +73,10 @@ void main() {
   }
 
   LocalPlanner client({
-    String? Function()? runtimeDirectory,
     OpenPlanner? open,
     Duration follow = const Duration(seconds: 2),
     String shown = UserService.missing,
     PlanningLimits limits = PlanningLimits.ones,
-    Future<List<({int owner, int mode})>?> Function(List<String> paths)? addressStat,
   }) {
     final service = UserService(shown);
     services.add(service);
@@ -86,14 +85,13 @@ void main() {
       packagesChangedAt: () async => null,
       projects: () => ['demo'],
       repositories: (project) => PlannerProject('https://example.org/$project.git'),
-      runtimeDirectory: runtimeDirectory == null ? runtime.path : runtimeDirectory(),
+      connect: here.connect,
       open: open,
       limits: () => limits,
       log: (_, words) => logged.add(words),
       wait: const Duration(seconds: 5),
       poll: const Duration(milliseconds: 20),
       follow: follow,
-      addressStat: addressStat,
     );
     clients.add(made);
     return made;
@@ -118,9 +116,9 @@ void main() {
 
   // Harm: the window reads a board from somewhere other than the planner that runs, or before the planner knows where
   // the project's planning is kept.
-  test('a running planner is found by its address file and told the repository before the board is read', () async {
+  test('a running planner is reached through the window and told the repository before the board is read', () async {
     final running = await planner();
-    await running.announce(runtime.path);
+    here.serve(running);
     final local = client();
 
     await local.reach();
@@ -134,11 +132,12 @@ void main() {
     // ask reads no board, and may come at any point.
     final project = running.calls.where((call) => call.$2 != '/health');
     expect(project.first, ('PUT', '/projects/demo', jsonEncode({'repository': 'https://example.org/demo.git'})));
-    expect(running.requests.map((call) => call.$3), everyElement(isNull), reason: 'the token is never sent');
+    expect(running.hosts, everyElement('localhost'), reason: 'the planner takes the host localhost alone');
     expect(project.skip(1).map((call) => (call.$1, call.$2)), [
       ('GET', '/projects/demo/workflow'),
       ('GET', '/projects/demo/stories'),
     ]);
+    expect(here.connects, 1, reason: 'one way to the planner, each call a socket of its own on it');
   });
 
   // Harm: a window without a planner shows an empty board as if planning had nothing, starts one of its own, or never
@@ -153,77 +152,43 @@ void main() {
     expect(local.providers, isEmpty);
 
     final running = await planner();
-    await running.announce(runtime.path);
+    here.serve(running);
     await until(local, () => local.providers.isNotEmpty);
 
     expect(local.notReached, isNull);
     expect(local.providers.single.connected, isTrue);
   });
 
-  // Harm: the window trusts a token others could read, or starts a second planner beside one that runs and then
-  // loses the refusal's words to a timeout.
-  test('an address file other accounts may read is refused in words, and no planner is started', () async {
-    final running = await planner();
-    await running.announce(runtime.path, mode: 420);
-    final local = client();
+  // Harm: a planner the window refuses to connect to has the block offer a start of the service beside it, or loses the
+  // window's words.
+  test(
+    'a connect the window refuses is said in its words, takes back the offer read before, and starts none',
+    () async {
+      final local = client(shown: UserService.stopped);
+      await local.reach();
+      expect(local.serviceState, isA<PlannerServiceStopped>());
 
-    await local.reach();
+      here.refusing = const BlockConnectRefused(
+        BlockConnectFailure.notProven,
+        'notProven',
+        'The socket is not the planner\'s.',
+      );
+      await local.reach();
 
-    expect(local.notReached, contains('other accounts'));
-    expect(local.providers, isEmpty);
-    expect(running.calls, isEmpty);
-  });
+      expect(local.notReached, contains('The socket is not the planner\'s.'));
+      expect(local.serviceState, isNull);
+      expect(local.providers, isEmpty);
+    },
+  );
 
-  // Harm: an address file the planner did not write has the window start a second planner, and its words are lost.
-  test('an address file that is not the planner\'s is refused in words, and no planner is started', () async {
-    final directory = await Directory('${runtime.path}/porelo-planner').create();
-    await Process.run('chmod', ['700', directory.path]);
-    final file = File('${directory.path}/planner.json');
-    await file.writeAsString('not the planner\'s address');
-    await Process.run('chmod', ['600', file.path]);
-    final local = client();
-
-    await local.reach();
-
-    expect(local.notReached, contains('not JSON'));
-  });
-
-  // Harm: the place says the planner cannot be reached and offers a start, with lingering, for a unit that runs.
-  test('a look that is refused takes back the offer of the state read before', () async {
-    final local = client(shown: UserService.stopped);
-    await local.reach();
-    expect(local.serviceState, isA<PlannerServiceStopped>());
-
-    final directory = await Directory('${runtime.path}/porelo-planner').create();
-    await Process.run('chmod', ['700', directory.path]);
-    final file = File('${directory.path}/planner.json');
-    await file.writeAsString('not the planner\'s address');
-    await Process.run('chmod', ['600', file.path]);
-    await local.reach();
-
-    expect(local.notReached, contains('not JSON'));
-    expect(local.serviceState, isNull);
-  });
-
-  // Harm: a planner is started into a runtime directory relative to wherever the window was started, which the read
-  // refuses, so the started planner is never found and the refusal is lost to a timeout.
-  test('a relative runtime directory is refused in words, and no planner is started', () async {
-    final local = client(runtimeDirectory: () => 'relative/run');
-
-    await local.reach();
-
-    expect(local.notReached, contains('relative/run'));
-  });
-
-  // Harm: an unexpected failure while reading the address escapes unseen and leaves the place looking forever.
+  // Harm: an unexpected failure while connecting escapes unseen and leaves the place looking forever.
   test('a failure other than a refusal while looking is said in words, and no planner is started', () async {
-    final local = client(
-      open: (_, {required runtimeDirectory}) async => throw StateError('the address could not be taken'),
-    );
+    here.refusing = StateError('the way could not be taken');
+    final local = client();
 
     await local.reach();
 
-    expect(local.notReached, contains('the address could not be taken'));
+    expect(local.notReached, contains('the way could not be taken'));
   });
 
   // Harm: a planner installed or answering after the first try is never reached until the window is restarted.
@@ -233,7 +198,7 @@ void main() {
     await local.reach();
     expect(local.notReached, plannerNotInstalled);
 
-    await started.announce(runtime.path);
+    here.serve(started);
     await local.reach();
 
     expect(local.notReached, isNull);
@@ -242,7 +207,7 @@ void main() {
   // Harm: a project the person removed is polled on, and opened again at the planner's next start.
   test('a project the window forgets is removed from the planner, and a save going on alone is said', () async {
     final running = await planner();
-    await running.announce(runtime.path);
+    here.serve(running);
     final local = client();
     await local.reach();
 
@@ -268,7 +233,7 @@ void main() {
   // Harm: the planning of a project another machine of the window still lists is removed from the planner.
   test('a project another watched machine still lists is kept at the planner, and removed once none does', () async {
     final running = await planner();
-    await running.announce(runtime.path);
+    here.serve(running);
     final local = client();
     await local.reach();
     BlockMachine carrier(String id, {bool watched = true}) => BlockMachine(
@@ -312,43 +277,43 @@ void main() {
     },
   );
 
-  // Harm: after the planner restarts on another port, planning stays out of reach until the window is restarted; also
-  // when the follow took the ended one's file away before the new one wrote its own.
-  for (final (named, gap) in [
-    ('at once', Duration.zero),
-    ('after its file was taken away', const Duration(milliseconds: 200)),
-  ]) {
-    test('after the planner restarts on another port $named, the window follows it there', () async {
-      final first = await planner();
-      await first.announce(runtime.path);
-      final local = client(follow: const Duration(milliseconds: 20));
-      await local.reach();
-      final before = local.providers.single.source;
-      await first.server.close(force: true);
-      await Future<void>.delayed(gap);
-      final second = await planner();
-      await second.announce(runtime.path, token: 'token-after-the-restart');
-
-      // A follow between the two may take the first one's file away, which leaves no planner for a moment.
-      await until(local, () => local.providers.isNotEmpty && !identical(local.providers.single.source, before));
-      await local.providers.single.source.stories('demo');
-
-      expect(local.notReached, isNull);
-      expect(second.calls, hasLength(second.requests.length), reason: 'each signed under the new token');
-      expect(second.calls.map((call) => call.$2), contains('/projects/demo/stories'));
-    });
-  }
-
-  // Harm: a guessed path is opened as the planner's log, or the one the planner names is not the one opened.
-  test('the planner\'s log is the path its address file names, and none where it names none', () async {
-    final running = await planner();
-    await running.announce(runtime.path);
+  // Harm: after the window lets its way to the planner go, as when the planner restarted, planning stays out of reach
+  // until the window is restarted.
+  test('after the window lets the way go, the planner is reached anew on a new way', () async {
+    final first = await planner();
+    here.serve(first);
     final local = client(follow: const Duration(milliseconds: 20));
     await local.reach();
-    expect(local.log, isNull, reason: 'the planner names no log yet');
+    final before = local.providers.single.source;
+    final second = await planner();
 
-    await running.announce(runtime.path, log: '${runtime.path}/planner.log');
-    await until(local, () => local.log != null);
+    here.drop();
+    here.serve(second);
+    await until(local, () => local.providers.isNotEmpty && !identical(local.providers.single.source, before));
+    await local.providers.single.source.stories('demo');
+
+    expect(local.notReached, isNull);
+    expect(second.calls.map((call) => call.$2), contains('/projects/demo/stories'));
+    expect(here.ways.first.done, completes, reason: 'the old way is let go');
+  });
+
+  // Harm: a guessed path is opened as the planner's log, or the one the planner names is not the one opened.
+  test('the planner\'s log is the path its health answer names, and none where it names none', () async {
+    var log = <String, Object?>{};
+    final running = await OwnPlanner.start(
+      (method, path, _) => path == '/health'
+          ? (HttpStatus.ok, jsonEncode({'status': 'UP', 'version': '0.1.0', 'commit': null, ...log}))
+          : (HttpStatus.noContent, ''),
+    );
+    planners.add(running);
+    here.serve(running);
+    final local = client();
+    await local.reach();
+    await until(local, () => !local.about.contains('asking'));
+    expect(local.log, isNull, reason: 'the planner names no log');
+
+    log = {'log': '${runtime.path}/planner.log'};
+    await local.refresh();
     expect(local.log, '${runtime.path}/planner.log');
   });
 
@@ -357,234 +322,22 @@ void main() {
   test('where the planner found is gone, none is started, the place says where its service stands, and the next one '
       'is reached', () async {
     final first = await planner();
-    await first.announce(runtime.path);
+    here.serve(first);
     final second = await planner();
     final local = client(follow: const Duration(milliseconds: 20), shown: UserService.stopped);
     await local.reach();
     final before = local.providers.single.source;
-    await first.server.close(force: true);
-    await File('${runtime.path}/porelo-planner/planner.json').delete();
 
+    here.drop();
     await until(local, () => local.notReached == plannerServiceStopped);
     expect(local.providers, isEmpty);
 
-    await second.announce(runtime.path, token: 'token-of-the-new-one');
+    here.serve(second);
     await until(local, () => local.providers.isNotEmpty && !identical(local.providers.single.source, before));
     await local.providers.single.source.stories('demo');
 
     expect(second.calls, isNotEmpty, reason: 'the planner that came was read');
-    expect(second.calls, hasLength(second.requests.length), reason: 'each signed under its token');
   });
-
-  /// A process id that names no process here: past the kernel's largest.
-  const noProcess = 4194304 + 1;
-
-  // Harm: an address file left by a planner that ended keeps planning out of reach, with only a reload that fails.
-  for (final (named, withPid) in [('by a process that is gone', true), ('by a port nothing listens on', false)]) {
-    test('an address file of a planner gone, told $named, is taken away, none is started, and the place says '
-        'where its service stands', () async {
-      final ended = await planner();
-      await ended.announce(runtime.path, pid: withPid ? noProcess : null);
-      await ended.server.close(force: true);
-      final local = client(shown: UserService.stopped);
-
-      await local.reach();
-
-      expect(File('${runtime.path}/porelo-planner/planner.json').existsSync(), isFalse);
-      expect(local.notReached, plannerServiceStopped);
-      expect(local.providers, isEmpty);
-    });
-  }
-
-  // Harm: a planner that ends while the window probes its port resets the connection after it was made, and that
-  // error escapes the probe as one nobody handles.
-  test('a port that resets each connection it takes is not taken for gone, and its reset escapes nowhere', () async {
-    final resetting = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(resetting.close);
-    resetting.listen((socket) {
-      // SO_LINGER on, for no time: the close is sent as a reset.
-      socket.setRawOption(
-        RawSocketOption(RawSocketOption.levelSocket, 13, Uint8List.fromList([1, 0, 0, 0, 0, 0, 0, 0])),
-      );
-      socket.destroy();
-    });
-    final directory = await Directory('${runtime.path}/porelo-planner').create(recursive: true);
-    await Process.run('chmod', ['700', directory.path]);
-    final file = File('${directory.path}/planner.json');
-    await file.writeAsString(jsonEncode({'port': resetting.port, 'token': 'token-of-the-test'}));
-    await Process.run('chmod', ['600', file.path]);
-    final local = client(follow: const Duration(milliseconds: 20));
-
-    await local.reach();
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-
-    expect(file.existsSync(), isTrue, reason: 'a port that took the connection is no proof the planner is gone');
-  });
-
-  // Harm: a planner that answers is taken for gone, and a second one is started beside it.
-  test('an address file whose process runs is kept, and no planner is started', () async {
-    final running = await planner();
-    await running.announce(runtime.path, pid: pid);
-    final local = client();
-
-    await local.reach();
-
-    expect(local.notReached, isNull);
-    expect(File('${runtime.path}/porelo-planner/planner.json').existsSync(), isTrue);
-  });
-
-  // Harm: an address file another account could have written or read, here one open to others, is trusted, or taken
-  // away as a gone planner's, before its owner and mode are checked.
-  test('an address file open to others is neither read nor taken away, though it names a gone planner', () async {
-    final gone = await planner();
-    await gone.announce(runtime.path, mode: 420, pid: 999999999);
-    await gone.server.close(force: true);
-    final local = client();
-
-    await local.reach();
-
-    expect(File('${runtime.path}/porelo-planner/planner.json').existsSync(), isTrue, reason: 'not taken away');
-    expect(local.providers, isEmpty, reason: 'not trusted');
-  });
-
-  /// What stat(1) says of [paths], with the owner of the last one, the address file, made [owner] more than this
-  /// account's: another account's file where a test cannot make one.
-  Future<List<({int owner, int mode})>?> Function(List<String>) statOwnedByAnother(int owner) => (paths) async {
-    final result = await Process.run('/usr/bin/stat', ['--format=%u %f', '--', ...paths], environment: {'LC_ALL': 'C'});
-    final entries = [
-      for (final line in (result.stdout as String).trim().split('\n'))
-        (owner: int.parse(line.split(' ')[0]), mode: int.parse(line.split(' ')[1], radix: 16)),
-    ];
-    entries.last = (owner: entries.last.owner + owner, mode: entries.last.mode);
-    return entries;
-  };
-
-  // Harm: an address file of another account, which names a gone planner, is trusted or taken away by the block.
-  test('an address file of another account is neither read nor taken away', () async {
-    final gone = await planner();
-    await gone.announce(runtime.path, pid: 999999999);
-    await gone.server.close(force: true);
-    final local = client(addressStat: statOwnedByAnother(1));
-
-    await local.reach();
-
-    expect(File('${runtime.path}/porelo-planner/planner.json').existsSync(), isTrue, reason: 'not taken away');
-    expect(local.providers, isEmpty, reason: 'not trusted');
-    expect(local.notReached, allOf(contains('planner.json'), contains('belongs to another account')));
-  });
-
-  // Harm: a symbolic link in the planner's place, which names a gone planner, is trusted or taken away by the block.
-  test('an address file that is a symbolic link is neither read nor taken away', () async {
-    final gone = await planner();
-    await gone.announce(runtime.path, pid: 999999999);
-    await gone.server.close(force: true);
-    final file = File('${runtime.path}/porelo-planner/planner.json');
-    await file.rename('${runtime.path}/porelo-planner/real.json');
-    await Link(file.path).create('${runtime.path}/porelo-planner/real.json');
-    final local = client();
-
-    await local.reach();
-    final said = local.notReached;
-    await local.reach();
-
-    expect(said, contains('is not a file'), reason: 'refused in words');
-    expect(local.notReached, said, reason: 'the same words, not another refusal');
-    expect(
-      logged.where((words) => words.contains('planner.json')),
-      isEmpty,
-      reason: 'no warning repeats: with no planner held the block logs none, and says it in the place',
-    );
-    expect(FileSystemEntity.isLinkSync(file.path), isTrue, reason: 'the link stays');
-    expect(File('${runtime.path}/porelo-planner/real.json').existsSync(), isTrue);
-    expect(local.providers, isEmpty, reason: 'not trusted');
-  });
-
-  // Harm: an address file that turns untrustworthy while a planner is held breaks every follow with an error nobody
-  // catches, or floods the log, or is taken away.
-  test('an address file that opens to others under a held planner is said once and kept', () async {
-    final running = await planner();
-    await running.announce(runtime.path);
-    final local = client(follow: const Duration(milliseconds: 20));
-    await local.reach();
-    final file = File('${runtime.path}/porelo-planner/planner.json');
-
-    await Process.run('chmod', ['644', file.path]);
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-
-    expect(logged.where((words) => words.contains('does not trust')), hasLength(1));
-    expect(file.existsSync(), isTrue);
-    expect(local.providers, isNotEmpty, reason: 'the planner held stays');
-  });
-
-  // Harm: a planner that dies while the window runs leaves its file, and the board stays dead behind it; or the window
-  // starts one of its own in its place.
-  test('a planner found that dies while the window runs has its file taken away at the next follow, and none is '
-      'started in its place', () async {
-    final first = await planner();
-    await first.announce(runtime.path);
-    final local = client(follow: const Duration(milliseconds: 20), shown: UserService.stopped);
-    await local.reach();
-
-    await first.server.close(force: true);
-    await until(local, () => local.notReached == plannerServiceStopped);
-
-    expect(local.providers, isEmpty);
-    expect(File('${runtime.path}/porelo-planner/planner.json').existsSync(), isFalse);
-  });
-
-  // Harm: a listener that took the port of a planner gone is sent the person's work and its answers are shown as the
-  // planner's.
-  test(
-    'a planner that does not prove the token is signed and sent nothing, and its project list is not read',
-    () async {
-      final stranger = await planner();
-      stranger.signing.stranger = true;
-      await stranger.announce(runtime.path);
-      final local = client();
-      await local.reach();
-      final source = local.providers.single.source;
-
-      for (final ask in <Future<Object?> Function()>[
-        () => source.stories('demo'),
-        () => source.taskEvent(
-          'demo',
-          'porelo',
-          PlanningTaskEvent.started,
-          offer: 'o-1',
-          container: 'porelo-demo',
-          machine: 'laptop',
-        ),
-      ]) {
-        await expectLater(ask(), throwsA(isA<PlannerNotProven>()));
-      }
-      await until(local, () => local.about != 'planner: asking…');
-      final level = await local.level(BlockLogLevel.debug);
-      final forgotten = await local.forgetProject('demo');
-
-      expect(stranger.signing.proofs, greaterThan(0), reason: 'it was asked to prove the token');
-      expect(stranger.requests, isEmpty, reason: 'nothing but the proof reached it');
-      expect(local.about, 'planner: not reached');
-      expect(level.taken, isNull);
-      expect(level.whyNot, isNotNull);
-      expect(forgotten, contains('did not let go of demo'));
-      expect(logged.join('\n'), allOf(contains('not trusted'), isNot(contains('token-of-the-test'))));
-    },
-  );
-
-  // Harm: a window that names no runtime directory, as a test's, reaches the account's real planner.
-  for (final none in [null, ' ']) {
-    test('where the runtime directory is ${none == null ? 'none' : 'blank'} no address is read', () async {
-      final local = client(
-        runtimeDirectory: () => none,
-        shown: UserService.stopped,
-        open: (_, {required runtimeDirectory}) async => fail('$runtimeDirectory was read'),
-      );
-      await local.reach();
-      expect(local.notReached, contains('names no runtime directory'));
-      expect(local.serviceState, isNull, reason: 'nothing is offered to start that could never be reached');
-      expect(local.providers, isEmpty);
-    });
-  }
 
   // Harm: a block the window let go of runs commands on the computer.
   test('a planner let go of while it looks asks nothing of the service', () async {
@@ -598,7 +351,7 @@ void main() {
 
   // Harm: the planning screen's waits on the planner follow other limits than this computer's Porelo sets.
   test('the planner found is read with this computer\'s factors', () async {
-    await (await planner()).announce(runtime.path);
+    here.serve(await planner());
     final local = client(limits: PlanningLimits(services: 2, retries: 3));
     await local.reach();
     final limits = (local.providers.single.source as PlanningLimited).limits;
@@ -627,7 +380,7 @@ void main() {
     var events = (HttpStatus.serviceUnavailable, jsonEncode({'title': 'StoreUnavailable', 'detail': 'not now'}));
     final running = await OwnPlanner.start((method, path, _) => method == 'POST' ? events : (HttpStatus.noContent, ''));
     planners.add(running);
-    await running.announce(runtime.path);
+    here.serve(running);
     final local = client();
     await local.reach();
     final source = local.providers.single.source;

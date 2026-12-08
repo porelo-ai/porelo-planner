@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -10,17 +9,16 @@ import '../planning_limits.dart';
 import '../story_work_order.dart';
 import '../task_runs.dart';
 import '../work_reply.dart';
-import 'planner_address_file.dart';
 import 'planner_link.dart';
 import 'planning_json.dart';
 import 'planning_watch.dart';
 import 'project_calls.dart';
-import 'signed_http.dart';
+import 'planner_http.dart';
 
-export 'planner_address_file.dart' show PlannerAddress;
-export 'planner_link.dart' show PlannerNotProven, PlannerProofFailure;
+export 'planner_link.dart'
+    show PlannerLink, PlannerOpen, plannerRefusalOf, plannerRefusalOfBlock, plannerService, plannerSocket;
 export 'project_calls.dart' show PlannerProject, PlannerProjects;
-export 'signed_http.dart' show PlannerAnswer, callPlanner;
+export 'planner_http.dart' show PlannerAnswer, callPlanner;
 
 /// The planner's board reads over HTTP, as its REST description gives them.
 ///
@@ -29,21 +27,17 @@ export 'signed_http.dart' show PlannerAnswer, callPlanner;
 /// `application/problem+json` answer arrives as a [PlanningRefusal] named after `urn:porelo-planner:`; what the
 /// planner does not offer yet - run reads, stops and reading decisions - as [PlanningUnsupported].
 class HttpPlanningSource extends ChangeNotifier implements PlanningSource, PlanningReconnect, PlanningLimited {
-  /// Calls the planner at [base], a loopback `http` address, signing under [token]; [projects] names each project's
-  /// repository.
+  /// Calls the planner over the sockets [open] gives, such as the window's [BlockConnection.open] to the planner's
+  /// socket of [machine]; [projects] names each project's repository.
   ///
-  /// Before its first request, and again after a connection error, a timeout, a stream it opens again or a 401, it
-  /// has the listener prove the token, waiting at most [proofTimeout]; [address], when given, reads the address
-  /// anew for each proof, as [fromAddressFile] reads the address file, and [base] and [token] are only the first.
-  ///
-  /// Each limit not given is its default times its group's factor in [limits]: [timeout], [writeTimeout] and
-  /// [proofTimeout] follow `services`, [backoff] and [backoffMost] follow `retries`. [loadStale] and [silence] are
-  /// built on the planner's own fixed intervals and follow none.
+  /// Each limit not given is its default times its group's factor in [limits]: [timeout] and [writeTimeout] follow
+  /// `services`, [backoff] and [backoffMost] follow `retries`. [loadStale] and [silence] are built on the planner's
+  /// own fixed intervals and follow none.
   HttpPlanningSource(
-    Uri base,
-    String token,
+    PlannerOpen open,
     this.projects, {
     this.label = 'planner',
+    this.machine = 'this computer',
     this.limits = PlanningLimits.ones,
     Duration? timeout,
     Duration? writeTimeout,
@@ -52,35 +46,16 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
     this.silence = const Duration(seconds: 45),
     Duration? backoff,
     Duration? backoffMost,
-    Duration? proofTimeout,
-    Future<PlannerAddress> Function()? address,
-  }) : _first = base,
-       timeout = timeout ?? limits.servicesOf(SignedHttp.defaultTimeout),
-       writeTimeout = writeTimeout ?? limits.servicesOf(SignedHttp.defaultWriteTimeout),
-       backoff = backoff ?? limits.retryPauseOf(SignedHttp.defaultBackoff),
-       backoffMost = backoffMost ?? limits.retryPauseOf(SignedHttp.defaultBackoffMost) {
-    final host = InternetAddress.tryParse(base.host);
-    final bare = base.userInfo.isEmpty && !base.hasQuery && !base.hasFragment && (base.path == '' || base.path == '/');
-    if (base.scheme != 'http' || host == null || !host.isLoopback || !base.hasPort || !bare) {
-      throw ArgumentError.value(base.toString(), 'base', 'not an http address on the loopback interface');
-    }
-    if (!PlannerAddress.isToken(token)) {
-      throw ArgumentError('the planner token is empty or malformed', 'token');
-    }
-    final fixed = PlannerAddress(base.port, token);
-    _http = SignedHttp(
-      PlannerLink(
-        address ?? () async => fixed,
-        host: base.host,
-        timeout: this.timeout,
-        proofTimeout: proofTimeout ?? limits.servicesOf(SignedHttp.defaultProofTimeout),
-        backoff: this.backoff,
-        backoffMost: this.backoffMost,
-      ),
+  }) : timeout = timeout ?? limits.servicesOf(PlannerHttp.defaultTimeout),
+       writeTimeout = writeTimeout ?? limits.servicesOf(PlannerHttp.defaultWriteTimeout),
+       backoff = backoff ?? limits.retryPauseOf(PlannerHttp.defaultBackoff),
+       backoffMost = backoffMost ?? limits.retryPauseOf(PlannerHttp.defaultBackoffMost) {
+    _http = PlannerHttp(
+      PlannerLink(open, machine: machine, timeout: this.timeout),
       timeout: this.timeout,
       maxBody: maxBody,
     );
-    _calls = ProjectCalls(http: _http, projects: projects, writeTimeout: this.writeTimeout, base: () => this.base);
+    _calls = ProjectCalls(http: _http, projects: projects, writeTimeout: this.writeTimeout, base: () => base);
     _watches = PlannerWatches(
       calls: _calls,
       http: _http,
@@ -92,42 +67,15 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
     );
   }
 
-  /// Calls the planner whose address [address] gives, each limit its default times its group's factor in [limits].
-  factory HttpPlanningSource.at(
-    PlannerAddress address,
-    PlannerProjects projects, {
-    String label = 'planner',
-    PlanningLimits limits = PlanningLimits.ones,
-  }) => HttpPlanningSource(address.base, address.token, projects, label: label, limits: limits);
-
-  /// Calls the planner this account runs, read from its address file under [runtimeDirectory], and read again before
-  /// each proof, so a planner started anew on another port or with another token is found; each limit, the address
-  /// file's read included, is its default times its group's factor in [limits].
-  static Future<HttpPlanningSource> fromAddressFile(
-    PlannerProjects projects, {
-    String? runtimeDirectory,
-    String label = 'planner',
-    PlanningLimits limits = PlanningLimits.ones,
-  }) async {
-    final first = await PlannerAddress.read(runtimeDirectory: runtimeDirectory);
-    return HttpPlanningSource(
-      first.base,
-      first.token,
-      projects,
-      label: label,
-      limits: limits,
-      address: () => PlannerAddress.read(runtimeDirectory: runtimeDirectory),
-    );
-  }
+  /// The machine the planner runs on, as a refusal names it.
+  final String machine;
 
   /// The factors this source's limits follow, and those of each board made from it.
   @override
   final PlanningLimits limits;
 
-  final Uri _first;
-
-  /// The planner's base URI: the one proven last, or the first one given.
-  Uri get base => _http.link.port == null ? _first : _first.replace(port: _http.link.port);
+  /// The planner's base URI, its host `localhost` on whichever socket the window opens.
+  Uri get base => PlannerLink.base;
 
   /// Where each project's planning is kept.
   final PlannerProjects projects;
@@ -160,10 +108,7 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
   /// The longest wait before the stream is opened again.
   final Duration backoffMost;
 
-  /// How long the listener may take to prove it is this account's planner.
-  Duration get proofTimeout => _http.link.proofTimeout;
-
-  late final SignedHttp _http;
+  late final PlannerHttp _http;
   late final ProjectCalls _calls;
   late final PlannerWatches _watches;
   final Map<(String, String, String, String), (PlannerProject, StoryWorkProposal)> _proposals = {};
@@ -184,9 +129,8 @@ class HttpPlanningSource extends ChangeNotifier implements PlanningSource, Plann
   /// to: the source is open and a watch of the project stands.
   bool _stillWatched(String project) => !_closed && _watches.watched(project);
 
-  /// Never the token, so a log line or an error cannot show it.
   @override
-  String toString() => 'HttpPlanningSource($label, $base)';
+  String toString() => 'HttpPlanningSource($label, $machine)';
 
   /// Answers the board at once and again on each new revision, from the planner's event stream, opened again after
   /// a lost connection until the watch is cancelled; a refusal, or a connection not restored within [silence], ends

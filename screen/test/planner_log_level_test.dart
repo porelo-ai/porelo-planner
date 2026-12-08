@@ -12,11 +12,7 @@ import 'package:porelo_planning/src/block/planner_service.dart';
 
 import 'support/own_planner.dart';
 
-/// The token the stand-in planner writes into its address file.
-const _token = 'token-of-the-test';
-
 void main() {
-  late Directory runtime;
   late OwnPlanner planner;
   late List<String> logged;
 
@@ -27,18 +23,14 @@ void main() {
   setUp(() async {
     logged = [];
     keeps = answer = null;
-    runtime = await Directory.systemTemp.createTemp('planner-level-');
-    await Process.run('chmod', ['700', runtime.path]);
     planner = await OwnPlanner.start((method, path, body) {
       if (path != '/log/level') return (HttpStatus.noContent, '');
       return answer ?? (HttpStatus.ok, jsonEncode({'level': keeps ?? (jsonDecode(body) as Map)['level']}));
     });
-    await planner.announce(runtime.path);
   });
 
   tearDown(() async {
     await planner.server.close(force: true);
-    await runtime.delete(recursive: true);
   });
 
   /// Each level it was told, as its body.
@@ -48,38 +40,24 @@ void main() {
   ];
 
   group('the planner is told a level', () {
-    // Harm: the planner's log stays at its own level whatever the person chose, as a planner that takes only signed
-    // calls refuses a bearer token, or the token travels in a header.
-    test('as a signed PUT /log/level, never with the token, and the level in force comes back', () async {
-      final answered = await tellPlannerLevel(BlockLogLevel.debug, runtimeDirectory: runtime.path);
+    // Harm: the planner's log stays at its own level whatever the person chose.
+    test('as PUT /log/level, and the level in force comes back', () async {
+      final answered = await tellPlannerLevel(BlockLogLevel.debug, open: planner.open);
 
       expect(answered, BlockLogLevel.debug);
-      expect(planner.requests, [('PUT', '/log/level', null)], reason: 'no Authorization header');
-      expect(planner.calls.single, ('PUT', '/log/level', jsonEncode({'level': 'DEBUG'})), reason: 'its signature held');
+      expect(planner.calls.single, ('PUT', '/log/level', jsonEncode({'level': 'DEBUG'})));
     });
 
-    // Harm: a listener of another account on the planner's port is told the level and its answer is shown as the
-    // planner's, or it is not said why the planner's log did not follow.
-    test('a listener that does not prove the token is not told the level, and the window\'s log names it', () async {
-      planner.signing.stranger = true;
-
+    // Harm: a planner the window cannot connect to is told nothing, and it is not said why its log did not follow.
+    test('a connect the window refuses is said in the window\'s words', () async {
       await expectLater(
-        tellPlannerLevel(BlockLogLevel.warn, runtimeDirectory: runtime.path, onNotProven: logged.add),
-        throwsA(isA<PlannerLevelRefused>()),
-      );
-
-      expect(planner.signing.proofs, 1, reason: 'it was asked to prove the token');
-      expect(planner.requests, isEmpty, reason: 'nothing but the proof reached it');
-      final port = planner.server.port;
-      expect(
-        logged.join('\n'),
-        allOf(
-          contains('proofFailed'),
-          contains('port $port'),
-          contains(PlannerNotProven(PlannerProofFailure.proofFailed, port).logLine),
-          isNot(contains(_token)),
+        tellPlannerLevel(
+          BlockLogLevel.warn,
+          open: () async => throw const BlockConnectRefused(BlockConnectFailure.notProven, 'notProven', 'Not it.'),
         ),
+        throwsA(isA<PlannerLevelRefused>().having((refusal) => refusal.words, 'words', contains('Not it.'))),
       );
+      expect(planner.calls, isEmpty);
     });
 
     // Harm: a planner older than the level's setting reads as a failure nobody can explain.
@@ -87,7 +65,7 @@ void main() {
       answer = (404, '');
 
       await expectLater(
-        tellPlannerLevel(BlockLogLevel.warn, runtimeDirectory: runtime.path),
+        tellPlannerLevel(BlockLogLevel.warn, open: planner.open),
         throwsA(isA<PlannerLevelRefused>().having((refusal) => refusal.words, 'words', contains('newer planner'))),
       );
     });
@@ -97,7 +75,7 @@ void main() {
       answer = (400, jsonEncode({'title': 'InvalidLevel', 'detail': 'The level is none of the four.'}));
 
       await expectLater(
-        tellPlannerLevel(BlockLogLevel.warn, runtimeDirectory: runtime.path),
+        tellPlannerLevel(BlockLogLevel.warn, open: planner.open),
         throwsA(
           isA<PlannerLevelRefused>().having((refusal) => refusal.words, 'words', 'The level is none of the four.'),
         ),
@@ -115,7 +93,7 @@ void main() {
         repositories: (project) => PlannerProject('https://example.org/$project.git'),
         service: PlannerService(run: UserService(UserService.missing).run, osRelease: () async => null),
         packagesChangedAt: () async => null,
-        runtimeDirectory: runtime.path,
+        connect: () async => PlannerWay(planner),
         logLevel: level,
         log: (_, words) => logged.add(words),
         tell: tell,
@@ -180,7 +158,7 @@ void main() {
       final sent = <BlockLogLevel>[];
       final answers = <Completer<BlockLogLevel>>[];
       final planning = local(
-        tell: (wanted, {runtimeDirectory}) {
+        tell: (wanted) {
           sent.add(wanted);
           if (wanted == BlockLogLevel.warn) return Future.value(wanted);
           return (answers..add(Completer<BlockLogLevel>())).last.future;
@@ -208,7 +186,7 @@ void main() {
     test('a level call that throws does not hold back the level chosen after it', () async {
       final sent = <BlockLogLevel>[];
       final planning = local(
-        tell: (wanted, {runtimeDirectory}) {
+        tell: (wanted) {
           sent.add(wanted);
           if (wanted == BlockLogLevel.info) throw StateError('the call broke');
           return Future.value(wanted);
@@ -231,7 +209,7 @@ void main() {
     test('a level that waits while the planner is lost says the planner is not reached', () async {
       final answers = <Completer<BlockLogLevel>>[];
       final planning = local(
-        tell: (wanted, {runtimeDirectory}) {
+        tell: (wanted) {
           if (wanted == BlockLogLevel.warn) return Future.value(wanted);
           return (answers..add(Completer<BlockLogLevel>())).last.future;
         },
@@ -256,7 +234,7 @@ void main() {
       final sent = <BlockLogLevel>[];
       final answers = <Completer<BlockLogLevel>>[];
       final planning = local(
-        tell: (wanted, {runtimeDirectory}) {
+        tell: (wanted) {
           sent.add(wanted);
           if (wanted == BlockLogLevel.warn) return Future.value(wanted);
           return (answers..add(Completer<BlockLogLevel>())).last.future;
@@ -285,7 +263,7 @@ void main() {
       final answers = <BlockLogLevel, Completer<BlockLogLevel>>{};
       var found = false;
       final planning = local(
-        tell: (wanted, {runtimeDirectory}) {
+        tell: (wanted) {
           if (wanted != BlockLogLevel.warn) return (answers[wanted] = Completer<BlockLogLevel>()).future;
           found = true;
           return Future.value(wanted);

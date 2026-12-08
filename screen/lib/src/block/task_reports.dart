@@ -12,6 +12,7 @@ import '../story_work_order.dart';
 import '../hooks.dart';
 import 'block_window.dart';
 import 'kept_starts.dart';
+import 'planner_call.dart';
 import 'planner_stage_results.dart';
 import 'report_at_planner.dart';
 import 'task_starts.dart';
@@ -655,22 +656,16 @@ class PlannedTaskReports {
         _ => (null, '$name holds no JSON object'),
       };
     }
-    final runtime = _window.runtimeDirectory;
     try {
-      if (runtime == null || runtime.trim().isEmpty) {
-        // Never the environment's: that planner is none the window meant.
-        throw const StageResultNotSaved('this window names no runtime directory', transient: true);
-      }
       await handResult(
         kept.project!,
         kept.task!,
         kept.offer,
         result: result,
         missing: missing,
-        runtimeDirectory: runtime,
+        open: plannerOpenOf(_window),
         projects: (project) => plannerProjectOf(_window.machines.value, project),
         limits: _limits,
-        onNotProven: _warn,
       );
       _resultUnreachedSaid = false;
       if (missing != null) {
