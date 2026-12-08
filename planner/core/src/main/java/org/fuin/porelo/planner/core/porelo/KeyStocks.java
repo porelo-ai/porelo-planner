@@ -1,0 +1,56 @@
+package org.fuin.porelo.planner.core.porelo;
+
+/** The key stocks the person certified ahead, by project and purpose. */
+public interface KeyStocks {
+
+    /**
+     * Counts the certified keys left in a stock.
+     *
+     * @param project the project's name
+     * @param purpose the stock's purpose
+     * @return the count, or not readable
+     */
+    StockLeft left(String project, String purpose);
+
+    /**
+     * Drops the keys of a stock not yet drawn.
+     *
+     * @param project the project's name
+     * @param purpose the stock's purpose
+     * @return done or failed
+     */
+    EndStock end(String project, String purpose);
+
+    /** The keys left. */
+    sealed interface StockLeft {
+        /**
+         * A count.
+         *
+         * @param keys the certified keys left, not negative
+         */
+        record Count(int keys) implements StockLeft {
+            /** Refuses a negative count. */
+            public Count {
+                if (keys < 0) {
+                    throw new IllegalArgumentException("A stock holds no fewer than no keys");
+                }
+            }
+        }
+
+        /** Porelo did not say. */
+        record NotReadable() implements StockLeft {}
+    }
+
+    /** What became of ending a stock. */
+    sealed interface EndStock {
+        /** The rest of the stock is dropped. */
+        record Done() implements EndStock {}
+
+        /**
+         * It failed; asked again at the next pass.
+         *
+         * @param reason why, in words
+         */
+        record Failed(String reason) implements EndStock {}
+    }
+}
