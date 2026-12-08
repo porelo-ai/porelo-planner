@@ -25,7 +25,6 @@ void main() {
 
   setUp(() {
     host = _Host()
-      ..running = ((argv) async => fail('nothing is run on this computer by the window\'s runHere: $argv'))
       ..runningOn = ((machine, argv) async => fail('the page itself runs nothing: $machine $argv'))
       // A window that offers terminals opens them; what it was asked is in terminalsOn.
       ..opening = ((machine) async {});
@@ -168,7 +167,6 @@ void main() {
     expect(host.terminalsOn.map((each) => (each.$1, each.$2)), [
       ('here', 'sudo apt install porelo-planner'),
     ], reason: 'typed once, without a line end, on the machine the page stands for');
-    expect(host.terminals, isEmpty, reason: 'this computer\'s own terminal is not the way');
     expect(service.reaches, 1);
   });
 

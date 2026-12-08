@@ -67,12 +67,11 @@ BlockTaskRow rowOf(Map<String, Object?> task, {String on = '/run/laptop.sock'}) 
 BlockRefusal refusalOf(String name, {Map<String, Object?> parameters = const {}, String? words}) =>
     BlockRefusal(name, words ?? 'laptop refused: $name.', parameters: parameters, byMachine: true);
 
-/// A window that lists the tasks a test names and refuses a Start where a test says; the block asks it for none.
+/// A window that lists the tasks a test names.
 class PlannedWindow extends FakeBlockHost {
   /// Watches one machine, `laptop`, which carries the project `demo`.
   PlannedWindow() {
     machines.value = [machineOf('laptop')];
-    starting = (machine, order, _) => _start(machine, order);
   }
 
   /// The machine's id.
@@ -85,20 +84,4 @@ class PlannedWindow extends FakeBlockHost {
 
   /// Lists a task that stood before, from its members.
   void list(Map<String, Object?> task) => listed = [...listed, rowOf(task)];
-
-  /// What every Start throws, where set.
-  Object? refusal;
-
-  Future<BlockStarted> _start(String machine, BlockStartOrder order) async {
-    // Only what Start was made to do counts as started.
-    if (refusal case final error?) {
-      started.removeLast();
-      throw error;
-    }
-    final name = order.task ?? order.repository ?? 'discussion';
-    final container = 'porelo-${order.project}-$name';
-    final row = rowOf({'name': container, 'task': name, 'project': order.project, 'running': true}, on: machine);
-    tasks(machine).value = [...?tasks(machine).value?.where((each) => each.task.name != container), row];
-    return BlockStarted(row.task, row: row);
-  }
 }

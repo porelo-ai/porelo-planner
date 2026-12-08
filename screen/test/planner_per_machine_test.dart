@@ -105,7 +105,6 @@ void main() {
       if (argv.first == 'cat') return const BlockRun(0, 'ID=fedora\n', '');
       return const BlockRun(1, '', 'no');
     };
-    host.running = (argv) async => fail('this computer\'s runHere is not the way: $argv');
     host.connecting = (machine, service) async =>
         throw const BlockConnectRefused(BlockConnectFailure.absent, 'absent', 'none');
     final b = of('b-id');
@@ -139,7 +138,6 @@ void main() {
     await tester.pump();
 
     expect(host.terminalsOn.map((each) => each.$1), ['b-id'], reason: 'machine B\'s terminal, never machine A\'s');
-    expect(host.terminals, isEmpty, reason: 'this computer\'s terminal is not opened');
   });
 
   // Harm: a machine the window no longer lists is asked for its planner every few seconds for ever, or by another

@@ -384,10 +384,9 @@ void main() {
     expect(moves.where((id) => id.contains('/two/')), hasLength(moves.length ~/ 2));
   });
 
-  // Harm: the block starts a task through the window beside the planner's own start, so one offer runs twice; or an
-  // order the planner took reads as failed because the window's Start refused.
-  test('an order through the block asks the window to start nothing, even where its Start would fail', () async {
-    final planned = PlannedWindow()..refusal = refusalOf('Started', words: 'The window was asked to start.');
+  // Harm: an order the planner took reads as failed, so the person starts the story's work a second time.
+  test('an order through the block reads as started with each task the planner started', () async {
+    final planned = PlannedWindow();
     addTearDown(planned.dispose);
     final source = MockPlanningSource();
     addTearDown(source.end);
@@ -404,7 +403,6 @@ void main() {
 
     expect(await work.start(), isTrue, reason: 'the order reads as started once the planner took it');
 
-    expect(planned.started, isEmpty, reason: 'the planner starts the tasks; the window is asked for no Start');
     expect(work.tasks, isNotEmpty);
     expect(work.tasks.every((task) => task.started != null), isTrue, reason: 'each task the planner started');
   });
