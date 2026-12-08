@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core;
 
 import java.time.Instant;
+import org.fuin.porelo.planner.store.Role;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -16,16 +17,12 @@ public final class NeverLands {
      *
      * @param record Porelo's record of the offer's task in a read that covered the offer's start,
      *     or null where that read holds none
-     * @param atGate whether a push of the offer's work is kept at the gate, where it waits
      * @param readSince where the read began
      * @param offerStart when the offer's run or the offer itself began
      * @return the reason in plain words, or null
      */
     public static @Nullable String why(
-            final @Nullable TaskRecord record,
-            final boolean atGate,
-            final Instant readSince,
-            final Instant offerStart) {
+            final @Nullable TaskRecord record, final Instant readSince, final Instant offerStart) {
         if (record == null) {
             // A record Porelo's read covering the start does not hold is gone, not yet written.
             return readSince.isBefore(offerStart)
@@ -37,13 +34,19 @@ public final class NeverLands {
             return null;
         }
         if (end != TaskRecord.End.DONE) {
-            return "its task ended "
+            return "Its task ended "
                     + end.name().toLowerCase(java.util.Locale.ROOT)
-                    + ", so its work does not land";
+                    + ", so its work never lands.";
         }
+        // A task with a gate of its own may keep its push there after its readers ended, so only
+        // one without lands nothing.
         final TaskRecord.Closing closing = record.closing();
-        return closing != null && closing.landed().isEmpty() && !atGate
-                ? "its task ended with no push left at the gate to land"
+        final Role.Workspace workspace = record.workspace();
+        return closing != null
+                        && closing.landed().isEmpty()
+                        && workspace != null
+                        && workspace != Role.Workspace.OWN
+                ? "Its task ended with no gate of its own, so its work never lands."
                 : null;
     }
 }

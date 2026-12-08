@@ -7065,10 +7065,11 @@ components:
           minLength: 1
           maxLength: 400
           description: >-
-            Why the task's work will never land, one line in the planner's words, such as "The task ended FAILED, so
+            Why the task's work will never land, one line in the planner's words, such as "Its task ended failed, so
             its work never lands."; present once the planner has settled it, absent while the work may still land. The
             planner keeps it in the run's record, so it is settled once and no longer read from Porelo's records, a
-            restart included; the screen shows it on the offer's row in place of waiting for its landing.
+            restart included; the screen shows it on the offer's row in place of waiting for its landing. The planner
+            alone sets it: a task event whose ended names it is refused.
     ReadingRequest:
       type: object
       additionalProperties: false

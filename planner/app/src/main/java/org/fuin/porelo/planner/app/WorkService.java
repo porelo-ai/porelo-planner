@@ -539,19 +539,23 @@ public class WorkService {
      * @param project the project's name
      * @param offer the offer's id
      * @param why the reason
+     * @return whether the reason was written now; false where it stood already or a save of the run
+     *     is in flight
      */
-    void neverLands(final String project, final String offer, final String why) {
+    boolean neverLands(final String project, final String offer, final String why) {
         final WorkRun work = projects.work(project);
         for (final Run run : work.snapshot().runs().values()) {
             for (final Offer each : run.offers()) {
                 if (each.id().equals(offer)) {
                     if (work.neverLands(run.story(), offer, why) != null) {
                         changes.saved(project);
+                        return true;
                     }
-                    return;
+                    return false;
                 }
             }
         }
+        return false;
     }
 
     /** One log line each time the reason an offer's result waits changes, not each try. */
