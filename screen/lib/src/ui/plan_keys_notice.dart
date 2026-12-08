@@ -129,46 +129,68 @@ class PlanCertifyMore extends StatelessWidget {
 
 Future<DateTime?> _askEnd(BuildContext context, PlanKeys keys, double? minutes) {
   final proposed = keys.proposedEnd(minutes);
-  final typed = TextEditingController(text: proposed == null ? '' : planEndWords(proposed));
   return showDialog<DateTime>(
     context: context,
-    builder: (dialog) => StatefulBuilder(
-      builder: (dialog, setState) {
-        final end = planEndFrom(typed.text);
-        final problem = typed.text.trim().isEmpty
-            ? null
-            : end == null
-            ? 'Write the latest end as year-month-day hour:minute.'
-            : keys.endProblem(end);
-        return AlertDialog(
-          title: const Text('Certify more'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                key: const Key('plan-keys-end'),
-                controller: typed,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: 'Latest end',
-                  helperText: 'Year-month-day hour:minute, local time.',
-                  errorText: problem,
-                ),
-                onChanged: (_) => setState(() {}),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(dialog).pop(), child: const Text('Cancel')),
-            TextButton(
-              key: const Key('plan-keys-certify'),
-              onPressed: keys.endProblem(end) == null ? () => Navigator.of(dialog).pop(end) : null,
-              child: const Text('Certify'),
-            ),
-          ],
-        );
-      },
-    ),
+    builder: (_) => _EndDialog(keys, proposed == null ? '' : planEndWords(proposed)),
   );
+}
+
+/// Asks for the latest end of the keys certified more; it holds the field's text and lets it go when it closes.
+class _EndDialog extends StatefulWidget {
+  const _EndDialog(this.keys, this.proposed);
+
+  final PlanKeys keys;
+  final String proposed;
+
+  @override
+  State<_EndDialog> createState() => _EndDialogState();
+}
+
+class _EndDialogState extends State<_EndDialog> {
+  late final TextEditingController _typed = TextEditingController(text: widget.proposed);
+
+  @override
+  void dispose() {
+    _typed.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final keys = widget.keys;
+    final end = planEndFrom(_typed.text);
+    final problem = _typed.text.trim().isEmpty
+        ? null
+        : end == null
+        ? 'Write the latest end as year-month-day hour:minute.'
+        : keys.endProblem(end);
+    return AlertDialog(
+      title: const Text('Certify more'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const Key('plan-keys-end'),
+            controller: _typed,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: 'Latest end',
+              helperText: 'Year-month-day hour:minute, local time.',
+              errorText: problem,
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        TextButton(
+          key: const Key('plan-keys-certify'),
+          onPressed: keys.endProblem(end) == null ? () => Navigator.of(context).pop(end) : null,
+          child: const Text('Certify'),
+        ),
+      ],
+    );
+  }
 }
