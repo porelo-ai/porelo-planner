@@ -1082,6 +1082,55 @@ class IssuesBoardReaderTest {
                 .hasMessageContaining("when asked for those of");
     }
 
+    // Harm: a list answered as unchanged or as a delta for a repository the planner sent no token
+    // for is shown empty, and its issues are never offered again until that list changes.
+    @Test
+    void aListAnsweredUnchangedWithoutATokenFailsTheReadInsteadOfShowingEmpty() {
+        story(fullBoard());
+        fake.repositoryIssue(PROJECT + "#9").title("Outside");
+        final IssuesReader unchangedAlways =
+                (IssuesReader)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                IssuesReader.class.getClassLoader(),
+                                new Class<?>[] {IssuesReader.class},
+                                (proxy, method, arguments) -> {
+                                    try {
+                                        final Object answer = method.invoke(fake, arguments);
+                                        if (answer
+                                                        instanceof
+                                                        final org.fuin.porelo.issues.api
+                                                                        .UnlistedPage
+                                                                page
+                                                && page.cursor() == null) {
+                                            return new org.fuin.porelo.issues.api.UnlistedPage(
+                                                    List.of(),
+                                                    null,
+                                                    page.lists().stream()
+                                                            .map(
+                                                                    list ->
+                                                                            new org.fuin.porelo
+                                                                                    .issues.api
+                                                                                    .UnlistedList(
+                                                                                    list.scope(),
+                                                                                    true,
+                                                                                    false,
+                                                                                    List.of(),
+                                                                                    list.changes(),
+                                                                                    null))
+                                                            .toList());
+                                        }
+                                        return answer;
+                                    } catch (final java.lang.reflect.InvocationTargetException e) {
+                                        throw e.getCause();
+                                    }
+                                });
+
+        assertThatThrownBy(() -> reader(unchangedAlways).read(CONFIG))
+                .as("a first read whose lists are answered unchanged")
+                .isInstanceOf(StoreException.Unreadable.class)
+                .hasMessageContaining("no token");
+    }
+
     // Harm: a delta laid on a board this reader never read whole, under fields it never saw.
     @Test
     void aDeltaOnABoardNotReadHereIsRefusedForAWholeRead() {

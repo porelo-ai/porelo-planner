@@ -102,6 +102,61 @@ class AdapterIssuesTest {
         issues.close();
     }
 
+    // Harm: a limit one forge set refuses every project's calls to every other forge the adapter
+    // reaches, sign-in included, for as long as it lasts.
+    @Test
+    void aLimitOfOneForgeLetsTheQuestionsToAnotherThrough() {
+        final AtomicInteger starts = new AtomicInteger();
+        final AtomicLong now = new AtomicLong();
+        final AdapterIssues issues =
+                new AdapterIssues(
+                        () -> {
+                            starts.incrementAndGet();
+                            throw org.fuin.porelo.issues.api.ForgeIssuesRefused.rateLimited(60);
+                        },
+                        now::get);
+        ask(issues, new AtomicReference<>());
+        final AtomicReference<RuntimeException> other = new AtomicReference<>();
+        try {
+            issues.issue(new ForgeAccess("https://forge.example", "invented"), "owner/repo#1");
+        } catch (final RuntimeException failure) {
+            other.set(failure);
+        }
+
+        assertThat(starts.get())
+                .as("questions that reached the adapter, one per forge")
+                .isEqualTo(2);
+        issues.close();
+    }
+
+    // Harm: a tracker naming a wait of days, or one past the clock's range, blocks every call for
+    // days or never blocks at all.
+    @Test
+    void aWaitTheTrackerNamesIsHeldToAQuarterOfAnHour() {
+        final AtomicInteger starts = new AtomicInteger();
+        final AtomicLong now = new AtomicLong();
+        final AdapterIssues issues =
+                new AdapterIssues(
+                        () -> {
+                            starts.incrementAndGet();
+                            throw org.fuin.porelo.issues.api.ForgeIssuesRefused.rateLimited(
+                                    Long.MAX_VALUE / 1000);
+                        },
+                        now::get);
+        ask(issues, new AtomicReference<>());
+        now.set(TimeUnit.MINUTES.toNanos(14));
+        ask(issues, new AtomicReference<>());
+        assertThat(starts.get())
+                .as("questions that reached the adapter within the wait")
+                .isEqualTo(1);
+        now.set(TimeUnit.MINUTES.toNanos(15));
+        ask(issues, new AtomicReference<>());
+        assertThat(starts.get())
+                .as("questions that reached it after a quarter of an hour")
+                .isEqualTo(2);
+        issues.close();
+    }
+
     // Harm: an adapter that failed to start is never tried again, so the project stays unreadable
     // until the planner restarts.
     @Test

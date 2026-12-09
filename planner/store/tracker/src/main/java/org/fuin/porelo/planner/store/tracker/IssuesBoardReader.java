@@ -1425,6 +1425,14 @@ public final class IssuesBoardReader implements BoardReader {
         for (final UnlistedList list : page.lists()) {
             final String repository = Objects.requireNonNull(byScope.get(list.scope()));
             final Listed held = before.get(repository);
+            if ((list.unchanged() || list.delta()) && !since.containsKey(list.scope())) {
+                // Only a list read before has something to lay a delta on or to keep.
+                throw new StoreException.Unreadable(
+                        config.own(),
+                        "the tracker answered the list of "
+                                + list.scope()
+                                + " as unchanged or as a delta, but the planner sent no token for it");
+            }
             final String refused = list.refused();
             if (refused != null) {
                 faults.add(

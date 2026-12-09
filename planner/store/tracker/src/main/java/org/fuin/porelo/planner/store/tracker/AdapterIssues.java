@@ -58,9 +58,12 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
     /** How long a limit the tracker named no time for is waited out. */
     private static final long UNTIMED_LIMIT_SECONDS = 60;
 
-    /** When the tracker may be asked again, by {@link #nanos}; null while it set no limit. */
-    private final java.util.concurrent.atomic.AtomicReference<@Nullable Long> notBefore =
-            new java.util.concurrent.atomic.AtomicReference<>();
+    /** The longest wait a tracker's limit is held to, whatever time it names. */
+    private static final long LONGEST_LIMIT_SECONDS = 15 * 60;
+
+    /** When each forge's API may be asked again, by {@link #nanos}; absent while it set none. */
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> notBefore =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * Starts the adapter on the first question, with the clock its limit is told by.
@@ -77,6 +80,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
 
     /** Asks the adapter in this caller's turn, and logs the question with its answer. */
     private <T extends @Nullable Object> T asked(
+            final String api,
             final String what,
             final Function<InstalledIssuesReader, T> question,
             final Function<T, String> answered) {
@@ -84,7 +88,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
         final long[] began = {asked};
         final T answer;
         try {
-            answer = asked(question, began);
+            answer = asked(api, question, began);
         } catch (final RuntimeException e) {
             // Only the failure's kind: its words are the adapter's, which the store logs itself.
             LOG.info(
@@ -120,7 +124,9 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
 
     /** Asks the adapter in this caller's turn, starting it first if it is not running. */
     private <T extends @Nullable Object> T asked(
-            final Function<InstalledIssuesReader, T> question, final long[] began) {
+            final String api,
+            final Function<InstalledIssuesReader, T> question,
+            final long[] began) {
         try {
             turn.lockInterruptibly();
         } catch (final InterruptedException interrupted) {
@@ -132,14 +138,18 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
         }
         began[0] = System.nanoTime();
         try {
-            final Long limit = notBefore.get();
+            final Long limit = notBefore.get(api);
             if (limit != null) {
                 final long left = limit - nanos.getAsLong();
                 if (left > 0) {
+                    final long seconds = (left + 999_999_999L) / 1_000_000_000L;
                     // Asking inside the tracker's limit keeps it from running out.
-                    throw ForgeIssuesRefused.rateLimited((left + 999_999_999L) / 1_000_000_000L);
+                    LOG.info(
+                            "The tracker's limit holds {} s more; the adapter is not asked",
+                            seconds);
+                    throw ForgeIssuesRefused.rateLimited(seconds);
                 }
-                notBefore.compareAndSet(limit, null);
+                notBefore.remove(api, limit);
             }
             InstalledIssuesReader now = adapter;
             if (now == null) {
@@ -149,12 +159,12 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
             return question.apply(now);
         } catch (final ForgeIssuesRefused refused) {
             if (refused.reason() == ForgeIssuesRefused.Reason.RATE_LIMITED
-                    && notBefore.get() == null) {
+                    && !notBefore.containsKey(api)) {
                 final long seconds =
                         refused.retryAfterSeconds() > 0
-                                ? refused.retryAfterSeconds()
+                                ? Math.min(refused.retryAfterSeconds(), LONGEST_LIMIT_SECONDS)
                                 : UNTIMED_LIMIT_SECONDS;
-                notBefore.set(nanos.getAsLong() + seconds * 1_000_000_000L);
+                notBefore.putIfAbsent(api, nanos.getAsLong() + seconds * 1_000_000_000L);
             }
             throw refused;
         } finally {
@@ -164,12 +174,17 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
 
     @Override
     public TrackerIssue issue(final ForgeAccess access, final String reference) {
-        return asked("Issue", service -> service.issue(access, reference), AdapterIssues::one);
+        return asked(
+                access.api(),
+                "Issue",
+                service -> service.issue(access, reference),
+                AdapterIssues::one);
     }
 
     @Override
     public TrackerIssue create(final ForgeAccess access, final String scope, final NewIssue issue) {
         return asked(
+                access.api(),
                 "Create in " + scope,
                 service -> service.create(access, scope, issue),
                 AdapterIssues::one);
@@ -182,6 +197,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
             final IssueChanges changes,
             final String version) {
         return asked(
+                access.api(),
                 "Edit",
                 service -> service.edit(access, reference, changes, version),
                 AdapterIssues::one);
@@ -191,6 +207,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
     public IssueComment comment(
             final ForgeAccess access, final String reference, final String text) {
         return asked(
+                access.api(),
                 "Comment",
                 service -> service.comment(access, reference, text),
                 answer -> "a comment");
@@ -200,6 +217,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
     public CommentPage issueComments(
             final ForgeAccess access, final String reference, final @Nullable String cursor) {
         return asked(
+                access.api(),
                 "IssueComments" + (cursor == null ? "" : " after a cursor"),
                 service -> service.issueComments(access, reference, cursor),
                 answer -> "comments");
@@ -214,6 +232,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
             final @Nullable String cursor,
             final @Nullable String since) {
         return asked(
+                access.api(),
                 "Board "
                         + which
                         + " of "
@@ -232,6 +251,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
             final java.util.Map<String, String> since,
             final @Nullable String cursor) {
         return asked(
+                access.api(),
                 "Unlisted of "
                         + scopes.size()
                         + " repositories"
@@ -245,6 +265,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
     public List<@Nullable TrackerIssue> boardIssues(
             final ForgeAccess access, final String scope, final List<String> references) {
         return asked(
+                access.api(),
                 "BoardIssues of " + references.size() + " issues",
                 service -> service.boardIssues(access, scope, references),
                 answer -> answer.size() + " answers");
@@ -254,6 +275,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
     public List<BoardOutcome> boardWrite(
             final ForgeAccess access, final String scope, final List<BoardChange> changes) {
         return asked(
+                access.api(),
                 "BoardWrite of " + changes.size() + " changes",
                 service -> service.boardWrite(access, scope, changes),
                 answer -> answer.size() + " outcomes");
@@ -262,6 +284,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
     @Override
     public List<IssueLabel> labels(final ForgeAccess access, final String scope) {
         return asked(
+                access.api(),
                 "Labels of " + scope,
                 service -> service.labels(access, scope),
                 answer -> answer.size() + " labels");
@@ -270,6 +293,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
     @Override
     public boolean addLabel(final ForgeAccess access, final String scope, final IssueLabel label) {
         return asked(
+                access.api(),
                 "AddLabel in " + scope,
                 service -> service.addLabel(access, scope, label),
                 String::valueOf);
@@ -278,6 +302,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
     @Override
     public boolean deleteLabel(final ForgeAccess access, final String scope, final String name) {
         return asked(
+                access.api(),
                 "DeleteLabel in " + scope,
                 service -> service.deleteLabel(access, scope, name),
                 String::valueOf);
@@ -290,6 +315,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
             final String name,
             final LabelChanges changes) {
         return asked(
+                access.api(),
                 "UpdateLabel in " + scope,
                 service -> service.updateLabel(access, scope, name, changes),
                 answer -> answer == null ? "none" : "a label");
@@ -297,12 +323,16 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
 
     @Override
     public ReviewAccount account(final ForgeAccess access) {
-        return asked("Account", service -> service.account(access), answer -> "an account");
+        return asked(
+                access.api(),
+                "Account",
+                service -> service.account(access),
+                answer -> "an account");
     }
 
     @Override
     public SignInGrant signIn(final String api, final @Nullable String clientId) {
-        return asked("SignIn", service -> service.signIn(api, clientId), answer -> "a grant");
+        return asked(api, "SignIn", service -> service.signIn(api, clientId), answer -> "a grant");
     }
 
     /** An issue answered, never with its words. */
