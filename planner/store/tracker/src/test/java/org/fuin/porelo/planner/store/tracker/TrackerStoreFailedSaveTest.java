@@ -101,7 +101,7 @@ class TrackerStoreFailedSaveTest {
         @Nullable RuntimeException byIdFailure;
         @Nullable RuntimeException wholeFailure;
 
-        /** The commit a read by id finds the project's files at. */
+        /** The commit a read by id finds the project's files at; another one changes a rule. */
         String commit = CONFIG.commit();
 
         @Override
@@ -131,7 +131,7 @@ class TrackerStoreFailedSaveTest {
                                     CONFIG.project(),
                                     commit,
                                     CONFIG.workflow(),
-                                    CONFIG.work(),
+                                    new Work(Map.of(), List.of("A rule changed at " + commit)),
                                     CONFIG.repositories(),
                                     Map.of(),
                                     Map.of()));
@@ -309,9 +309,10 @@ class TrackerStoreFailedSaveTest {
     }
 
     @Test
-    void whatASaveLeftUnreadStaysNamedWhenItsReadAgainMeetsTheFilesAtAnotherCommit() {
+    void whatASaveLeftUnreadStaysNamedWhenItsReadAgainMeetsFilesOfAnotherShape() {
         // Harm: the items a save wrote and GitHub was never asked for again are forgotten once a
-        // read again finds the project's files at another commit, so the board shows them as
+        // read again finds the project's files changed in what shapes the board, so it shows them
+        // as
         // current with no fault until the next whole read.
         final Reads reads = new Reads();
         final java.util.concurrent.atomic.AtomicReference<Save> saving =

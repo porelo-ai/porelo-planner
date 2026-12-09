@@ -403,6 +403,12 @@ public final class TrackerStore implements PlanningStore {
     private volatile boolean fromCopy;
 
     /**
+     * Whether the board taken from the copy carries the tracker's token of its whole read, so the
+     * next poll asks the tracker what changed since rather than reading it whole.
+     */
+    private volatile boolean copyLooks;
+
+    /**
      * What saves wrote that GitHub could not be asked for again after them; the board held keeps
      * every other item and names these unread until the next look or save reads them by id.
      */
@@ -792,8 +798,8 @@ public final class TrackerStore implements PlanningStore {
         }
         final Board read = wholeBesideSaves(now, true, WholeRead.FIRST).board();
         if (parts.labels().kept()) {
-            // As a refresh, the first read checks the repositories' labels.
-            readLabels(read.names(), false);
+            // The first read checks the repositories' labels once, whichever way it is served.
+            readLabels(read.names(), true);
         }
         return served(read);
     }
@@ -829,10 +835,15 @@ public final class TrackerStore implements PlanningStore {
             final ProjectConfig now = configForCopy();
             copyLooked = true;
             final long configured = System.nanoTime();
-            final BoardCopy copy =
-                    copies.read(BoardCopyMapping.project(now), now.commit()).orElse(null);
+            final BoardCopy copy = copies.read(BoardCopyMapping.project(now)).orElse(null);
             if (copy == null) {
                 return null;
+            }
+            if (!copy.shape().equals(now.shape())) {
+                // Shown under the files as they stand now, and read whole behind it at once.
+                LOG.info(
+                        "The board's copy was held under project files of another shape; it is"
+                                + " shown under the files as they stand now and read anew");
             }
             final Snapshot loaded = parts.reader().fromCopy(copy, now);
             final long taken = System.nanoTime();
@@ -856,6 +867,8 @@ public final class TrackerStore implements PlanningStore {
                                 ? null
                                 : new ReadTime(loaded.board().revision(), copyTaken);
                 fromCopy = true;
+                // A copy of the same shape with the tracker's token is looked at, not read whole.
+                copyLooks = loaded.tokens().board() != null;
                 cursor = copy.cursor();
                 listedAt.clear();
                 for (final TrackedItem item : copy.items()) {
@@ -1048,6 +1061,13 @@ public final class TrackerStore implements PlanningStore {
     }
 
     private Board polledOrLocked() {
+        if (vaultLocked) {
+            // Only the vault is asked while it is known locked: no project files, no tracker.
+            final StoreException.VaultLocked still = shut();
+            if (still != null) {
+                return stillLocked(still);
+            }
+        }
         try {
             return polled();
         } catch (final StoreException.VaultLocked locked) {
@@ -1077,6 +1097,19 @@ public final class TrackerStore implements PlanningStore {
             return served(copied.board());
         }
         throw locked;
+    }
+
+    /**
+     * The board held while the vault stays locked: what the saves hold was dropped when the lock
+     * was seen, and nothing is asked of the project's files or the tracker until it opens.
+     */
+    private Board stillLocked(final StoreException.VaultLocked locked) {
+        tokens.locked();
+        final Snapshot current = snapshot;
+        if (current != null) {
+            return served(current.board());
+        }
+        return lockedBoard(locked);
     }
 
     /** Notes the vault locked, saying so once per lock, and drops what the saves hold. */
@@ -2464,11 +2497,21 @@ public final class TrackerStore implements PlanningStore {
                 // so they are read anew at once, never shown with the fault of a past read.
                 return wholeBesideSaves(now, true, WholeRead.COPY_CUT);
             }
-            if (fromCopy) {
+            if (fromCopy && !copyLooks) {
                 // A board taken from the copy is read whole: no look tells what changed since.
                 return wholeBesideSaves(now, true, WholeRead.UNTOLD);
             }
             same = parts.probe().unchanged(current);
+            if (same && fromCopy) {
+                // The look took the copy's board as the tracker's: polled as any board from now.
+                fromCopy = false;
+            }
+            if (!same) {
+                final Snapshot lists = parts.probe().listsChanged(current);
+                if (lists != null && listsHeld(current, lists)) {
+                    return lists;
+                }
+            }
         } catch (final RuntimeException e) {
             throw refused(e);
         }
@@ -2476,6 +2519,26 @@ public final class TrackerStore implements PlanningStore {
         return same
                 ? waitsBesideSaves(now, current)
                 : wholeBesideSaves(now, false, WholeRead.PROBED);
+    }
+
+    /**
+     * Holds the board with only its lists off it read anew, when the board the look was made for is
+     * still the one held; a save that held another board meanwhile leaves the poll to read whole.
+     */
+    private boolean listsHeld(final Snapshot looked, final Snapshot lists) {
+        synchronized (holding) {
+            if (snapshot != looked) {
+                return false;
+            }
+            LOG.info(
+                    "Only the lists of open issues off the board changed; they replace those held,"
+                            + " the board is not read whole");
+            holdNow(lists, null);
+            parts.probe().held(lists);
+            // The look took the board as the tracker's, as for a board unchanged.
+            fromCopy = false;
+            return true;
+        }
     }
 
     /**
@@ -3546,18 +3609,12 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * The project's files for reading the copy: as they stand now, or while the vault is locked as
-     * last read, since only the copy can be served then.
+     * The project's files for reading the copy: those the store was opened with, which its clone
+     * here last opened, so the copy is shown without waiting for the git remote; the first look and
+     * every save ask the remote whether they moved.
      */
     private ProjectConfig configForCopy() {
-        try {
-            return configNow();
-        } catch (final RuntimeException e) {
-            if (refused(e) instanceof StoreException.VaultLocked) {
-                return config;
-            }
-            throw e;
-        }
+        return config;
     }
 
     /**
@@ -3759,7 +3816,7 @@ public final class TrackerStore implements PlanningStore {
     private @Nullable Snapshot merged(final Reread delta, final long began) {
         synchronized (holding) {
             final Snapshot newest = snapshot;
-            if (newest == null || !newest.config().commit().equals(delta.read().commit())) {
+            if (newest == null || !newest.config().shape().equals(delta.read().shape())) {
                 return null;
             }
             final Snapshot fresh = laidOn(newest, delta, began);

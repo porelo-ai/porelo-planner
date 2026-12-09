@@ -1,0 +1,2 @@
+title: A start shows the board from its copy without waiting for the git remote, keeps the copy across commits that change nothing of the board, and asks the tracker only what changed since, with the copy readable after its records change.
+type: changed

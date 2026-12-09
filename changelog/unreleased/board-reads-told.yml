@@ -1,0 +1,2 @@
+title: A whole read tells how many issues it read of those expected, every call to the tracker's adapter is logged with its duration, a change in the lists off the board replaces only those lists, and a planner whose vault is locked asks only the vault until it opens.
+type: changed

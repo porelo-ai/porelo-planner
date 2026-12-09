@@ -19,6 +19,28 @@ public interface ChangeProbe {
     boolean unchanged(Snapshot current);
 
     /**
+     * The board held with only the lists of open issues off it replaced, when the last {@link
+     * #unchanged} found the board itself unchanged and only those lists changed; taken once.
+     *
+     * @param current the snapshot the store holds, which that look was made for
+     * @return the board with the new lists, or null when the board itself changed, the look was
+     *     made for another board or the probe cannot tell
+     */
+    default @org.jspecify.annotations.Nullable Snapshot listsChanged(final Snapshot current) {
+        return null;
+    }
+
+    /**
+     * Tells the probe the store now holds the board {@link #listsChanged} answered, so the next
+     * look asks the tracker from that board's token; until then a look asks from the token before.
+     *
+     * @param held the board the store took
+     */
+    default void held(final Snapshot held) {
+        // A probe that keeps no token has nothing to move on.
+    }
+
+    /**
      * Answers the pace GitHub asks for; a probe that knows none never holds.
      *
      * @return the pace

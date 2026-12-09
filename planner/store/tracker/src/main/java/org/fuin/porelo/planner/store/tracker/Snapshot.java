@@ -27,6 +27,8 @@ import org.jspecify.annotations.Nullable;
  *     their node ids, each with its state as last read
  * @param unlisted the open issues of the project's repositories as their lists last gave them,
  *     before those that are items of the project are left out; empty when none were read
+ * @param tokens the tracker's change tokens of the reads this board and these lists come from,
+ *     never of a later read, so a copy of it never vouches for what it lacks
  */
 public record Snapshot(
         Board board,
@@ -37,7 +39,82 @@ public record Snapshot(
         Map<String, String> fieldNames,
         Map<String, Long> restFieldIds,
         Map<String, Waited> waits,
-        List<Unlisted> unlisted) {
+        List<Unlisted> unlisted,
+        Tokens tokens) {
+
+    /**
+     * The tracker's change tokens a board was read with, each handed back unread to ask what
+     * changed since.
+     *
+     * @param board the token of the board's whole read, or null for none
+     * @param lists each repository's token of its list of open issues off the board, by repository
+     */
+    public record Tokens(@Nullable String board, Map<String, String> lists) {
+
+        /** No token: the next look reads whole. */
+        public static final Tokens NONE = new Tokens(null, Map.of());
+
+        /** Copies the lists' tokens, keeping their order. */
+        public Tokens {
+            lists = Collections.unmodifiableMap(new LinkedHashMap<>(lists));
+        }
+    }
+
+    /**
+     * Makes a snapshot without change tokens.
+     *
+     * @param board the board
+     * @param items every item read, by its Porelo id
+     * @param config what it was read with
+     * @param raw every project item as GitHub gave it, by its node id in GitHub's order
+     * @param fieldFaults the faults of the project's fields and of its repositories' issue lists
+     * @param fieldNames the fields' names by their ids
+     * @param restFieldIds the fields' numeric ids by their ids
+     * @param waits the issues the items' issues are blocked by that are no items of the project
+     * @param unlisted the open issues of the project's repositories as their lists last gave them
+     */
+    public Snapshot(
+            final Board board,
+            final Map<String, ItemView> items,
+            final ProjectConfig config,
+            final Map<String, BoardModel.ProjectItem> raw,
+            final List<String> fieldFaults,
+            final Map<String, String> fieldNames,
+            final Map<String, Long> restFieldIds,
+            final Map<String, Waited> waits,
+            final List<Unlisted> unlisted) {
+        this(
+                board,
+                items,
+                config,
+                raw,
+                fieldFaults,
+                fieldNames,
+                restFieldIds,
+                waits,
+                unlisted,
+                Tokens.NONE);
+    }
+
+    /**
+     * This snapshot with the change tokens given.
+     *
+     * @param given the tokens
+     * @return the snapshot
+     */
+    public Snapshot withTokens(final Tokens given) {
+        return new Snapshot(
+                board,
+                items,
+                config,
+                raw,
+                fieldFaults,
+                fieldNames,
+                restFieldIds,
+                waits,
+                unlisted,
+                given);
+    }
 
     /**
      * An open issue of one of the project's repositories, as the repository's list gave it.
@@ -89,6 +166,7 @@ public record Snapshot(
         restFieldIds = Collections.unmodifiableMap(new LinkedHashMap<>(restFieldIds));
         waits = Collections.unmodifiableMap(new LinkedHashMap<>(waits));
         unlisted = List.copyOf(unlisted);
+        java.util.Objects.requireNonNull(tokens, "tokens");
     }
 
     /**

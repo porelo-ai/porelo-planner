@@ -240,8 +240,20 @@ that costs milliseconds, and a cache would hold a second copy of every descripti
 
 A tracked board is kept as a copy on the person's computer, so a start shows it at once, before the tracker is read. The copy lies in the planner's cache, a file the person
 alone may read and write, checked on every read, and is never the truth: one the planner cannot read, or one written
-for another project, commit or set of repositories, is dropped and the board read whole. Apache Fory writes it, with
-its strings compressed, the copy's records registered with it and its serializers made when the executable is built.
+for another project or board, is dropped and the board read whole. A start opens the project from the files its clone
+here last opened and shows the copy before the git remote is asked; the remote is asked before the first look and before
+every save. The copy holds a digest of what of the project's files shapes the board - forge, project, workflow, work
+rules, repositories - not their commit, so a commit that changes none of them keeps it; one under another shape is shown
+under the files as they stand and read whole behind it. It also holds the tracker's change tokens of the read it comes
+from, the board's and each repository list's, taken with that board, never a later one, so the first look after a start
+asks the tracker only what changed since; a token the tracker will not take is dropped and the board read whole.
+Apache Fory writes it in its compatible mode, which reads a record by its components' names: a copy written before a
+component was added or removed is still read, a missing component taking its record's default or refusing the copy, so
+an upgrade keeps the board shown. The copy's format, `BoardCopies.FORMAT`, is raised by hand only where a copy written
+before would be read into a wrong board; a test holds the digest of the records, so every change of them is that
+decision. Measured in the native image as on the JVM: a record with a component moved, one removed and two added reads
+the older file, and a component whose type changed is refused. Fory writes with its strings compressed, the copy's
+records registered with it and its serializers made when the executable is built.
 On a board of 1,388 items, measured in the native executable against the same copy written as strict JSON by Jackson,
 a write took 25 ms against 59 ms (16 ms with the strings compressed), a read at start 18 to 22 ms against 57 to
 74 ms (14 to 16 ms compressed), and the file 4.6 MB compressed against 5.4 MB. The price is 13 MB more executable, a

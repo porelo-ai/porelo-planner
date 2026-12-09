@@ -30,6 +30,8 @@ import org.fuin.porelo.issues.api.LabelChanges;
 import org.fuin.porelo.issues.api.NewIssue;
 import org.fuin.porelo.issues.api.TrackerComment;
 import org.fuin.porelo.issues.api.TrackerIssue;
+import org.fuin.porelo.issues.api.UnlistedList;
+import org.fuin.porelo.issues.api.UnlistedPage;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -633,6 +635,72 @@ public final class FakeIssues implements IssuesReader {
                         : unlistedPage(scope, board, cursor);
         afterwards(failure);
         return answer;
+    }
+
+    /** The answer of the lists read under way, kept from its first page for its later ones. */
+    private @Nullable UnlistedPage unlistedAnswer;
+
+    /** The issues of the lists read under way, kept from its first page for its later ones. */
+    private List<TrackerIssue> unlistedIssues = List.of();
+
+    @Override
+    public synchronized UnlistedPage unlisted(
+            final ForgeAccess access,
+            final String board,
+            final List<String> scopes,
+            final Map<String, String> since,
+            final @Nullable String cursor) {
+        if (cursor == null) {
+            final List<TrackerIssue> answered = new ArrayList<>();
+            final List<UnlistedList> lists = new ArrayList<>();
+            for (final String scope : scopes) {
+                // Each list is asked as a list was asked alone, so a refusal armed for it holds.
+                final Failure failure;
+                try {
+                    failure = enter(Fn.BOARD, access, scope);
+                } catch (final ForgeIssuesRefused e) {
+                    if (e.reason() != ForgeIssuesRefused.Reason.NO_SUCH_SCOPE) {
+                        throw e;
+                    }
+                    lists.add(
+                            new UnlistedList(
+                                    scope, false, false, List.of(), null, e.reason().wire()));
+                    continue;
+                }
+                final List<TrackerIssue> open = new ArrayList<>();
+                for (final Item item : items.values()) {
+                    if (item.scope.equals(scope)
+                            && "open".equals(item.state)
+                            && !knownBoard(board).members.contains(item.reference)) {
+                        open.add(view(item));
+                    }
+                }
+                afterwards(failure);
+                final String token =
+                        "u"
+                                + Integer.toHexString(
+                                        open.stream()
+                                                .map(i -> i.reference() + i.title())
+                                                .toList()
+                                                .hashCode());
+                if (token.equals(since.get(scope))) {
+                    lists.add(new UnlistedList(scope, true, false, List.of(), token, null));
+                } else {
+                    answered.addAll(open);
+                    lists.add(new UnlistedList(scope, false, false, List.of(), token, null));
+                }
+            }
+            unlistedIssues = List.copyOf(answered);
+            unlistedAnswer = new UnlistedPage(List.of(), null, lists);
+        }
+        final UnlistedPage answer = java.util.Objects.requireNonNull(unlistedAnswer);
+        final int from = offset(cursor);
+        final int to = Math.min(unlistedIssues.size(), from + pageSize);
+        final boolean last = to >= unlistedIssues.size();
+        return new UnlistedPage(
+                unlistedIssues.subList(Math.min(from, to), to),
+                last ? null : "o" + to,
+                last ? answer.lists() : List.of());
     }
 
     @Override

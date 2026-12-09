@@ -153,7 +153,7 @@ public final class GitProjects {
         final ProjectFile.Opened opened;
         try (ProjectLock.Held held = lock.acquire()) {
             keepOnlyFor(directory, source(own, branch));
-            opened = openedEvenLocked(remote, login, own, branch, name(own));
+            opened = openedHere(remote, login, own, branch, name(own));
         }
         final TrackedProject trackedProject = opened.tracked();
         if (trackedProject != null) {
@@ -172,6 +172,33 @@ public final class GitProjects {
                 ProjectFile.checkedName(own),
                 "planner.yml must name a tracker; available trackers are github, adapter and local"
                         + " (tracker: {kind: local} for a local directory)");
+    }
+
+    /**
+     * The project's files as its clone here last opened them, so a start shows the board without
+     * waiting for the git remote; the store asks the remote whether they moved before its first
+     * look and before every save. Without a clone opened before, or on a branch whose default
+     * branch's work rules only the remote can check, the remote is asked now.
+     */
+    private ProjectFile.Opened openedHere(
+            final GitRemote remote,
+            final LentLogin login,
+            final CloneUrl own,
+            final @Nullable String branch,
+            final String name) {
+        final StoreException.VaultLocked none = new StoreException.VaultLocked(name);
+        try {
+            final ProjectFile.Opened here =
+                    ProjectFile.read(
+                            remote.asLastOpened(none), own, branch, settings.mostRepositories());
+            final TrackedProject tracked = here.tracked();
+            if (tracked != null && !tracked.work().faults().contains(ProjectFile.UNCHECKED_RULES)) {
+                return here;
+            }
+        } catch (final RuntimeException e) {
+            // No clone opened before, or one that cannot be read: the remote decides.
+        }
+        return openedEvenLocked(remote, login, own, branch, name);
     }
 
     private ProjectFile.Opened openedEvenLocked(

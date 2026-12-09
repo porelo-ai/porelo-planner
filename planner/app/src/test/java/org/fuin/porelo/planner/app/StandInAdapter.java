@@ -479,6 +479,16 @@ final class StandInAdapter implements IssuesReader {
     }
 
     @Override
+    public org.fuin.porelo.issues.api.UnlistedPage unlisted(
+            final ForgeAccess access,
+            final String board,
+            final List<String> scopes,
+            final java.util.Map<String, String> since,
+            final @Nullable String cursor) {
+        return read("unlisted", () -> fake.unlisted(access, board, scopes, since, cursor));
+    }
+
+    @Override
     public List<@Nullable TrackerIssue> boardIssues(
             final ForgeAccess access, final String scope, final List<String> references) {
         return read("boardIssues", () -> fake.boardIssues(access, scope, references));

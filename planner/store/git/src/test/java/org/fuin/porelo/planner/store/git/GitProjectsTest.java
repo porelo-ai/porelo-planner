@@ -229,4 +229,93 @@ class GitProjectsTest {
         final TrackedProject[] read = readAcrossALockedVault(null);
         assertThat(read[1].work().faults()).as("no fault on the default branch").isEmpty();
     }
+
+    /** Projects reached through [server], each project opened recorded in [opened]. */
+    private GitProjects projects(
+            final GitHttpsServer server, final java.util.List<TrackedProject> opened)
+            throws Exception {
+        final Path config = dir.resolve("gitconfig");
+        Files.writeString(config, "[http]\n\tsslCAInfo = " + server.ca() + "\n");
+        return new GitProjects(
+                Map.of(
+                        "PATH", "/usr/bin:/bin",
+                        "HOME", dir.toString(),
+                        "XDG_CACHE_HOME", dir.resolve("cache").toString(),
+                        "GIT_CONFIG_GLOBAL", config.toString(),
+                        "GIT_CONFIG_NOSYSTEM", "1"),
+                new GitProjects.Settings(
+                        Duration.ofSeconds(5), Duration.ofSeconds(20), 1 << 20, 1 << 16, 10),
+                (project, source) -> {
+                    opened.add(project);
+                    return (org.fuin.porelo.planner.store.PlanningStore)
+                            java.lang.reflect.Proxy.newProxyInstance(
+                                    getClass().getClassLoader(),
+                                    new Class<?>[] {
+                                        org.fuin.porelo.planner.store.PlanningStore.class
+                                    },
+                                    (proxy, method, args) -> {
+                                        throw new AssertionError("the store is not used");
+                                    });
+                });
+    }
+
+    @Test
+    void aProjectOpenedBeforeOpensFromItsCloneWithoutTheRemote() throws Exception {
+        // Harm: every start waits for the git remote, minutes on a slow or unreachable network,
+        // before the board's copy is shown, though the clone holds the files last opened.
+        final ServedRepositories repositories = new ServedRepositories(dir);
+        repositories.repository(
+                "porelo-project",
+                Map.of(
+                        "project.yml",
+                        PROJECT,
+                        "planner.yml",
+                        "tracker: {kind: local}\n",
+                        "stories/work.yml",
+                        rules("tester")));
+        final java.util.List<TrackedProject> opened = new java.util.ArrayList<>();
+        try (GitHttpsServer server = GitHttpsServer.start(repositories.served(), dir, null)) {
+            final CloneUrl own = new CloneUrl(server.url("porelo-project.git"));
+            projects(server, opened).open("alpha", own, null);
+            repositories.repository("porelo-project", Map.of("stories/work.yml", rules("checker")));
+            projects(server, opened).open("alpha", own, null);
+        }
+
+        assertThat(opened).as("both starts opened the project").hasSize(2);
+        assertThat(opened.get(1).work().roles())
+                .as("the rules the clone last opened, not the remote's newer ones")
+                .containsOnlyKeys("tester");
+        assertThat(opened.get(1).work().faults())
+                .as("no fault for a start from the clone")
+                .isEmpty();
+    }
+
+    @Test
+    void aProjectOnABranchOpensFromTheRemoteWhoseDefaultBranchOnlyItCanCheck() throws Exception {
+        // Harm: a start on a branch opened from the clone says the vault is locked and no work can
+        // be started, though the vault is open and the remote answers.
+        final ServedRepositories repositories = new ServedRepositories(dir);
+        repositories.repository(
+                "porelo-project",
+                Map.of(
+                        "project.yml",
+                        PROJECT,
+                        "planner.yml",
+                        "tracker: {kind: local}\n",
+                        "stories/work.yml",
+                        rules("tester")));
+        repositories.branch("porelo-project", "feature", Map.of("branch.txt", "x"));
+        final java.util.List<TrackedProject> opened = new java.util.ArrayList<>();
+        try (GitHttpsServer server = GitHttpsServer.start(repositories.served(), dir, null)) {
+            final CloneUrl own = new CloneUrl(server.url("porelo-project.git"));
+            projects(server, opened).open("alpha", own, "feature");
+            repositories.repository("porelo-project", Map.of("stories/work.yml", rules("checker")));
+            projects(server, opened).open("alpha", own, "feature");
+        }
+
+        assertThat(opened.get(1).work().roles())
+                .as("the default branch's rules as the remote has them now")
+                .containsOnlyKeys("checker");
+        assertThat(opened.get(1).work().faults()).as("no fault while the vault is open").isEmpty();
+    }
 }

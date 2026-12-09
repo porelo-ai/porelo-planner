@@ -107,7 +107,7 @@ class StoreConfigurationTest {
                     .containsExactlyInAnyOrder(
                             PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
         }
-        assertThat(StoreConfiguration.boardCopies(environment).read(project, "c0ffee0"))
+        assertThat(StoreConfiguration.boardCopies(environment).read(project))
                 .as("the copy read back")
                 .contains(copy);
     }

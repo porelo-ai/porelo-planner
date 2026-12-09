@@ -96,6 +96,22 @@ final class HookedIssues implements IssuesReader {
     }
 
     @Override
+    public org.fuin.porelo.issues.api.UnlistedPage unlisted(
+            final ForgeAccess access,
+            final String board,
+            final List<String> scopes,
+            final java.util.Map<String, String> since,
+            final @Nullable String cursor) {
+        final org.fuin.porelo.issues.api.UnlistedPage page =
+                fake.unlisted(access, board, scopes, since, cursor);
+        final Consumer<BoardSide> hook = afterPage;
+        if (hook != null) {
+            hook.accept(BoardSide.UNLISTED);
+        }
+        return page;
+    }
+
+    @Override
     public List<@Nullable TrackerIssue> boardIssues(
             final ForgeAccess access, final String scope, final List<String> references) {
         return fake.boardIssues(access, scope, references);

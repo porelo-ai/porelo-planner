@@ -18,8 +18,8 @@ import org.fuin.porelo.planner.store.Workflow;
  * @param forge the forge's origin, {@code https://github.com} or an enterprise host, which the
  *     token is asked for
  * @param project the GitHub project that holds the fields
- * @param commit the commit of the own repository the project's files were read from, which the
- *     board's revision covers
+ * @param commit the commit of the own repository the project's files were read from; the board and
+ *     its revision follow its {@link #shape()}, which one commit or another can share
  * @param workflow the project's workflow
  * @param work the project's work rules
  * @param repositories the project's repositories, its own first, each with its folder
@@ -53,8 +53,46 @@ public record ProjectConfig(
      * @return whether a board read under this one needs no read under the other
      */
     public boolean standsUnder(final ProjectConfig other) {
-        return commit.equals(other.commit()) && work.equals(other.work());
+        return shape().equals(other.shape());
     }
+
+    /**
+     * A digest of what of the project's files shapes its board: the forge, the project, the
+     * workflow, the work rules with their faults, and the repositories in their order. A commit of
+     * the files that changes none of them keeps it, so a board held, its copy and its revision stay
+     * good; what the tracker itself holds, its fields and priorities, is never part of it.
+     *
+     * @return the digest, the same for the same files in every planner of this version
+     */
+    public String shape() {
+        final String described =
+                SHAPE_VERSION
+                        + "\n"
+                        + forge
+                        + "\n"
+                        + project
+                        + "\n"
+                        + workflow
+                        + "\n"
+                        + work
+                        + "\n"
+                        + repositories;
+        try {
+            return java.util.HexFormat.of()
+                    .formatHex(
+                            java.security.MessageDigest.getInstance("SHA-256")
+                                    .digest(
+                                            described.getBytes(
+                                                    java.nio.charset.StandardCharsets.UTF_8)),
+                            0,
+                            16);
+        } catch (final java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is missing", e);
+        }
+    }
+
+    /** Raised when what {@link #shape()} describes changes its form, not its content. */
+    private static final String SHAPE_VERSION = "shape-1";
 
     /**
      * Makes the configuration before the organization's issue field Priority is read.

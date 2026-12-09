@@ -22,14 +22,19 @@ import org.fuin.porelo.issues.api.LabelChanges;
 import org.fuin.porelo.issues.api.NewIssue;
 import org.fuin.porelo.issues.api.TrackerIssue;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * One installed adapter's issues service as the tracker store asks it: started at the first
  * question and asked by one caller at a time, since a question and its answer share one connection;
  * a caller waiting for its turn can be interrupted. It is kept for every project that names the
- * adapter and closed when the planner stops.
+ * adapter and closed when the planner stops. Each question is logged with what it asked, what came
+ * back and how long it took, its wait for the turn apart, so a slow read shows where its time goes.
  */
 public final class AdapterIssues implements IssuesReader, AutoCloseable {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AdapterIssues.class);
 
     private final Supplier<InstalledIssuesReader> start;
 
@@ -46,8 +51,52 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
         this.start = start;
     }
 
+    /** Asks the adapter in this caller's turn, and logs the question with its answer. */
+    private <T extends @Nullable Object> T asked(
+            final String what,
+            final Function<InstalledIssuesReader, T> question,
+            final Function<T, String> answered) {
+        final long asked = System.nanoTime();
+        final long[] began = {asked};
+        final T answer;
+        try {
+            answer = asked(question, began);
+        } catch (final RuntimeException e) {
+            // Only the failure's kind: its words are the adapter's, which the store logs itself.
+            LOG.info(
+                    "The adapter did not answer {} after {} ms ({} ms waited for its turn): {}",
+                    what,
+                    millis(began[0], System.nanoTime()),
+                    millis(asked, began[0]),
+                    e.getClass().getSimpleName());
+            throw e;
+        }
+        LOG.info(
+                "The adapter answered {} in {} ms ({} ms waited for its turn): {}",
+                what,
+                millis(began[0], System.nanoTime()),
+                millis(asked, began[0]),
+                described(answered, answer));
+        return answer;
+    }
+
+    /** What an answer holds, for the log; a write done is never told as failed for its words. */
+    private static <T extends @Nullable Object> String described(
+            final Function<T, String> answered, final T answer) {
+        try {
+            return answered.apply(answer);
+        } catch (final RuntimeException e) {
+            return "an answer not described (" + e.getClass().getSimpleName() + ")";
+        }
+    }
+
+    private static long millis(final long from, final long to) {
+        return (to - from) / 1_000_000L;
+    }
+
     /** Asks the adapter in this caller's turn, starting it first if it is not running. */
-    private <T> T asked(final Function<InstalledIssuesReader, T> question) {
+    private <T extends @Nullable Object> T asked(
+            final Function<InstalledIssuesReader, T> question, final long[] began) {
         try {
             turn.lockInterruptibly();
         } catch (final InterruptedException interrupted) {
@@ -57,6 +106,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
             cancelled.initCause(interrupted);
             throw cancelled;
         }
+        began[0] = System.nanoTime();
         try {
             InstalledIssuesReader now = adapter;
             if (now == null) {
@@ -71,12 +121,15 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
 
     @Override
     public TrackerIssue issue(final ForgeAccess access, final String reference) {
-        return asked(service -> service.issue(access, reference));
+        return asked("Issue", service -> service.issue(access, reference), AdapterIssues::one);
     }
 
     @Override
     public TrackerIssue create(final ForgeAccess access, final String scope, final NewIssue issue) {
-        return asked(service -> service.create(access, scope, issue));
+        return asked(
+                "Create in " + scope,
+                service -> service.create(access, scope, issue),
+                AdapterIssues::one);
     }
 
     @Override
@@ -85,19 +138,28 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
             final String reference,
             final IssueChanges changes,
             final String version) {
-        return asked(service -> service.edit(access, reference, changes, version));
+        return asked(
+                "Edit",
+                service -> service.edit(access, reference, changes, version),
+                AdapterIssues::one);
     }
 
     @Override
     public IssueComment comment(
             final ForgeAccess access, final String reference, final String text) {
-        return asked(service -> service.comment(access, reference, text));
+        return asked(
+                "Comment",
+                service -> service.comment(access, reference, text),
+                answer -> "a comment");
     }
 
     @Override
     public CommentPage issueComments(
             final ForgeAccess access, final String reference, final @Nullable String cursor) {
-        return asked(service -> service.issueComments(access, reference, cursor));
+        return asked(
+                "IssueComments" + (cursor == null ? "" : " after a cursor"),
+                service -> service.issueComments(access, reference, cursor),
+                answer -> "comments");
     }
 
     @Override
@@ -108,34 +170,74 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
             final @Nullable String board,
             final @Nullable String cursor,
             final @Nullable String since) {
-        return asked(service -> service.board(access, scope, which, board, cursor, since));
+        return asked(
+                "Board "
+                        + which
+                        + " of "
+                        + scope
+                        + (cursor == null ? ", first page" : ", a later page")
+                        + (since == null ? "" : ", since a token"),
+                service -> service.board(access, scope, which, board, cursor, since),
+                AdapterIssues::page);
+    }
+
+    @Override
+    public org.fuin.porelo.issues.api.UnlistedPage unlisted(
+            final ForgeAccess access,
+            final String board,
+            final List<String> scopes,
+            final java.util.Map<String, String> since,
+            final @Nullable String cursor) {
+        return asked(
+                "Unlisted of "
+                        + scopes.size()
+                        + " repositories"
+                        + (cursor == null ? ", first page" : ", a later page")
+                        + (since.isEmpty() ? "" : ", " + since.size() + " since a token"),
+                service -> service.unlisted(access, board, scopes, since, cursor),
+                AdapterIssues::lists);
     }
 
     @Override
     public List<@Nullable TrackerIssue> boardIssues(
             final ForgeAccess access, final String scope, final List<String> references) {
-        return asked(service -> service.boardIssues(access, scope, references));
+        return asked(
+                "BoardIssues of " + references.size() + " issues",
+                service -> service.boardIssues(access, scope, references),
+                answer -> answer.size() + " answers");
     }
 
     @Override
     public List<BoardOutcome> boardWrite(
             final ForgeAccess access, final String scope, final List<BoardChange> changes) {
-        return asked(service -> service.boardWrite(access, scope, changes));
+        return asked(
+                "BoardWrite of " + changes.size() + " changes",
+                service -> service.boardWrite(access, scope, changes),
+                answer -> answer.size() + " outcomes");
     }
 
     @Override
     public List<IssueLabel> labels(final ForgeAccess access, final String scope) {
-        return asked(service -> service.labels(access, scope));
+        return asked(
+                "Labels of " + scope,
+                service -> service.labels(access, scope),
+                answer -> answer.size() + " labels");
     }
 
     @Override
     public boolean addLabel(final ForgeAccess access, final String scope, final IssueLabel label) {
-        return asked(service -> service.addLabel(access, scope, label));
+        return asked(
+                "AddLabel in " + scope,
+                service -> service.addLabel(access, scope, label),
+                String::valueOf);
     }
 
     @Override
     public boolean deleteLabel(final ForgeAccess access, final String scope, final String name) {
-        return asked(service -> service.deleteLabel(access, scope, name));
+        return asked(
+                "DeleteLabel in " + scope,
+                service -> service.deleteLabel(access, scope, name),
+                String::valueOf);
     }
 
     @Override
@@ -144,17 +246,56 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
             final String scope,
             final String name,
             final LabelChanges changes) {
-        return asked(service -> service.updateLabel(access, scope, name, changes));
+        return asked(
+                "UpdateLabel in " + scope,
+                service -> service.updateLabel(access, scope, name, changes),
+                answer -> answer == null ? "none" : "a label");
     }
 
     @Override
     public ReviewAccount account(final ForgeAccess access) {
-        return asked(service -> service.account(access));
+        return asked("Account", service -> service.account(access), answer -> "an account");
     }
 
     @Override
     public SignInGrant signIn(final String api, final @Nullable String clientId) {
-        return asked(service -> service.signIn(api, clientId));
+        return asked("SignIn", service -> service.signIn(api, clientId), answer -> "a grant");
+    }
+
+    /** An issue answered, never with its words. */
+    private static String one(final TrackerIssue issue) {
+        return "an issue";
+    }
+
+    /** A page answered: unchanged, or its issues and whether another follows. */
+    private static String page(final IssuePage page) {
+        if (page.unchanged()) {
+            return "unchanged";
+        }
+        return (page.delta() ? "a delta of " : "")
+                + page.issues().size()
+                + " issues"
+                + (page.delta() ? ", " + page.gone().size() + " gone" : "")
+                + (page.cursor() == null ? ", the last page" : ", another page follows");
+    }
+
+    private static String lists(final org.fuin.porelo.issues.api.UnlistedPage page) {
+        if (page.cursor() != null) {
+            return page.issues().size() + " issues, another page follows";
+        }
+        final java.util.Map<String, Long> outcomes =
+                page.lists().stream()
+                        .collect(
+                                java.util.stream.Collectors.groupingBy(
+                                        list ->
+                                                list.refused() != null
+                                                        ? "refused"
+                                                        : list.unchanged()
+                                                                ? "unchanged"
+                                                                : list.delta() ? "delta" : "whole",
+                                        java.util.TreeMap::new,
+                                        java.util.stream.Collectors.counting()));
+        return page.issues().size() + " issues, the last page; lists " + outcomes;
     }
 
     /** Ends the adapter's process, if one was started; the next question starts it again. */

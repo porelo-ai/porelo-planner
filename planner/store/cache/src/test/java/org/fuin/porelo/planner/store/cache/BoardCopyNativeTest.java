@@ -41,7 +41,7 @@ class BoardCopyNativeTest {
 
         new BoardCopies(directory, files).write(written);
 
-        assertThat(new BoardCopies(directory, files).read(PROJECT, "c0ffee0"))
+        assertThat(new BoardCopies(directory, files).read(PROJECT))
                 .as("the copy read back, equal to the one written")
                 .contains(written);
     }
@@ -115,6 +115,8 @@ class BoardCopyNativeTest {
                         new TrackedWait("I_hidden", "other-org/private", 8, null)),
                 List.of(
                         new TrackedUnlisted("I_made", "porelo-planner", 4, "Made by hand", "Story"),
-                        new TrackedUnlisted("I_plain", "porelo-planner", 5, "Plain", null)));
+                        new TrackedUnlisted("I_plain", "porelo-planner", 5, "Plain", null)),
+                "board-token-1",
+                List.of(new TrackedList("porelo-planner", "list-token-1")));
     }
 }

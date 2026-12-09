@@ -22,12 +22,12 @@ moveIssues, one the store cannot hold
   four: saves 2 | before boardIssues 5, issue 5 | writes boardWrite 1 | after board 1, boardIssues 1 | helpers files 1, token 1 | in lock 13 | 4850 ms | looks -
 
 applyBoardChange, creates
-  one:  saves 1 | before - | writes create 1 | after board 64 | helpers files 1, token 1 | in lock 65 | 20450 ms | looks -
-  four: saves 4 | before - | writes create 4 | after board 256 | helpers files 3, token 3 | in lock 260 | 81050 ms | looks -
+  one:  saves 1 | before - | writes create 1 | after board 48, unlisted 4 | helpers files 1, token 1 | in lock 53 | 16850 ms | looks -
+  four: saves 4 | before - | writes create 4 | after board 192, unlisted 16 | helpers files 2, token 3 | in lock 212 | 66300 ms | looks -
 
 applyBoardChange, creates of every part in a story, each blocked by the first
-  one:  saves 1 | before boardIssues 1, issue 1 | writes create 1 | after board 64 | helpers files 1, token 1 | in lock 67 | 21050 ms | looks -
-  four: saves 5 | before boardIssues 7, issue 7 | writes create 4, edit 3 | after board 257, boardIssues 4 | helpers files 3, token 3 | in lock 282 | 88250 ms | looks -
+  one:  saves 1 | before boardIssues 1, issue 1 | writes create 1 | after board 48, unlisted 4 | helpers files 1, token 1 | in lock 55 | 17450 ms | looks -
+  four: saves 5 | before boardIssues 7, issue 7 | writes create 4, edit 3 | after board 193, boardIssues 4, unlisted 16 | helpers files 3, token 3 | in lock 234 | 73850 ms | looks -
 
 applyBoardChange, sizes
   one:  saves 1 | before boardIssues 2, issue 1 | writes boardWrite 1 | after board 1, boardIssues 1 | helpers files 1, token 1 | in lock 3 | 2750 ms | looks -
@@ -54,16 +54,16 @@ setFieldsOfMany
   four: saves 4 | before boardIssues 4, issue 4 | writes boardWrite 4 | after board 5, boardIssues 5 | helpers files 1, token 1 | in lock 22 | 8150 ms | looks -
 
 createIssue (four: 4 calls)
-  one:  saves 1 | before - | writes create 1 | after board 64 | helpers files 1, token 1 | in lock 65 | 20450 ms | looks -
-  four: saves 4 | before issue 3 | writes boardWrite 3, create 1 | after board 163, boardIssues 3, issue 3 | helpers files 2, token 2 | in lock 176 | 55100 ms | looks -
+  one:  saves 1 | before - | writes create 1 | after board 48, unlisted 4 | helpers files 1, token 1 | in lock 53 | 16850 ms | looks -
+  four: saves 4 | before issue 3 | writes boardWrite 3, create 1 | after board 123, boardIssues 3, issue 3, unlisted 10 | helpers files 2, token 2 | in lock 146 | 46100 ms | looks -
 
 createStory, with new issues
-  one:  saves 1 | before - | writes create 2 | after board 64 | helpers files 1, token 1 | in lock 66 | 20950 ms | looks -
-  four: saves 1 | before - | writes create 5 | after board 64 | helpers files 1, token 1 | in lock 69 | 22450 ms | looks -
+  one:  saves 1 | before - | writes create 2 | after board 48, unlisted 4 | helpers files 1, token 1 | in lock 54 | 17350 ms | looks -
+  four: saves 1 | before - | writes create 5 | after board 48, unlisted 4 | helpers files 1, token 1 | in lock 57 | 18850 ms | looks -
 
 createStory, from issues
-  one:  saves 1 | before boardIssues 1, issue 1 | writes create 1, edit 1 | after board 64 | helpers files 1, token 1 | in lock 68 | 21550 ms | looks -
-  four: saves 1 | before boardIssues 1, issue 4 | writes create 1, edit 1 | after board 64 | helpers files 1, token 1 | in lock 71 | 22450 ms | looks -
+  one:  saves 1 | before boardIssues 1, issue 1 | writes create 1, edit 1 | after board 48, unlisted 4 | helpers files 1, token 1 | in lock 56 | 17950 ms | looks -
+  four: saves 1 | before boardIssues 1, issue 4 | writes create 1, edit 1 | after board 48, unlisted 4 | helpers files 1, token 1 | in lock 59 | 18850 ms | looks -
 
 setStoryIssues
   one:  saves 1 | before boardIssues 1, issue 7 | writes edit 1 | after board 2, boardIssues 3 | helpers files 1, token 1 | in lock 14 | 5150 ms | looks -
@@ -94,20 +94,20 @@ setBlockedBy
   four: saves 1 | before boardIssues 3, issue 1 | writes edit 1 | after board 2, boardIssues 4 | helpers files 1, token 1 | in lock 11 | 4250 ms | looks -
 
 comment (four: 4 calls)
-  one:  saves 1 | before - | writes comment 1 | after board 5, boardIssues 1 | helpers files 1, token 1 | in lock 7 | 3050 ms | looks -
-  four: saves 4 | before - | writes comment 4 | after board 20, boardIssues 4 | helpers files 1, token 1 | in lock 28 | 9950 ms | looks -
+  one:  saves 1 | before - | writes comment 1 | after board 1, boardIssues 1, unlisted 1 | helpers files 1, token 1 | in lock 4 | 2150 ms | looks -
+  four: saves 4 | before - | writes comment 4 | after board 4, boardIssues 4, unlisted 4 | helpers files 1, token 1 | in lock 16 | 6350 ms | looks -
 
 addUnlistedIssue (four: 4 calls)
-  one:  saves 1 | before boardIssues 1, issue 1 | writes boardWrite 1 | after board 37, boardIssues 1 | helpers files 1, token 1 | in lock 41 | 13250 ms | looks -
-  four: saves 4 | before boardIssues 4, issue 4 | writes boardWrite 4 | after board 148, boardIssues 4 | helpers files 2, token 2 | in lock 164 | 51500 ms | looks -
+  one:  saves 1 | before boardIssues 1, issue 1 | writes boardWrite 1 | after board 25, boardIssues 1, unlisted 3 | helpers files 1, token 1 | in lock 32 | 10550 ms | looks -
+  four: saves 4 | before boardIssues 4, issue 4 | writes boardWrite 4 | after board 100, boardIssues 4, unlisted 12 | helpers files 2, token 2 | in lock 128 | 40700 ms | looks -
 
 saveCorrection, a priority (four: 4 calls)
   one:  saves 1 | before boardIssues 1, issue 1 | writes boardWrite 1 | after board 1, boardIssues 1 | helpers files 1, token 1 | in lock 5 | 2450 ms | looks -
   four: saves 4 | before boardIssues 4, issue 4 | writes boardWrite 4 | after board 4, boardIssues 4 | helpers files 1, token 1 | in lock 20 | 7550 ms | looks -
 
 saveCorrection, labels (four: 4 calls)
-  one:  saves 1 | before labels 1 | writes addLabel 1 | after board 32 | helpers files 1, token 1 | in lock 34 | 11150 ms | looks -
-  four: saves 4 | before labels 4 | writes addLabel 4 | after board 128 | helpers files 2, token 4 | in lock 136 | 43900 ms | looks -
+  one:  saves 1 | before labels 1 | writes addLabel 1 | after board 24, unlisted 2 | helpers files 1, token 1 | in lock 28 | 9350 ms | looks -
+  four: saves 4 | before labels 4 | writes addLabel 4 | after board 96, unlisted 8 | helpers files 1, token 4 | in lock 112 | 36350 ms | looks -
 
 resendSave, of a call
   one:  saves 1 | before boardIssues 1, issue 1 | writes boardWrite 1 | after board 2, boardIssues 2 | helpers files 1, token 1 | in lock 7 | 3050 ms | looks -
@@ -190,24 +190,24 @@ dropSave
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
 
 refreshProject, the read it starts (four: 4 calls)
-  one:  saves 0 | before board 32, labels 4 | writes - | after - | helpers files 1, token 3 | in lock 0 | 12350 ms | looks -
-  four: saves 0 | before board 128, labels 16 | writes - | after - | helpers files 4, token 12 | in lock 0 | 49400 ms | looks -
+  one:  saves 0 | before board 24, labels 4, unlisted 2 | writes - | after - | helpers files 1, token 3 | in lock 0 | 10550 ms | looks -
+  four: saves 0 | before board 96, labels 16, unlisted 8 | writes - | after - | helpers files 4, token 12 | in lock 0 | 42200 ms | looks -
 
 refreshItem (four: 4 calls)
   one:  saves 0 | before boardIssues 1 | writes - | after - | helpers files 2, token 1 | in lock 0 | 1400 ms | looks -
   four: saves 0 | before boardIssues 4 | writes - | after - | helpers files 8, token 4 | in lock 0 | 5600 ms | looks -
 
 opening, nothing waits, and the first read
-  one:  saves 0 | before labels 4 | writes - | after - | helpers files 1, token 1 | in lock 0 | 1950 ms | looks -
-  four: saves 0 | before labels 4 | writes - | after - | helpers files 1, token 1 | in lock 0 | 1950 ms | looks -
+  one:  saves 0 | before labels 4 | writes - | after - | helpers token 1 | in lock 0 | 1600 ms | looks -
+  four: saves 0 | before labels 4 | writes - | after - | helpers token 1 | in lock 0 | 1600 ms | looks -
 
 opening, a group waits
-  one:  saves 1 | before board 27, boardIssues 2, issue 1, labels 4 | writes boardWrite 1 | after board 2, boardIssues 2 | helpers files 1, token 1 | in lock 35 | 12650 ms | looks -
-  four: saves 4 | before board 27, boardIssues 8, issue 4, labels 4 | writes boardWrite 4 | after board 5, boardIssues 5 | helpers files 1, token 1 | in lock 53 | 18650 ms | looks -
+  one:  saves 1 | before board 23, boardIssues 2, issue 1, labels 4, unlisted 1 | writes boardWrite 1 | after board 2, boardIssues 2 | helpers files 1, token 1 | in lock 32 | 11750 ms | looks -
+  four: saves 4 | before board 23, boardIssues 8, issue 4, labels 4, unlisted 1 | writes boardWrite 4 | after board 5, boardIssues 5 | helpers files 1, token 1 | in lock 50 | 17750 ms | looks -
 
 opening, a task's group stopped at the record of its caller
-  one:  saves 0 | before board 32 | writes comment 1 | after labels 4 | helpers files 1, token 2 | in lock 0 | 12450 ms | looks -
-  four: saves 3 | before board 32, boardIssues 6, issue 3 | writes boardWrite 3, comment 4 | after board 4, boardIssues 5, labels 4 | helpers files 1, token 1 | in lock 28 | 20450 ms | looks -
+  one:  saves 0 | before board 24, unlisted 2 | writes comment 1 | after labels 4 | helpers files 1, token 2 | in lock 0 | 10650 ms | looks -
+  four: saves 3 | before board 24, boardIssues 6, issue 3, unlisted 2 | writes boardWrite 3, comment 4 | after board 4, boardIssues 5, labels 4 | helpers files 1, token 1 | in lock 28 | 18650 ms | looks -
 
 the place watch, a place read
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
@@ -222,8 +222,8 @@ the place watch, an issue freed
   four: saves 0 | before - | writes - | after - | helpers files 1 | in lock 0 | 350 ms | looks -
 
 the report reader, an idea
-  one:  saves 1 | before - | writes create 2 | after board 64 | helpers files 1, token 1 | in lock 66 | 20950 ms | looks -
-  four: saves 4 | before issue 3 | writes boardWrite 6, create 2 | after board 163, boardIssues 3, issue 9 | helpers files 2, token 2 | in lock 186 | 58900 ms | looks -
+  one:  saves 1 | before - | writes create 2 | after board 48, unlisted 4 | helpers files 1, token 1 | in lock 54 | 17350 ms | looks -
+  four: saves 4 | before issue 3 | writes boardWrite 6, create 2 | after board 123, boardIssues 3, issue 9, unlisted 10 | helpers files 2, token 2 | in lock 156 | 49900 ms | looks -
 
 setIssueFields, its look runs inside the save
   one:  saves 1 | before boardIssues 1, issue 1 | writes boardWrite 1 | after board 2, boardIssues 2 | helpers files 1, token 1 | in lock 7 | 3050 ms | looks -

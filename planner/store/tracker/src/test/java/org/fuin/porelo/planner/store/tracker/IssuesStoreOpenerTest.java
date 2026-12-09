@@ -158,7 +158,7 @@ class IssuesStoreOpenerTest {
     private static boolean waitFor(final BoardCopies copies, final BoardCopy.Project project) {
         final long until = System.nanoTime() + Duration.ofSeconds(5).toNanos();
         while (System.nanoTime() < until) {
-            if (copies.read(project, "c0ffee0").isPresent()) {
+            if (copies.read(project).isPresent()) {
                 return true;
             }
             Thread.onSpinWait();

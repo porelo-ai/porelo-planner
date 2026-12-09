@@ -1,0 +1,2 @@
+title: The planner reads the open issues off the board of all its repositories in one call, and lays what the tracker answers changed onto the board it holds instead of reading the board whole.
+type: changed

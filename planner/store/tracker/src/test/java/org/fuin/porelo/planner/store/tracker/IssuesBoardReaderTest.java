@@ -6,6 +6,7 @@ import static org.assertj.core.groups.Tuple.tuple;
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -811,11 +812,335 @@ class IssuesBoardReaderTest {
                                 ? new IssuePage(page.issues(), "same", false, null, page.fields())
                                 : page;
                     }
+
+                    @Override
+                    public org.fuin.porelo.issues.api.UnlistedPage unlisted(
+                            final ForgeAccess access,
+                            final String board,
+                            final List<String> scopes,
+                            final Map<String, String> since,
+                            final @Nullable String cursor) {
+                        return fake.unlisted(access, board, scopes, since, cursor);
+                    }
                 };
 
         assertThatThrownBy(() -> reader(looping).read(CONFIG))
                 .as("a page that does not move the read on ends it")
                 .isInstanceOf(StoreException.Unreadable.class);
+    }
+
+    // Harm: a change made on the tracker laid wrong onto the board held, or an issue taken off
+    // the board shown on it still, when the tracker answers what changed instead of the board.
+    @Test
+    void aDeltaReplacesTheIssuesChangedAndDropsThoseGoneWithoutReadingTheBoard() {
+        final FakeIssues.BoardBuilder board = fullBoard();
+        final FakeIssues.IssueBuilder story =
+                board.issue(STORY)
+                        .type(IssueMapping.STORY_TYPE)
+                        .field(FieldNames.STATUS, "Backlog")
+                        .field(FieldNames.SIZE, "M");
+        board.issue(ISSUE).field(FieldNames.STATUS, "Backlog").parent(STORY);
+        // Under no story the delta names, so only the delta's word takes it off.
+        board.issue(LIB + "#4").field(FieldNames.STATUS, "Backlog");
+        final IssuesBoardReader reader = reader();
+        final Snapshot held = reader.read(CONFIG);
+        assertThat(held.board().issues())
+                .as("the issues on the board before")
+                .extracting(org.fuin.porelo.planner.store.Issue::id)
+                .containsExactlyInAnyOrder("example-lib#3", "example-lib#4");
+        story.title("The story, renamed on the tracker");
+        board.remove(LIB + "#4");
+        final int calls = fake.log().size();
+
+        final Snapshot laid =
+                java.util.Objects.requireNonNull(
+                        reader.delta(
+                                CONFIG,
+                                held,
+                                List.of(fake.current(STORY)),
+                                List.of(LIB + "#4"),
+                                "token-after-the-delta"));
+
+        assertThat(laid.board().stories())
+                .as("the story changed on the tracker")
+                .extracting(org.fuin.porelo.planner.store.Story::title)
+                .containsExactly("The story, renamed on the tracker");
+        assertThat(laid.board().issues())
+                .as("the issues left on the board")
+                .extracting(org.fuin.porelo.planner.store.Issue::id)
+                .containsExactly("example-lib#3");
+        assertThat(fake.log().subList(calls, fake.log().size()))
+                .as("the board's own pages read for the delta")
+                .noneMatch(call -> call.fn() == FakeIssues.Fn.BOARD);
+        assertThat(laid.tokens().board())
+                .as("the token the delta ended with, for the next look")
+                .isEqualTo("token-after-the-delta");
+    }
+
+    // Harm: every look and every whole read asks each of the project's repositories for its list
+    // in a call of its own, minutes on a project of twenty repositories.
+    @Test
+    void theListsOffTheBoardAreReadInOneCallForAllRepositories() {
+        story(fullBoard());
+        fake.repositoryIssue(PROJECT + "#9").title("Outside");
+        final java.util.concurrent.atomic.AtomicInteger together =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger alone =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final IssuesReader counted =
+                (IssuesReader)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                IssuesReader.class.getClassLoader(),
+                                new Class<?>[] {IssuesReader.class},
+                                (proxy, method, arguments) -> {
+                                    if (method.getName().equals("unlisted")) {
+                                        together.incrementAndGet();
+                                    } else if (method.getName().equals("board")
+                                            && arguments[2] == BoardSide.UNLISTED) {
+                                        alone.incrementAndGet();
+                                    }
+                                    try {
+                                        return method.invoke(fake, arguments);
+                                    } catch (final java.lang.reflect.InvocationTargetException e) {
+                                        throw e.getCause();
+                                    }
+                                });
+
+        final Snapshot read = reader(counted).read(CONFIG);
+
+        assertThat(read.board().unlisted())
+                .as("the issue off the board")
+                .extracting(UnlistedIssue::id)
+                .containsExactly("example-project#9");
+        assertThat(CONFIG.names()).as("the project's repositories").hasSizeGreaterThan(1);
+        assertThat(together.get()).as("the calls that read every list together").isEqualTo(1);
+        assertThat(alone.get()).as("the calls that read one list alone").isZero();
+    }
+
+    // Harm: a board the tracker answers a delta for is read whole all the same at each change,
+    // minutes for a board of thousands of items, or the delta is lost and the change never shown.
+    @Test
+    void aLookTheTrackerAnswersWithADeltaLaysItOnTheBoardInsteadOfAWholeRead() {
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        board.issue(ISSUE).field(FieldNames.STATUS, "Backlog").parent(STORY);
+        board.issue(LIB + "#4").field(FieldNames.STATUS, "Backlog");
+        final List<IssuePage> answer = new ArrayList<>();
+        final IssuesReader delta =
+                (IssuesReader)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                IssuesReader.class.getClassLoader(),
+                                new Class<?>[] {IssuesReader.class},
+                                (proxy, method, arguments) -> {
+                                    if (method.getName().equals("board")
+                                            && arguments[2] == BoardSide.BOARD
+                                            && arguments[5] != null
+                                            && !answer.isEmpty()) {
+                                        return answer.remove(0);
+                                    }
+                                    try {
+                                        return method.invoke(fake, arguments);
+                                    } catch (final java.lang.reflect.InvocationTargetException e) {
+                                        throw e.getCause();
+                                    }
+                                });
+        final IssuesBoardReader reader = reader(delta);
+        final Snapshot held = reader.read(CONFIG);
+        board.remove(LIB + "#4");
+        answer.add(
+                new IssuePage(
+                        List.of(fake.current(ISSUE)),
+                        null,
+                        false,
+                        true,
+                        List.of(LIB + "#4"),
+                        "token-after-the-delta",
+                        null));
+        final int calls = fake.log().size();
+
+        assertThat(reader.probe().unchanged(held)).as("the look at the board").isFalse();
+        final Snapshot laid = reader.probe().listsChanged(held);
+
+        assertThat(laid).as("the board with the delta laid on").isNotNull();
+        assertThat(java.util.Objects.requireNonNull(laid).board().issues())
+                .as("the issues left on the board")
+                .extracting(org.fuin.porelo.planner.store.Issue::id)
+                .containsExactly("example-lib#3");
+        assertThat(fake.log().subList(calls, fake.log().size()))
+                .as("the board's pages read by the look besides its delta")
+                .noneMatch(call -> call.fn() == FakeIssues.Fn.BOARD && BOARD.equals(call.target()));
+        assertThat(laid.tokens().board())
+                .as("the delta's token, for the next look")
+                .isEqualTo("token-after-the-delta");
+    }
+
+    // Harm: a change the tracker answered as a delta is lost for good when the look fails after
+    // it, or its result is never held: the next look, asked from the delta's token, is told
+    // nothing changed, and the board shows the old state until that issue changes again.
+    @Test
+    void aDeltaThatWasNeverHeldIsAskedForAgainAtTheNextLook() {
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        board.issue(ISSUE).field(FieldNames.STATUS, "Backlog").parent(STORY);
+        final List<String> asked = new ArrayList<>();
+        final boolean[] listsFail = {false};
+        final IssuesReader delta =
+                (IssuesReader)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                IssuesReader.class.getClassLoader(),
+                                new Class<?>[] {IssuesReader.class},
+                                (proxy, method, arguments) -> {
+                                    if (method.getName().equals("board")
+                                            && arguments[2] == BoardSide.BOARD
+                                            && arguments[5] != null
+                                            && !asked.isEmpty()) {
+                                        asked.add((String) arguments[5]);
+                                        return "token-after-the-delta".equals(arguments[5])
+                                                ? new IssuePage(
+                                                        List.of(),
+                                                        null,
+                                                        true,
+                                                        "token-after-the-delta",
+                                                        null)
+                                                : new IssuePage(
+                                                        List.of(fake.current(ISSUE)),
+                                                        null,
+                                                        false,
+                                                        true,
+                                                        List.of(),
+                                                        "token-after-the-delta",
+                                                        null);
+                                    }
+                                    if (method.getName().equals("unlisted") && listsFail[0]) {
+                                        throw new ForgeIssuesRefused(
+                                                ForgeIssuesRefused.Reason.UNREACHABLE);
+                                    }
+                                    try {
+                                        return method.invoke(fake, arguments);
+                                    } catch (final java.lang.reflect.InvocationTargetException e) {
+                                        throw e.getCause();
+                                    }
+                                });
+        final IssuesBoardReader reader = reader(delta);
+        final Snapshot held = reader.read(CONFIG);
+        asked.add("armed");
+        listsFail[0] = true;
+        assertThatThrownBy(() -> reader.probe().unchanged(held))
+                .as("a look whose lists could not be read after the board's delta")
+                .isInstanceOf(ForgeIssuesRefused.class);
+        listsFail[0] = false;
+
+        final boolean unchanged = reader.probe().unchanged(held);
+
+        assertThat(unchanged).as("the next look at the board held").isFalse();
+        assertThat(reader.probe().listsChanged(held))
+                .as("the delta laid on again for the store to hold")
+                .isNotNull();
+        assertThat(reader.probe().unchanged(held))
+                .as("a look after a board laid on that the store never held")
+                .isFalse();
+        final Snapshot laid = reader.probe().listsChanged(held);
+        reader.probe().held(java.util.Objects.requireNonNull(laid));
+        assertThat(reader.probe().unchanged(laid))
+                .as("a look after the store held the board laid on")
+                .isTrue();
+    }
+
+    // Harm: a repository's list the tracker leaves out of its answer vanishes from the board with
+    // nothing said, and its issues are never offered again until that list changes.
+    @Test
+    void aListTheTrackerLeavesOutFailsTheReadInsteadOfVanishing() {
+        story(fullBoard());
+        final IssuesReader shortOfOne =
+                (IssuesReader)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                IssuesReader.class.getClassLoader(),
+                                new Class<?>[] {IssuesReader.class},
+                                (proxy, method, arguments) -> {
+                                    try {
+                                        final Object answer = method.invoke(fake, arguments);
+                                        if (answer
+                                                        instanceof
+                                                        final org.fuin.porelo.issues.api
+                                                                        .UnlistedPage
+                                                                page
+                                                && page.cursor() == null) {
+                                            return new org.fuin.porelo.issues.api.UnlistedPage(
+                                                    page.issues(),
+                                                    null,
+                                                    page.lists().subList(1, page.lists().size()));
+                                        }
+                                        return answer;
+                                    } catch (final java.lang.reflect.InvocationTargetException e) {
+                                        throw e.getCause();
+                                    }
+                                });
+
+        assertThatThrownBy(() -> reader(shortOfOne).read(CONFIG))
+                .as("a read whose answer lacks one of the lists asked for")
+                .isInstanceOf(StoreException.Unreadable.class)
+                .hasMessageContaining("when asked for those of");
+    }
+
+    // Harm: a delta laid on a board this reader never read whole, under fields it never saw.
+    @Test
+    void aDeltaOnABoardNotReadHereIsRefusedForAWholeRead() {
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        final Snapshot held = reader().read(CONFIG);
+
+        assertThat(reader().delta(CONFIG, held, List.of(), List.of(), "any-token"))
+                .as("a delta for a reader that read no board whole")
+                .isNull();
+    }
+
+    // Harm: a window waiting minutes for the first board sees only that the planner is loading,
+    // never how far it has come, and cannot tell a slow read from a hung one.
+    @Test
+    void aWholeReadTellsTheIssuesReadOfThoseExpectedAfterEachPage() {
+        final FakeIssues.BoardBuilder board = fullBoard();
+        story(board);
+        board.issue(ISSUE).field(FieldNames.STATUS, "Backlog").parent(STORY);
+        board.issue(LIB + "#4").field(FieldNames.STATUS, "Backlog").parent(STORY);
+        fake.pageSize(2);
+        final List<org.fuin.porelo.planner.store.ReadProgress> seen =
+                new java.util.concurrent.CopyOnWriteArrayList<>();
+        final IssuesBoardReader[] reader = new IssuesBoardReader[1];
+        final IssuesReader watched =
+                (IssuesReader)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                IssuesReader.class.getClassLoader(),
+                                new Class<?>[] {IssuesReader.class},
+                                (proxy, method, arguments) -> {
+                                    if (method.getName().equals("board")
+                                            && arguments[2] == BoardSide.BOARD) {
+                                        reader[0].progress().ifPresent(seen::add);
+                                    }
+                                    try {
+                                        return method.invoke(fake, arguments);
+                                    } catch (final java.lang.reflect.InvocationTargetException e) {
+                                        throw e.getCause();
+                                    }
+                                });
+        reader[0] = reader(watched);
+
+        reader[0].read(CONFIG);
+        final int first = seen.size();
+        reader[0].read(CONFIG);
+
+        assertThat(seen.subList(0, first))
+                .as("the first read's progress before each page: nothing expected yet")
+                .extracting(
+                        org.fuin.porelo.planner.store.ReadProgress::read,
+                        org.fuin.porelo.planner.store.ReadProgress::total)
+                .containsExactly(tuple(0, null), tuple(2, null));
+        assertThat(seen.subList(first, seen.size()))
+                .as("the second read's progress: the issues the first read gave are expected")
+                .extracting(
+                        org.fuin.porelo.planner.store.ReadProgress::read,
+                        org.fuin.porelo.planner.store.ReadProgress::total)
+                .containsExactly(tuple(0, 3), tuple(2, 3));
+        assertThat(reader[0].progress()).as("no progress once the read ended").isEmpty();
     }
 
     private IssuesBoardReader reader() {

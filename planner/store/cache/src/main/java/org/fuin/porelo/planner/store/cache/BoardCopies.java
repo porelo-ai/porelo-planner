@@ -43,10 +43,18 @@ public final class BoardCopies {
     static final String HEAD = "porelo-board-copy";
 
     /**
-     * The format of the records a copy is written with: a digest of their names, components and
-     * types, so a copy written by a planner whose records differ is not read as this one's.
+     * The format of a copy's file. Fory reads a copy by its records' component names, so a
+     * component added, removed or moved keeps a copy readable: one missing is given to its record's
+     * constructor as null, which takes its default or refuses the copy. The format is raised by
+     * hand only where a copy written before would be read into a wrong board.
      */
-    public static final String FORMAT = format(BoardCopy.class);
+    public static final String FORMAT = "c1";
+
+    /**
+     * A digest of the records a copy is made of, their names, components and types; a test holds
+     * it, so a change of the records is a decision on {@link #FORMAT}, never an accident.
+     */
+    static final String SHAPE = format(BoardCopy.class);
 
     private final Path directory;
 
@@ -78,14 +86,13 @@ public final class BoardCopies {
     }
 
     /**
-     * Reads a project's copy, if one is there that this planner can use for the project's files as
-     * they stand.
+     * Reads a project's copy, if one is there that this planner can read; whether it was held under
+     * the project's files as they stand now is the caller's to judge by its shape.
      *
      * @param project the project
-     * @param filesCommit the commit the project's files are read from now
      * @return the copy, or empty when none is there or it cannot be used
      */
-    public Optional<BoardCopy> read(final BoardCopy.Project project, final String filesCommit) {
+    public Optional<BoardCopy> read(final BoardCopy.Project project) {
         final Path file = directory.resolve(project.file());
         if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
             return Optional.empty();
@@ -119,12 +126,6 @@ public final class BoardCopies {
         }
         if (!copy.project().equals(project)) {
             return ignored(file, "it is the copy of another project");
-        }
-        if (!copy.filesCommit().equals(filesCommit)) {
-            LOG.info(
-                    "The board's copy of {} was held with other project files and is read anew",
-                    project.file());
-            return Optional.empty();
         }
         return Optional.of(copy);
     }
@@ -216,7 +217,7 @@ public final class BoardCopies {
         return Collections.unmodifiableSet(seen);
     }
 
-    /** The digest of a record's tree of components, as {@link #FORMAT} describes it. */
+    /** The digest of a record's tree of components, as {@link #SHAPE} describes it. */
     static String format(final Class<?> root) {
         final StringBuilder description = new StringBuilder();
         describe(root, description, new LinkedHashSet<>());

@@ -7,6 +7,7 @@ import org.fuin.porelo.planner.store.cache.BoardCopy;
 import org.fuin.porelo.planner.store.cache.ChangeCursor;
 import org.fuin.porelo.planner.store.cache.OverlaidItem;
 import org.fuin.porelo.planner.store.cache.TrackedItem;
+import org.fuin.porelo.planner.store.cache.TrackedList;
 import org.fuin.porelo.planner.store.cache.TrackedUnlisted;
 import org.fuin.porelo.planner.store.cache.TrackedWait;
 import org.fuin.porelo.planner.store.cache.TrackerBoard;
@@ -63,7 +64,7 @@ final class BoardCopyMapping {
         }
         return new BoardCopy(
                 project(read),
-                read.commit(),
+                read.shape(),
                 read.names(),
                 takenAt,
                 new TrackerBoard(
@@ -99,7 +100,17 @@ final class BoardCopyMapping {
                                                 issue.type(),
                                                 issue.author(),
                                                 issue.authorAssociation()))
+                        .toList(),
+                kept(snapshot.tokens().board()),
+                snapshot.tokens().lists().entrySet().stream()
+                        .filter(list -> kept(list.getValue()) != null)
+                        .map(list -> new TrackedList(list.getKey(), list.getValue()))
                         .toList());
+    }
+
+    /** A token a copy keeps, or null for none or one longer than a copy keeps. */
+    private static @Nullable String kept(final @Nullable String token) {
+        return token == null || token.length() > BoardCopy.MOST_TOKEN ? null : token;
     }
 
     /**

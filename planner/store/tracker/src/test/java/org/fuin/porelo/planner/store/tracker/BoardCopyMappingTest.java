@@ -224,15 +224,20 @@ class BoardCopyMappingTest {
         assertThat(back.waits()).as("the waits from the copy").isEqualTo(read.waits());
         assertThat(back.unlisted()).as("the issues off the board").isEqualTo(read.unlisted());
         assertThat(back.config().projectId()).as("the board read").isEqualTo(BOARD);
+        assertThat(back.tokens().board())
+                .as("the board's change token of the read the copy was made from")
+                .isEqualTo(read.tokens().board());
         assertThat(started.probe().unchanged(back))
-                .as("the first look after a start from the copy, which holds no change token")
-                .isFalse();
+                .as(
+                        "the first look after a start from the copy, with its token, of a board unchanged")
+                .isTrue();
     }
 
     @Test
-    void aCopyOfAnotherProjectBoardFilesOrRepositoriesOrPriorityGivesNoBoard() {
-        // Harm: a start shows a board copied for other project files, another board or other
-        // repositories, or one holding a priority the planner cannot show.
+    void aCopyOfAnotherProjectBoardOrPriorityGivesNoBoardAndOneOfOtherFilesNoToken() {
+        // Harm: a start shows a board copied for another project or board, or one holding a
+        // priority the planner cannot show; or it takes the copy's token for a board mapped under
+        // files of another shape, so the look never reads it under the files as they stand.
         tracker();
         final Snapshot read = reader(BOARD).read(CONFIG);
         final BoardCopy copy =
@@ -243,7 +248,7 @@ class BoardCopyMappingTest {
         final BoardCopy unknownPriority =
                 new BoardCopy(
                         copy.project(),
-                        copy.filesCommit(),
+                        copy.shape(),
                         copy.repositories(),
                         copy.takenAt(),
                         new TrackerBoard(
@@ -263,19 +268,33 @@ class BoardCopyMappingTest {
         assertThat(reader(BOARD).fromCopy(copy, config(new ProjectRef(OWNER, 8), "c0ffee0")))
                 .as("a copy of another project")
                 .isNull();
-        assertThat(reader(BOARD).fromCopy(copy, config(new ProjectRef(OWNER, 7), "decaf00")))
-                .as("a copy of other project files")
-                .isNull();
         assertThat(
-                        reader(BOARD)
-                                .fromCopy(
-                                        copy,
-                                        config(
-                                                new ProjectRef(OWNER, 7),
-                                                "c0ffee0",
-                                                List.of("example-project"))))
-                .as("a copy of other repositories")
-                .isNull();
+                        Objects.requireNonNull(
+                                        reader(BOARD)
+                                                .fromCopy(
+                                                        copy,
+                                                        config(
+                                                                new ProjectRef(OWNER, 7),
+                                                                "decaf00")))
+                                .tokens()
+                                .board())
+                .as("a copy of files at another commit of the same shape keeps its token")
+                .isEqualTo(copy.boardToken());
+        final Snapshot otherRepositories =
+                reader(BOARD)
+                        .fromCopy(
+                                copy,
+                                config(
+                                        new ProjectRef(OWNER, 7),
+                                        "c0ffee0",
+                                        List.of("example-project")));
+        assertThat(otherRepositories).as("a copy of other repositories, shown").isNotNull();
+        assertThat(Objects.requireNonNull(otherRepositories).tokens())
+                .as("its tokens, of another shape")
+                .isEqualTo(Snapshot.Tokens.NONE);
+        assertThat(otherRepositories.unlisted())
+                .as("only the lists of the repositories the files still name")
+                .allSatisfy(issue -> assertThat(issue.repository()).isEqualTo("example-project"));
         assertThat(reader(FORGE + "/orgs/" + OWNER + "/projects/9").fromCopy(copy, CONFIG))
                 .as("a copy of another board")
                 .isNull();

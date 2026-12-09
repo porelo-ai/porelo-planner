@@ -134,7 +134,9 @@ class BoardCopiesTest {
                         new TrackedWait("I_hidden", "other-org/private", 8, null)),
                 List.of(
                         new TrackedUnlisted("I_made", "porelo-planner", 4, "Made by hand", "Story"),
-                        new TrackedUnlisted("I_plain", "porelo-planner", 5, "Plain", null)));
+                        new TrackedUnlisted("I_plain", "porelo-planner", 5, "Plain", null)),
+                "board-token-1",
+                List.of(new TrackedList("porelo-planner", "list-token-1")));
     }
 
     @Test
@@ -143,7 +145,7 @@ class BoardCopiesTest {
         final BoardCopy written = copy(PROJECT, "c0ffee0");
         copies().write(written);
 
-        assertThat(copies().read(PROJECT, "c0ffee0")).as("the copy read back").contains(written);
+        assertThat(copies().read(PROJECT)).as("the copy read back").contains(written);
         assertThat(checked).as("files checked as the account's own").isNotEmpty();
     }
 
@@ -160,11 +162,65 @@ class BoardCopiesTest {
     }
 
     @Test
-    void aCopyHeldWithOtherProjectFilesIsNotUsed() {
-        // Harm: a board read under an old workflow shown after the project's files changed.
+    void aCopyHeldUnderFilesOfAnotherShapeIsReadForTheCallerToJudge() {
+        // Harm: a commit to the project's files that changes nothing of the board drops the copy,
+        // and the next start waits minutes for a whole read.
         copies().write(copy(PROJECT, "c0ffee0"));
 
-        assertThat(copies().read(PROJECT, "beef001")).as("the copy for other files").isEmpty();
+        assertThat(copies().read(PROJECT).map(BoardCopy::shape))
+                .as("the copy's shape, which the store compares")
+                .contains("c0ffee0");
+    }
+
+    @Test
+    void aCopyWrittenInFormatC1BeforeTheShapeAndTokensWereKeptIsRead() throws IOException {
+        // Harm: a record of the copy grows by a component, and every planner upgraded starts
+        // without its board for a whole read of minutes.
+        final Path file = directory.resolve(PROJECT.file());
+        try (java.io.InputStream in =
+                BoardCopiesTest.class.getResourceAsStream("copy-format-c1.board")) {
+            Files.write(file, java.util.Objects.requireNonNull(in, "the c1 copy").readAllBytes());
+        }
+        final BoardCopy now = copy(PROJECT, "c0ffee0");
+
+        final BoardCopy read = copies().read(PROJECT).orElseThrow();
+
+        assertThat(read.items()).as("the items of the copy written in c1").isEqualTo(now.items());
+        assertThat(read.unlisted()).as("its lists").isEqualTo(now.unlisted());
+        assertThat(read.shape()).as("no shape: the c1 copy kept its commit").isEmpty();
+        assertThat(read.boardToken()).as("no board token in c1").isNull();
+        assertThat(read.lists()).as("no list tokens in c1").isEmpty();
+    }
+
+    @Test
+    void aTokenLongerThanACopyKeepsRefusesTheCopy() {
+        // Harm: a tampered copy hands the tracker a token of any size at every start.
+        final BoardCopy copy = copy(PROJECT, "c0ffee0");
+
+        assertThatThrownBy(
+                        () ->
+                                new TrackedList(
+                                        "porelo-ai/porelo-planner",
+                                        "t".repeat(BoardCopy.MOST_TOKEN + 1)))
+                .as("a list's token too long")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(
+                        () ->
+                                new BoardCopy(
+                                        copy.project(),
+                                        copy.shape(),
+                                        copy.repositories(),
+                                        copy.takenAt(),
+                                        copy.board(),
+                                        copy.items(),
+                                        copy.cursor(),
+                                        copy.held(),
+                                        copy.waits(),
+                                        copy.unlisted(),
+                                        "t".repeat(BoardCopy.MOST_TOKEN + 1),
+                                        List.of()))
+                .as("a board token too long")
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -173,8 +229,8 @@ class BoardCopiesTest {
         copies().write(copy(OTHER, "c0ffee0"));
         Files.move(directory.resolve(OTHER.file()), directory.resolve(PROJECT.file()));
 
-        assertThat(copies().read(PROJECT, "c0ffee0")).as("another project's copy").isEmpty();
-        assertThat(copies().read(OTHER, "c0ffee0")).as("a project without a copy").isEmpty();
+        assertThat(copies().read(PROJECT)).as("another project's copy").isEmpty();
+        assertThat(copies().read(OTHER)).as("a project without a copy").isEmpty();
     }
 
     @Test
@@ -186,52 +242,12 @@ class BoardCopiesTest {
         final byte[] head = head("fory").getBytes(StandardCharsets.US_ASCII);
         final byte[] other =
                 head("fory")
-                        .replace(BoardCopies.FORMAT, "0000000000000000")
+                        .replace(" " + BoardCopies.FORMAT + "\n", " c0\n")
                         .getBytes(StandardCharsets.US_ASCII);
         System.arraycopy(other, 0, bytes, 0, head.length);
         Files.write(file, bytes);
 
-        assertThat(copies().read(PROJECT, "c0ffee0")).as("a copy of another format").isEmpty();
-    }
-
-    @Test
-    void aCopyWrittenBeforeWaitsWereKeptIsNotRead() throws IOException {
-        // Harm: an older copy read with no waits, so an issue waiting on another repository's is
-        // offered for work at the next start.
-        copies().write(copy(PROJECT, "c0ffee0"));
-        final Path file = directory.resolve(PROJECT.file());
-        final byte[] bytes = Files.readAllBytes(file);
-        final byte[] head = head("fory").getBytes(StandardCharsets.US_ASCII);
-        final byte[] older =
-                head("fory")
-                        .replace(BoardCopies.FORMAT, "cc2d665c0746ef84")
-                        .getBytes(StandardCharsets.US_ASCII);
-        System.arraycopy(older, 0, bytes, 0, head.length);
-        Files.write(file, bytes);
-
-        assertThat(copies().read(PROJECT, "c0ffee0"))
-                .as("a copy of the format before waits were kept")
-                .isEmpty();
-    }
-
-    @Test
-    void aCopyWrittenBeforeTheHeldPrioritiesWereKeptIsNotRead() throws IOException {
-        // Harm: an older copy read as holding no priority, so no story's priority is offered to
-        // set until the next whole read, or one taken as the organization having no field.
-        copies().write(copy(PROJECT, "c0ffee0"));
-        final Path file = directory.resolve(PROJECT.file());
-        final byte[] bytes = Files.readAllBytes(file);
-        final byte[] head = head("fory").getBytes(StandardCharsets.US_ASCII);
-        final byte[] older =
-                head("fory")
-                        .replace(BoardCopies.FORMAT, "f94e6ce39df2088d")
-                        .getBytes(StandardCharsets.US_ASCII);
-        System.arraycopy(older, 0, bytes, 0, head.length);
-        Files.write(file, bytes);
-
-        assertThat(copies().read(PROJECT, "c0ffee0"))
-                .as("a copy of the format before the held priorities were kept")
-                .isEmpty();
+        assertThat(copies().read(PROJECT)).as("a copy of another format").isEmpty();
     }
 
     @Test
@@ -251,7 +267,7 @@ class BoardCopiesTest {
                         head("other") + "{}")) {
             Files.writeString(file, text, StandardCharsets.UTF_8);
 
-            assertThat(copies().read(PROJECT, "c0ffee0")).as("the copy %s", text).isEmpty();
+            assertThat(copies().read(PROJECT)).as("the copy %s", text).isEmpty();
         }
     }
 
@@ -266,12 +282,10 @@ class BoardCopiesTest {
             random.nextBytes(body);
             Files.write(file, joined(head, body));
 
-            assertThat(copies().read(PROJECT, "c0ffee0"))
-                    .as("random bytes, round %d", round)
-                    .isEmpty();
+            assertThat(copies().read(PROJECT)).as("random bytes, round %d", round).isEmpty();
         }
         copies().write(copy(PROJECT, "c0ffee0"));
-        assertThat(copies().read(PROJECT, "c0ffee0"))
+        assertThat(copies().read(PROJECT))
                 .as("a copy written after the random ones")
                 .contains(copy(PROJECT, "c0ffee0"));
     }
@@ -286,13 +300,13 @@ class BoardCopiesTest {
         for (int length = head; length < whole.length; length++) {
             Files.write(file, Arrays.copyOf(whole, length));
 
-            assertThat(copies().read(PROJECT, "c0ffee0"))
+            assertThat(copies().read(PROJECT))
                     .as("the copy cut at %d of %d bytes", length, whole.length)
                     .isEmpty();
         }
         Files.write(file, joined(whole, new byte[] {0}));
 
-        assertThat(copies().read(PROJECT, "c0ffee0")).as("a copy with a byte after it").isEmpty();
+        assertThat(copies().read(PROJECT)).as("a copy with a byte after it").isEmpty();
     }
 
     /**
@@ -336,7 +350,7 @@ class BoardCopiesTest {
         final byte[] whole = Files.readAllBytes(file);
         final int head = head("fory").length();
         // Fory's first read of the JVM makes what it keeps; a tampered read is measured after.
-        assertThat(copies().read(PROJECT, "c0ffee0")).as("the copy untouched").isPresent();
+        assertThat(copies().read(PROJECT)).as("the copy untouched").isPresent();
         for (final long value : HUGE) {
             for (int at = head; at < whole.length; at++) {
                 for (int cut = 0; cut <= 5 && at + cut <= whole.length; cut++) {
@@ -345,7 +359,7 @@ class BoardCopiesTest {
                     final AtomicReference<Optional<BoardCopy>> read = new AtomicReference<>();
                     final long before = allocated();
 
-                    assertThatCode(() -> read.set(copies().read(PROJECT, "c0ffee0")))
+                    assertThatCode(() -> read.set(copies().read(PROJECT)))
                             .as("the copy with a length of %d at byte %d", value, at)
                             .doesNotThrowAnyException();
                     assertThat(allocated() - before)
@@ -365,7 +379,7 @@ class BoardCopiesTest {
             }
         }
         copies().write(copy(PROJECT, "c0ffee0"));
-        assertThat(copies().read(PROJECT, "c0ffee0"))
+        assertThat(copies().read(PROJECT))
                 .as("a copy read after the tampered ones, in the same JVM")
                 .contains(copy(PROJECT, "c0ffee0"));
     }
@@ -413,7 +427,7 @@ class BoardCopiesTest {
                     CompletableFuture.supplyAsync(
                             () -> {
                                 copies().write(copy(PROJECT, "c0ffee0"));
-                                return copies().read(PROJECT, "c0ffee0");
+                                return copies().read(PROJECT);
                             });
 
             assertThat(read.get(10, TimeUnit.SECONDS))
@@ -458,7 +472,7 @@ class BoardCopiesTest {
                         Files.write(file, tampered(whole, at, cut, varint(length)));
                         final long before = allocated();
 
-                        assertThat(copies().read(PROJECT, "c0ffee0"))
+                        assertThat(copies().read(PROJECT))
                                 .as(
                                         "a %s with a length of %d at byte %d",
                                         sample.getClass().getSimpleName(), length, at)
@@ -544,7 +558,7 @@ class BoardCopiesTest {
         final BoardCopy large =
                 new BoardCopy(
                         small.project(),
-                        small.filesCommit(),
+                        small.shape(),
                         small.repositories(),
                         small.takenAt(),
                         small.board(),
@@ -559,7 +573,7 @@ class BoardCopiesTest {
                 .isGreaterThan(64L * 1024 * 1024);
 
         // Compared whole, never printed: a failure would render tens of megabytes.
-        final Optional<BoardCopy> read = copies().read(PROJECT, "c0ffee0");
+        final Optional<BoardCopy> read = copies().read(PROJECT);
         assertThat(read.isPresent()).as("a copy read back").isTrue();
         assertThat(read.get().equals(large)).as("the copy read back as it was").isTrue();
     }
@@ -593,7 +607,7 @@ class BoardCopiesTest {
         copies().write(copy(PROJECT, "c0ffee0"));
         refused.add(directory.resolve(PROJECT.file()));
 
-        assertThat(copies().read(PROJECT, "c0ffee0")).as("another account's copy").isEmpty();
+        assertThat(copies().read(PROJECT)).as("another account's copy").isEmpty();
     }
 
     @Test
@@ -604,7 +618,7 @@ class BoardCopiesTest {
         Files.createSymbolicLink(
                 directory.resolve(PROJECT.file()), elsewhere.resolve(PROJECT.file()));
 
-        assertThat(copies().read(PROJECT, "c0ffee0")).as("a copy behind a link").isEmpty();
+        assertThat(copies().read(PROJECT)).as("a copy behind a link").isEmpty();
     }
 
     @Test
@@ -616,7 +630,7 @@ class BoardCopiesTest {
         assertThat(Files.exists(directory.resolve(PROJECT.file()), LinkOption.NOFOLLOW_LINKS))
                 .as("the copy's file after it was removed")
                 .isFalse();
-        assertThat(copies().read(PROJECT, "c0ffee0")).as("the copy after it was removed").isEmpty();
+        assertThat(copies().read(PROJECT)).as("the copy after it was removed").isEmpty();
     }
 
     @Test
@@ -640,12 +654,25 @@ class BoardCopiesTest {
     }
 
     @Test
-    void theFormatChangesWithAComponentsType() {
-        // Harm: a record changed without the format, so an old copy is read into the new one.
+    void theShapeChangesWithAComponentsType() {
+        // Harm: a record changed without the shape, so no test asks whether the format must rise.
         final String older = BoardCopies.format(Older.Item.class);
         final String newer = BoardCopies.format(Newer.Item.class);
 
-        assertThat(older.equals(newer)).as("one format for both").isFalse();
-        assertThat(BoardCopies.FORMAT).as("the format").hasSize(16);
+        assertThat(older.equals(newer)).as("one shape for both").isFalse();
+    }
+
+    @Test
+    void aChangeOfTheCopysRecordsIsADecisionOnItsFormat() {
+        // Harm: a component added whose default misleads, such as no waits read from an older
+        // copy so an issue waiting on another repository is offered for work, while the format
+        // that would refuse that copy was never raised.
+        assertThat(BoardCopies.SHAPE)
+                .as(
+                        "the shape of the copy's records; when it changes, decide whether a copy"
+                                + " written before reads into a right board with each new"
+                                + " component's default (keep FORMAT and take the new shape here)"
+                                + " or not (raise FORMAT)")
+                .isEqualTo("7fc8e3dac0cf5c31");
     }
 }

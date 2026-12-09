@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 import org.apache.fory.Fory;
+import org.apache.fory.config.CompatibleMode;
 import org.apache.fory.config.Language;
 import org.apache.fory.context.ReadContext;
 import org.apache.fory.io.ForyInputStream;
@@ -14,8 +15,9 @@ import org.apache.fory.memory.MemoryBuffer;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A copy in Apache Fory's Java format: only the copy's own records and the JDK's types are read,
- * each record through its own constructor, so a part it requires that is missing refuses the copy.
+ * A copy in Apache Fory's Java format, compatible mode: only the copy's own records and the JDK's
+ * types are read, each record through its own constructor by its components' names, so a part it
+ * requires that is missing refuses the copy, and one it gives a default to takes it.
  *
  * <p>Fory generates no serializer code: each record is read and written by Fory's own serializer,
  * so no file makes it compile one while it reads. The native image initializes this class when it
@@ -62,7 +64,8 @@ public final class ForyEncoding implements CopyEncoding {
                     ChangeCursor.Page.class,
                     TrackedWait.class,
                     TrackedUnlisted.class,
-                    OverlaidItem.class);
+                    OverlaidItem.class,
+                    TrackedList.class);
 
     /** The one Fory of the planner, made when the class is initialized. */
     private static final Fory FORY = make();
@@ -78,6 +81,9 @@ public final class ForyEncoding implements CopyEncoding {
                         .withLanguage(Language.JAVA)
                         .requireClassRegistration(true)
                         .withRefTracking(false)
+                        // Each record by its components' names, so a copy written before a
+                        // component was added or removed is still read.
+                        .withCompatibleMode(CompatibleMode.COMPATIBLE)
                         // No serializer is compiled, at build or run time: a tampered byte that
                         // names a type none of the records is would have Fory compile one for it
                         // while it reads, allocating megabytes before it refuses the copy.

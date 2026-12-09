@@ -145,7 +145,7 @@ final class BoardMapping {
         final Board board =
                 new Board(
                         revision(
-                                read.commit(),
+                                read.shape(),
                                 current.items().values(),
                                 fieldNames,
                                 allFaults,
