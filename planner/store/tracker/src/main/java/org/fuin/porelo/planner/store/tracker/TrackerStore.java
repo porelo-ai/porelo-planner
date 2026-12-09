@@ -3051,7 +3051,14 @@ public final class TrackerStore implements PlanningStore {
             looks.execute(
                     () -> {
                         try {
-                            parts.probe().unchanged(fresh);
+                            if (!parts.probe().unchanged(fresh)) {
+                                // A delta laid on the board still held moves the token to it, so
+                                // the next look asks from there and not from before the save.
+                                final Snapshot laid = parts.probe().listsChanged(fresh);
+                                if (laid != null) {
+                                    listsHeld(fresh, laid);
+                                }
+                            }
                         } catch (final RuntimeException e) {
                             // The next look then sees the change and reads whole, as before.
                             LOG.info(

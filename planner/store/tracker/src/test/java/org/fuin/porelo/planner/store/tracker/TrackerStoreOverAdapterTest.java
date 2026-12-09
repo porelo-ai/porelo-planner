@@ -216,6 +216,76 @@ class TrackerStoreOverAdapterTest {
     }
 
     @Test
+    void theLookAfterASaveMovesTheTokenSoTheNextLookAsksFromTheBoardItHolds() {
+        // Harm: after each save the next look names a token older than the board held; a tracker
+        // that keeps no copy for that token answers the whole board, and every write is followed
+        // by a whole read of the person's board.
+        board();
+        final List<@Nullable String> sent = new ArrayList<>();
+        final List<String> answered = new ArrayList<>();
+        final org.fuin.porelo.issues.api.IssuesReader deltas =
+                (org.fuin.porelo.issues.api.IssuesReader)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                org.fuin.porelo.issues.api.IssuesReader.class.getClassLoader(),
+                                new Class<?>[] {org.fuin.porelo.issues.api.IssuesReader.class},
+                                (proxy, method, arguments) -> {
+                                    final Object answer;
+                                    try {
+                                        answer = method.invoke(fake, arguments);
+                                    } catch (final java.lang.reflect.InvocationTargetException e) {
+                                        throw e.getCause();
+                                    }
+                                    if (!(answer
+                                                    instanceof
+                                                    final org.fuin.porelo.issues.api.IssuePage page)
+                                            || arguments[2]
+                                                    != org.fuin.porelo.issues.api.BoardSide.BOARD
+                                            || arguments[4] != null) {
+                                        return answer;
+                                    }
+                                    final String since = (String) arguments[5];
+                                    sent.add(since);
+                                    if (since == null || page.unchanged()) {
+                                        return answer;
+                                    }
+                                    // The tracker answers a look as a delta of every issue on it.
+                                    answered.add(page.changes());
+                                    return new org.fuin.porelo.issues.api.IssuePage(
+                                            page.issues(),
+                                            null,
+                                            false,
+                                            true,
+                                            List.of(),
+                                            page.changes(),
+                                            null);
+                                });
+        final TrackedProject project = project();
+        final PlanningStore store =
+                new IssuesStoreOpener(
+                                tokens,
+                                name -> deltas,
+                                (issues, access, board, states) ->
+                                        new IssuesBoardReader(issues, access, board, states),
+                                (issues, access, board, touched, repositoryScope) ->
+                                        new IssuesBoardWriter(
+                                                issues, access, board, touched, repositoryScope),
+                                Duration.ofSeconds(2))
+                        .open(project, () -> project);
+        final Board read = store.board();
+        store.save(read.revision(), move("Backlog"));
+        assertThat(answered).as("the tokens the tracker answered the save's look with").hasSize(1);
+
+        store.poll();
+
+        assertThat(sent.getLast())
+                .as("the token the next look names")
+                .isEqualTo(answered.getFirst());
+        assertThat(sent.stream().filter(Objects::isNull).count())
+                .as("whole reads of the board")
+                .isEqualTo(1);
+    }
+
+    @Test
     void aSaveTheTrackerRefusesBeforeWritingWritesNothingAndIsWrittenWhenSentAgain() {
         // Harm: a save refused before anything was written answered as partly made, so the person
         // cannot send it again, or the refusal leaves the store unable to write it at all.
