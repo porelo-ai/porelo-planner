@@ -31,6 +31,17 @@ class PlannerBuildTest {
     }
 
     @Test
+    void aLocalBuildOfASnapshotStartsWithItsVersion() throws IOException {
+        // A planner built here for a person to work with before the published package comes,
+        // which would refuse to start at all.
+        final PlannerBuild build =
+                read("version=0.1.0~snapshot.187+local.202612090651\ncommit=" + COMMIT + "\n");
+        assertThat(build.version())
+                .as("a local build's version")
+                .isEqualTo("0.1.0~snapshot.187+local.202612090651");
+    }
+
+    @Test
     void anEmptyCommitIsAnsweredAsNone() throws IOException {
         // A build without a checkout answering a made-up commit, or failing to start at all.
         final PlannerBuild build = read("version=1.2.3\ncommit=\n");
@@ -45,6 +56,11 @@ class PlannerBuildTest {
                 "version=0.1.0-SNAPSHOT\ncommit=",
                 "version=0.1\ncommit=",
                 "version=0.1.0~snapshot.\ncommit=",
+                "version=0.1.0+local.202612090651\ncommit=",
+                "version=0.1.0~snapshot.187+local.\ncommit=",
+                "version=0.1.0~snapshot.187+local.2026120906\ncommit=",
+                "version=0.1.0~snapshot.187+local.x02612090651\ncommit=",
+                "version=0.1.0~snapshot.187+local.202612090651+local.202612090651\ncommit=",
                 "version=\ncommit=",
                 "commit=",
                 "version=0.1.0\ncommit=${planner.commit}",

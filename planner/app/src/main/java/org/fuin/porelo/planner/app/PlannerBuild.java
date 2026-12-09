@@ -11,7 +11,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * The planner's package version and the commit it was built from, as its build wrote them.
  *
- * @param version {@code x.y.z} or {@code x.y.z~snapshot.N}, as the packages carry it
+ * @param version {@code x.y.z} or {@code x.y.z~snapshot.N}, as the packages carry it, or {@code
+ *     x.y.z~snapshot.N+local.YYYYMMDDHHMM} for a snapshot built locally, which sorts after N and
+ *     before N+1
  * @param commit the 40 lowercase hex digits of the commit, or {@code null} for a build without a
  *     checkout
  */
@@ -22,7 +24,9 @@ public record PlannerBuild(String version, @Nullable String commit) {
 
     /** The form of a version, as the description's {@code Health.version} gives it. */
     static final Pattern VERSION =
-            Pattern.compile("(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}(~snapshot\\.(0|[1-9][0-9]*))?");
+            Pattern.compile(
+                    "(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}"
+                            + "(~snapshot\\.(0|[1-9][0-9]*)(\\+local\\.[0-9]{12})?)?");
 
     /** The form of a commit, as the description's {@code Health.commit} gives it. */
     static final Pattern COMMIT = Pattern.compile("[0-9a-f]{40}");
@@ -38,7 +42,8 @@ public record PlannerBuild(String version, @Nullable String commit) {
             throw new IllegalArgumentException(
                     "the planner's version '"
                             + version
-                            + "' is neither x.y.z nor x.y.z~snapshot.N; the build wrote it wrong");
+                            + "' is neither x.y.z, x.y.z~snapshot.N nor x.y.z~snapshot.N+local.YYYYMMDDHHMM;"
+                            + " the build wrote it wrong");
         }
         if (commit != null && !COMMIT.matcher(commit).matches()) {
             throw new IllegalArgumentException(
