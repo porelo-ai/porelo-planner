@@ -12,6 +12,7 @@ import org.fuin.porelo.issues.api.BoardChange;
 import org.fuin.porelo.issues.api.BoardOutcome;
 import org.fuin.porelo.issues.api.BoardSide;
 import org.fuin.porelo.issues.api.CommentPage;
+import org.fuin.porelo.issues.api.ForgeIssuesRefused;
 import org.fuin.porelo.issues.api.InstalledIssuesReader;
 import org.fuin.porelo.issues.api.IssueChanges;
 import org.fuin.porelo.issues.api.IssueComment;
@@ -48,7 +49,30 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
      * @param start starts the adapter and completes its handshake for the issues service
      */
     public AdapterIssues(final Supplier<InstalledIssuesReader> start) {
+        this(start, System::nanoTime);
+    }
+
+    /** The clock of the tracker's limit, in nanoseconds. */
+    private final java.util.function.LongSupplier nanos;
+
+    /** How long a limit the tracker named no time for is waited out. */
+    private static final long UNTIMED_LIMIT_SECONDS = 60;
+
+    /** When the tracker may be asked again, by {@link #nanos}; null while it set no limit. */
+    private final java.util.concurrent.atomic.AtomicReference<@Nullable Long> notBefore =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    /**
+     * Starts the adapter on the first question, with the clock its limit is told by.
+     *
+     * @param start starts the installed adapter
+     * @param nanos the clock, in nanoseconds
+     */
+    AdapterIssues(
+            final Supplier<InstalledIssuesReader> start,
+            final java.util.function.LongSupplier nanos) {
         this.start = start;
+        this.nanos = nanos;
     }
 
     /** Asks the adapter in this caller's turn, and logs the question with its answer. */
@@ -108,12 +132,31 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
         }
         began[0] = System.nanoTime();
         try {
+            final Long limit = notBefore.get();
+            if (limit != null) {
+                final long left = limit - nanos.getAsLong();
+                if (left > 0) {
+                    // Asking inside the tracker's limit keeps it from running out.
+                    throw ForgeIssuesRefused.rateLimited((left + 999_999_999L) / 1_000_000_000L);
+                }
+                notBefore.compareAndSet(limit, null);
+            }
             InstalledIssuesReader now = adapter;
             if (now == null) {
                 now = start.get();
                 adapter = now;
             }
             return question.apply(now);
+        } catch (final ForgeIssuesRefused refused) {
+            if (refused.reason() == ForgeIssuesRefused.Reason.RATE_LIMITED
+                    && notBefore.get() == null) {
+                final long seconds =
+                        refused.retryAfterSeconds() > 0
+                                ? refused.retryAfterSeconds()
+                                : UNTIMED_LIMIT_SECONDS;
+                notBefore.set(nanos.getAsLong() + seconds * 1_000_000_000L);
+            }
+            throw refused;
         } finally {
             turn.unlock();
         }

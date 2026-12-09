@@ -235,9 +235,36 @@ public abstract sealed class StoreException extends RuntimeException
          * @param reason why it could not be reached
          */
         public Unreachable(final String repository, final String reason) {
+            this(repository, reason, null);
+        }
+
+        /** How long the tracker asked not to be asked again, or null when it named no time. */
+        private final java.time.@Nullable Duration retryAfter;
+
+        /**
+         * Names the repository and why, and how long the tracker asked not to be asked again.
+         *
+         * @param repository the name of the repository
+         * @param reason why it could not be reached, already free of any secret
+         * @param retryAfter how long the tracker asked to wait, or null when it did not limit
+         */
+        public Unreachable(
+                final String repository,
+                final String reason,
+                final java.time.@Nullable Duration retryAfter) {
             super(
                     Ids.name(repository),
                     "Repository " + repository + " could not be reached: " + reason);
+            this.retryAfter = retryAfter;
+        }
+
+        /**
+         * Answers how long the tracker asked not to be asked again.
+         *
+         * @return the time, or null when the tracker was not reached for another reason
+         */
+        public java.time.@Nullable Duration retryAfter() {
+            return retryAfter;
         }
     }
 

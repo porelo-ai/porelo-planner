@@ -1,0 +1,2 @@
+title: The planner keeps the board and its copy when a save's read back meets the tracker's limit, and asks the tracker nothing until the time the tracker named has passed.
+type: fixed

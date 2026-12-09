@@ -6,6 +6,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.junit.jupiter.api.Test;
@@ -57,6 +58,48 @@ class AdapterIssuesTest {
         assertThat(starts.get()).as("only the first caller started the adapter").isEqualTo(1);
         release.countDown();
         first.join(10_000);
+    }
+
+    // Harm: every caller asks the tracker again inside the time it named, which keeps its limit
+    // from running out, so the planner stays without a board for as long as callers keep coming.
+    @Test
+    void noQuestionReachesTheAdapterBeforeTheTrackersLimitHasPassed() {
+        final AtomicInteger starts = new AtomicInteger();
+        final AtomicLong now = new AtomicLong();
+        final AdapterIssues issues =
+                new AdapterIssues(
+                        () -> {
+                            starts.incrementAndGet();
+                            throw org.fuin.porelo.issues.api.ForgeIssuesRefused.rateLimited(60);
+                        },
+                        now::get);
+        final AtomicReference<RuntimeException> first = new AtomicReference<>();
+        ask(issues, first);
+        now.set(TimeUnit.SECONDS.toNanos(59));
+        final AtomicReference<RuntimeException> inside = new AtomicReference<>();
+        ask(issues, inside);
+
+        assertThat(starts.get())
+                .as("questions that reached the adapter within its limit")
+                .isEqualTo(1);
+        assertThat(inside.get())
+                .as("the answer to a question inside the limit")
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.issues.api.ForgeIssuesRefused.class,
+                        refused -> {
+                            assertThat(refused.reason())
+                                    .isEqualTo(
+                                            org.fuin.porelo.issues.api.ForgeIssuesRefused.Reason
+                                                    .RATE_LIMITED);
+                            assertThat(refused.retryAfterSeconds()).isEqualTo(1);
+                        });
+
+        now.set(TimeUnit.SECONDS.toNanos(60));
+        ask(issues, new AtomicReference<>());
+        assertThat(starts.get())
+                .as("questions that reached the adapter once it passed")
+                .isEqualTo(2);
+        issues.close();
     }
 
     // Harm: an adapter that failed to start is never tried again, so the project stays unreadable

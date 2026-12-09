@@ -375,6 +375,38 @@ class TrackerStoreFailedSaveTest {
     }
 
     @Test
+    void aSaveWhoseReadAgainMeetsTheTrackersLimitKeepsTheBoardAndNamesWhatItWrote() {
+        // Harm: one save whose read back meets the tracker's limit drops the board and its copy,
+        // and every call then asks the tracker for a whole read inside that limit, so the planner
+        // serves no board for minutes and keeps the limit from running out.
+        final Reads reads = new Reads();
+        final TrackerStore store =
+                store(
+                        reads,
+                        (current, touched) -> {
+                            tookOne(touched);
+                            throw new IllegalStateException("HTTP 502");
+                        });
+        store.board();
+        reads.byIdFailure =
+                new StoreException.Unreachable(
+                        "example-project",
+                        "the tracker limits how often it is asked",
+                        Duration.ofSeconds(60));
+
+        assertThatThrownBy(() -> store.save(new Revision("r1"), nothing()))
+                .as("the save GitHub refused halfway")
+                .isInstanceOf(StoreException.class);
+        final Board kept = store.board();
+
+        assertThat(reads.whole.get()).as("whole reads after the limited read").isEqualTo(1);
+        assertThat(kept.revision().value()).as("the board held").isEqualTo("r1");
+        assertThat(kept.faults())
+                .as("the board's fault naming what was written and not read again")
+                .anySatisfy(fault -> assertThat(fault).startsWith(TrackerStore.UNREAD_SAVED));
+    }
+
+    @Test
     void aStaleSaveWhoseReadAgainFailsNamesNoRevisionToSaveAgainst() {
         // Harm: the window is told the revision it showed is current, saves against it again
         // and is refused again, the board never read anew.

@@ -115,7 +115,8 @@ public final class IssuesRefusals implements AccessRefusals {
                                             + refused.retryAfterSeconds()
                                             + " seconds"
                                     : "the tracker limits how often it is asked and did not say"
-                                            + " when it may be asked again");
+                                            + " when it may be asked again",
+                            java.time.Duration.ofSeconds(refused.retryAfterSeconds()));
             case UNREACHABLE ->
                     new StoreException.Unreachable(repository, "the tracker did not answer");
             case NO_SUCH_SCOPE ->

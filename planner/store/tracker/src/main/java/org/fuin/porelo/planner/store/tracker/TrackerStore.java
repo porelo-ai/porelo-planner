@@ -2469,8 +2469,9 @@ public final class TrackerStore implements PlanningStore {
                 }
             } catch (final RuntimeException e) {
                 final RuntimeException why = refused(e);
-                if (why instanceof StoreException.VaultLocked) {
-                    // The board and what it names unread are kept until the vault is open.
+                if (why instanceof StoreException.VaultLocked || limited(why)) {
+                    // The board and what it names unread are kept until the vault is open or
+                    // the tracker's limit has passed.
                     throw why;
                 }
                 LOG.info(
@@ -3460,7 +3461,7 @@ public final class TrackerStore implements PlanningStore {
                         // and names what was written unread until the next look or save reads it.
                         final Touched.Ids written = touched.ids();
                         saves.forget(written);
-                        final boolean locked = lockedBy(e.failure());
+                        final boolean locked = lockedBy(e.failure()) || limited(e.failure());
                         if (written.none() && !locked) {
                             // Nothing says what was written, so only a whole read shows it; while
                             // the vault is locked the board and its copy are kept instead.
@@ -3673,8 +3674,9 @@ public final class TrackerStore implements PlanningStore {
             return fresh;
         } catch (final RuntimeException e) {
             final RuntimeException why = refused(e);
-            if (why instanceof StoreException.VaultLocked) {
-                // Kept with what it asked for unread, read once the vault is open.
+            if (why instanceof StoreException.VaultLocked || limited(why)) {
+                // Kept with what it asked for unread, read once the vault is open or the
+                // tracker's limit has passed: a whole read would only meet the same limit.
                 synchronized (holding) {
                     if (snapshot != null) {
                         unread = joined(unread, asked);
@@ -3884,6 +3886,25 @@ public final class TrackerStore implements PlanningStore {
         if (!taken) {
             LOG.info("The board's copy is not written, since the store was retired");
         }
+    }
+
+    /** Whether a failure is the tracker's limit, which passes, rather than a fault of the board. */
+    private static boolean limited(final @Nullable Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof final StoreException.Unreachable unreachable
+                    && unreachable.retryAfter() != null) {
+                return true;
+            }
+            if (cause instanceof final org.fuin.porelo.issues.api.ForgeIssuesRefused refused
+                    && refused.reason()
+                            == org.fuin.porelo.issues.api.ForgeIssuesRefused.Reason.RATE_LIMITED) {
+                return true;
+            }
+            if (cause.getCause() == cause) {
+                break;
+            }
+        }
+        return false;
     }
 
     /** Forgets the board held and removes its copy, so neither comes back at the next read. */
