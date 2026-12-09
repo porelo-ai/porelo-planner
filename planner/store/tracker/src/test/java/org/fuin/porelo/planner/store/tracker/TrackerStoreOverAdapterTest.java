@@ -286,6 +286,87 @@ class TrackerStoreOverAdapterTest {
     }
 
     @Test
+    void aDeltaThatLagsBehindASaveShowsTheSaveNotTheOldState() {
+        // Harm: right after a save GitHub's list may still show the item as it was; a delta laid
+        // on the board then shows the person's move undone although the tracker holds it.
+        board();
+        final java.util.concurrent.atomic.AtomicReference<
+                        org.fuin.porelo.issues.api.@Nullable TrackerIssue>
+                before = new java.util.concurrent.atomic.AtomicReference<>();
+        final org.fuin.porelo.issues.api.IssuesReader lagging =
+                (org.fuin.porelo.issues.api.IssuesReader)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                org.fuin.porelo.issues.api.IssuesReader.class.getClassLoader(),
+                                new Class<?>[] {org.fuin.porelo.issues.api.IssuesReader.class},
+                                (proxy, method, arguments) -> {
+                                    final Object answer;
+                                    try {
+                                        answer = method.invoke(fake, arguments);
+                                    } catch (final java.lang.reflect.InvocationTargetException e) {
+                                        throw e.getCause();
+                                    }
+                                    if (!method.getName().equals("board")
+                                            || arguments[2]
+                                                    != org.fuin.porelo.issues.api.BoardSide.BOARD
+                                            || arguments[4] != null
+                                            || !(answer
+                                                    instanceof
+                                                    final org.fuin.porelo.issues.api.IssuePage
+                                                            page)) {
+                                        return answer;
+                                    }
+                                    if (arguments[5] == null) {
+                                        page.issues().stream()
+                                                .filter(issue -> issue.reference().equals(ISSUE))
+                                                .findFirst()
+                                                .ifPresent(
+                                                        issue -> before.compareAndSet(null, issue));
+                                        return answer;
+                                    }
+                                    if (page.unchanged()) {
+                                        return answer;
+                                    }
+                                    // GitHub's list still shows the issue as it was before the
+                                    // save.
+                                    return new org.fuin.porelo.issues.api.IssuePage(
+                                            page.issues().stream()
+                                                    .map(
+                                                            issue ->
+                                                                    issue.reference().equals(ISSUE)
+                                                                            ? Objects
+                                                                                    .requireNonNull(
+                                                                                            before
+                                                                                                    .get())
+                                                                            : issue)
+                                                    .toList(),
+                                            null,
+                                            false,
+                                            true,
+                                            List.of(),
+                                            page.changes(),
+                                            null);
+                                });
+        final TrackedProject project = project();
+        final PlanningStore store =
+                new IssuesStoreOpener(
+                                tokens,
+                                name -> lagging,
+                                (issues, access, board, states) ->
+                                        new IssuesBoardReader(issues, access, board, states),
+                                (issues, access, board, touched, repositoryScope) ->
+                                        new IssuesBoardWriter(
+                                                issues, access, board, touched, repositoryScope),
+                                Duration.ofSeconds(2))
+                        .open(project, () -> project);
+        final Board read = store.board();
+
+        store.save(read.revision(), move("Backlog"));
+
+        assertThat(state(store.board())).as("the issue right after the save").isEqualTo("Backlog");
+        assertThat(state(store.poll())).as("the issue after the next look").isEqualTo("Backlog");
+    }
+
+    @Test
     void aLookThatASaveOvertakesIsNotFollowedByAWholeRead() {
         // Harm: a poll whose look a save overtakes reads the person's whole board, so on a board
         // written to often nearly every poll is a whole read.

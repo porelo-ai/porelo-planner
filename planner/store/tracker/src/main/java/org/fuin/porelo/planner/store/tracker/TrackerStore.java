@@ -2502,6 +2502,7 @@ public final class TrackerStore implements PlanningStore {
                 // A board taken from the copy is read whole: no look tells what changed since.
                 return wholeBesideSaves(now, true, WholeRead.UNTOLD);
             }
+            final long lookBegan = saves.begin();
             same = parts.probe().unchanged(current);
             if (same && fromCopy) {
                 // The look took the copy's board as the tracker's: polled as any board from now.
@@ -2509,8 +2510,9 @@ public final class TrackerStore implements PlanningStore {
             }
             if (!same) {
                 final Snapshot lists = parts.probe().listsChanged(current);
-                if (lists != null && listsHeld(current, lists)) {
-                    return lists;
+                final Snapshot held = lists == null ? null : listsHeld(current, lists, lookBegan);
+                if (held != null) {
+                    return held;
                 }
                 final Snapshot newer = snapshot;
                 if (lists != null && newer != null && newer != current) {
@@ -2533,22 +2535,38 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Holds the board with only its lists off it read anew, when the board the look was made for is
-     * still the one held; a save that held another board meanwhile leaves the poll to read whole.
+     * Holds the board a look answered (its delta, its lists off the board, or both laid on), when
+     * the board the look was made for is still the one held, with the planner's own saves laid over
+     * an item the answer still shows as it was before them; null when a save held another board
+     * meanwhile.
+     *
+     * @param looked the board the look was made for
+     * @param lists the board the look's answer gives
+     * @param began when the look began, from {@link OwnSaves#begin()}
+     * @return the board held, or null
      */
-    private boolean listsHeld(final Snapshot looked, final Snapshot lists) {
+    private @Nullable Snapshot listsHeld(
+            final Snapshot looked, final Snapshot lists, final long began) {
         synchronized (holding) {
             if (snapshot != looked) {
-                return false;
+                return null;
             }
-            LOG.info(
-                    "Only the lists of open issues off the board changed; they replace those held,"
-                            + " the board is not read whole");
-            holdNow(lists, null);
+            LOG.info("The look's answer is laid on the board held; the board is not read whole");
+            Snapshot board = lists;
+            if (!lists.config().projectId().isEmpty()) {
+                // As after a whole list: a save GitHub's answer still lags stays laid over it.
+                saves.listed(lists, began, touched.inFlight());
+                final Reread over = saves.over(lists);
+                if (over != null) {
+                    board = parts.reader().apply(lists, over);
+                }
+            }
+            holdNow(board, null);
+            // The token is the tracker's answer, which the board held lays the saves over.
             parts.probe().held(lists);
             // The look took the board as the tracker's, as for a board unchanged.
             fromCopy = false;
-            return true;
+            return board;
         }
     }
 
@@ -3061,12 +3079,13 @@ public final class TrackerStore implements PlanningStore {
             looks.execute(
                     () -> {
                         try {
+                            final long began = saves.begin();
                             if (!parts.probe().unchanged(fresh)) {
                                 // A delta laid on the board still held moves the token to it, so
                                 // the next look asks from there and not from before the save.
                                 final Snapshot laid = parts.probe().listsChanged(fresh);
                                 if (laid != null) {
-                                    listsHeld(fresh, laid);
+                                    listsHeld(fresh, laid, began);
                                 }
                             }
                         } catch (final RuntimeException e) {
