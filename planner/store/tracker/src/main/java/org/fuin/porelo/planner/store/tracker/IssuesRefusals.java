@@ -109,13 +109,16 @@ public final class IssuesRefusals implements AccessRefusals {
             case RATE_LIMITED ->
                     new StoreException.Unreachable(
                             repository,
-                            refused.retryAfterSeconds() > 0
-                                    ? "the tracker limits how often it is asked; it may be asked"
-                                            + " again in "
-                                            + refused.retryAfterSeconds()
-                                            + " seconds"
-                                    : "the tracker limits how often it is asked and did not say"
-                                            + " when it may be asked again",
+                            (refused.retryAfterSeconds() > 0
+                                            ? "the tracker limits how often it is asked; it may be asked"
+                                                    + " again in "
+                                                    + refused.retryAfterSeconds()
+                                                    + " seconds"
+                                            : "the tracker limits how often it is asked and did not say"
+                                                    + " when it may be asked again")
+                                    + (refused.detail() == null
+                                            ? ""
+                                            : "; the tracker said: " + refused.detail()),
                             java.time.Duration.ofSeconds(refused.retryAfterSeconds()));
             case UNREACHABLE ->
                     new StoreException.Unreachable(repository, "the tracker did not answer");

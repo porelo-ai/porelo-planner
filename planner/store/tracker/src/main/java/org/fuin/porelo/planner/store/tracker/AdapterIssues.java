@@ -41,7 +41,27 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
 
     private final ReentrantLock turn = new ReentrantLock();
 
-    private @Nullable InstalledIssuesReader adapter;
+    private volatile @Nullable InstalledIssuesReader adapter;
+
+    /** Set by {@link #close()}: no question reaches the adapter from then on. */
+    private volatile boolean closed;
+
+    /** Whether the question under way is a write, which a stop waits for. */
+    private volatile boolean writing;
+
+    /** How long a stop waits for a write under way. */
+    private static final long WRITE_WAIT_SECONDS = 30;
+
+    /** The questions that write: a stop waits for one under way and cuts off any other. */
+    private static final List<String> WRITES =
+            List.of(
+                    "Create",
+                    "Edit",
+                    "Comment",
+                    "BoardWrite",
+                    "AddLabel",
+                    "DeleteLabel",
+                    "UpdateLabel");
 
     /**
      * Makes the service, starting nothing yet.
@@ -88,7 +108,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
         final long[] began = {asked};
         final T answer;
         try {
-            answer = asked(api, question, began);
+            answer = asked(api, question, began, write(what));
         } catch (final RuntimeException e) {
             // Only the failure's kind: its words are the adapter's, which the store logs itself.
             LOG.info(
@@ -122,11 +142,21 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
         return (to - from) / 1_000_000L;
     }
 
+    private static boolean write(final String what) {
+        for (final String kind : WRITES) {
+            if (what.equals(kind) || what.startsWith(kind + " ")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Asks the adapter in this caller's turn, starting it first if it is not running. */
     private <T extends @Nullable Object> T asked(
             final String api,
             final Function<InstalledIssuesReader, T> question,
-            final long[] began) {
+            final long[] began,
+            final boolean write) {
         try {
             turn.lockInterruptibly();
         } catch (final InterruptedException interrupted) {
@@ -138,6 +168,10 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
         }
         began[0] = System.nanoTime();
         try {
+            if (closed) {
+                throw new CancellationException("the planner stops; the adapter is not asked");
+            }
+            writing = write;
             final Long limit = notBefore.get(api);
             if (limit != null) {
                 final long left = limit - nanos.getAsLong();
@@ -154,6 +188,11 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
             InstalledIssuesReader now = adapter;
             if (now == null) {
                 now = start.get();
+                if (closed) {
+                    // The stop came while it started: it ends here, never left running.
+                    now.close();
+                    throw new CancellationException("the planner stops; the adapter is not asked");
+                }
                 adapter = now;
             }
             return question.apply(now);
@@ -168,6 +207,7 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
             }
             throw refused;
         } finally {
+            writing = false;
             turn.unlock();
         }
     }
@@ -371,18 +411,34 @@ public final class AdapterIssues implements IssuesReader, AutoCloseable {
         return page.issues().size() + " issues, the last page; lists " + outcomes;
     }
 
-    /** Ends the adapter's process, if one was started; the next question starts it again. */
+    /**
+     * Ends the adapter's process at once, cutting off a read under way, and refuses every question
+     * from then on; only a write under way is waited for, so it is never cut off with its request
+     * out.
+     */
     @Override
     public void close() {
-        turn.lock();
+        closed = true;
+        boolean held = turn.tryLock();
+        try {
+            if (!held && writing) {
+                LOG.info("The planner stops; a write under way is waited for");
+                held = turn.tryLock(WRITE_WAIT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        } catch (final InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
         try {
             final InstalledIssuesReader now = adapter;
             adapter = null;
             if (now != null) {
+                // A read under way fails as its connection closes; nothing it asked is written.
                 now.close();
             }
         } finally {
-            turn.unlock();
+            if (held) {
+                turn.unlock();
+            }
         }
     }
 }

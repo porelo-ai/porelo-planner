@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -884,7 +885,7 @@ public final class IssuesBoardReader implements BoardReader {
     }
 
     /**
-     * Reads again, one by one, the state of the issues the board's issues wait on that are no items
+     * Reads again, together, the state of the issues the board's issues wait on that are no items
      * of it; a snapshot not read here is read again whole.
      */
     @Override
@@ -893,11 +894,13 @@ public final class IssuesBoardReader implements BoardReader {
             return Reread.whole(read(config));
         }
         final ForgeAccess lent = access.get();
+        final Map<String, BoardModel.IssueRef> offBoard =
+                BoardMapping.offBoard(held.raw(), held.config());
+        final Map<String, @Nullable TrackerIssue> shown = shown(config, lent, offBoard.keySet());
         final Map<String, Waited> waits = new LinkedHashMap<>();
-        for (final Map.Entry<String, BoardModel.IssueRef> blocker :
-                BoardMapping.offBoard(held.raw(), held.config()).entrySet()) {
+        for (final Map.Entry<String, BoardModel.IssueRef> blocker : offBoard.entrySet()) {
             final BoardModel.IssueRef ref = blocker.getValue();
-            final TrackerIssue issue = shown(lent, blocker.getKey());
+            final TrackerIssue issue = shown.get(blocker.getKey());
             waits.put(
                     blocker.getKey(),
                     new Waited(
@@ -1048,7 +1051,7 @@ public final class IssuesBoardReader implements BoardReader {
             // once.
             byReference.putIfAbsent(issue.reference(), issue);
         }
-        final Map<String, TrackerIssue> named = named(lent, byReference);
+        final Map<String, TrackerIssue> named = named(config, lent, byReference);
         final Map<String, BoardModel.ProjectItem> items = new LinkedHashMap<>();
         for (final TrackerIssue issue : byReference.values()) {
             final BoardModel.ProjectItem item = item(config, issue, defined, named, faults);
@@ -1076,10 +1079,12 @@ public final class IssuesBoardReader implements BoardReader {
 
     /**
      * Every issue the board's issues name as sub-issue or blocker, by reference: those on the board
-     * as read, the others read one by one; one the tracker does not show is left out.
+     * as read, the others read together; one the tracker does not show is left out.
      */
     private Map<String, TrackerIssue> named(
-            final ForgeAccess lent, final Map<String, TrackerIssue> onBoard) {
+            final ProjectConfig config,
+            final ForgeAccess lent,
+            final Map<String, TrackerIssue> onBoard) {
         final Map<String, TrackerIssue> named = new LinkedHashMap<>(onBoard);
         final Set<String> wanted = new LinkedHashSet<>();
         for (final TrackerIssue issue : onBoard.values()) {
@@ -1087,24 +1092,67 @@ public final class IssuesBoardReader implements BoardReader {
             wanted.addAll(issue.blockedBy());
         }
         wanted.removeAll(onBoard.keySet());
-        for (final String reference : wanted) {
-            final TrackerIssue issue = shown(lent, reference);
-            if (issue != null) {
-                named.put(reference, issue);
-            }
-        }
+        shown(config, lent, wanted)
+                .forEach(
+                        (reference, issue) -> {
+                            if (issue != null) {
+                                named.put(reference, issue);
+                            }
+                        });
         if (!wanted.isEmpty()) {
             LOG.info("Read {} issues the board names that are not on it", wanted.size());
         }
         return named;
     }
 
+    /**
+     * Reads issues by reference, as many in one call as the issues service takes: null for one the
+     * tracker knows none of for us.
+     */
+    private Map<String, @Nullable TrackerIssue> shown(
+            final ProjectConfig config, final ForgeAccess lent, final Collection<String> wanted) {
+        if (wanted.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            return BoardIssueReads.read(
+                    wanted,
+                    asked -> issues.boardIssues(lent, board, asked),
+                    why -> new StoreException.Unreadable(config.own(), why));
+        } catch (final ForgeIssuesRefused e) {
+            if (e.reason() != ForgeIssuesRefused.Reason.NO_SUCH_ISSUE
+                    && e.reason() != ForgeIssuesRefused.Reason.NO_SUCH_SCOPE) {
+                throw e;
+            }
+            // One issue the token cannot see refuses the whole call: read alone, only it is left
+            // out.
+            LOG.info(
+                    "The tracker refused the {} issues the board names off it together ({});"
+                            + " they are read one by one",
+                    wanted.size(),
+                    e.getMessage());
+        } catch (final StoreException.Unreadable e) {
+            // An answer naming another reference, as for a repository renamed since.
+            LOG.info(
+                    "The tracker answered the {} issues the board names off it out of order ({});"
+                            + " they are read one by one",
+                    wanted.size(),
+                    e.getMessage());
+        }
+        final Map<String, @Nullable TrackerIssue> alone = new LinkedHashMap<>();
+        for (final String reference : wanted) {
+            alone.put(reference, shownAlone(lent, reference));
+        }
+        return alone;
+    }
+
     /** Reads one issue, or answers null when the tracker knows none of that reference for us. */
-    private @Nullable TrackerIssue shown(final ForgeAccess lent, final String reference) {
+    private @Nullable TrackerIssue shownAlone(final ForgeAccess lent, final String reference) {
         try {
             return issues.issue(lent, reference);
         } catch (final ForgeIssuesRefused e) {
-            if (e.reason() == ForgeIssuesRefused.Reason.NO_SUCH_ISSUE) {
+            if (e.reason() == ForgeIssuesRefused.Reason.NO_SUCH_ISSUE
+                    || e.reason() == ForgeIssuesRefused.Reason.NO_SUCH_SCOPE) {
                 return null;
             }
             throw e;

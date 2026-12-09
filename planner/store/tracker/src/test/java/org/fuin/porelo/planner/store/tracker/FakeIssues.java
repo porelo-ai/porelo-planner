@@ -425,6 +425,18 @@ public final class FakeIssues implements IssuesReader {
     }
 
     /**
+     * Takes an issue away, as a person deletes it or takes its repository out of reach: the tracker
+     * knows none of that reference from then on.
+     *
+     * @param reference the issue's reference
+     * @return this
+     */
+    public synchronized FakeIssues deleteIssue(final String reference) {
+        items.remove(reference);
+        return this;
+    }
+
+    /**
      * An issue as it stands, without a call.
      *
      * @param reference the issue's reference

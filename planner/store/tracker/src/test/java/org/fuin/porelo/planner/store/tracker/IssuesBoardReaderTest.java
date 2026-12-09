@@ -706,6 +706,63 @@ class IssuesBoardReaderTest {
     }
 
     @Test
+    void theIssuesTheBoardNamesOffItAreReadTogetherNotOneByOne() {
+        // Harm: a board naming many issues off it is read one call a second each, so a whole read
+        // and every save waiting on it take minutes and run out their call time.
+        fake.repositoryIssue(OTHER + "#5").state("completed");
+        fake.repositoryIssue(OTHER + "#6");
+        fake.repositoryIssue(OTHER + "#7");
+        fullBoard()
+                .issue(ISSUE)
+                .field(FieldNames.STATUS, "Backlog")
+                .blockedBy(OTHER + "#5", OTHER + "#6", OTHER + "#7");
+        final IssuesBoardReader reader = reader();
+
+        final Snapshot read = reader.read(CONFIG);
+        final int before = fake.calls();
+        final Reread waits = reader.fetchWaits(CONFIG, read);
+
+        assertThat(waits).as("no wait changed since the whole read").isNull();
+        assertThat(fake.calls(FakeIssues.Fn.ISSUE))
+                .as("issues read one by one, by the whole read and the read of the waits")
+                .isZero();
+        assertThat(fake.log().subList(before, fake.calls()))
+                .as("the read of the waits asks for all of them in one call")
+                .extracting(FakeIssues.Call::fn)
+                .containsExactly(FakeIssues.Fn.BOARD_ISSUES);
+        assertThat(read.waits())
+                .as("each issue off the board, with its state")
+                .containsOnlyKeys(OTHER + "#5", OTHER + "#6", OTHER + "#7")
+                .containsEntry(OTHER + "#5", new Waited(OWNER + "/other", 5, true))
+                .containsEntry(OTHER + "#6", new Waited(OWNER + "/other", 6, false));
+    }
+
+    @Test
+    void aBatchTheTrackerRefusesWholeIsReadOneByOneSoOnlyTheUnreadableIssueIsLeftOut() {
+        // Harm: one blocker in a repository the token cannot see would fail the person's whole
+        // board read, where it should only be left out.
+        fake.repositoryIssue(OTHER + "#5").state("completed");
+        fake.repositoryIssue(OTHER + "#8");
+        fullBoard()
+                .issue(ISSUE)
+                .field(FieldNames.STATUS, "Backlog")
+                .blockedBy(OTHER + "#8", OTHER + "#5");
+        fake.deleteIssue(OTHER + "#8");
+        fake.failNext(
+                FakeIssues.Fn.BOARD_ISSUES,
+                new ForgeIssuesRefused(ForgeIssuesRefused.Reason.NO_SUCH_SCOPE));
+
+        final Snapshot read = reader().read(CONFIG);
+
+        assertThat(read.waits())
+                .as("the blocker read alone, with its state")
+                .containsExactly(Map.entry(OTHER + "#5", new Waited(OWNER + "/other", 5, true)));
+        assertThat(read.items().get("example-lib#3").unseenBlockers())
+                .as("the unreadable blocker is counted, so it holds the issue")
+                .isEqualTo(1);
+    }
+
+    @Test
     void aBlockerOffTheBoardIsReadForItsStateAndOneUnreadableHoldsItsIssueBack() {
         fake.repositoryIssue(OTHER + "#5").state("completed");
         fake.repositoryIssue(OTHER + "#8");
@@ -713,10 +770,8 @@ class IssuesBoardReaderTest {
                 .issue(ISSUE)
                 .field(FieldNames.STATUS, "Backlog")
                 .blockedBy(OTHER + "#8", OTHER + "#5");
-        // The first issue read, the blocker #8, is one the tracker does not show.
-        fake.failNext(
-                FakeIssues.Fn.ISSUE,
-                new ForgeIssuesRefused(ForgeIssuesRefused.Reason.NO_SUCH_ISSUE));
+        // The blocker #8 is one the tracker does not show.
+        fake.deleteIssue(OTHER + "#8");
 
         final Snapshot read = reader().read(CONFIG);
 
@@ -742,8 +797,8 @@ class IssuesBoardReaderTest {
 
         assertThat(fake.log().subList(before, fake.calls()))
                 .as("only the wait is read")
-                .extracting(FakeIssues.Call::fn, FakeIssues.Call::target)
-                .containsExactly(tuple(FakeIssues.Fn.ISSUE, OTHER + "#5"));
+                .extracting(FakeIssues.Call::fn)
+                .containsExactly(FakeIssues.Fn.BOARD_ISSUES);
         assertThat(delta).as("the wait changed").isNotNull();
         assertThat(reader.apply(held, Objects.requireNonNull(delta)).waits())
                 .as("the wait is done")

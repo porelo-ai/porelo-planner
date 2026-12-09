@@ -1,0 +1,2 @@
+title: The planner reads the issues a board names but does not hold, such as blockers in other repositories, a hundred in one call instead of one call each, so a save no longer waits minutes behind them.
+type: fixed

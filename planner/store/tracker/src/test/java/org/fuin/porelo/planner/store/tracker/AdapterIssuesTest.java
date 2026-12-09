@@ -157,6 +157,99 @@ class AdapterIssuesTest {
         issues.close();
     }
 
+    // Harm: a stop waits for a read under way and the reads queued behind it, so the planner
+    // hangs in its stop until the service manager kills it, and a restart takes half a minute.
+    @Test
+    void aStopEndsAReadUnderWayAtOnceAndNoQuestionReachesTheAdapterAfterIt() throws Exception {
+        final CountDownLatch starting = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicInteger starts = new AtomicInteger();
+        final AdapterIssues issues =
+                new AdapterIssues(
+                        () -> {
+                            starts.incrementAndGet();
+                            starting.countDown();
+                            try {
+                                release.await(30, TimeUnit.SECONDS);
+                            } catch (final InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                            }
+                            throw new IllegalStateException("no adapter in this test");
+                        });
+        final Thread reading = new Thread(() -> ask(issues, new AtomicReference<>()));
+        reading.start();
+        assertThat(starting.await(10, TimeUnit.SECONDS)).isTrue();
+
+        final long began = System.nanoTime();
+        final Thread stopping = new Thread(issues::close);
+        stopping.start();
+        stopping.join(5_000);
+        final boolean stoppedWhileReading = !stopping.isAlive();
+        release.countDown();
+        reading.join(10_000);
+        stopping.join(10_000);
+        final AtomicReference<RuntimeException> after = new AtomicReference<>();
+        ask(issues, after);
+
+        assertThat(stoppedWhileReading)
+                .as("the stop returned within 5 s, while the read was still under way")
+                .isTrue();
+        assertThat(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - began))
+                .as("seconds the test took")
+                .isLessThan(30);
+        assertThat(starts.get()).as("no question after the stop starts the adapter").isEqualTo(1);
+        assertThat(after.get())
+                .as("a question after the stop is refused")
+                .isInstanceOf(CancellationException.class);
+    }
+
+    // Harm: a stop cuts a write off with its request out, so the person's change may or may
+    // not stand and nobody reads it back.
+    @Test
+    void aStopWaitsForAWriteUnderWay() throws Exception {
+        final CountDownLatch starting = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AdapterIssues issues =
+                new AdapterIssues(
+                        () -> {
+                            starting.countDown();
+                            try {
+                                release.await(30, TimeUnit.SECONDS);
+                            } catch (final InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                            }
+                            throw new IllegalStateException("no adapter in this test");
+                        });
+        final Thread writing =
+                new Thread(
+                        () -> {
+                            try {
+                                issues.edit(
+                                        ACCESS,
+                                        "owner/repo#1",
+                                        new org.fuin.porelo.issues.api.IssueChanges(
+                                                "A title", null, null, null, null, null, null, null,
+                                                null, null),
+                                        "1");
+                            } catch (final RuntimeException expected) {
+                                // No adapter in this test.
+                            }
+                        });
+        writing.start();
+        assertThat(starting.await(10, TimeUnit.SECONDS)).isTrue();
+
+        final Thread stopping = new Thread(issues::close);
+        stopping.start();
+        stopping.join(1_000);
+        final boolean waited = stopping.isAlive();
+        release.countDown();
+        stopping.join(10_000);
+        writing.join(10_000);
+
+        assertThat(waited).as("the stop waits while the write is under way").isTrue();
+        assertThat(stopping.isAlive()).as("the stop ends once the write ended").isFalse();
+    }
+
     // Harm: an adapter that failed to start is never tried again, so the project stays unreadable
     // until the planner restarts.
     @Test

@@ -76,6 +76,20 @@ class IssuesRefusalsTest {
                         unreachable -> assertThat(unreachable.getMessage()).contains("42 seconds"));
     }
 
+    // Harm: the tracker's own words on its limit are swallowed, so the person cannot tell a
+    // secondary limit, which needs fewer writes, from the hourly one, which needs only waiting.
+    @Test
+    void aRateLimitCarriesWhatTheTrackerSaidOfIt() {
+        assertThat(
+                        refusal(
+                                        ForgeIssuesRefused.rateLimited(
+                                                42, "You have exceeded a secondary rate limit"))
+                                .getMessage())
+                .as("the wait and the tracker's words")
+                .contains("42 seconds")
+                .contains("You have exceeded a secondary rate limit");
+    }
+
     // Harm: a token refused after a part of the save was written stays held, so every later call
     // sends the refused token again and the window offers no new one.
     @Test

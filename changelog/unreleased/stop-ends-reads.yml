@@ -1,0 +1,2 @@
+title: A stop of the planner ends a read of the tracker under way at once and asks the tracker nothing after it, waiting only for a write under way, so the service stops within seconds.
+type: fixed
