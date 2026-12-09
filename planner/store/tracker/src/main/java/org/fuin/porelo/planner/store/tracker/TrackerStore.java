@@ -2512,6 +2512,16 @@ public final class TrackerStore implements PlanningStore {
                 if (lists != null && listsHeld(current, lists)) {
                     return lists;
                 }
+                final Snapshot newer = snapshot;
+                if (lists != null && newer != null && newer != current) {
+                    // A save held a newer board while the look was answered; the token stays
+                    // where that board's own look left it, so the next look asks from there again
+                    // and this change is not lost by leaving out a whole read now.
+                    LOG.info(
+                            "A save held a newer board during the look; the board is not read"
+                                    + " whole, the next look asks again");
+                    return newer;
+                }
             }
         } catch (final RuntimeException e) {
             throw refused(e);

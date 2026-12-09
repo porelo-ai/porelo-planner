@@ -286,6 +286,82 @@ class TrackerStoreOverAdapterTest {
     }
 
     @Test
+    void aLookThatASaveOvertakesIsNotFollowedByAWholeRead() {
+        // Harm: a poll whose look a save overtakes reads the person's whole board, so on a board
+        // written to often nearly every poll is a whole read.
+        board();
+        final List<@Nullable String> sent = new ArrayList<>();
+        final java.util.concurrent.atomic.AtomicReference<@Nullable Runnable> duringLook =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final org.fuin.porelo.issues.api.IssuesReader deltas =
+                (org.fuin.porelo.issues.api.IssuesReader)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                org.fuin.porelo.issues.api.IssuesReader.class.getClassLoader(),
+                                new Class<?>[] {org.fuin.porelo.issues.api.IssuesReader.class},
+                                (proxy, method, arguments) -> {
+                                    final boolean look =
+                                            method.getName().equals("board")
+                                                    && arguments[2]
+                                                            == org.fuin.porelo.issues.api.BoardSide
+                                                                    .BOARD
+                                                    && arguments[4] == null;
+                                    final Object answer;
+                                    try {
+                                        answer = method.invoke(fake, arguments);
+                                    } catch (final java.lang.reflect.InvocationTargetException e) {
+                                        throw e.getCause();
+                                    }
+                                    if (!look
+                                            || !(answer
+                                                    instanceof
+                                                    final org.fuin.porelo.issues.api.IssuePage
+                                                            page)) {
+                                        return answer;
+                                    }
+                                    final String since = (String) arguments[5];
+                                    sent.add(since);
+                                    if (since == null || page.unchanged()) {
+                                        return answer;
+                                    }
+                                    // A save lands while the tracker answers this look.
+                                    final Runnable save = duringLook.getAndSet(null);
+                                    if (save != null) {
+                                        save.run();
+                                    }
+                                    return new org.fuin.porelo.issues.api.IssuePage(
+                                            page.issues(),
+                                            null,
+                                            false,
+                                            true,
+                                            List.of(),
+                                            page.changes(),
+                                            null);
+                                });
+        final TrackedProject project = project();
+        final PlanningStore store =
+                new IssuesStoreOpener(
+                                tokens,
+                                name -> deltas,
+                                (issues, access, board, states) ->
+                                        new IssuesBoardReader(issues, access, board, states),
+                                (issues, access, board, touched, repositoryScope) ->
+                                        new IssuesBoardWriter(
+                                                issues, access, board, touched, repositoryScope),
+                                Duration.ofSeconds(2))
+                        .open(project, () -> project);
+        store.board();
+        fake.board(BOARD).issue(STORY).title("Retitled by a person");
+        duringLook.set(() -> store.save(store.board().revision(), move("Finished")));
+
+        final Board polled = store.poll();
+
+        assertThat(sent.stream().filter(Objects::isNull).count())
+                .as("whole reads of the board")
+                .isEqualTo(1);
+        assertThat(state(polled)).as("the issue as the poll serves it").isEqualTo("Finished");
+    }
+
+    @Test
     void aSaveTheTrackerRefusesBeforeWritingWritesNothingAndIsWrittenWhenSentAgain() {
         // Harm: a save refused before anything was written answered as partly made, so the person
         // cannot send it again, or the refusal leaves the store unable to write it at all.
