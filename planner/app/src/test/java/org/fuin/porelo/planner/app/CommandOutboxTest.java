@@ -176,7 +176,7 @@ class CommandOutboxTest {
     /** Leaves a group with its first command begun, as a planner stopped during its call. */
     private void begunAndStopped(final CommandGroup group) {
         final CommandOutbox first = outbox();
-        first.open(() -> BEFORE);
+        first.open(ids -> BEFORE);
         first.enqueue(group);
         first.begin(group.commands().getFirst().id());
         first.close();
@@ -197,12 +197,12 @@ class CommandOutboxTest {
         // Harm: a save lost by a restart before its first call.
         final Command.Write first = move("c1", "AA1", "Building");
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(first, move("c2", "AB2", "Building"))));
         outbox.close();
 
         final CommandOutbox again = outbox();
-        assertThat(again.open(() -> BEFORE)).as("nothing was begun").isEmpty();
+        assertThat(again.open(ids -> BEFORE)).as("nothing was begun").isEmpty();
 
         assertThat(state(again, "c1")).isEqualTo(State.QUEUED);
         assertThat(state(again, "c2")).isEqualTo(State.QUEUED);
@@ -239,7 +239,7 @@ class CommandOutboxTest {
         final CommandOutbox outbox =
                 new CommandOutbox(
                         environment(), directory, "planning", "porelo-lib", "main", failing);
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         final String before = Files.readString(file());
 
@@ -256,7 +256,7 @@ class CommandOutboxTest {
                 "{\"torn");
         outbox.close();
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         assertThat(state(again, "c1")).isEqualTo(State.QUEUED);
         assertThat(directory.resolve("outbox-left.tmp"))
                 .as("a sibling left is removed")
@@ -269,7 +269,7 @@ class CommandOutboxTest {
         begunAndStopped(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
 
         final CommandOutbox again = outbox();
-        assertThat(again.open(() -> BEFORE)).containsEntry("c1", State.QUEUED);
+        assertThat(again.open(ids -> BEFORE)).containsEntry("c1", State.QUEUED);
         assertThat(state(again, "c1")).isEqualTo(State.QUEUED);
     }
 
@@ -283,7 +283,7 @@ class CommandOutboxTest {
         final Board after = with(BEFORE, issue("AA1", "Building", List.of("AB2")));
 
         final CommandOutbox again = outbox();
-        assertThat(again.open(() -> after)).containsEntry("c1", State.DONE);
+        assertThat(again.open(ids -> after)).containsEntry("c1", State.DONE);
         assertThat(state(again, "c1")).isEqualTo(State.DONE);
         assertThat(state(again, "c2")).as("the next one waits").isEqualTo(State.QUEUED);
     }
@@ -298,7 +298,7 @@ class CommandOutboxTest {
         final Board moved = with(BEFORE, issue("AA1", "Review", List.of("AB2")));
 
         final CommandOutbox again = outbox();
-        assertThat(again.open(() -> moved))
+        assertThat(again.open(ids -> moved))
                 .containsEntry("c1", State.HELD)
                 .containsEntry("c2", State.HELD);
         final CommandOutbox.Told held = again.pending().getFirst().commands().getFirst();
@@ -314,7 +314,7 @@ class CommandOutboxTest {
         final Board closed = with(BEFORE, issue("AA1", "Done", List.of("AB2")));
 
         final CommandOutbox again = outbox();
-        assertThat(again.open(() -> closed)).containsEntry("c1", State.HELD);
+        assertThat(again.open(ids -> closed)).containsEntry("c1", State.HELD);
     }
 
     @Test
@@ -330,16 +330,16 @@ class CommandOutboxTest {
                                         Basis.none(),
                                         Recheck.none()))));
         final CommandOutbox again = outbox();
-        assertThat(again.open(() -> BEFORE)).containsEntry("c1", State.HELD);
+        assertThat(again.open(ids -> BEFORE)).containsEntry("c1", State.HELD);
         again.close();
 
         final CommandOutbox other = outbox("other");
-        other.open(() -> BEFORE);
+        other.open(ids -> BEFORE);
         other.enqueue(new CommandGroup("g2", List.of(new Command.Comment("c2", "AA1", "Seen."))));
         other.begin("c2");
         other.close();
         final CommandOutbox last = outbox("other");
-        assertThat(last.open(() -> BEFORE)).containsEntry("c2", State.HELD);
+        assertThat(last.open(ids -> BEFORE)).containsEntry("c2", State.HELD);
     }
 
     @Test
@@ -347,11 +347,11 @@ class CommandOutboxTest {
         // Harm: a command read back after a restart written over a blocker that moved since it was
         // judged, as no rule of it survives the restart.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         outbox.close();
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         final Command read = again.command("c1");
         assertThat(read.recheck().from())
                 .as("every item judged is read afresh")
@@ -398,12 +398,12 @@ class CommandOutboxTest {
     void aFileOfAnotherBranchIsNeverRunAndItsCommandsAreKeptHeld() throws IOException {
         // Harm: commands judged on one branch written to another.
         final CommandOutbox outbox = outbox("main");
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         outbox.close();
 
         final CommandOutbox other = outbox("feature");
-        other.open(() -> BEFORE);
+        other.open(ids -> BEFORE);
         final List<CommandOutbox.Group> pending = other.pending();
         assertThat(pending).hasSize(1);
         assertThat(pending.getFirst().earlier()).as("kept aside").isTrue();
@@ -415,12 +415,12 @@ class CommandOutboxTest {
         other.close();
 
         edit("\"format\":5", "\"format\":6");
-        assertThatThrownBy(() -> outbox("feature").open(() -> BEFORE))
+        assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("a newer form")
                 .isInstanceOf(WorkRefusal.class);
         edit("\"format\":6", "\"format\":5");
         edit("\"project\":\"planning\"", "\"project\":\"another\"");
-        assertThatThrownBy(() -> outbox("feature").open(() -> BEFORE))
+        assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("another project's")
                 .isInstanceOf(WorkRefusal.class);
     }
@@ -430,7 +430,7 @@ class CommandOutboxTest {
         // Harm: a save queued so near the cap that holding or ending its commands cannot be
         // written.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         final String before = Files.readString(file());
         final String large = "x".repeat(CommandOutbox.MOST - CommandOutbox.RESERVE / 2);
@@ -452,7 +452,7 @@ class CommandOutboxTest {
         // Harm: a command sent before the one it follows, or a file whose order the outbox never
         // makes read as a queue to run.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(
                 new CommandGroup(
                         "g1",
@@ -477,7 +477,7 @@ class CommandOutboxTest {
     void aTornOrForgedFileIsRefusedLoud() throws IOException {
         // Harm: a forged or broken queue run against the store.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(
                 new CommandGroup(
                         "g1",
@@ -509,7 +509,7 @@ class CommandOutboxTest {
         for (final String text : forged) {
             assertThat(text).as("forged").isNotEqualTo(good);
             Files.writeString(file(), text);
-            assertThatThrownBy(() -> outbox().open(() -> BEFORE))
+            assertThatThrownBy(() -> outbox().open(ids -> BEFORE))
                     .as(text)
                     .isInstanceOf(WorkRefusal.class);
         }
@@ -519,7 +519,7 @@ class CommandOutboxTest {
     void aClosedOutboxWritesNothing() {
         // Harm: a runner left from before writing beside the outbox of the project opened again.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         outbox.close();
 
@@ -554,7 +554,7 @@ class CommandOutboxTest {
         // Harm: a command that may stand in part sent again, or one refused before writing held
         // for the owner account; a group's later commands sent after one before them failed.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(
                 new CommandGroup(
                         "g1",
@@ -619,12 +619,12 @@ class CommandOutboxTest {
                         new Command.SetText("c1", "AA1", title, Basis.of(BEFORE), Recheck.none()),
                         new Command.SetText("c2", "AA1", labels, Basis.of(BEFORE), Recheck.none()));
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", edits));
         outbox.close();
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         for (final Command queued : edits) {
             assertThat(withoutRule(again.command(queued.id())))
                     .as(queued.id())
@@ -705,12 +705,12 @@ class CommandOutboxTest {
                                 Recheck.none()),
                         new Command.AddUnlisted("c11", "AC3", Basis.of(BEFORE), Recheck.none()));
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", all));
         outbox.close();
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         for (final Command queued : all) {
             final Command read = again.command(queued.id());
             assertThat(withoutRule(read)).as(queued.id()).isEqualTo(withoutRule(queued));
@@ -756,7 +756,7 @@ class CommandOutboxTest {
                         null,
                         parts);
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(
                 new CommandGroup(
                         "g1",
@@ -799,12 +799,12 @@ class CommandOutboxTest {
                         Basis.of(BEFORE),
                         Recheck.none());
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(text)));
         outbox.close();
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
 
         assertThat(withoutRule(again.command("c1"))).isEqualTo(withoutRule(text));
     }
@@ -827,11 +827,11 @@ class CommandOutboxTest {
         final Command.SetText command =
                 new Command.SetText("c1", "AA1", edit, Basis.of(BEFORE), Recheck.none());
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(command)));
         outbox.close();
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         assertThat(withoutRule(again.command("c1")))
                 .as("the entire command survives the file")
                 .isEqualTo(withoutRule(command));
@@ -851,7 +851,7 @@ class CommandOutboxTest {
         final Command.SetText command =
                 new Command.SetText("c1", "ST1", edit, Basis.of(BEFORE), Recheck.none());
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(command)));
         outbox.close();
         assertThat(Files.readString(file()))
@@ -859,7 +859,7 @@ class CommandOutboxTest {
                 .contains("section:Why")
                 .doesNotContain("as:", "paragraph:");
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         assertThat(withoutRule(again.command("c1")))
                 .as("the old form keeps its meaning")
                 .isEqualTo(withoutRule(command));
@@ -895,12 +895,12 @@ class CommandOutboxTest {
                                 Basis.of(BEFORE),
                                 Recheck.none()));
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", all));
         outbox.close();
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         for (final Command queued : all) {
             assertThat(withoutRule(again.command(queued.id())))
                     .as(queued.id())
@@ -939,7 +939,7 @@ class CommandOutboxTest {
         final CommandOutbox outbox =
                 new CommandOutbox(
                         environment(), directory, "planning", "porelo-lib", "main", unsynced);
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
 
         assertThatThrownBy(
                         () ->
@@ -952,7 +952,7 @@ class CommandOutboxTest {
         assertThat(state(outbox, "c1")).as("memory follows the file").isEqualTo(State.QUEUED);
         outbox.close();
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         assertThat(state(again, "c1")).as("the file holds it").isEqualTo(State.QUEUED);
     }
 
@@ -962,7 +962,7 @@ class CommandOutboxTest {
         // so the owner account sends it again over what it wrote.
         begunAndStopped(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         final CommandOutbox again = outbox();
-        assertThat(again.open(() -> BEFORE)).containsEntry("c1", State.QUEUED);
+        assertThat(again.open(ids -> BEFORE)).containsEntry("c1", State.QUEUED);
         again.begin("c1");
 
         assertThat(again.refused("c1", new StoreException.Changed(List.of("AA1")), false, BEFORE))
@@ -974,7 +974,7 @@ class CommandOutboxTest {
         // Harm: the owner account told of a conflict without where it lies, or a tail written after
         // it.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(
                 new CommandGroup(
                         "g1",
@@ -984,7 +984,7 @@ class CommandOutboxTest {
         outbox.close();
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         final List<CommandOutbox.Told> told = again.told("g1");
         assertThat(told.getFirst().state()).isEqualTo(State.REFUSED);
         assertThat(told.getFirst().places()).containsExactly("STATE", "FIELD:Size");
@@ -995,7 +995,7 @@ class CommandOutboxTest {
     void onlyAHeldGroupIsDroppedOrResentAndOneOfAnotherSourceIsNeverResent() {
         // Harm: a waiting save dropped unseen, or a save judged on one branch sent to another.
         final CommandOutbox outbox = outbox("main");
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         assertThatThrownBy(() -> outbox.drop("g1")).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> outbox.resend("g1")).isInstanceOf(IllegalStateException.class);
@@ -1011,7 +1011,7 @@ class CommandOutboxTest {
         outbox.close();
 
         final CommandOutbox other = outbox("feature");
-        other.open(() -> BEFORE);
+        other.open(ids -> BEFORE);
         assertThatThrownBy(() -> other.resend("g1"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("porelo-lib on main");
@@ -1024,7 +1024,7 @@ class CommandOutboxTest {
         // Harm: memory growing with every save, and a command run again from memory once its group
         // left the file.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         outbox.begin("c1");
         outbox.done("c1");
@@ -1038,7 +1038,7 @@ class CommandOutboxTest {
         final AtomicInteger reads = new AtomicInteger();
         final CommandOutbox first = outbox();
         first.open(
-                () -> {
+                ids -> {
                     reads.incrementAndGet();
                     return BEFORE;
                 });
@@ -1046,7 +1046,7 @@ class CommandOutboxTest {
         first.close();
         final CommandOutbox waiting = outbox();
         waiting.open(
-                () -> {
+                ids -> {
                     reads.incrementAndGet();
                     return BEFORE;
                 });
@@ -1056,7 +1056,7 @@ class CommandOutboxTest {
         begunAndStopped(new CommandGroup("g2", List.of(move("c2", "AB2", "Building"))));
         final CommandOutbox begun = outbox();
         begun.open(
-                () -> {
+                ids -> {
                     reads.incrementAndGet();
                     return BEFORE;
                 });
@@ -1064,10 +1064,46 @@ class CommandOutboxTest {
     }
 
     @Test
+    void anOpenSettlesCommandsBegunTogetherFromAReadOfTheItemsTheyName() {
+        // Harm: a command written before a stop held against a board copy taken before the write,
+        // and the commands begun beside it held with it, so nothing of the group runs again.
+        final CommandOutbox first = outbox();
+        first.open(ids -> BEFORE);
+        first.enqueue(
+                new CommandGroup(
+                        "g1",
+                        List.of(move("c1", "AA1", "Building"), move("c2", "AC3", "Building"))));
+        first.begin(List.of("c1", "c2"));
+        first.close();
+        final List<java.util.Set<String>> asked = new ArrayList<>();
+        final Board written =
+                board(
+                        issue("AA1", "Building", List.of("AB2")),
+                        issue("AB2", "Ready", List.of()),
+                        issue("AC3", "Ready", List.of()));
+
+        final Map<String, State> settled =
+                outbox().open(
+                                ids -> {
+                                    asked.add(ids);
+                                    return written;
+                                });
+
+        assertThat(asked).as("one read at open").hasSize(1);
+        assertThat(asked.getFirst())
+                .as("the items the begun commands name, read by name")
+                .contains("AA1", "AC3");
+        assertThat(settled)
+                .as("the one written before the stop is done, the other waits again")
+                .containsEntry("c1", State.DONE)
+                .containsEntry("c2", State.QUEUED);
+    }
+
+    @Test
     void aGroupHeldByTheRepairAtOpenWaitsForTheOwnerAccountWithItsReason() {
         // Harm: a group the run's pending mark names sent again by itself, though its run halted.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(
                 new CommandGroup(
                         "g1",
@@ -1079,7 +1115,7 @@ class CommandOutboxTest {
         outbox.close();
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         assertThat(again.told("g1"))
                 .extracting(CommandOutbox.Told::state)
                 .containsExactly(State.DONE, State.HELD);
@@ -1091,14 +1127,14 @@ class CommandOutboxTest {
     void aRunsGroupKeepsItsStoryAndIsNeverSentAgainByTheOwnerAccount() {
         // Harm: a run's save sent again behind its halt, so the story moves while its run stopped.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building")), "ST1"));
         outbox.begin("c1");
         outbox.conflict("c1", List.of("STATE"));
         outbox.close();
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         assertThat(again.story("g1")).as("kept in the file").isEqualTo("ST1");
         assertThat(again.pending().getFirst().story()).isEqualTo("ST1");
         assertThatThrownBy(() -> again.resend("g1"))
@@ -1132,7 +1168,7 @@ class CommandOutboxTest {
         // Harm: a run's refused group kept in the outbox after its event was saved again, shown
         // to the owner account as a save still waiting, or kept while the run still needs it.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(
                 new CommandGroup(
                         "g1",
@@ -1159,7 +1195,7 @@ class CommandOutboxTest {
         // Harm: a group that may have written in part dropped unseen, so the owner account never
         // learns what of it stands.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building")), "ST1"));
         outbox.begin("c1");
         outbox.refused("c1", new StoreException.Unreachable("porelo-lib", "timed out"), true, null);
@@ -1178,7 +1214,7 @@ class CommandOutboxTest {
         // overwrites the try before it or a restart forgets it.
         final Ticking clock = new Ticking();
         final CommandOutbox outbox = timed(clock);
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(
                 new CommandGroup(
                         "g1",
@@ -1197,7 +1233,7 @@ class CommandOutboxTest {
         outbox.close();
 
         final CommandOutbox again = timed(clock);
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         assertThat(again.tries("g1"))
                 .extracting(
                         CommandOutbox.Try::at, CommandOutbox.Try::result, each -> each.why().name())
@@ -1222,7 +1258,7 @@ class CommandOutboxTest {
         // into the reserve, so a later refusal of another save can no longer be recorded.
         final Ticking clock = new Ticking();
         final CommandOutbox outbox = timed(clock);
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         outbox.begin("c1");
         outbox.refused("c1", loud(), false, null);
@@ -1249,7 +1285,7 @@ class CommandOutboxTest {
         assertThat(outbox.tries("g2")).as("a later refusal recorded").hasSize(1);
         outbox.close();
         final CommandOutbox again = timed(clock);
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         assertThat(again.tries("g1")).hasSize(CommandOutbox.MOST_TRIES);
     }
 
@@ -1278,7 +1314,7 @@ class CommandOutboxTest {
         final Board moved = with(BEFORE, issue("AA1", "Review", List.of("AB2")));
 
         final CommandOutbox again = timed(Clock.fixed(START, ZoneOffset.UTC));
-        again.open(() -> moved);
+        again.open(ids -> moved);
 
         assertThat(again.tries("g1"))
                 .as("one try, ended at the command begun")
@@ -1292,7 +1328,7 @@ class CommandOutboxTest {
         // Harm: a task's save resumed after a restart written as the window's, or a name the
         // task never had written to the tracker from the file.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(
                 new CommandGroup("g1", List.of(move("c1", "AA1", "Building")))
                         .by("task:walk357:coord"));
@@ -1300,21 +1336,21 @@ class CommandOutboxTest {
         outbox.close();
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         assertThat(again.caller("g1")).isEqualTo("task:walk357:coord");
         assertThat(again.caller("g2")).as("the window's").isEmpty();
         again.close();
 
         final String good = Files.readString(file());
         Files.writeString(file(), good.replace("task:walk357:coord", "task:walk357:coord x"));
-        assertThatThrownBy(() -> outbox().open(() -> BEFORE)).isInstanceOf(WorkRefusal.class);
+        assertThatThrownBy(() -> outbox().open(ids -> BEFORE)).isInstanceOf(WorkRefusal.class);
     }
 
     @Test
     void anOutboxOfTheFormerFormReadsWithNoTriesAndIsWrittenInTheNewForm() throws IOException {
         // Harm: saves held by the planner before an update refused or lost by the updated one.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         outbox.begin("c1");
         outbox.conflict("c1", List.of("STATE"));
@@ -1336,7 +1372,7 @@ class CommandOutboxTest {
         assertThat(Files.readString(file())).as("the former form").doesNotContain("\"tries\"");
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
 
         assertThat(again.tries("g1")).as("no tries").isEmpty();
         assertThat(again.told("g1"))
@@ -1354,7 +1390,7 @@ class CommandOutboxTest {
         // after a restart; or a file written before landings were kept refused as unreadable.
         final Writes.Landing stays = new Writes.Landing(false, false);
         final CommandOutbox first = outbox();
-        first.open(() -> BEFORE);
+        first.open(ids -> BEFORE);
         first.enqueue(
                 new CommandGroup(
                         "g1",
@@ -1375,7 +1411,7 @@ class CommandOutboxTest {
         first.close();
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
 
         assertThat(again.pending().getFirst().commands().getFirst().changes().landings())
                 .as("kept")
@@ -1413,7 +1449,7 @@ class CommandOutboxTest {
         assertThat(Files.readString(file())).as("the former form").doesNotContain("landings");
 
         final CommandOutbox older = outbox();
-        older.open(() -> BEFORE);
+        older.open(ids -> BEFORE);
 
         assertThat(older.pending().getFirst().commands().getFirst().changes().landings())
                 .as("none kept")
@@ -1424,7 +1460,7 @@ class CommandOutboxTest {
     void aTryWithoutAnEndOrWithAReasonOutOfPlaceIsRefused() throws IOException {
         // Harm: a forged try shown to the person as one the planner made.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         outbox.begin("c1");
         outbox.conflict("c1", List.of("STATE"));
@@ -1453,7 +1489,7 @@ class CommandOutboxTest {
                         good.replace("\"at\":\"", "\"at\":\"then"))) {
             assertThat(text).as("forged").isNotEqualTo(good);
             Files.writeString(file(), text);
-            assertThatThrownBy(() -> outbox().open(() -> BEFORE))
+            assertThatThrownBy(() -> outbox().open(ids -> BEFORE))
                     .as(text)
                     .isInstanceOf(WorkRefusal.class);
         }
@@ -1465,7 +1501,7 @@ class CommandOutboxTest {
         // Harm: a save queued near the cap whose hold, with its try, eats into the reserve, so
         // later ends and holds of other saves can no longer be written.
         final CommandOutbox probe = outbox();
-        probe.open(() -> BEFORE);
+        probe.open(ids -> BEFORE);
         probe.enqueue(new CommandGroup("g1", List.of(new Command.Comment("c1", "AA1", "x"))));
         final int base =
                 CommandOutbox.worst(
@@ -1504,7 +1540,7 @@ class CommandOutboxTest {
                 .isLessThanOrEqualTo(CommandOutbox.MOST - CommandOutbox.RESERVE);
         probe.close();
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         assertThat(again.tries("g1"))
                 .extracting(CommandOutbox.Try::result)
                 .containsExactly(State.HELD);
@@ -1515,7 +1551,7 @@ class CommandOutboxTest {
         // Harm: the person cannot see what GitHub answered when it refused a save, or the answer
         // of one try is shown for another.
         final CommandOutbox outbox = timed(new Ticking());
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         outbox.begin("c1");
         final org.fuin.porelo.planner.store.ForgeAnswer answer =
@@ -1532,7 +1568,7 @@ class CommandOutboxTest {
         outbox.close();
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         assertThat(again.tries("g1"))
                 .extracting(CommandOutbox.Try::answer)
                 .containsExactly(
@@ -1546,7 +1582,7 @@ class CommandOutboxTest {
         // Harm: saves held by the planner before an update refused or lost by the updated one, or
         // a forged answer shown as the forge's.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         outbox.begin("c1");
         outbox.conflict("c1", List.of("STATE"));
@@ -1573,7 +1609,7 @@ class CommandOutboxTest {
         Files.writeString(file(), WorkRecord.JSON.writeValueAsString(second));
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         assertThat(again.tries("g1"))
                 .extracting(CommandOutbox.Try::answer)
                 .containsExactly(CommandOutbox.Answer.NONE);
@@ -1600,7 +1636,7 @@ class CommandOutboxTest {
                         text.replace("\"requestId\":\"\"", "\"requestId\":\"a b\""))) {
             assertThat(forged).as("forged").isNotEqualTo(text);
             Files.writeString(file(), forged);
-            assertThatThrownBy(() -> outbox().open(() -> BEFORE))
+            assertThatThrownBy(() -> outbox().open(ids -> BEFORE))
                     .as(forged)
                     .isInstanceOf(WorkRefusal.class);
         }
@@ -1609,7 +1645,7 @@ class CommandOutboxTest {
     /** A task's group whose one command stands written, its record due with what it made. */
     private void doneUnrecorded() {
         final CommandOutbox first = outbox();
-        first.open(() -> BEFORE);
+        first.open(ids -> BEFORE);
         first.enqueue(
                 new CommandGroup("g1", List.of(move("c1", "AA1", "Building")))
                         .by("task:walk357:coord"));
@@ -1631,7 +1667,7 @@ class CommandOutboxTest {
         doneUnrecorded();
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
         final List<CommandOutbox.Unnamed> due = again.unnamed();
         assertThat(due).extracting(found -> found.command().id()).containsExactly("c1");
         assertThat(due.getFirst().caller()).isEqualTo("task:walk357:coord");
@@ -1641,7 +1677,7 @@ class CommandOutboxTest {
         again.close();
 
         final CommandOutbox unnamed = outbox();
-        unnamed.open(() -> BEFORE);
+        unnamed.open(ids -> BEFORE);
         assertThat(unnamed.unnamed())
                 .as("still due after a start that did not name it")
                 .extracting(found -> found.command().id())
@@ -1650,7 +1686,7 @@ class CommandOutboxTest {
         unnamed.close();
 
         final CommandOutbox named = outbox();
-        named.open(() -> BEFORE);
+        named.open(ids -> BEFORE);
         assertThat(named.unnamed()).as("never handed on once named").isEmpty();
         assertThat(named.pending()).extracting(CommandOutbox.Group::id).containsExactly("g2");
         named.close();
@@ -1675,7 +1711,7 @@ class CommandOutboxTest {
                         good.replace(mark, "{\"id\":\"c1\",\"made\":\"A D4\",\"issues\":[]}"))) {
             assertThat(forged).as("forged").isNotEqualTo(good);
             Files.writeString(file(), forged);
-            assertThatThrownBy(() -> outbox().open(() -> BEFORE))
+            assertThatThrownBy(() -> outbox().open(ids -> BEFORE))
                     .as(forged)
                     .isInstanceOf(WorkRefusal.class);
         }
@@ -1686,7 +1722,7 @@ class CommandOutboxTest {
         // Harm: a dropped group whose record due stays behind, so the next open refuses the file
         // and the project can no longer save, or names a change the owner account gave up.
         final CommandOutbox first = outbox();
-        first.open(() -> BEFORE);
+        first.open(ids -> BEFORE);
         first.enqueue(
                 new CommandGroup(
                                 "g1",
@@ -1701,7 +1737,7 @@ class CommandOutboxTest {
         first.close();
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
 
         assertThat(again.unnamed()).as("nothing handed on").isEmpty();
         assertThat(again.pending()).as("nothing kept").isEmpty();
@@ -1714,7 +1750,7 @@ class CommandOutboxTest {
         doneUnrecorded();
 
         final CommandOutbox other = outbox("feature");
-        other.open(() -> BEFORE);
+        other.open(ids -> BEFORE);
         assertThat(other.unnamed()).as("nothing handed on here").isEmpty();
         other.close();
 
@@ -1725,7 +1761,7 @@ class CommandOutboxTest {
                 .as("the marks are gone")
                 .isEmpty();
         final CommandOutbox reopened = outbox("feature");
-        reopened.open(() -> BEFORE);
+        reopened.open(ids -> BEFORE);
         assertThat(reopened.unnamed()).as("still nothing handed on").isEmpty();
     }
 
@@ -1734,7 +1770,7 @@ class CommandOutboxTest {
         // Harm: a task's change that stands in the tracker after a refused call is never named,
         // because the planner stopped before the record of it.
         final CommandOutbox first = outbox();
-        first.open(() -> BEFORE);
+        first.open(ids -> BEFORE);
         first.enqueue(
                 new CommandGroup("g1", List.of(move("c1", "AA1", "Building")))
                         .by("task:walk357:coord"));
@@ -1752,7 +1788,7 @@ class CommandOutboxTest {
         first.close();
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
 
         assertThat(again.unnamed())
                 .as("its record handed on")
@@ -1766,7 +1802,7 @@ class CommandOutboxTest {
         // Harm: a planner that kept a task's save in the form before the marks cannot open its
         // outbox after the update, or loses the task's name on it.
         final CommandOutbox first = outbox();
-        first.open(() -> BEFORE);
+        first.open(ids -> BEFORE);
         first.enqueue(
                 new CommandGroup("g1", List.of(move("c1", "AA1", "Building")))
                         .by("task:walk357:coord"));
@@ -1780,7 +1816,7 @@ class CommandOutboxTest {
         Files.writeString(file(), WorkRecord.JSON.writeValueAsString(former));
 
         final CommandOutbox again = outbox();
-        again.open(() -> BEFORE);
+        again.open(ids -> BEFORE);
 
         assertThat(again.caller("g1")).as("the task kept").isEqualTo("task:walk357:coord");
         assertThat(again.waiting()).containsExactly("g1");
@@ -1797,7 +1833,7 @@ class CommandOutboxTest {
         // Harm: resends of refused saves in a file near its bound grow it into the reserve, so a
         // later refusal of another save can no longer be recorded.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> BEFORE);
+        outbox.open(ids -> BEFORE);
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         outbox.enqueue(new CommandGroup("g2", List.of(move("c2", "AB2", "Building"))));
         outbox.enqueue(new CommandGroup("g3", List.of(move("c3", "AC3", "Building"))));

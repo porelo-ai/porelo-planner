@@ -1420,7 +1420,7 @@ paths:
     post:
       operationId: saveMoves
       x-mcp: false the save by the digest of a preview the person saw; agents move issues by moveIssues
-      summary: Save moves, all or none
+      summary: Save moves, each item's on its own
       description: >-
         Checks a batch of moves against the versions `seen` holds for its targets, the preview's `targets`, and the
         rules against the board as it stands, and saves it under the person's own account. A story moved to an open
@@ -1442,6 +1442,17 @@ paths:
         digest; on a store that keeps reasons (the workflow's `reasons`) it is written as a comment, after the item
         is closed, on the story whose shown state the move makes its closed state and on each issue the move closes,
         and once only, so the same move sent again after a save that failed in its comments writes what is missing.
+        A batch that passed these checks is judged once more on one read of what its rules need, and written in one
+        call. Each move is checked at the parts it writes and the parts its rule read: a change elsewhere on its item
+        since the person saw it is kept, and the move is saved beside it; a change at one of those parts is a conflict
+        of that item alone, and nothing of that item is written. Afterwards every move on another item stands; a move
+        on an item that did not stand, or one whose rule reads beyond its own item, is not sent. A batch of which
+        nothing stands answers the first refusal, such as ItemChanged (409); one of which part stands answers
+        PartlySaved (502), `issues` naming each issue that stands with its state and the detail the first item not
+        saved and why; an item `issues` does not name is not saved. Each move not saved stays in the board's
+        `heldSaves` with its own reason - the places of a conflict, the store's refusal or failure, or not sent behind
+        another - for the person to send again or drop. A move whose call failed after it may have written counts as
+        saved when the board read after it shows it, and is held otherwise.
       tags: [board]
       requestBody:
         required: true
@@ -2419,8 +2430,9 @@ paths:
         a move of an issue or a story into it is refused (MoveNotAllowed). A task's move into any closed state is
         refused as that item's PersonOnly (403) before it is judged; the batch's other moves go on. The planner previews the batch on the board
         as it stands, drops each move the rules refuse with its refusal, and saves the rest in one save against the
-        board it previewed, all or none; a move that would stop running work is refused (WorkRunning), since no
-        person confirms it here. A
+        board it previewed, as saveMoves saves a batch: one read for its rules and one call for its writes, each
+        item's moves standing or not on their own; a move that would stop running work is refused (WorkRunning), since
+        no person confirms it here. A
         board changed between the preview and the save is previewed again once; changed again, nothing is saved and the
         call answers ItemChanged. The answer names every issue sent once, in the order sent: SAVED with its new state,
         UNCHANGED when it stood there already, or REFUSED with the refusal as the call alone would have answered it.
@@ -2428,7 +2440,13 @@ paths:
         times the planner's services limit factor from the call's start, checked once, when the call holds the work
         lock and before its first save: a batch whose time was spent before its save writes nothing and answers every
         move REFUSED with CallTimeSpent (503, item; "Not started: the call's time was spent; send it again."), and the
-        caller sends it again; otherwise the whole batch is saved as judged. The JSON body is at most 65536 bytes. The changes stream announces the new board as it does
+        caller sends it again; otherwise the whole batch is sent as judged. Afterwards a move on an item whose parts it
+        writes or its rule read changed since the preview wrote nothing of that item, a move on an item that did not
+        stand, or one whose rule reads beyond its own item, was not sent, and every move on another item stands: each
+        that stands is SAVED, each other REFUSED with the save's refusal (ItemChanged when nothing of the batch stands,
+        PartlySaved otherwise), and each move not saved stays in the board's `heldSaves` with its own reason - the
+        places of a conflict, the store's refusal or failure, or not sent behind another. The JSON body is at most
+        65536 bytes. The changes stream announces the new board as it does
         after any save.
       tags: [board]
       requestBody:
@@ -4110,10 +4128,18 @@ components:
     Workflow:
       description: A project's workflow.
       type: object
-      required: [revision, states, phases, work, faults, reasons, tracker]
+      required: [revision, states, phases, work, faults, reasons, tracker, confirmedAt]
       properties:
         revision:
           $ref: '#/components/schemas/Revision'
+        confirmedAt:
+          type: [string, 'null']
+          format: date-time
+          description: As the Board's confirmedAt, at the time of this read.
+        lookFailure:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          allOf:
+            - $ref: '#/components/schemas/LookFailure'
         tracker:
           $ref: '#/components/schemas/Tracker'
         states:
@@ -4214,16 +4240,50 @@ components:
           additionalProperties:
             type: string
 
+    LookFailure:
+      description: >-
+        Why the planner's last look at the tracker failed. The board stays as confirmedAt says; the planner looks again
+        by itself, for a rate limit not before retryAt. Absent after a look that answered.
+      type: object
+      required: [kind, message]
+      properties:
+        kind:
+          type: string
+          enum: [RateLimited, Unreachable, Refused]
+          description: >-
+            RateLimited when the tracker's rate limit is reached, Unreachable when the tracker or the adapter could not
+            be reached, Refused when the tracker refused the look.
+        message:
+          type: string
+          maxLength: 1000
+          description: What the tracker or the adapter said, with no secret in it.
+        retryAt:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          format: date-time
+          description: For a rate limit, the time the planner looks again; absent when the tracker named none.
+
     Board:
       description: >-
         The whole board at one revision, as an event of the stream carries it - the workflow, the project's
         repositories, the stories and the issues in no story.
       type: object
       required:
-        [revision, states, phases, work, faults, reasons, repositories, repositoryWarnings, stories, open, tracker, heldSaves, noStory]
+        [revision, states, phases, work, faults, reasons, repositories, repositoryWarnings, stories, open, tracker, heldSaves, noStory, confirmedAt]
       properties:
         revision:
           $ref: '#/components/schemas/Revision'
+        confirmedAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the tracker last confirmed the board, by a whole read or by a look at its changes that answered. Null
+            while the board is the picture the planner kept from its last run and no look has answered yet. A look that
+            fails keeps it, and lookFailure says why.
+        lookFailure:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          allOf:
+            - $ref: '#/components/schemas/LookFailure'
         tracker:
           $ref: '#/components/schemas/Tracker'
         vaultLocked:
@@ -4330,8 +4390,8 @@ components:
       description: >-
         The difference from the last Board answer sent on this connection. Apply only when both `after` and
         `before` match the frame and revision held; otherwise read the whole Board again by reconnecting. The
-        initial Board is frame 0. Each sent change increments frame by one. The new revision can equal before
-        for a work-only change. Stories and noStory replace all rows of each id supplied, in occurrence order;
+        initial Board, and each Board the stream sends whole again, is frame 0. Each sent change increments frame by
+        one. The new revision can equal before for a work-only change. Stories and noStory replace all rows of each id supplied, in occurrence order;
         removed ids remove every row of that id. A changed group includes every current row of its id, preserving
         duplicate ids. Order lists give the whole new order, repeating duplicate ids; consume each id's rows in
         their supplied occurrence order. Without an order list retain the old order. Other absent members retain
@@ -4442,6 +4502,18 @@ components:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           allOf:
             - $ref: '#/components/schemas/Tracker'
+        confirmedAt:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          format: date-time
+          description: >-
+            Present when the board's confirmedAt changed; as `Board.confirmedAt` says. A board whose confirmedAt or
+            lookFailure went away is sent whole as a board event instead, since a change cannot clear a member.
+        lookFailure:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: Present when the board's lookFailure changed to another; as `Board.lookFailure` says.
+          allOf:
+            - $ref: '#/components/schemas/LookFailure'
 
     RuleBreach:
       description: >-

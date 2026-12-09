@@ -7,6 +7,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -139,7 +140,7 @@ final class BoardMapping {
             final List<Snapshot.Unlisted> repositoryIssues) {
         final List<String> allFaults = new ArrayList<>(faults);
         allFaults.addAll(current.faults());
-        final IssueMapping.Mapped mapped = current.mapped();
+        final IssueMapping.Mapped mapped = trackerVersions(current.mapped(), current);
         final List<UnlistedIssue> unlistedIssues =
                 unlisted(read, current.items(), mapped, repositoryIssues, allFaults);
         final Board board =
@@ -178,6 +179,122 @@ final class BoardMapping {
                 restFieldIds,
                 current.waits(),
                 repositoryIssues);
+    }
+
+    /**
+     * Lays a fetch's answer onto the newest board: a board read whole replaces it, waits read again
+     * are mapped onto its items, and a delta of nothing leaves it as it is.
+     *
+     * @param newest the board to lay it onto, the newest held
+     * @param delta what was read
+     * @param states derives a story's state from its issues' when its {@code Status} is empty
+     * @return the board with it
+     */
+    static Snapshot laidOn(final Snapshot newest, final Reread delta, final StoryStates states) {
+        final Snapshot whole = delta.whole();
+        if (whole != null) {
+            return whole;
+        }
+        if (delta.put().isEmpty() && delta.issues().isEmpty() && delta.waits().isEmpty()) {
+            return newest;
+        }
+        // A delta lays items and waits only: the board keeps the fields it was read with.
+        final ProjectConfig read = newest.config();
+        final Map<String, BoardModel.ProjectItem> items = new LinkedHashMap<>();
+        for (final Map.Entry<String, BoardModel.ProjectItem> each : newest.raw().entrySet()) {
+            final BoardModel.BoardIssue issue = each.getValue().issue();
+            if (issue == null || !delta.issues().contains(issue.id())) {
+                items.put(each.getKey(), each.getValue());
+                continue;
+            }
+            final BoardModel.ProjectItem fresh = delta.put().get(each.getKey());
+            if (fresh != null) {
+                items.put(each.getKey(), archived(fresh, delta));
+            }
+        }
+        for (final BoardModel.ProjectItem fresh : delta.put().values()) {
+            items.putIfAbsent(fresh.id(), archived(fresh, delta));
+        }
+        final Map<String, Waited> waits = new LinkedHashMap<>(newest.waits());
+        waits.putAll(delta.waits());
+        final Map<String, Waited> ordered = new LinkedHashMap<>();
+        for (final String id : BoardMapping.offBoard(items, read).keySet()) {
+            final Waited wait = waits.get(id);
+            if (wait != null) {
+                ordered.put(id, wait);
+            }
+        }
+        // An issue now on the board is no longer offered off it.
+        final List<Snapshot.Unlisted> unlisted =
+                newest.unlisted().stream()
+                        .filter(each -> !items.containsKey(each.nodeId()))
+                        .toList();
+        // The tokens of the reads the board was laid on: older than what is laid, never newer.
+        return BoardMapping.mappedSnapshot(
+                        read,
+                        newest.fieldFaults(),
+                        items,
+                        newest.fieldNames(),
+                        newest.restFieldIds(),
+                        ordered,
+                        unlisted,
+                        states)
+                .withTokens(newest.tokens());
+    }
+
+    /** An item read by name, archived as a look's list named it, else as the tracker answered. */
+    private static BoardModel.ProjectItem archived(
+            final BoardModel.ProjectItem fresh, final Reread delta) {
+        final Boolean listed = delta.archived().get(fresh.id());
+        if (listed == null || listed == fresh.archived()) {
+            return fresh;
+        }
+        return new BoardModel.ProjectItem(
+                fresh.id(),
+                listed,
+                fresh.issue(),
+                fresh.values(),
+                fresh.valuesPage(),
+                fresh.valueCount(),
+                fresh.version());
+    }
+
+    /**
+     * The stories and issues, each with the tracker's own version of its item where the tracker
+     * gives one, so what the window sends back as seen is what the tracker expects unchanged; an
+     * item without one keeps the version the planner derives.
+     */
+    private static IssueMapping.Mapped trackerVersions(
+            final IssueMapping.Mapped mapped, final ItemsRead current) {
+        final Map<String, org.fuin.porelo.planner.store.Version> versions = new HashMap<>();
+        for (final ItemView view : current.views()) {
+            final String id = IssueMapping.idOf(view);
+            final BoardModel.ProjectItem item = current.items().get(view.itemId());
+            final String version = item == null ? null : item.version();
+            if (id != null && version != null && !view.archived()) {
+                versions.put(id, new org.fuin.porelo.planner.store.Version(version));
+            }
+        }
+        if (versions.isEmpty()) {
+            return mapped;
+        }
+        return new IssueMapping.Mapped(
+                mapped.stories().stream()
+                        .map(
+                                story -> {
+                                    final var version = versions.get(story.id());
+                                    return version == null ? story : story.withVersion(version);
+                                })
+                        .toList(),
+                mapped.issues().stream()
+                        .map(
+                                issue -> {
+                                    final var version = versions.get(issue.id());
+                                    return version == null ? issue : issue.withVersion(version);
+                                })
+                        .toList(),
+                mapped.faults(),
+                mapped.outside());
     }
 
     /**

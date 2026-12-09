@@ -8,6 +8,7 @@ import java.util.Map;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
@@ -47,7 +48,10 @@ class BoardFaultsTest {
                         BoardController.workflowOf(
                                         board,
                                         false,
-                                        org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED)
+                                        org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
+                                        new WorkViews.Freshness(
+                                                java.time.Instant.parse("2026-12-09T09:00:00Z"),
+                                                null))
                                 .faults())
                 .as("the board's faults and the work rules' faults")
                 .containsExactly(
@@ -294,13 +298,78 @@ class BoardFaultsTest {
     }
 
     private static org.fuin.porelo.planner.app.answers.Board boardOf(final Board board) {
+        return boardOf(
+                board,
+                new WorkViews.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null));
+    }
+
+    private static org.fuin.porelo.planner.app.answers.Board boardOf(
+            final Board board, final WorkViews.Freshness freshness) {
         return BoardController.boardOf(
                 TaskHelds.Counts.NONE,
                 board,
                 new Snapshot(0, Map.of()),
                 false,
                 org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
+                freshness,
                 List.of());
+    }
+
+    // Harm: a board shown from the planner's picture, or after a failed look, reads to the person
+    // as current, or the window cannot tell when the planner looks again.
+    @Test
+    void aBoardSaysWhenItsSourceConfirmedItAndWhyItsLastLookFailed() {
+        final Board plain =
+                new Board(
+                        new Revision("r1"),
+                        new Workflow(List.of("Idea"), List.of(), List.of()),
+                        List.of(),
+                        List.of(),
+                        new Work(Map.of(), List.of()));
+        final org.fuin.porelo.planner.store.LookFailure limited =
+                new org.fuin.porelo.planner.store.LookFailure(
+                        org.fuin.porelo.planner.store.LookFailure.Kind.RATE_LIMITED,
+                        "API rate limit exceeded",
+                        java.time.Instant.parse("2026-12-09T14:35:00Z"));
+        final PlanningStore failing =
+                new PlanningStore() {
+                    @Override
+                    public Board board() {
+                        return plain;
+                    }
+
+                    @Override
+                    public Board refresh() {
+                        return plain;
+                    }
+
+                    @Override
+                    public java.util.Optional<java.time.Instant> confirmedAt(final Board board) {
+                        return java.util.Optional.empty();
+                    }
+
+                    @Override
+                    public java.util.Optional<org.fuin.porelo.planner.store.LookFailure>
+                            lookFailure() {
+                        return java.util.Optional.of(limited);
+                    }
+                };
+
+        final JsonNode json =
+                mapper().valueToTree(boardOf(plain, WorkViews.Freshness.of(failing, plain)));
+
+        assertThat(json.has("confirmedAt"))
+                .as("an unconfirmed board says so, rather than leaving the time out")
+                .isTrue();
+        assertThat(json.path("confirmedAt").isNull()).as("not yet confirmed").isTrue();
+        assertThat(json.path("lookFailure").toString())
+                .as("the failure with its kind, the tracker's words and when to look again")
+                .isEqualTo(
+                        "{\"kind\":\"RateLimited\",\"message\":\"API rate limit exceeded\","
+                                + "\"retryAt\":\"2026-12-09T14:35:00Z\"}");
+        assertThat(mapper().valueToTree(boardOf(plain)).path("confirmedAt").asString())
+                .as("a confirmed board names the time")
+                .isEqualTo("2026-12-09T09:00:00Z");
     }
 
     /** The mapper the app's Spring Boot sets up, which writes the stream's events. */

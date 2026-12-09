@@ -1,0 +1,472 @@
+package org.fuin.porelo.planner.store.tracker;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.fuin.porelo.issues.api.Failure;
+import org.fuin.porelo.issues.api.IssueTracker;
+import org.fuin.porelo.issues.api.TrackerException;
+import org.fuin.porelo.issues.api.command.Batch;
+import org.fuin.porelo.issues.api.command.BatchResult;
+import org.fuin.porelo.issues.api.command.CommandResult;
+import org.fuin.porelo.issues.api.model.CommandId;
+import org.fuin.porelo.issues.api.model.Issue;
+import org.fuin.porelo.issues.api.model.IssueRef;
+import org.fuin.porelo.issues.api.model.LocalId;
+import org.fuin.porelo.issues.api.model.Part;
+import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.CommandWritten;
+import org.fuin.porelo.planner.store.Written;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Runs a plan's batches through one call of {@link IssueTracker#execute(List)} and answers each
+ * planner command's outcome, with no read of its own: what the tracker's answer carries is all it
+ * knows. The batches of a plan are independent of each other, so they go in one call and the
+ * tracker may send them side by side.
+ *
+ * <p>How the tracker's answer becomes a planner command's outcome:
+ *
+ * <table>
+ *   <caption>Outcome of a planner command</caption>
+ *   <tr><th>The tracker answers</th><th>The command is</th></tr>
+ *   <tr><td>the command in the plan's unchanged commands</td><td>Unchanged</td></tr>
+ *   <tr><td>{@code Written}, each of its commands Done or Unchanged</td>
+ *       <td>Done, with what a create made; Unchanged when none was Done</td></tr>
+ *   <tr><td>{@code Written}, one of its commands Partly, or one Failed after one Done</td>
+ *       <td>Partly, with the failure</td></tr>
+ *   <tr><td>{@code Written}, one of its commands Failed and none Done</td>
+ *       <td>Failed, with the failure</td></tr>
+ *   <tr><td>{@code Written}, one of its commands Unknown</td><td>Unknown</td></tr>
+ *   <tr><td>{@code Written}, each of its commands NotSent</td><td>NotSent</td></tr>
+ *   <tr><td>{@code Written} without a result for one of its commands</td><td>Unknown</td></tr>
+ *   <tr><td>{@code Conflict}</td><td>Conflict, the changed parts as places</td></tr>
+ *   <tr><td>{@code NotWritten} naming one of its commands</td><td>Failed, with the failure</td></tr>
+ *   <tr><td>{@code NotWritten} naming another or none</td>
+ *       <td>NotSent, the failure kept in {@link Ran#failures()}</td></tr>
+ *   <tr><td>the call throws a {@link TrackerException} whose failure comes before anything is
+ *       sent: {@code RateLimited}, {@code CredentialRefused}, {@code NotFound},
+ *       {@code NotSupported} or {@code Invalid}</td>
+ *       <td>NotSent, the failure kept in {@link Ran#failures()}, a rate limit's wait in
+ *       {@link Ran#retryAfter()}</td></tr>
+ *   <tr><td>the call throws a {@link TrackerException} whose failure may come after the request
+ *       left: {@code Unreachable}, {@code Internal} or {@code Refused}</td>
+ *       <td>Unknown, with the exception, so a create is never sent again unseen</td></tr>
+ *   <tr><td>the call throws anything else, or answers out of its contract</td><td>Unknown</td></tr>
+ *   <tr><td>several batches</td>
+ *       <td>Unknown when one is Unknown; Partly when one wrote (Done or Partly) and another did
+ *       not (Failed, Conflict or NotSent), so the written half is never sent again; otherwise the
+ *       worst: Failed, Conflict, NotSent, Done, Unchanged</td></tr>
+ * </table>
+ */
+final class PlanRun {
+
+    /** The worst outcome first, so a command spread over batches takes the lowest rank. */
+    private static final List<Class<? extends CommandWritten>> WORST_FIRST =
+            List.of(
+                    CommandWritten.Unknown.class,
+                    CommandWritten.Partly.class,
+                    CommandWritten.Failed.class,
+                    CommandWritten.Conflict.class,
+                    CommandWritten.NotSent.class,
+                    CommandWritten.Done.class,
+                    CommandWritten.Unchanged.class);
+
+    /**
+     * What a run came to.
+     *
+     * @param commands one outcome per planner command of the plan, in the order of the plan's
+     *     batches, then its unchanged commands
+     * @param issues the issues the tracker answered, as they stand after the write, for the store
+     *     to lay on its board; each once
+     * @param failures why each command answered NotSent was not sent, by its planner id, where the
+     *     tracker named a failure
+     */
+    record Ran(List<CommandWritten> commands, List<Issue> issues, Map<String, Failure> failures) {
+
+        /** Copies the collections. */
+        Ran {
+            commands = List.copyOf(commands);
+            issues = List.copyOf(issues);
+            failures = Map.copyOf(failures);
+        }
+
+        /**
+         * Answers how long the tracker asked to wait before the next call.
+         *
+         * @return the longest wait a rate limit named, or empty when none did
+         */
+        Optional<Duration> retryAfter() {
+            return failures.values().stream()
+                    .filter(Failure.RateLimited.class::isInstance)
+                    .map(failure -> ((Failure.RateLimited) failure).retryAfter())
+                    .max(Duration::compareTo);
+        }
+    }
+
+    private final IssueTracker tracker;
+
+    /**
+     * Makes the run for one tracker.
+     *
+     * @param tracker the tracker the batches go to
+     */
+    PlanRun(final IssueTracker tracker) {
+        this.tracker = tracker;
+    }
+
+    /**
+     * Writes a plan.
+     *
+     * @param plan the plan
+     * @return each planner command's outcome and the issues the tracker answered
+     */
+    Ran run(final Batches.Plan plan) {
+        final Map<String, CommandWritten> outcomes = new LinkedHashMap<>();
+        final Map<IssueRef, Issue> issues = new LinkedHashMap<>();
+        final Map<String, Failure> failures = new LinkedHashMap<>();
+        if (!plan.batches().isEmpty()) {
+            final List<Batch> batches =
+                    plan.batches().stream().map(Batches.Planned::batch).toList();
+            List<BatchResult> answered;
+            RuntimeException caught = null;
+            try {
+                answered = tracker.execute(batches);
+            } catch (final RuntimeException e) {
+                // A tracker answers its failures in the results; a throw is the call itself.
+                answered = List.of();
+                caught = e;
+            }
+            if (caught == null && !answers(batches, answered)) {
+                caught =
+                        new IllegalStateException(
+                                "The tracker answered other batches than were sent.");
+            }
+            final List<BatchResult> results = answered;
+            final RuntimeException thrown = caught;
+            for (int i = 0; i < plan.batches().size(); i++) {
+                final Batches.Planned planned = plan.batches().get(i);
+                final Map<String, CommandWritten> each;
+                if (thrown instanceof TrackerException refused && unsent(refused.failure())) {
+                    each = notSent(planned, refused.failure(), failures);
+                } else if (thrown != null) {
+                    each = all(planned, id -> new CommandWritten.Unknown(id, thrown));
+                } else {
+                    each = outcome(planned, results.get(i), issues, failures);
+                }
+                each.forEach((id, written) -> outcomes.merge(id, written, PlanRun::worse));
+            }
+        }
+        for (final String id : plan.unchanged()) {
+            outcomes.merge(id, new CommandWritten.Unchanged(id), PlanRun::worse);
+        }
+        for (final String id : plan.stale()) {
+            outcomes.merge(
+                    id,
+                    new CommandWritten.Conflict(id, List.of(Place.Kind.ITEM.name())),
+                    PlanRun::worse);
+        }
+        outcomes.keySet().stream()
+                .filter(id -> !(outcomes.get(id) instanceof CommandWritten.NotSent))
+                .toList()
+                .forEach(failures::remove);
+        return new Ran(List.copyOf(outcomes.values()), List.copyOf(issues.values()), failures);
+    }
+
+    /** Whether a failure of the whole call is certain to come before anything was sent. */
+    private static boolean unsent(final Failure failure) {
+        return switch (failure) {
+            case Failure.RateLimited ignored -> true;
+            case Failure.CredentialRefused ignored -> true;
+            case Failure.NotFound ignored -> true;
+            case Failure.NotSupported ignored -> true;
+            case Failure.Invalid ignored -> true;
+            case Failure.Refused ignored -> false;
+            case Failure.Unreachable ignored -> false;
+            case Failure.Internal ignored -> false;
+        };
+    }
+
+    private static boolean answers(final List<Batch> batches, final List<BatchResult> results) {
+        if (batches.size() != results.size()) {
+            return false;
+        }
+        for (int i = 0; i < batches.size(); i++) {
+            if (!batches.get(i).id().equals(results.get(i).batch())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Map<String, CommandWritten> outcome(
+            final Batches.Planned planned,
+            final BatchResult result,
+            final Map<IssueRef, Issue> issues,
+            final Map<String, Failure> failures) {
+        return switch (result) {
+            case BatchResult.Written written -> {
+                written.issues().forEach(issue -> issues.put(issue.ref(), issue));
+                yield written(planned, written);
+            }
+            case BatchResult.Conflict conflict -> {
+                conflict.issues().forEach(issue -> issues.put(issue.ref(), issue));
+                final List<String> places = places(conflict.changed());
+                yield all(planned, id -> new CommandWritten.Conflict(id, places));
+            }
+            case BatchResult.NotWritten refused -> {
+                final CommandId atFault = refused.command();
+                final String owner = atFault == null ? null : owner(planned, atFault);
+                final Map<String, CommandWritten> each = notSent(planned, refused.why(), failures);
+                if (owner != null) {
+                    each.put(
+                            owner,
+                            new CommandWritten.Failed(owner, new TrackerException(refused.why())));
+                }
+                yield each;
+            }
+        };
+    }
+
+    private static Map<String, CommandWritten> notSent(
+            final Batches.Planned planned, final Failure why, final Map<String, Failure> failures) {
+        planned.commands().forEach(id -> failures.putIfAbsent(id, why));
+        return all(planned, CommandWritten.NotSent::new);
+    }
+
+    private static Map<String, CommandWritten> all(
+            final Batches.Planned planned,
+            final java.util.function.Function<String, CommandWritten> made) {
+        final Map<String, CommandWritten> each = new LinkedHashMap<>();
+        planned.commands().forEach(id -> each.put(id, made.apply(id)));
+        return each;
+    }
+
+    /** Folds the results of the batch's tracker commands into one outcome per planner command. */
+    private static Map<String, CommandWritten> written(
+            final Batches.Planned planned, final BatchResult.Written written) {
+        final Map<String, List<CommandResult>> byOwner = new LinkedHashMap<>();
+        planned.commands().forEach(id -> byOwner.put(id, new ArrayList<>()));
+        for (final CommandResult result : written.commands()) {
+            final String owner = owner(planned, result.command());
+            if (owner == null) {
+                throw new IllegalStateException(
+                        "The plan names no command for " + result.command() + ".");
+            }
+            byOwner.computeIfAbsent(owner, id -> new ArrayList<>()).add(result);
+        }
+        final Set<CommandId> answered = new java.util.HashSet<>();
+        written.commands().forEach(result -> answered.add(result.command()));
+        final Set<String> unanswered = new LinkedHashSet<>();
+        for (final org.fuin.porelo.issues.api.command.Command command :
+                planned.batch().commands()) {
+            final String owner = owner(planned, command.id());
+            if (owner != null && !answered.contains(command.id())) {
+                unanswered.add(owner);
+            }
+        }
+        final Map<String, CommandWritten> each = new LinkedHashMap<>();
+        byOwner.forEach(
+                (id, results) ->
+                        each.put(
+                                id,
+                                unanswered.contains(id)
+                                        ? new CommandWritten.Unknown(
+                                                id,
+                                                new IllegalStateException(
+                                                        "The tracker answered no result for a"
+                                                                + " command it wrote."))
+                                        : fold(id, results, planned, written)));
+        return each;
+    }
+
+    private static CommandWritten fold(
+            final String id,
+            final List<CommandResult> results,
+            final Batches.Planned planned,
+            final BatchResult.Written written) {
+        boolean done = false;
+        boolean sent = false;
+        Failure failed = null;
+        Failure partly = null;
+        for (final CommandResult result : results) {
+            switch (result) {
+                case CommandResult.Done ignored -> {
+                    done = true;
+                    sent = true;
+                }
+                case CommandResult.Unchanged ignored -> sent = true;
+                case CommandResult.Partly part -> partly = part.why();
+                case CommandResult.Failed fail -> failed = fail.why();
+                case CommandResult.Unknown ignored -> {
+                    return new CommandWritten.Unknown(
+                            id,
+                            new TrackerException(
+                                    new Failure.Unreachable(
+                                            "The tracker gave no answer for a command sent.")));
+                }
+                case CommandResult.NotSent ignored -> {}
+            }
+        }
+        if (partly != null) {
+            return new CommandWritten.Partly(id, new TrackerException(partly));
+        }
+        if (failed != null) {
+            return done
+                    ? new CommandWritten.Partly(id, new TrackerException(failed))
+                    : new CommandWritten.Failed(id, new TrackerException(failed));
+        }
+        if (done) {
+            return new CommandWritten.Done(id, created(id, planned, written));
+        }
+        return sent ? new CommandWritten.Unchanged(id) : new CommandWritten.NotSent(id);
+    }
+
+    /** What a planner command's creates made, the story first when it made one. */
+    private static CommandOutcome.@Nullable Created created(
+            final String id, final Batches.Planned planned, final BatchResult.Written written) {
+        final List<LocalId> made = new ArrayList<>();
+        for (final org.fuin.porelo.issues.api.command.Command command :
+                planned.batch().commands()) {
+            if (command instanceof org.fuin.porelo.issues.api.command.Command.CreateIssue create
+                    && id.equals(owner(planned, create.id()))) {
+                made.add(create.as());
+            }
+        }
+        if (made.isEmpty()) {
+            return null;
+        }
+        final LocalId story = Batches.storyLocal(id);
+        final LocalId first = made.contains(story) ? story : made.getFirst();
+        final IssueRef item = written.created().get(first);
+        if (item == null) {
+            return null;
+        }
+        final List<String> issues = new ArrayList<>();
+        for (final LocalId local : made) {
+            final IssueRef ref = written.created().get(local);
+            if (!local.equals(first) && ref != null) {
+                issues.add(ref.value());
+            }
+        }
+        return new CommandOutcome.Created(item.value(), issues);
+    }
+
+    /**
+     * The planner command a tracker command belongs to: a batch of one planner command owns all of
+     * its commands, since a stage names its commands apart from its issue's id; otherwise the
+     * command's id begins with its planner command's id.
+     */
+    private static @Nullable String owner(final Batches.Planned planned, final CommandId command) {
+        if (planned.commands().size() == 1) {
+            return planned.commands().getFirst();
+        }
+        String found = null;
+        for (final String id : planned.commands()) {
+            if (command.value().startsWith(id + "/")
+                    && (found == null || id.length() > found.length())) {
+                found = id;
+            }
+        }
+        return found;
+    }
+
+    /** The changed parts as the store's places, each once; an issue is named by none of them. */
+    private static List<String> places(final Map<IssueRef, Set<Part>> changed) {
+        final Set<String> places = new LinkedHashSet<>();
+        changed.values().forEach(parts -> parts.forEach(part -> places.add(place(part))));
+        final List<String> named = new ArrayList<>(places);
+        if (named.isEmpty()) {
+            named.add(Place.Kind.ITEM.name());
+        }
+        return named.size() > Written.Conflict.MOST
+                ? named.subList(0, Written.Conflict.MOST)
+                : named;
+    }
+
+    private static String place(final Part part) {
+        return switch (part) {
+            case Part.Own own ->
+                    switch (own) {
+                        case TITLE -> Place.Kind.TITLE.name();
+                        case BODY -> Place.Kind.BODY.name();
+                        case OPEN, COLUMN -> Place.Kind.STATE.name();
+                        case LABELS -> Place.Kind.LABEL.name();
+                        case PARENT -> Place.Kind.PARENT.name();
+                        case CHILDREN -> Place.Kind.SUB_ISSUES.name();
+                        case BLOCKED_BY -> Place.Kind.BLOCKERS.name();
+                        case RANK -> Place.Kind.FIELD.name() + ":" + FieldNames.RANK;
+                        case TYPE, ASSIGNEES, ON_BOARD -> Place.Kind.ITEM.name();
+                    };
+            case Part.BoardField field -> {
+                final String name = field.name().value();
+                if (FieldNames.WORKER.equals(name)) {
+                    yield Place.Kind.WORKER.name();
+                }
+                if (FieldNames.PRIORITY.equals(name)) {
+                    yield Place.Kind.PRIORITY.name();
+                }
+                final String named = Place.Kind.FIELD.name() + ":" + name;
+                yield Written.Conflict.PLACE.matcher(named).matches()
+                        ? named
+                        : Place.Kind.FIELD.name();
+            }
+        };
+    }
+
+    private static CommandWritten worse(final CommandWritten one, final CommandWritten other) {
+        if (one instanceof CommandWritten.Unknown || other instanceof CommandWritten.Unknown) {
+            return one instanceof CommandWritten.Unknown ? one : other;
+        }
+        if (wrote(one) && notWritten(other)) {
+            return partly(one, other);
+        }
+        if (wrote(other) && notWritten(one)) {
+            return partly(other, one);
+        }
+        return rank(other) < rank(one) ? other : one;
+    }
+
+    private static boolean wrote(final CommandWritten written) {
+        return written instanceof CommandWritten.Done || written instanceof CommandWritten.Partly;
+    }
+
+    private static boolean notWritten(final CommandWritten written) {
+        return written instanceof CommandWritten.Failed
+                || written instanceof CommandWritten.Conflict
+                || written instanceof CommandWritten.NotSent;
+    }
+
+    /** A command written in one batch and not in another, with why the other was not. */
+    private static CommandWritten partly(final CommandWritten wrote, final CommandWritten not) {
+        if (wrote instanceof CommandWritten.Partly already) {
+            return already;
+        }
+        final RuntimeException why =
+                switch (not) {
+                    case CommandWritten.Failed failed -> failed.why();
+                    case CommandWritten.Conflict conflict ->
+                            new IllegalStateException(
+                                    "A batch of the command met a change at "
+                                            + conflict.places()
+                                            + ".");
+                    default -> new IllegalStateException("A batch of the command was not sent.");
+                };
+        return new CommandWritten.Partly(wrote.command(), why);
+    }
+
+    private static int rank(final CommandWritten written) {
+        for (int i = 0; i < WORST_FIRST.size(); i++) {
+            if (WORST_FIRST.get(i).isInstance(written)) {
+                return i;
+            }
+        }
+        throw new IllegalStateException("No rank for " + written);
+    }
+}

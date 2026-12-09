@@ -15,7 +15,6 @@ import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.TaskReport;
 import org.fuin.porelo.planner.core.TaskReports;
 import org.fuin.porelo.planner.core.WorkRun;
-import org.fuin.porelo.planner.store.StoreException;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -127,7 +126,8 @@ final class WritePaths {
                             // The first: the store writes each alone after a refusal before
                             // writing, so a later one would find the earlier ones written.
                             final String refused = asked.getFirst();
-                            rig.tracker.refuseIssue(refused);
+                            rig.tracker.refuseCommands(
+                                    command -> command.startsWith("MoveTo " + refused + " "));
                             final String body = moves(asked);
                             return () ->
                                     refusedAlone(
@@ -474,7 +474,7 @@ final class WritePaths {
                         "ReportIntake.resave ReportIntake.keptUnder",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
-                            rig.tracker.gate(WritePaths::busy);
+                            rig.tracker.gate(WritePaths::refusedUnsent);
                             rig.send(
                                     "POST",
                                     "/tasks/build/events",
@@ -779,7 +779,7 @@ final class WritePaths {
                         "",
                         "WorkRecordGate.afterFlight",
                         (rig, n) -> {
-                            stopped(rig, n, StandInAdapter.Request::write, null);
+                            stopped(rig, n, StandInTracker.Request::write, null);
                             return rig::reopen;
                         }));
         all.add(
@@ -791,7 +791,7 @@ final class WritePaths {
                             stopped(
                                     rig,
                                     n,
-                                    request -> request.kind().equals("comment"),
+                                    request -> request.sends("AddComment"),
                                     new Caller("task:walk:coord"));
                             return rig::reopen;
                         }));
@@ -1087,9 +1087,21 @@ final class WritePaths {
         rig.call("PUT", "/issues/{id}/blockedBy", List.of(id), body.toString());
     }
 
-    private static void busy(final StandInAdapter.Request request) {
+    private static void busy(final StandInTracker.Request request) {
         if (request.write()) {
-            throw new StoreException.Busy("");
+            throw new org.fuin.porelo.issues.api.TrackerException(
+                    new org.fuin.porelo.issues.api.Failure.Unreachable("No answer came"));
+        }
+    }
+
+    /**
+     * The tracker refuses a write before sending anything: a run's event refused so stays kept with
+     * its refusal, where one that may have written halts the run.
+     */
+    private static void refusedUnsent(final StandInTracker.Request request) {
+        if (request.write()) {
+            throw new org.fuin.porelo.issues.api.TrackerException(
+                    new org.fuin.porelo.issues.api.Failure.Invalid(null, "Not sent"));
         }
     }
 
@@ -1105,7 +1117,7 @@ final class WritePaths {
     private static void stopped(
             final WritePathRig rig,
             final int n,
-            final java.util.function.Predicate<StandInAdapter.Request> at,
+            final java.util.function.Predicate<StandInTracker.Request> at,
             final @Nullable Caller caller)
             throws Exception {
         rig.tracker.gate(

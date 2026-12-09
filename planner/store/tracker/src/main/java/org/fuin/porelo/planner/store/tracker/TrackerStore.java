@@ -16,12 +16,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Function;
 import java.util.function.LongSupplier;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.store.AgedHold;
-import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.CallPhases;
@@ -29,37 +26,24 @@ import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
-import org.fuin.porelo.planner.store.Fields;
-import org.fuin.porelo.planner.store.NewIdea;
-import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ReadProgress;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.RepositoryWarning;
-import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StageEntry;
 import org.fuin.porelo.planner.store.StageMetrics;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.StoryFromIssues;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TextFormat;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.Tracker;
-import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Wait;
-import org.fuin.porelo.planner.store.Worker;
-import org.fuin.porelo.planner.store.Writes;
-import org.fuin.porelo.planner.store.Written;
-import org.fuin.porelo.planner.store.WrittenTogether;
 import org.fuin.porelo.planner.store.cache.BoardCopies;
 import org.fuin.porelo.planner.store.cache.BoardCopy;
 import org.fuin.porelo.planner.store.cache.ChangeCursor;
 import org.fuin.porelo.planner.store.cache.TrackedItem;
-import org.fuin.porelo.planner.store.issues.BodySections;
-import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
-import org.fuin.porelo.planner.store.issues.ItemVersions;
 import org.fuin.porelo.planner.store.issues.ItemView;
 import org.fuin.porelo.planner.store.issues.StoryStates;
 import org.fuin.porelo.planner.store.issues.Waited;
@@ -93,7 +77,6 @@ public final class TrackerStore implements PlanningStore {
      * The parts the store is made of; each one left out does nothing or refuses.
      *
      * @param reader reads the project
-     * @param writer writes to it
      * @param probe tells whether it changed
      * @param refusals turns a failure into the store's refusal
      * @param metrics gives a stage's numbers
@@ -106,7 +89,6 @@ public final class TrackerStore implements PlanningStore {
      */
     public record Parts(
             BoardReader reader,
-            BoardWriter writer,
             ChangeProbe probe,
             AccessRefusals refusals,
             StageMetrics metrics,
@@ -126,7 +108,6 @@ public final class TrackerStore implements PlanningStore {
         public static Parts reading(final BoardReader reader, final StoryStates storyStates) {
             return new Parts(
                     reader,
-                    BoardWriter.NONE,
                     ChangeProbe.ALWAYS_CHANGED,
                     AccessRefusals.DEFAULT,
                     StageMetrics.NONE,
@@ -138,26 +119,6 @@ public final class TrackerStore implements PlanningStore {
         }
 
         /**
-         * The same parts with another writer.
-         *
-         * @param other the writer
-         * @return the parts
-         */
-        public Parts writer(final BoardWriter other) {
-            return new Parts(
-                    reader,
-                    other,
-                    probe,
-                    refusals,
-                    metrics,
-                    storyStates,
-                    copies,
-                    labels,
-                    copyWrites,
-                    nanos);
-        }
-
-        /**
          * The same parts with another change probe.
          *
          * @param other the probe
@@ -166,7 +127,6 @@ public final class TrackerStore implements PlanningStore {
         public Parts probe(final ChangeProbe other) {
             return new Parts(
                     reader,
-                    writer,
                     other,
                     refusals,
                     metrics,
@@ -185,16 +145,7 @@ public final class TrackerStore implements PlanningStore {
          */
         public Parts refusals(final AccessRefusals other) {
             return new Parts(
-                    reader,
-                    writer,
-                    probe,
-                    other,
-                    metrics,
-                    storyStates,
-                    copies,
-                    labels,
-                    copyWrites,
-                    nanos);
+                    reader, probe, other, metrics, storyStates, copies, labels, copyWrites, nanos);
         }
 
         /**
@@ -205,16 +156,7 @@ public final class TrackerStore implements PlanningStore {
          */
         public Parts metrics(final StageMetrics other) {
             return new Parts(
-                    reader,
-                    writer,
-                    probe,
-                    refusals,
-                    other,
-                    storyStates,
-                    copies,
-                    labels,
-                    copyWrites,
-                    nanos);
+                    reader, probe, refusals, other, storyStates, copies, labels, copyWrites, nanos);
         }
 
         /**
@@ -226,7 +168,6 @@ public final class TrackerStore implements PlanningStore {
         public Parts copies(final @Nullable BoardCopies other) {
             return new Parts(
                     reader,
-                    writer,
                     probe,
                     refusals,
                     metrics,
@@ -246,7 +187,6 @@ public final class TrackerStore implements PlanningStore {
         public Parts labels(final RepositoryLabels other) {
             return new Parts(
                     reader,
-                    writer,
                     probe,
                     refusals,
                     metrics,
@@ -265,16 +205,7 @@ public final class TrackerStore implements PlanningStore {
          */
         public Parts copyWrites(final Executor other) {
             return new Parts(
-                    reader,
-                    writer,
-                    probe,
-                    refusals,
-                    metrics,
-                    storyStates,
-                    copies,
-                    labels,
-                    other,
-                    nanos);
+                    reader, probe, refusals, metrics, storyStates, copies, labels, other, nanos);
         }
 
         /**
@@ -286,7 +217,6 @@ public final class TrackerStore implements PlanningStore {
         public Parts nanos(final LongSupplier other) {
             return new Parts(
                     reader,
-                    writer,
                     probe,
                     refusals,
                     metrics,
@@ -415,14 +345,6 @@ public final class TrackerStore implements PlanningStore {
     private volatile Touched.@Nullable Ids unread;
 
     /**
-     * Whether a save was written that named nothing it wrote while the vault was locked, so the
-     * board kept may not show it: it is served with a fault, and the next judging or writing reads
-     * the board whole first. Cleared by a whole read that began after the save, and by {@link
-     * #drop()}.
-     */
-    private volatile boolean savedUnseen;
-
-    /**
      * When the last save named its writes unread, from {@link OwnSaves#begin()}: a whole read whose
      * list began later read them; one begun earlier did not. Changed under {@code holding}.
      */
@@ -452,14 +374,6 @@ public final class TrackerStore implements PlanningStore {
      * shows them, kept with the copy.
      */
     private final OwnSaves saves = new OwnSaves();
-
-    private final JudgedViews judgedViews = new JudgedViews();
-
-    /** The versions the reads after writes confirmed show those writes alone, by target. */
-    private final ShownAlone shownAlone = new ShownAlone();
-
-    /** What the call of several saves this thread runs read of its items, unset outside one. */
-    private final ScopedValue<CallReads> callReads = ScopedValue.newInstance();
 
     /**
      * Each item's own last change as the tracker's list showed it at the last look that took it,
@@ -862,8 +776,9 @@ public final class TrackerStore implements PlanningStore {
                 saves.load(copy.held());
                 snapshot = loaded;
                 final @Nullable Instant copyTaken = copy.takenAt();
+                // A picture without a token is no confirmation by the tracker: it has no time.
                 readAt =
-                        copyTaken == null
+                        copyTaken == null || loaded.tokens().board() == null
                                 ? null
                                 : new ReadTime(loaded.board().revision(), copyTaken);
                 fromCopy = true;
@@ -939,9 +854,9 @@ public final class TrackerStore implements PlanningStore {
      * Reads one issue, or one story with its issues, by id onto the board held, beside the saves:
      * laid on the newest board in one step, as a read after a save is, and held over GitHub's lists
      * until they show it, so the next whole read does not take it back. A whole read under way
-     * reads it again before its fold, as it does a save's items. With no board held yet, or project
-     * files changed since the board was read, the board is read whole instead, which holds the item
-     * too.
+     * reads it again before its fold, as it does a save's items. It never reads the board whole:
+     * with no board held yet, or project files changed since the board was read, the refresh fails
+     * and says so, and a board held anew meanwhile has the item read again onto it once.
      */
     @Override
     public Board refreshItem(final String id) {
@@ -952,36 +867,149 @@ public final class TrackerStore implements PlanningStore {
         return served(
                 guarded(
                                 () -> {
-                                    if (snapshot == null) {
-                                        return onBoard(current(), id);
+                                    final Snapshot held = snapshot;
+                                    if (held == null) {
+                                        // One item is never the reason to read the board whole.
+                                        throw new StoreException.Unreadable(
+                                                config.own(),
+                                                "no board is held yet to read the item "
+                                                        + id
+                                                        + " onto; the board is read first");
                                     }
-                                    final Snapshot held = current();
-                                    if (!held.config().standsUnder(configNow())) {
-                                        return onBoard(
-                                                readWhole(configNow(), WholeRead.CONFIG), id);
-                                    }
-                                    final Touched.Ids asked = itemIds(held, id);
-                                    final long began = saves.begin();
-                                    final Snapshot fresh;
-                                    try {
-                                        fresh = merged(fetchWithChildren(held, asked), began);
-                                        if (fresh != null) {
-                                            forgetUnread(asked, began);
+                                    standsUnderFiles(held, id);
+                                    Snapshot fresh = itemRead(held, id);
+                                    if (fresh == null) {
+                                        // A save held another board meanwhile: the item is read
+                                        // again onto it, once, and only under the files that
+                                        // board was read with.
+                                        final Snapshot newer = snapshot;
+                                        if (newer != null) {
+                                            standsUnderFiles(newer, id);
                                         }
-                                    } finally {
-                                        synchronized (fold) {
-                                            if (inFlight != null) {
-                                                pending.add(asked);
-                                            }
-                                        }
+                                        fresh = newer == null ? null : itemRead(newer, id);
                                     }
-                                    return onBoard(
-                                            fresh != null
-                                                    ? fresh
-                                                    : readWhole(configNow(), WholeRead.ITEM),
-                                            id);
+                                    if (fresh == null) {
+                                        throw new StoreException.Unreadable(
+                                                config.own(),
+                                                "the item "
+                                                        + id
+                                                        + " could not be laid on the board held");
+                                    }
+                                    return onBoard(fresh, id);
                                 })
                         .board());
+    }
+
+    /**
+     * Refuses a refresh of one item onto a board read under project files that changed since: the
+     * board answered would mix two versions of the files, and one item never reads it whole.
+     */
+    private void standsUnderFiles(final Snapshot board, final String id) {
+        if (!board.config().standsUnder(configNow())) {
+            throw new StoreException.Unreadable(
+                    config.own(),
+                    "the project's files changed since the board was read; the board is read anew"
+                            + " before the item "
+                            + id);
+        }
+    }
+
+    /**
+     * Where a save stands before its execute is sent: the count of reads begun and the board held
+     * then, so its answer never lays over what a read held after it.
+     *
+     * @param began from {@link OwnSaves#begin()}
+     * @param board the board held when the save began, or null when none was
+     */
+    record SaveMark(long began, @Nullable Snapshot board) {}
+
+    /**
+     * Marks where a save stands, taken before its execute is sent.
+     *
+     * @return the mark, for {@link #answered}
+     */
+    SaveMark beginSave() {
+        synchronized (holding) {
+            return new SaveMark(saves.begin(), snapshot);
+        }
+    }
+
+    /**
+     * Lays the issues an execute answered on the newest board held, as they come, never reading
+     * them again.
+     *
+     * @param mark where the save stood before its execute was sent
+     * @param issues the issues the answer gives, as the tracker holds them after the write
+     * @return the board held after them
+     */
+    Board answered(final SaveMark mark, final List<org.fuin.porelo.issues.api.model.Issue> issues) {
+        final TrackerBoardReader reader = through();
+        return served(
+                guarded(
+                                () -> {
+                                    final long began = mark.began();
+                                    final Snapshot held = snapshot;
+                                    if (held == null) {
+                                        throw new StoreException.Unreadable(
+                                                config.own(), "no board is held yet");
+                                    }
+                                    final List<org.fuin.porelo.issues.api.model.Issue> newer =
+                                            unchangedSince(mark, held, issues);
+                                    // Laid on the newest board in one step, and over a whole read
+                                    // under
+                                    // way, as it comes: never read back.
+                                    final Snapshot fresh =
+                                            merged(reader.answered(held, newer), began);
+                                    if (fresh == null) {
+                                        throw new StoreException.Unreadable(
+                                                config.own(),
+                                                "the board was read under other project files meanwhile");
+                                    }
+                                    return fresh;
+                                })
+                        .board());
+    }
+
+    /**
+     * The answered issues the board held still shows as it did when the save began: one a read held
+     * after that changed, with a version the save never saw, stays as that read gave it.
+     */
+    private static List<org.fuin.porelo.issues.api.model.Issue> unchangedSince(
+            final SaveMark mark,
+            final Snapshot held,
+            final List<org.fuin.porelo.issues.api.model.Issue> issues) {
+        final Snapshot before = mark.board();
+        return issues.stream()
+                .filter(
+                        issue -> {
+                            final String id = issue.ref().value();
+                            final BoardModel.ProjectItem now = held.raw().get(id);
+                            final BoardModel.ProjectItem then =
+                                    before == null ? null : before.raw().get(id);
+                            return Objects.equals(
+                                    now == null ? null : now.version(),
+                                    then == null ? null : then.version());
+                        })
+                .toList();
+    }
+
+    /** Reads one item by name onto a board, or answers null when another board is held now. */
+    private @Nullable Snapshot itemRead(final Snapshot held, final String id) {
+        final Touched.Ids asked = itemIds(held, id);
+        final long began = saves.begin();
+        try {
+            final Snapshot fresh = merged(fetchWithChildren(held, asked), began);
+            if (fresh != null) {
+                forgetUnread(asked, began);
+            }
+            return fresh;
+        } finally {
+            synchronized (fold) {
+                if (inFlight != null) {
+                    pending.add(asked);
+                }
+            }
+        }
     }
 
     /** The board read, once it is known to hold the item as one story or issue of its own. */
@@ -1026,11 +1054,7 @@ public final class TrackerStore implements PlanningStore {
         UNTOLD("the change look gave no answer"),
         COPY_CUT("the copy's issues outside the project were not all read"),
         PROBED("the change check saw a change"),
-        RELOAD("a read anew was asked for"),
-        RESULT("a stage result names an issue the board does not hold"),
-        WRITTEN("a write completed with no board held"),
-        SAVED("a save was written that the board held may not show"),
-        ITEM("an item read anew was read under other project files");
+        RELOAD("a read anew was asked for");
 
         private final String words;
 
@@ -1136,24 +1160,6 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Whether a failure came of the vault being locked, however Git or GitHub told it; a lock found
-     * is noted, so the board served says it.
-     */
-    private boolean lockedBy(final @Nullable Throwable failure) {
-        for (Throwable each = failure; each != null; each = each.getCause()) {
-            final StoreException.@Nullable VaultLocked locked =
-                    each instanceof StoreException.VaultLocked told
-                            ? told
-                            : each instanceof StoreException.CredentialRefused ? shut() : null;
-            if (locked != null) {
-                lockSeen(locked);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
      * The vault's refusal, when Porelo says it is shut; null for any other answer. Porelo is asked
      * past any token held, so a vault locked since is told as locked.
      */
@@ -1222,6 +1228,18 @@ public final class TrackerStore implements PlanningStore {
                 : java.util.Optional.empty();
     }
 
+    /** The board is held between looks, so it is confirmed when the tracker last answered. */
+    @Override
+    public java.util.Optional<Instant> confirmedAt(final Board board) {
+        return boardReadAt(board);
+    }
+
+    /** Why the last look at the tracker failed, from the probe that made it. */
+    @Override
+    public java.util.Optional<org.fuin.porelo.planner.store.LookFailure> lookFailure() {
+        return parts.probe().lookFailure();
+    }
+
     /**
      * The probe's pace; while the vault is locked a third of the probe's interval, unless GitHub
      * asked for a longer wait, so an unlock is read within the interval, the read of the project's
@@ -1231,17 +1249,6 @@ public final class TrackerStore implements PlanningStore {
     public Duration pollDelay(final Duration fetched, final Duration probed) {
         final Duration paced = parts.probe().pace().delay(probed);
         return vaultLocked && paced.compareTo(probed) <= 0 ? probed.dividedBy(3) : paced;
-    }
-
-    @Override
-    public Board save(final Revision revision, final Writes writes) {
-        return served(
-                writing(
-                                () -> {
-                                    parts.writer().save(current(), revision, writes);
-                                    return readAfterWriting(List.of());
-                                })
-                        .board());
     }
 
     /** Writes the topic labels of an issue or a story and keeps every other label it carries. */
@@ -1346,58 +1353,8 @@ public final class TrackerStore implements PlanningStore {
     }
 
     @Override
-    public NewIssue.Added createIssue(final Revision revision, final NewIssue issue) {
-        final String[] id = new String[1];
-        final Snapshot after =
-                writing(
-                        () -> {
-                            id[0] = parts.writer().createIssue(current(), revision, issue);
-                            return readAfterMaking(List.of(id[0]));
-                        });
-        return new NewIssue.Added(Objects.requireNonNull(id[0]), served(after.board()));
-    }
-
-    @Override
-    public NewIdea.Added createIdea(final Revision revision, final NewIdea idea) {
-        final BoardWriter.IdeaIds[] ids = new BoardWriter.IdeaIds[1];
-        final Snapshot after =
-                writing(
-                        () -> {
-                            ids[0] = parts.writer().createIdea(current(), revision, idea);
-                            final List<String> made = new ArrayList<>();
-                            made.add(ids[0].story());
-                            made.addAll(ids[0].issues());
-                            return readAfterMaking(made);
-                        });
-        final BoardWriter.IdeaIds saved = Objects.requireNonNull(ids[0]);
-        return new NewIdea.Added(saved.story(), saved.issues(), served(after.board()));
-    }
-
-    @Override
     public boolean addsUnlistedIssues() {
         return true;
-    }
-
-    /**
-     * Adds the issue under the save's lock, where the writer checks the revision and the offer
-     * again, then reads the board after it as after a made issue.
-     */
-    @Override
-    public Board addUnlistedIssue(final Revision revision, final String issue) {
-        final Snapshot after =
-                writing(
-                        () -> {
-                            try {
-                                parts.writer().addUnlistedIssue(current(), revision, issue);
-                            } catch (final StoreException.NoSuchIssue gone) {
-                                // The tracker no longer gives the issue: the board held still
-                                // offers it, so only a whole read shows the offer as it is.
-                                drop();
-                                throw gone;
-                            }
-                            return readAfterMaking(List.of(issue));
-                        });
-        return served(after.board());
     }
 
     @Override
@@ -1405,883 +1362,216 @@ public final class TrackerStore implements PlanningStore {
         return true;
     }
 
+    /**
+     * Judges nothing ahead on a board read through the issues interface: the write makes the one
+     * read the rules need and judges them on it, right before its one execute.
+     */
     @Override
-    public NewIdea.Added createStoryFromIssues(
-            final Revision revision, final StoryFromIssues story) {
-        final BoardWriter.IdeaIds[] ids = new BoardWriter.IdeaIds[1];
-        final Snapshot after =
-                writing(
-                        () -> {
-                            ids[0] =
-                                    parts.writer()
-                                            .createStoryFromIssues(current(), revision, story);
-                            return readAfterMaking(List.of(ids[0].story()));
-                        });
-        final BoardWriter.IdeaIds saved = Objects.requireNonNull(ids[0]);
-        return new NewIdea.Added(saved.story(), saved.issues(), served(after.board()));
-    }
-
-    @Override
-    public Board setFields(final Revision revision, final String issue, final Fields fields) {
-        return edited(snapshot -> parts.writer().setFields(snapshot, revision, issue, fields));
-    }
-
-    @Override
-    public Board setStoryIssues(
-            final Revision revision, final String story, final List<String> issues) {
-        return edited(snapshot -> parts.writer().setStoryIssues(snapshot, revision, story, issues));
-    }
-
-    @Override
-    public Board setBlockedBy(
-            final Revision revision, final String issue, final List<String> blockedBy) {
-        return edited(
-                snapshot -> parts.writer().setBlockedBy(snapshot, revision, issue, blockedBy));
-    }
-
-    @Override
-    public Board setText(final Revision revision, final String id, final TextEdit edit) {
-        return edited(snapshot -> parts.writer().setText(snapshot, revision, id, edit));
-    }
-
-    @Override
-    public Board save(final Basis basis, final Writes writes, final Recheck recheck) {
-        return served(
-                writing(
-                                () -> {
-                                    final Snapshot held = current();
-                                    // The reasons' comments are read before the targets, so the
-                                    // targets' read is the last one before the first write.
-                                    final Map<String, Boolean> reasons =
-                                            parts.writer().reasonsStanding(held, writes);
-                                    final BoardWriter.ReadBefore rechecked =
-                                            readBefore(held, recheck, targets(held, writes));
-                                    final boolean inCall = callReads.isBound();
-                                    final BoardWriter.ReadBefore read =
-                                            (inCall
-                                                            ? beforeWriting(held, basis, writes)
-                                                            : rechecked)
-                                                    .withReasons(reasons);
-                                    CallTimes.phase(
-                                            "write",
-                                            () -> {
-                                                parts.writer().save(held, basis, writes, read);
-                                                return held;
-                                            });
-                                    return inCall
-                                            ? held
-                                            : readAfterWriting(saveTargets(held, read, writes));
-                                })
-                        .board());
+    public org.fuin.porelo.planner.store.Judgment judgment(final CommandGroup group) {
+        through();
+        return new org.fuin.porelo.planner.store.Judgment.Held(group);
     }
 
     /**
-     * Judges a group beside the saves, as a save does: one read afresh of what every command's rule
-     * needs, every rule run on it; each item a command was judged on is kept as it stands, for a
-     * merge should it move before the command is written.
+     * The board's reader through the issues interface, the one way this store writes.
+     *
+     * @throws UnsupportedOperationException when the board is read another way, as a test's reader
+     *     reads it
+     */
+    private TrackerBoardReader through() {
+        if (parts.reader() instanceof TrackerBoardReader reader) {
+            return reader;
+        }
+        throw new UnsupportedOperationException(PlanningStore.NOT_OFFERED);
+    }
+
+    /**
+     * Writes the commands through the issues interface: planned into batches on the issues held,
+     * the rules judged on the one read they ask, the batches sent in one execute, and the issues
+     * the tracker answers laid on the board as they come, never read back. A rate limit that kept
+     * every command from being sent refuses the save with the tracker's wait.
      */
     @Override
-    public void judge(final CommandGroup group) {
-        apart(
-                apart.readLock(),
-                () -> {
-                    readWholeIfUnseen();
-                    final Snapshot held = current();
-                    group.commands().forEach(command -> judgedViews.remember(held, command));
-                    readBefore(held, CommandWrites.union(group), Set.of());
-                    return held;
-                });
+    public org.fuin.porelo.planner.store.GroupWritten write(
+            final org.fuin.porelo.planner.store.Judgment judged, final List<Command> commands) {
+        final TrackerBoardReader reader = through();
+        return saving(apart.readLock(), () -> writtenThrough(reader, commands));
     }
 
-    /**
-     * Writes a window's write alone, as a save writes: its target is read again inside the write
-     * and checked on that read right before it, never on the group's judgment; nothing is read
-     * after it, and what it touched is told to a read under way. Any other command is written with
-     * its own call.
-     */
-    @Override
-    public Written writeAlone(final Command command) {
-        if (command instanceof Command.SetBlockers set) {
-            return blockersAlone(set);
-        }
-        if (!(command instanceof Command.Write write)) {
-            return PlanningStore.super.writeAlone(command);
-        }
-        final java.util.concurrent.atomic.AtomicReference<Written> result =
-                new java.util.concurrent.atomic.AtomicReference<>();
-        writing(
-                () -> {
-                    result.set(writtenAlone(write));
-                    return current();
-                });
-        return java.util.Objects.requireNonNull(result.get());
-    }
-
-    /** True only for the version the read after a write of the item confirmed shows it alone. */
-    @Override
-    public boolean showsWriteAlone(final String id, final Version version) {
-        return shownAlone.confirmed(id, version);
-    }
-
-    /**
-     * Writes an issue's blockers with the store's own call for them. A group's moves written before
-     * leave the issue at a version its command was not judged on, which no board answered; the
-     * refusal is then merged as a move's is, on the issue as it stands, so the link is removed when
-     * nothing but another place changed since, and refused when the blockers changed.
-     */
-    private Written blockersAlone(final Command.SetBlockers set) {
-        try {
-            return PlanningStore.super.writeAlone(set);
-        } catch (final StoreException.Changed moved) {
-            final java.util.concurrent.atomic.AtomicReference<Written> result =
-                    new java.util.concurrent.atomic.AtomicReference<>();
-            writing(
-                    () -> {
-                        result.set(mergedBlockers(set, current()));
-                        return current();
-                    });
-            return java.util.Objects.requireNonNull(result.get());
-        }
-    }
-
-    /**
-     * Blockers whose issue moved: written on the issue as it stands when its blockers read whole
-     * stand as they were judged, whatever else changed; a conflict when they changed, are not shown
-     * whole, or the issue as judged is not kept. The write is checked again right before it.
-     */
-    private Written mergedBlockers(final Command.SetBlockers set, final Snapshot held) {
-        final ItemView before = held.items().get(set.issue());
-        if (before == null) {
-            return new Written.Conflict(List.of(Place.Kind.ITEM.name()));
-        }
-        final Snapshot fresh =
-                parts.reader()
-                        .reread(
-                                configNow(),
-                                held,
-                                new Touched.Ids(
-                                        Set.of(before.issueId()), Set.of(), Set.of(), Set.of()));
-        final ItemView now = fresh.items().get(set.issue());
-        final ItemView judged = judgedViews.judged(set.issue(), set.basis().of(set.issue()));
-        if (now == null || judged == null) {
-            return new Written.Conflict(List.of(Place.Kind.ITEM.name()));
-        }
-        final MergeTargets targets =
-                new MergeTargets(
-                        set.issue(),
-                        false,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        Map.of(),
-                        Set.of(),
-                        Set.of(Place.BLOCKERS));
-        if (CommandMerge.merge(targets, judged, now, false, fresh.config().workflow())
-                instanceof CommandMerge.Conflict conflict) {
-            return new Written.Conflict(CommandWrites.names(conflict.places()));
-        }
-        parts.writer()
-                .setBlockedBy(
-                        fresh,
-                        Basis.none().with(set.issue(), ItemVersions.of(now)),
-                        set.issue(),
-                        set.blockedBy());
-        return new Written.Done(null, null);
-    }
-
-    /**
-     * Writes a group's window writes as one save: every target read in one query per hundred and
-     * checked on its own command's version before the first write, the field values in batches, and
-     * each open or close in its own call. A refusal given before anything was written, such as one
-     * target moved, writes each command alone instead, so a moved target is merged or refused for
-     * the owner account by itself and the commands before it still stand. A failure after a write
-     * began concerns every command, each of which may then stand.
-     */
-    @Override
-    public WrittenTogether writeTogether(final List<Command.Write> commands) {
-        if (commands.size() < 2) {
-            return PlanningStore.super.writeTogether(commands);
-        }
-        Basis basis = Basis.none();
-        final List<Writes> writes = new ArrayList<>();
-        for (final Command.Write write : commands) {
-            final Version version = write.basis().of(write.target());
-            if (version != null) {
-                // Each target is judged on its own command's version alone.
-                basis = basis.with(write.target(), version);
-            }
-            writes.add(write.writes());
-        }
-        final Basis judged = basis;
-        final Writes all = joined(writes);
-        try {
-            writing(
-                    () -> {
-                        final Snapshot held = current();
-                        parts.writer().save(held, judged, all, beforeWriting(held, judged, all));
-                        return held;
-                    });
-        } catch (final StoreException.Busy busy) {
-            return new WrittenTogether(List.of(), busy, 1);
-        } catch (final RuntimeException failed) {
-            if (StoreException.refusedBeforeWriting(failed)) {
-                // Nothing stands: each alone, so a moved one is merged or refused by itself.
-                return PlanningStore.super.writeTogether(commands);
-            }
-            return new WrittenTogether(List.of(), failed, commands.size());
-        }
-        return WrittenTogether.answered(
-                commands.stream().<Written>map(write -> new Written.Done(null, null)).toList());
-    }
-
-    /**
-     * Writes a group's blockers as one save: every rule run on one read of what it needs, every
-     * issue read in one query and checked on its own command's version, then one call per link. A
-     * refusal given before anything was written writes each command alone instead. A failure after
-     * a write began concerns every command, each of which may then stand.
-     */
-    @Override
-    public WrittenTogether blockTogether(final List<Command.SetBlockers> commands) {
-        if (commands.size() < 2) {
-            return blockEach(commands);
-        }
-        Basis basis = Basis.none();
-        final Map<String, List<String>> blockers = new LinkedHashMap<>();
-        for (final Command.SetBlockers set : commands) {
-            final Version version = set.basis().of(set.issue());
-            if (version != null) {
-                basis = basis.with(set.issue(), version);
-            }
-            blockers.put(set.issue(), set.blockedBy());
-        }
-        final Basis judged = basis;
-        final Recheck rules =
-                CommandWrites.union(new CommandGroup("blockers", List.copyOf(commands)));
-        final boolean[] ruled = new boolean[1];
-        try {
-            writing(
-                    () -> {
-                        final Snapshot held = rechecked(rules);
-                        ruled[0] = true;
-                        parts.writer().setBlockedBy(held, judged, blockers);
-                        return held;
-                    });
-        } catch (final StoreException.Busy busy) {
-            return new WrittenTogether(List.of(), busy, 1);
-        } catch (final RuntimeException failed) {
-            if (unwritten(failed, ruled[0])) {
-                return failed instanceof StoreException.Unreachable
-                        ? new WrittenTogether(List.of(), failed, 0)
-                        : blockEach(commands);
-            }
-            return new WrittenTogether(List.of(), failed, commands.size());
-        }
-        return WrittenTogether.answered(
-                commands.stream().<Written>map(set -> new Written.Done(null, null)).toList());
-    }
-
-    /** Writes each command alone, up to the first refused or failed. */
-    private WrittenTogether blockEach(final List<Command.SetBlockers> commands) {
-        final List<Written> written = new ArrayList<>();
-        for (final Command.SetBlockers set : commands) {
-            final boolean[] ruled = new boolean[1];
-            final Recheck rules = set.recheck();
-            final Command.SetBlockers told =
-                    new Command.SetBlockers(
-                            set.id(),
-                            set.issue(),
-                            set.blockedBy(),
-                            set.basis(),
-                            new Recheck(
-                                    rules.needs(),
-                                    rules.from(),
-                                    found -> {
-                                        rules.rule().accept(found);
-                                        ruled[0] = true;
-                                    }));
-            final Written one;
-            try {
-                one = writeAlone(told);
-            } catch (final RuntimeException failed) {
-                return new WrittenTogether(written, failed, unwritten(failed, ruled[0]) ? 0 : 1);
-            }
-            written.add(one);
-            if (one instanceof Written.Conflict) {
-                break;
-            }
-        }
-        return WrittenTogether.answered(written);
-    }
-
-    /**
-     * Whether blockers that failed wrote nothing: refused before writing, by a rule run before the
-     * write, or for an issue the write's plan does not find.
-     */
-    private static boolean unwritten(final RuntimeException failed, final boolean ruled) {
-        return !ruled
-                || StoreException.refusedBeforeWriting(failed)
-                || failed instanceof StoreException.NoSuchIssue;
-    }
-
-    /** The writes of several targets as one, each map in the commands' order. */
-    private static Writes joined(final List<Writes> each) {
-        final Map<String, String> issues = new LinkedHashMap<>();
-        final Map<String, String> stories = new LinkedHashMap<>();
-        final Map<String, Worker> workers = new LinkedHashMap<>();
-        final Map<String, String> priorities = new LinkedHashMap<>();
-        final Map<String, Writes.Reason> issueReasons = new LinkedHashMap<>();
-        final Map<String, Writes.Reason> storyReasons = new LinkedHashMap<>();
-        for (final Writes part : each) {
-            issues.putAll(part.issues());
-            stories.putAll(part.stories());
-            workers.putAll(part.workers());
-            priorities.putAll(part.priorities());
-            issueReasons.putAll(part.issueReasons());
-            storyReasons.putAll(part.storyReasons());
-        }
-        return new Writes(issues, stories, workers, priorities, issueReasons, storyReasons);
-    }
-
-    /**
-     * Reads the items a group wrote again, once, after its last write, by the items' own ids, so no
-     * save between the group's writes and this read narrows it.
-     */
-    @Override
-    public Board readAfter(final Set<String> written) {
-        final Board read =
-                served(
-                        writing(
-                                        () -> {
-                                            touched.add(writtenIds(written));
-                                            if (callReads.isBound()) {
-                                                touched.add(callReads.get().unread());
-                                            }
-                                            return readAfterWriting(List.of());
-                                        })
-                                .board());
-        if (callReads.isBound()) {
-            callReads.get().readAgain();
-        }
-        return read;
-    }
-
-    /**
-     * Runs the call with one read of its items for all its saves; what they wrote that the call did
-     * not read again is named unread, so the next save or look reads it.
-     */
-    @Override
-    public <T extends @Nullable Object> T together(
-            final java.util.function.Function<Reads, T> call) {
-        final CallReads reads = new CallReads(parts.nanos());
-        return ScopedValue.where(callReads, reads)
-                .call(
-                        () -> {
-                            // The call's reads and saves share one token and one read of the files.
-                            final CallHold hold = CallHold.open(parts.nanos());
-                            try {
-                                return call.apply(ids -> readInCall(reads, ids));
-                            } finally {
-                                try {
-                                    if (hold != null) {
-                                        hold.close();
-                                    }
-                                } finally {
-                                    leave(reads);
-                                }
-                            }
-                        });
-    }
-
-    private void readInCall(final CallReads reads, final Set<String> ids) {
-        final CallHold hold = CallHold.open(parts.nanos());
-        try {
-            apart(
-                    apart.readLock(),
-                    () -> {
-                        readWholeIfUnseen();
-                        final Snapshot held = current();
-                        CallTimes.phase(
-                                "recheck",
-                                () -> {
-                                    reads.read(held, writtenIds(ids).issues(), this::rereadNow);
-                                    return held;
-                                });
-                        return held;
-                    });
-        } finally {
-            if (hold != null) {
-                hold.close();
-            }
-        }
-    }
-
-    private void leave(final CallReads reads) {
-        final Touched.Ids left = reads.unread();
-        if (left.none()) {
-            return;
-        }
-        synchronized (holding) {
-            if (snapshot != null) {
-                unread = joined(unread, left);
-                unreadFailed = saves.begin();
-            }
-        }
-    }
-
-    private Snapshot rereadNow(final Snapshot base, final Touched.Ids ids) {
-        return parts.reader().reread(configNow(), base, ids);
-    }
-
-    private Snapshot rereadInCall(final Snapshot base, final Touched.Ids ids) {
-        return callReads.isBound()
-                ? callReads.get().reread(base, ids, this::rereadNow)
-                : rereadNow(base, ids);
-    }
-
-    /**
-     * The targets of a window's save as it was checked on them: as its read right before it gave
-     * them, else as the board held them, each with the places the save writes of it.
-     */
-    private static List<ShownAlone.Target> saveTargets(
-            final Snapshot held, final BoardWriter.ReadBefore read, final Writes writes) {
-        final List<ShownAlone.Target> targets = new ArrayList<>();
-        ShownAlone.of(writes)
-                .forEach(
-                        (id, places) -> {
-                            final ItemView item = held.items().get(id);
-                            if (item == null) {
-                                return;
-                            }
-                            final ItemView before =
-                                    read.issueIds().contains(item.issueId())
-                                            ? read.snapshot().items().get(id)
-                                            : item;
-                            if (before != null) {
-                                targets.add(new ShownAlone.Target(id, before, places));
-                            }
-                        });
-        return targets;
-    }
-
-    /** What the call read of a save's items already, nothing outside such a call. */
-    private BoardWriter.ReadBefore beforeWriting(
-            final Snapshot held, final Basis basis, final Writes writes) {
-        final BoardWriter.ReadBefore read = before(held, basis, targets(writes));
-        if (callReads.isBound()) {
-            writes.workers()
-                    .keySet()
-                    .forEach(
-                            id ->
-                                    callReads
-                                            .get()
-                                            .writes(held, id, CallReads.FIELD + FieldNames.WORKER));
-            writes.priorities()
-                    .keySet()
-                    .forEach(
-                            id ->
-                                    callReads
-                                            .get()
-                                            .writes(
-                                                    held,
-                                                    id,
-                                                    CallReads.FIELD + FieldNames.PRIORITY));
-        }
-        return read;
-    }
-
-    private BoardWriter.ReadBefore beforeFields(
-            final Snapshot held, final Basis basis, final String issue, final Fields fields) {
-        final BoardWriter.ReadBefore read = before(held, basis, Set.of(issue));
-        if (callReads.isBound()) {
-            for (final Fields.Field field : fields.named()) {
-                final String name =
-                        switch (field) {
-                            case SIZE -> FieldNames.SIZE;
-                            case ESTIMATE -> FieldNames.ESTIMATE;
-                            case PRIORITY -> FieldNames.PRIORITY;
-                            case RANK -> FieldNames.RANK;
-                        };
-                callReads.get().writes(held, issue, CallReads.FIELD + name);
-            }
-        }
-        return read;
-    }
-
-    private BoardWriter.ReadBefore beforeBlockers(
-            final Snapshot held, final Basis basis, final String issue) {
-        final BoardWriter.ReadBefore read = before(held, basis, Set.of(issue));
-        if (callReads.isBound()) {
-            callReads.get().writes(held, issue, CallReads.BLOCKERS);
-        }
-        return read;
-    }
-
-    /** A story's list changes each issue that joins or leaves and the story an issue comes from. */
-    private BoardWriter.ReadBefore beforeStory(
-            final Snapshot held, final Basis basis, final String story, final List<String> issues) {
-        final Set<String> holders = new LinkedHashSet<>(Set.of(story));
-        final Set<String> moved = new LinkedHashSet<>();
-        for (final org.fuin.porelo.planner.store.Story each : held.board().stories()) {
-            if (each.id().equals(story)) {
-                each.issues().stream().filter(id -> !issues.contains(id)).forEach(moved::add);
-            } else if (each.issues().stream().anyMatch(issues::contains)) {
-                holders.add(each.id());
-            }
-        }
-        final List<String> had =
-                held.board()
-                        .story(story)
-                        .map(org.fuin.porelo.planner.store.Story::issues)
-                        .orElse(List.of());
-        issues.stream().filter(id -> !had.contains(id)).forEach(moved::add);
-        final Set<String> targets = new LinkedHashSet<>(holders);
-        targets.addAll(moved);
-        final BoardWriter.ReadBefore read = before(held, basis, targets);
-        if (callReads.isBound()) {
-            holders.forEach(id -> callReads.get().writes(held, id, CallReads.SUB_ISSUES));
-            moved.forEach(id -> callReads.get().writes(held, id, CallReads.PARENT));
-        }
-        return read;
-    }
-
-    private BoardWriter.ReadBefore before(
-            final Snapshot held, final Basis basis, final Set<String> targets) {
-        return callReads.isBound()
-                ? callReads.get().before(held, basis, targets, this::rereadNow)
-                : BoardWriter.ReadBefore.none(held);
-    }
-
-    /** Judged on the text held: an edit that cannot be told is left to its write. */
-    @Override
-    public boolean textChanges(final String id, final TextEdit edit) {
-        final Snapshot held = snapshot;
-        final ItemView item = held == null ? null : held.items().get(id);
-        if (item == null || edit.labels() != null) {
-            return true;
-        }
-        final String title = edit.title();
-        try {
-            return title != null && !title.strip().equals(item.title())
-                    || !BodySections.edited(id, item.body(), edit).equals(item.body());
-        } catch (final RuntimeException refused) {
-            return true;
-        }
-    }
-
-    private Touched.Ids writtenIds(final Set<String> written) {
+    /** Writes the commands as {@link #write} says, under the save's own lock. */
+    private org.fuin.porelo.planner.store.GroupWritten writtenThrough(
+            final TrackerBoardReader reader, final List<Command> commands) {
         final Snapshot held = current();
-        final Set<String> issues = new LinkedHashSet<>();
-        final Set<String> items = new LinkedHashSet<>();
-        for (final String id : written) {
-            final ItemView item = held.items().get(id);
-            if (item != null) {
-                issues.add(item.issueId());
-                items.add(item.itemId());
+        final ProjectConfig now = held.config();
+        final Seen seen = reader.seen(held);
+        final Map<String, List<String>> planned = new LinkedHashMap<>();
+        for (final Command command : commands) {
+            if (command instanceof Command.SetBlockers set) {
+                planned.put(set.issue(), set.blockedBy());
             }
         }
-        return new Touched.Ids(issues, items, Set.of(), Set.of());
+        final List<Recheck> rechecks = commands.stream().map(Command::recheck).toList();
+        final org.fuin.porelo.issues.api.view.IssueSet ruled =
+                RuleReads.view(rechecks, seen, planned, held.board())
+                        .map(view -> reader.tracker().read(view))
+                        .orElseGet(
+                                () ->
+                                        new org.fuin.porelo.issues.api.view.IssueSet(
+                                                Map.of(), List.of()));
+        final ReadDependencies dependencies =
+                new ReadDependencies(
+                        held.board(), ruled, seen, now.workflow(), parts.storyStates());
+        for (final Recheck recheck : rechecks) {
+            recheck.rule().accept(dependencies);
+        }
+        final Batches batches = batches(held, seen, dependencies);
+        // A reason a comment holds already is never posted again, so its issue's comments are read;
+        // a save without a reason reads none.
+        final Batches.Plan plan =
+                batches.plan(
+                        commands, held.board(), comments(reader, batches.commentsNeeded(commands)));
+        final SaveMark mark = beginSave();
+        final PlanRun.Ran ran = told(now, new PlanRun(reader.tracker()).run(plan));
+        refuseLimited(now, ran);
+        final Map<String, org.fuin.porelo.planner.store.CommandWritten> byId =
+                new LinkedHashMap<>();
+        ran.commands().forEach(each -> byId.put(each.command(), told(now, ran.issues(), each)));
+        final List<org.fuin.porelo.planner.store.CommandWritten> ordered = new ArrayList<>();
+        for (final Command command : commands) {
+            final org.fuin.porelo.planner.store.CommandWritten each =
+                    namedByItem(now, command, byId.get(command.id()));
+            ordered.add(
+                    each != null
+                            ? each
+                            : new org.fuin.porelo.planner.store.CommandWritten.Unknown(
+                                    command.id(),
+                                    new IllegalStateException("The plan left the command out")));
+        }
+        final Board board = ran.issues().isEmpty() ? held.board() : answered(mark, ran.issues());
+        return new org.fuin.porelo.planner.store.GroupWritten(ordered, board);
     }
 
-    private Written writtenAlone(final Command.Write write) {
+    /**
+     * Writes a stage's result through the issues interface: one batch for each issue it names, in
+     * one execute, its answer laid on the board; anything not written refuses the result.
+     */
+    private Board resultThrough(final TrackerBoardReader reader, final StageResult result) {
         final Snapshot held = current();
-        try {
-            parts.writer()
-                    .save(
-                            held,
-                            write.basis(),
-                            write.writes(),
-                            beforeWriting(held, write.basis(), write.writes()));
-            return new Written.Done(null, null);
-        } catch (final StoreException.Changed moved) {
-            return mergedAlone(write, held);
+        for (final String id : result.ids()) {
+            held.board().issue(id).orElseThrow(() -> new StoreException.NoSuchIssue(id));
         }
-    }
-
-    /** A write whose target moved: done, merged onto the target as it stands, or a conflict. */
-    private Written mergedAlone(final Command.Write write, final Snapshot held) {
-        final ItemView before = held.items().get(write.target());
-        if (before == null) {
-            return new Written.Conflict(List.of(Place.Kind.ITEM.name()));
-        }
-        final Snapshot fresh =
-                parts.reader()
-                        .reread(
-                                configNow(),
-                                held,
-                                new Touched.Ids(
-                                        Set.of(before.issueId()), Set.of(), Set.of(), Set.of()));
-        final ItemView now = fresh.items().get(write.target());
-        if (now == null) {
-            return new Written.Conflict(List.of(Place.Kind.ITEM.name()));
-        }
-        return switch (CommandWrites.decide(
-                write,
-                judgedViews.judged(write.target(), write.basis().of(write.target())),
-                now,
-                fresh.board(),
-                fresh.config().workflow())) {
-            case CommandWrites.Done done -> new Written.Done(null, null);
-            case CommandWrites.Conflict conflict -> new Written.Conflict(conflict.places());
-            case CommandWrites.Rebased rebased -> {
-                parts.writer()
-                        .save(
-                                fresh,
-                                rebased.basis(),
-                                rebased.writes(),
-                                BoardWriter.ReadBefore.none(fresh));
-                yield new Written.Done(null, null);
-            }
-        };
-    }
-
-    @Override
-    public NewIssue.Added createIssue(
-            final Basis basis, final NewIssue issue, final Recheck recheck) {
-        final String[] id = new String[1];
-        final Snapshot after =
-                writing(
-                        () -> {
-                            final Snapshot now = rechecked(recheck);
-                            id[0] = parts.writer().createIssue(now, basis, issue);
-                            final String story = issue.story();
-                            final @Nullable ItemView before =
-                                    story == null ? null : now.items().get(story);
-                            // The story it goes under, checked as the board held it, gains it
-                            // and nothing else.
-                            return readAfterMaking(
-                                    List.of(id[0]),
-                                    story == null || before == null
-                                            ? List.of()
-                                            : List.of(
-                                                    new ShownAlone.Target(
-                                                            story, before, Set.of(), id[0])));
-                        });
-        return new NewIssue.Added(Objects.requireNonNull(id[0]), served(after.board()));
-    }
-
-    @Override
-    public NewIdea.Added createIdea(final Basis basis, final NewIdea idea, final Recheck recheck) {
-        final BoardWriter.IdeaIds[] ids = new BoardWriter.IdeaIds[1];
-        final Snapshot after =
-                writing(
-                        () -> {
-                            final Snapshot now = rechecked(recheck);
-                            ids[0] = parts.writer().createIdea(now, basis, idea);
-                            final List<String> made = new ArrayList<>();
-                            made.add(ids[0].story());
-                            made.addAll(ids[0].issues());
-                            return readAfterMaking(made);
-                        });
-        final BoardWriter.IdeaIds saved = Objects.requireNonNull(ids[0]);
-        return new NewIdea.Added(saved.story(), saved.issues(), served(after.board()));
-    }
-
-    @Override
-    public Board addUnlistedIssue(final Basis basis, final String issue, final Recheck recheck) {
-        final Snapshot after =
-                writing(
-                        () -> {
-                            final Snapshot now = rechecked(recheck);
-                            try {
-                                parts.writer().addUnlistedIssue(now, basis, issue);
-                            } catch (final StoreException.NoSuchIssue gone) {
-                                // The tracker no longer gives the issue: the board held still
-                                // offers it, so only a whole read shows the offer as it is.
-                                drop();
-                                throw gone;
-                            }
-                            return readAfterMaking(List.of(issue));
-                        });
-        return served(after.board());
-    }
-
-    @Override
-    public NewIdea.Added createStoryFromIssues(
-            final Basis basis, final StoryFromIssues story, final Recheck recheck) {
-        final BoardWriter.IdeaIds[] ids = new BoardWriter.IdeaIds[1];
-        final Snapshot after =
-                writing(
-                        () -> {
-                            final Snapshot now = rechecked(recheck);
-                            ids[0] = parts.writer().createStoryFromIssues(now, basis, story);
-                            return readAfterMaking(List.of(ids[0].story()));
-                        });
-        final BoardWriter.IdeaIds saved = Objects.requireNonNull(ids[0]);
-        return new NewIdea.Added(saved.story(), saved.issues(), served(after.board()));
-    }
-
-    @Override
-    public Board setFields(
-            final Basis basis, final String issue, final Fields fields, final Recheck recheck) {
-        return edited(
-                recheck,
-                issue,
-                before -> ShownAlone.of(fields),
-                snapshot ->
-                        parts.writer()
-                                .setFields(
-                                        snapshot,
-                                        basis,
-                                        issue,
-                                        fields,
-                                        beforeFields(snapshot, basis, issue, fields)));
-    }
-
-    @Override
-    public Board setStoryIssues(
-            final Basis basis,
-            final String story,
-            final List<String> issues,
-            final Recheck recheck) {
-        return edited(
-                recheck,
-                story,
-                before -> Set.of(Place.SUB_ISSUES),
-                snapshot ->
-                        parts.writer()
-                                .setStoryIssues(
-                                        snapshot,
-                                        basis,
-                                        story,
-                                        issues,
-                                        beforeStory(snapshot, basis, story, issues)));
-    }
-
-    @Override
-    public Board setBlockedBy(
-            final Basis basis,
-            final String issue,
-            final List<String> blockedBy,
-            final Recheck recheck) {
-        return edited(
-                CommandWrites.walkingPlanned(recheck, blockedBy),
-                issue,
-                before -> Set.of(Place.BLOCKERS),
-                snapshot ->
-                        parts.writer()
-                                .setBlockedBy(
-                                        snapshot,
-                                        basis,
-                                        issue,
-                                        blockedBy,
-                                        beforeBlockers(snapshot, basis, issue)));
-    }
-
-    @Override
-    public Board setText(
-            final Basis basis, final String id, final TextEdit edit, final Recheck recheck) {
-        return edited(
-                recheck,
-                id,
-                before -> ShownAlone.of(edit, before),
-                snapshot -> {
-                    if (callReads.isBound()) {
-                        callReads
-                                .get()
-                                .writes(
-                                        snapshot,
-                                        id,
-                                        CallReads.TITLE,
-                                        CallReads.BODY,
-                                        CallReads.LABELS);
-                    }
-                    return parts.writer().setText(snapshot, basis, id, edit);
-                });
-    }
-
-    /**
-     * Runs an edit of one target after its rules; the board is read again only when the edit wrote
-     * anything. Outside a call the write is checked on the target as the board held it, so that is
-     * what the read after it is compared with.
-     */
-    private Board edited(
-            final Recheck recheck,
-            final String target,
-            final Function<ItemView, Set<Place>> places,
-            final Predicate<Snapshot> edit) {
-        return served(
-                writing(
-                                () -> {
-                                    final Snapshot now = rechecked(recheck);
-                                    final boolean wrote =
-                                            CallTimes.phase("write", () -> edit.test(now));
-                                    if (!wrote || callReads.isBound()) {
-                                        return now;
-                                    }
-                                    final ItemView before = now.items().get(target);
-                                    return readAfterWriting(
-                                            before == null
-                                                    ? List.of()
-                                                    : List.of(
-                                                            new ShownAlone.Target(
-                                                                    target,
-                                                                    before,
-                                                                    places.apply(before))));
-                                })
-                        .board());
-    }
-
-    /**
-     * Runs a write's rules, within the save, on the dependencies they need read afresh from GitHub,
-     * and answers the board held, which the write is planned on; a rule that refuses ends the write
-     * before anything is written.
-     */
-    private Snapshot rechecked(final Recheck recheck) {
-        final Snapshot now = current();
-        readBefore(now, recheck, Set.of());
-        return now;
-    }
-
-    /**
-     * Runs the recheck on what it reads afresh, reading the write's targets in its first read, and
-     * answers what it read for the write to judge them by.
-     */
-    private BoardWriter.ReadBefore readBefore(
-            final Snapshot now, final Recheck recheck, final Set<String> targets) {
-        return CallTimes.phase(
-                "recheck",
-                () -> {
-                    final FreshDependencies fresh =
-                            new FreshDependencies(
-                                    now, recheck, this::rereadInCall, parts.writer(), targets);
-                    try {
-                        recheck.rule().accept(fresh);
-                    } catch (final RuntimeException refusal) {
-                        if (refusal instanceof StoreException || fresh.readFailed()) {
-                            throw refusal;
-                        }
-                        // The rule's own refusal, answered as it is, never as the tracker's.
-                        throw new RuleRefused(refusal);
-                    }
-                    return fresh.readBefore();
-                });
-    }
-
-    /** The ids of the items a save writes. */
-    private static Set<String> targets(final Writes writes) {
-        final Set<String> ids = new LinkedHashSet<>();
-        ids.addAll(writes.issues().keySet());
-        ids.addAll(writes.workers().keySet());
-        ids.addAll(writes.stories().keySet());
-        ids.addAll(writes.priorities().keySet());
-        ids.addAll(writes.issueReasons().keySet());
-        ids.addAll(writes.storyReasons().keySet());
-        return ids;
-    }
-
-    /** The node ids of the items a save writes, as the snapshot holds them. */
-    private static Set<String> targets(final Snapshot now, final Writes writes) {
-        final Set<String> nodes = new LinkedHashSet<>();
-        for (final String id : targets(writes)) {
-            final ItemView item = now.items().get(id);
-            if (item != null) {
-                nodes.add(item.issueId());
+        final StageEntry stage =
+                result.ids().size() == 1
+                        ? parts.metrics().stage(result.ids().getFirst(), result).orElse(null)
+                        : null;
+        final Seen seen = reader.seen(held);
+        final ReadDependencies none =
+                new ReadDependencies(
+                        held.board(),
+                        new org.fuin.porelo.issues.api.view.IssueSet(Map.of(), List.of()),
+                        seen,
+                        held.config().workflow(),
+                        parts.storyStates());
+        final Batches batches = batches(held, seen, none);
+        final Batches.Plan plan =
+                batches.plan(
+                        result,
+                        stage,
+                        held.board(),
+                        comments(reader, batches.commentsNeeded(result, stage)));
+        final SaveMark mark = beginSave();
+        final PlanRun.Ran ran = told(held.config(), new PlanRun(reader.tracker()).run(plan));
+        refuseLimited(held.config(), ran);
+        final Board board = ran.issues().isEmpty() ? held.board() : answered(mark, ran.issues());
+        for (final org.fuin.porelo.planner.store.CommandWritten each :
+                ran.commands().stream()
+                        .map(one -> told(held.config(), ran.issues(), one))
+                        .toList()) {
+            switch (each) {
+                case org.fuin.porelo.planner.store.CommandWritten.Done done -> {}
+                case org.fuin.porelo.planner.store.CommandWritten.Unchanged unchanged -> {}
+                case org.fuin.porelo.planner.store.CommandWritten.Conflict conflict ->
+                        throw new StoreException.Changed(List.of(conflict.command()));
+                case org.fuin.porelo.planner.store.CommandWritten.Partly partly ->
+                        throw partly.why();
+                case org.fuin.porelo.planner.store.CommandWritten.Failed failed ->
+                        throw failed.why();
+                case org.fuin.porelo.planner.store.CommandWritten.Unknown unknown ->
+                        throw unknown.why();
+                case org.fuin.porelo.planner.store.CommandWritten.NotSent notSent ->
+                        throw new StoreException.Unreadable(
+                                held.config().own(),
+                                "the result for " + notSent.command() + " was not sent");
             }
         }
-        return nodes;
+        return board;
+    }
+
+    /** The mapping of the planner's commands onto batches, on the issues held. */
+    private Batches batches(
+            final Snapshot held, final Seen seen, final ReadDependencies dependencies) {
+        final ProjectConfig now = held.config();
+        return new Batches(
+                seen,
+                now.workflow(),
+                repository -> scope(now, repository),
+                scope(now, now.own()),
+                (story, priority) -> nextRank(dependencies, story, priority));
+    }
+
+    /** Reads the comments of the issues named, each with its own read. */
+    private static Map<
+                    org.fuin.porelo.issues.api.model.IssueRef,
+                    List<org.fuin.porelo.issues.api.model.Comment>>
+            comments(
+                    final TrackerBoardReader reader,
+                    final Set<org.fuin.porelo.issues.api.model.IssueRef> needed) {
+        final Map<
+                        org.fuin.porelo.issues.api.model.IssueRef,
+                        List<org.fuin.porelo.issues.api.model.Comment>>
+                read = new LinkedHashMap<>();
+        for (final org.fuin.porelo.issues.api.model.IssueRef ref : needed) {
+            read.put(
+                    ref,
+                    reader.tracker().read(new org.fuin.porelo.issues.api.view.View.Comments(ref)));
+        }
+        return read;
+    }
+
+    /** Refuses a run a rate limit kept from sending anything, with the tracker's wait. */
+    private static void refuseLimited(final ProjectConfig config, final PlanRun.Ran ran) {
+        final java.util.Optional<Duration> wait = ran.retryAfter();
+        if (wait.isPresent()
+                && ran.commands().stream()
+                        .allMatch(
+                                org.fuin.porelo.planner.store.CommandWritten.NotSent.class
+                                        ::isInstance)) {
+            throw new StoreException.Unreachable(
+                    config.own(), "the tracker limited its calls", wait.get());
+        }
+    }
+
+    /** The scope of a repository of the project: its https address on the project's forge. */
+    private static org.fuin.porelo.issues.api.model.ScopeRef scope(
+            final ProjectConfig config, final String repository) {
+        final String forge = config.forge().toString();
+        // A repository is named alone in the project's files, or with its owner on the board.
+        return new org.fuin.porelo.issues.api.model.ScopeRef(
+                (forge.endsWith("/") ? forge : forge + "/")
+                        + (repository.contains("/")
+                                ? repository
+                                : config.project().owner() + "/" + repository));
+    }
+
+    /** The rank after the highest an item of the kind and priority holds, 1 for the first. */
+    private static int nextRank(
+            final ReadDependencies dependencies, final boolean story, final String priority) {
+        return (int)
+                        dependencies.ranks(story, priority).stream()
+                                .mapToDouble(Double::doubleValue)
+                                .max()
+                                .orElse(0)
+                + 1;
     }
 
     /**
@@ -2290,12 +1580,143 @@ public final class TrackerStore implements PlanningStore {
      */
     @Override
     public void comment(final String issue, final String text) {
-        writing(
+        final TrackerBoardReader reader = through();
+        saving(
+                apart.readLock(),
                 () -> {
-                    final Snapshot now = current();
-                    parts.writer().comment(now, issue, text);
-                    return now;
+                    commented(reader, issue, text);
+                    return null;
                 });
+    }
+
+    /**
+     * Writes one comment through the issues interface, as one batch of one {@code AddComment} in
+     * one execute; the board shows no comment, so nothing is laid on it.
+     */
+    private void commented(final TrackerBoardReader reader, final String issue, final String text) {
+        final org.fuin.porelo.issues.api.model.@Nullable Issue seen =
+                reader.seen(current()).find(issue);
+        final org.fuin.porelo.issues.api.model.IssueRef ref =
+                seen == null ? new org.fuin.porelo.issues.api.model.IssueRef(issue) : seen.ref();
+        final org.fuin.porelo.issues.api.command.Batch batch =
+                new org.fuin.porelo.issues.api.command.Batch(
+                        new org.fuin.porelo.issues.api.model.BatchId("comment"),
+                        List.of(
+                                new org.fuin.porelo.issues.api.command.Command.AddComment(
+                                        new org.fuin.porelo.issues.api.model.CommandId("comment"),
+                                        ref,
+                                        text)));
+        final ProjectConfig now = current().config();
+        final List<org.fuin.porelo.issues.api.command.BatchResult> answered;
+        try {
+            answered = reader.tracker().execute(List.of(batch));
+        } catch (final org.fuin.porelo.issues.api.TrackerException e) {
+            throw writeRefused(now, e.failure());
+        }
+        for (final org.fuin.porelo.issues.api.command.BatchResult result : answered) {
+            switch (result) {
+                case org.fuin.porelo.issues.api.command.BatchResult.Written written -> {
+                    if (!written.whole()) {
+                        throw new StoreException.Unreadable(
+                                now.own(), "the comment on " + issue + " was not written");
+                    }
+                }
+                case org.fuin.porelo.issues.api.command.BatchResult.NotWritten not ->
+                        throw writeRefused(now, not.why());
+                case org.fuin.porelo.issues.api.command.BatchResult.Conflict conflict ->
+                        throw new StoreException.Unreadable(
+                                now.own(), "the comment on " + issue + " met a conflict");
+            }
+        }
+    }
+
+    /** A tracker's words free of the tokens the call carried. */
+    private static String scrubbed(final String words) {
+        return Scrubbed.text(words, tokensToScrub());
+    }
+
+    /** A tracker's failure of a write as the store refuses it, a rate limit with its wait. */
+    private static StoreException writeRefused(
+            final ProjectConfig config, final org.fuin.porelo.issues.api.Failure failure) {
+        return switch (failure) {
+            case org.fuin.porelo.issues.api.Failure.RateLimited limited ->
+                    new StoreException.Unreachable(
+                            config.own(), scrubbed(limited.message()), limited.retryAfter());
+            case org.fuin.porelo.issues.api.Failure.CredentialRefused ignored ->
+                    new StoreException.NoForgeAccess(config.forge().toString(), null);
+            case org.fuin.porelo.issues.api.Failure.Unreachable unreachable ->
+                    new StoreException.Unreachable(config.own(), scrubbed(unreachable.message()));
+            case org.fuin.porelo.issues.api.Failure.Internal internal ->
+                    new StoreException.Unreachable(config.own(), scrubbed(internal.message()));
+            case org.fuin.porelo.issues.api.Failure.Refused refused ->
+                    new StoreException.NotSavable(config.own(), scrubbed(refused.message()));
+            case org.fuin.porelo.issues.api.Failure.Invalid invalid ->
+                    new StoreException.NotSavable(config.own(), scrubbed(invalid.message()));
+            case org.fuin.porelo.issues.api.Failure.NotSupported unsupported ->
+                    new StoreException.NotSavable(config.own(), scrubbed(unsupported.message()));
+            case org.fuin.porelo.issues.api.Failure.NotFound missing ->
+                    new StoreException.NotSavable(config.own(), scrubbed(missing.message()));
+        };
+    }
+
+    /**
+     * A command the tracker refused, named by the item it writes rather than the repository, so the
+     * caller tells that item alone refused and the others of the save as they stand.
+     */
+    private static org.fuin.porelo.planner.store.@Nullable CommandWritten namedByItem(
+            final ProjectConfig config,
+            final Command command,
+            final org.fuin.porelo.planner.store.@Nullable CommandWritten written) {
+        final String item = org.fuin.porelo.planner.store.Rebasing.target(command);
+        if (item.isEmpty()) {
+            return written;
+        }
+        if (written instanceof org.fuin.porelo.planner.store.CommandWritten.Failed failed
+                && failed.why() instanceof StoreException.NotSavable refused
+                && config.own().equals(refused.subject())) {
+            return new org.fuin.porelo.planner.store.CommandWritten.Failed(
+                    failed.command(),
+                    new StoreException.NotSavable(item, String.valueOf(refused.getMessage())));
+        }
+        return written;
+    }
+
+    /** A command's outcome with an issue it made named by the planner's id, never the reference. */
+    private static org.fuin.porelo.planner.store.CommandWritten told(
+            final ProjectConfig config,
+            final List<org.fuin.porelo.issues.api.model.Issue> answered,
+            final org.fuin.porelo.planner.store.CommandWritten written) {
+        if (written instanceof org.fuin.porelo.planner.store.CommandWritten.Done done
+                && done.created() != null) {
+            final CommandOutcome.Created made = done.created();
+            return new org.fuin.porelo.planner.store.CommandWritten.Done(
+                    done.command(),
+                    new CommandOutcome.Created(
+                            idOf(config, answered, made.item()),
+                            made.issues().stream()
+                                    .map(ref -> idOf(config, answered, ref))
+                                    .toList()));
+        }
+        return written;
+    }
+
+    /** The planner's id of an issue the tracker answered by its reference: repository#number. */
+    private static String idOf(
+            final ProjectConfig config,
+            final List<org.fuin.porelo.issues.api.model.Issue> answered,
+            final String reference) {
+        for (final org.fuin.porelo.issues.api.model.Issue issue : answered) {
+            if (issue.ref().value().equals(reference) && issue.number() != null) {
+                // As the board names an issue: its repository's name alone, lowercased.
+                final String repository = TrackerBoardReader.repository(config, issue.scope());
+                return repository
+                                .substring(repository.indexOf('/') + 1)
+                                .toLowerCase(java.util.Locale.ROOT)
+                        + "#"
+                        + issue.number();
+            }
+        }
+        return reference;
     }
 
     /**
@@ -2321,11 +1742,12 @@ public final class TrackerStore implements PlanningStore {
         }
         for (final Map.Entry<String, String> text : texts.entrySet()) {
             try {
-                writing(
+                final TrackerBoardReader reader = through();
+                saving(
+                        apart.readLock(),
                         () -> {
-                            final Snapshot now = current();
-                            parts.writer().record(now, text.getKey(), text.getValue());
-                            return now;
+                            commented(reader, text.getKey(), text.getValue());
+                            return null;
                         });
             } catch (final RuntimeException failed) {
                 // The kind alone, as every failure here: a forge's words may carry what no log
@@ -2338,51 +1760,10 @@ public final class TrackerStore implements PlanningStore {
         }
     }
 
-    /** Runs an edit; the board is read again only when the edit wrote anything. */
-    private Board edited(final Predicate<Snapshot> edit) {
-        return served(
-                writing(
-                                () -> {
-                                    final Snapshot now = current();
-                                    return edit.test(now) ? readAfterWriting(List.of()) : now;
-                                })
-                        .board());
-    }
-
     @Override
     public Board saveResult(final StageResult result) {
-        // A run hands its result to the store itself, past the runner's claim on the issues, so
-        // no other save writes beside it.
-        return served(
-                writing(
-                                apart.writeLock(),
-                                () -> {
-                                    // A stage runs for minutes, so its issues are read as they
-                                    // stand now before the result is written into them.
-                                    final Snapshot now =
-                                            CallTimes.phase(
-                                                    "recheck", () -> withResultsIssues(result));
-                                    for (final String id : result.ids()) {
-                                        now.board()
-                                                .issue(id)
-                                                .orElseThrow(
-                                                        () -> new StoreException.NoSuchIssue(id));
-                                    }
-                                    final StageEntry stage =
-                                            result.ids().size() == 1
-                                                    ? parts.metrics()
-                                                            .stage(result.ids().getFirst(), result)
-                                                            .orElse(null)
-                                                    : null;
-                                    CallTimes.phase(
-                                            "write",
-                                            () -> {
-                                                parts.writer().saveResult(now, result, stage);
-                                                return now;
-                                            });
-                                    return readAfterWriting(List.of());
-                                })
-                        .board());
+        final TrackerBoardReader reader = through();
+        return served(saving(apart.writeLock(), () -> resultThrough(reader, result)));
     }
 
     @Override
@@ -2468,17 +1849,9 @@ public final class TrackerStore implements PlanningStore {
                     clearUnread(wrote);
                 }
             } catch (final RuntimeException e) {
-                final RuntimeException why = refused(e);
-                if (why instanceof StoreException.VaultLocked || limited(why)) {
-                    // The board and what it names unread are kept until the vault is open or
-                    // the tracker's limit has passed.
-                    throw why;
-                }
-                LOG.info(
-                        "The items a save wrote could not be read again, the board is read whole:"
-                                + " {}",
-                        why.getMessage());
-                drop();
+                // The board and what it names unread are kept, never dropped for a failed read:
+                // the next look or save reads them again.
+                throw refused(e);
             }
         }
         final ProjectConfig now;
@@ -2490,9 +1863,6 @@ public final class TrackerStore implements PlanningStore {
                 return wholeBesideSaves(
                         now, true, current == null ? WholeRead.FIRST : WholeRead.CONFIG);
             }
-            if (savedUnseen) {
-                return wholeBesideSaves(now, true, WholeRead.SAVED);
-            }
             if (fromCopy && listsCutShort(current)) {
                 // The copy holds lists a read before it cut short: no look tells what they lack,
                 // so they are read anew at once, never shown with the fault of a past read.
@@ -2503,15 +1873,22 @@ public final class TrackerStore implements PlanningStore {
                 return wholeBesideSaves(now, true, WholeRead.UNTOLD);
             }
             final long lookBegan = saves.begin();
-            same = parts.probe().unchanged(current);
+            final Instant lookAt = parts.reader().now();
+            final Snapshot looked = parts.probe().look(current);
+            same = looked == current;
+            if (same) {
+                confirmedAt(lookAt, current);
+            }
             if (same && fromCopy) {
                 // The look took the copy's board as the tracker's: polled as any board from now.
                 fromCopy = false;
             }
             if (!same) {
-                final Snapshot lists = parts.probe().listsChanged(current);
+                // The board the look answered, with its token beside it: held together or not.
+                final Snapshot lists = looked;
                 final Snapshot held = lists == null ? null : listsHeld(current, lists, lookBegan);
                 if (held != null) {
+                    confirmedAt(lookAt, held);
                     return held;
                 }
                 final Snapshot newer = snapshot;
@@ -2532,6 +1909,23 @@ public final class TrackerStore implements PlanningStore {
         return same
                 ? waitsBesideSaves(now, current)
                 : wholeBesideSaves(now, false, WholeRead.PROBED);
+    }
+
+    /**
+     * Notes the time a look began, as the time the tracker last confirmed the board held, while the
+     * board held is the one the look answered. A board a save held meanwhile keeps its time.
+     */
+    private void confirmedAt(final Instant at, final Snapshot looked) {
+        if (!parts.probe().confirmsByLook() || parts.probe().lookFailure().isPresent()) {
+            // A look that left part of the board unasked confirms nothing.
+            return;
+        }
+        synchronized (holding) {
+            final Snapshot held = snapshot;
+            if (held == looked) {
+                readAt = new ReadTime(held.board().revision(), at);
+            }
+        }
     }
 
     /**
@@ -2793,7 +2187,6 @@ public final class TrackerStore implements PlanningStore {
             if (unreadFailed < listBegan) {
                 // Every save that named its writes unread failed before the list was read.
                 unread = null;
-                savedUnseen = false;
             }
             return fresh;
         }
@@ -3068,8 +2461,16 @@ public final class TrackerStore implements PlanningStore {
     private void settle(final Snapshot fresh, final boolean saved) {
         if (saved) {
             parts.probe().adoptSave();
+            if (!parts.probe().looksAfterSaves()) {
+                // The tracker lays the save on its own copy: no look after it.
+                return;
+            }
         } else {
             parts.probe().adoptNext();
+            if (parts.probe().readsGiveTheToken()) {
+                // The whole read gave the token its board stands at: a look would ask nothing new.
+                return;
+            }
         }
         if (parts.probe().pace().hold() != null) {
             // GitHub asked to wait; the look waits too, and the next poll's look takes this board.
@@ -3080,13 +2481,11 @@ public final class TrackerStore implements PlanningStore {
                     () -> {
                         try {
                             final long began = saves.begin();
-                            if (!parts.probe().unchanged(fresh)) {
+                            final Snapshot laid = parts.probe().look(fresh);
+                            if (laid != null && laid != fresh) {
                                 // A delta laid on the board still held moves the token to it, so
                                 // the next look asks from there and not from before the save.
-                                final Snapshot laid = parts.probe().listsChanged(fresh);
-                                if (laid != null) {
-                                    listsHeld(fresh, laid, began);
-                                }
+                                listsHeld(fresh, laid, began);
                             }
                         } catch (final RuntimeException e) {
                             // The next look then sees the change and reads whole, as before.
@@ -3115,12 +2514,6 @@ public final class TrackerStore implements PlanningStore {
         final List<String> faults = new ArrayList<>(labels.faults(board.names()));
         faults.addAll(parts.probe().pace().faults());
         faults.addAll(unreadFaults());
-        if (savedUnseen) {
-            faults.add(
-                    UNREAD_SAVED
-                            + "a save whose read-back was refused; the board is read again at the"
-                            + " next look or save");
-        }
         if (vaultLocked) {
             faults.add(StoreException.VaultLocked.FAULT);
         }
@@ -3128,21 +2521,22 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Reads every repository's labels anew with the person's token for the tracker alone; a read
-     * that cannot be made leaves each repository a fault until the next.
+     * Reads every repository's labels anew, the tracker lent the person's token for it alone; a
+     * read that cannot be made leaves each repository a fault until the next.
      */
     private void readLabels(final List<String> repositories, final boolean first) {
-        final String token;
         try {
-            token = tokens.token(config.forge());
+            // Asked first, so a token not at hand is told as such, not as each repository's
+            // unanswered read.
+            tokens.token(config.forge());
         } catch (final RuntimeException e) {
             parts.labels().unread(repositories, "no token for the tracker is at hand");
             return;
         }
         if (first) {
-            parts.labels().readFirst(token, config.project().owner(), repositories);
+            parts.labels().readFirst(repositories);
         } else {
-            parts.labels().read(token, config.project().owner(), repositories);
+            parts.labels().read(repositories);
         }
     }
 
@@ -3170,8 +2564,7 @@ public final class TrackerStore implements PlanningStore {
             return board;
         }
         try {
-            parts.labels()
-                    .reread(tokens.token(config.forge()), config.project().owner(), repository);
+            parts.labels().reread(repository);
         } catch (final RuntimeException e) {
             // A refusal of the login or its rate limit is answered as any other call's.
             throw refused(e);
@@ -3195,12 +2588,7 @@ public final class TrackerStore implements PlanningStore {
                             apart.readLock(),
                             () -> {
                                 final Snapshot held = current();
-                                parts.labels()
-                                        .correct(
-                                                tokens.token(config.forge()),
-                                                config.project().owner(),
-                                                repository,
-                                                calls);
+                                parts.labels().correct(repository, calls);
                                 return held;
                             });
         } catch (final RuntimeException e) {
@@ -3208,54 +2596,6 @@ public final class TrackerStore implements PlanningStore {
             throw refused(e);
         }
         return served(now.board());
-    }
-
-    /**
-     * Reads again the issues a stage result names onto the board held, so the result is written
-     * into each as it stands now; a store that holds no board, or one without such an issue, reads
-     * the board whole.
-     */
-    private Snapshot withResultsIssues(final StageResult result) {
-        final Snapshot held = snapshot;
-        if (held == null) {
-            return readWhole(configNow(), WholeRead.FIRST);
-        }
-        final Set<String> issues = new LinkedHashSet<>();
-        for (final String id : result.ids()) {
-            final ItemView item = held.items().get(id);
-            if (item == null) {
-                // An issue the board held does not know may be new on GitHub: read it all.
-                return readWhole(configNow(), WholeRead.RESULT);
-            }
-            issues.add(item.issueId());
-        }
-        final long began = saves.begin();
-        final Snapshot fresh =
-                merged(
-                        parts.reader()
-                                .fetch(
-                                        configNow(),
-                                        held,
-                                        new Touched.Ids(issues, Set.of(), Set.of(), Set.of()),
-                                        Map.of()),
-                        began);
-        return fresh != null ? fresh : readWhole(configNow(), WholeRead.RESULT);
-    }
-
-    /**
-     * Reads the whole board after a write that completed, never asking whether it changed: a change
-     * check may not see a field value written. A failure here says a part was written, so the
-     * window is never told nothing was and a stage result is never handed in and saved twice.
-     */
-    /**
-     * Reads after a write as {@link #readAfterWritingTimed} does, and keeps the version it gives of
-     * each target that shows the write alone; every other item the write touched keeps none.
-     *
-     * @param targets the write's targets as it was checked on them, none for a write whose versions
-     *     no later command is put on
-     */
-    private Snapshot readAfterWriting(final List<ShownAlone.Target> targets) {
-        return CallTimes.phase("reread", () -> readAfterWritingTimed(targets));
     }
 
     /**
@@ -3299,241 +2639,6 @@ public final class TrackerStore implements PlanningStore {
                         Map.of());
     }
 
-    private Snapshot readAfterWritingTimed(final List<ShownAlone.Target> targets) {
-        try {
-            final Snapshot held = snapshot;
-            forgetWritten(held, targets);
-            if (held == null) {
-                return readWhole(configNow(), WholeRead.WRITTEN);
-            }
-            final Touched.Ids written = touched.ids();
-            // GitHub's lists show the save a moment after it; until then it is held over them.
-            final long began = saves.begin();
-            final Reread read = fetchWithChildren(held, written);
-            final Snapshot fresh = merged(read, began);
-            if (fresh == null) {
-                return readWhole(configNow(), WholeRead.WRITTEN);
-            }
-            settle(fresh, true);
-            judgeShown(targets, read, fresh);
-            return fresh;
-        } catch (final RuntimeException e) {
-            throw new BoardWriter.AfterWriting(e);
-        }
-    }
-
-    /**
-     * Drops what earlier writes confirmed of the targets and of every item this write touched, so a
-     * version only the read after this write can confirm is never answered from before it.
-     */
-    private void forgetWritten(
-            final @Nullable Snapshot held, final List<ShownAlone.Target> targets) {
-        final Set<String> ids = new LinkedHashSet<>();
-        targets.forEach(target -> ids.add(target.id()));
-        if (held != null) {
-            final Set<String> issues = touched.ids().issues();
-            held.items()
-                    .forEach(
-                            (id, item) -> {
-                                if (issues.contains(item.issueId())) {
-                                    ids.add(id);
-                                }
-                            });
-        }
-        shownAlone.forget(ids);
-    }
-
-    /**
-     * Keeps the version the read after a write gave of each target when it shows the write alone,
-     * judged only on the target as this read gave it, never on one held over it from an earlier
-     * read.
-     */
-    private void judgeShown(
-            final List<ShownAlone.Target> targets, final Reread read, final Snapshot fresh) {
-        for (final ShownAlone.Target target : targets) {
-            final ItemView after = fresh.items().get(target.id());
-            if (after != null && givenBy(read, fresh, target.id(), after)) {
-                final @Nullable String gained = target.gained();
-                shownAlone.judge(
-                        target,
-                        after,
-                        gained == null ? null : fresh.items().get(gained),
-                        fresh.board().story(target.id()).isPresent());
-            }
-        }
-    }
-
-    /** Whether the item the board after a read holds is the one that read gave. */
-    private static boolean givenBy(
-            final Reread read, final Snapshot fresh, final String id, final ItemView after) {
-        final Snapshot whole = read.whole();
-        if (whole != null) {
-            return after.equals(whole.items().get(id));
-        }
-        final BoardModel.ProjectItem given = read.put().get(after.itemId());
-        return given != null && given.equals(fresh.raw().get(after.itemId()));
-    }
-
-    /**
-     * Reads the whole board after new issues were made; a failure is refused as partly saved,
-     * naming each repository written and, in its words, each reference made, so the window never
-     * takes the items for unmade and hands them in again.
-     *
-     * @param made the references of the issues made, in order
-     */
-    private Snapshot readAfterMaking(final List<String> made) {
-        return readAfterMaking(made, List.of());
-    }
-
-    /**
-     * Reads after new issues were made as {@link #readAfterMaking(List)} does, judging the targets
-     * given as {@link #readAfterWriting} does.
-     *
-     * @param made the references of the issues made, in order
-     * @param targets the existing items the creation changed, as it was checked on them
-     */
-    private Snapshot readAfterMaking(
-            final List<String> made, final List<ShownAlone.Target> targets) {
-        try {
-            return readAfterWriting(targets);
-        } catch (final BoardWriter.AfterWriting after) {
-            final StoreException refusal =
-                    parts.refusals().refusal(config.own(), after, tokensToScrub());
-            refusedToken(refusal);
-            final Set<String> repositories = new LinkedHashSet<>();
-            for (final String reference : made) {
-                repositories.add(reference.substring(0, reference.lastIndexOf('#')));
-            }
-            throw new StoreException.PartlySaved(
-                    config.own(),
-                    List.copyOf(repositories),
-                    refusal.getMessage()
-                            + "; the tracker holds "
-                            + String.join(", ", made)
-                            + " from this save");
-        }
-    }
-
-    /**
-     * Runs a write beside the other saves, which write other items: the runner's claim keeps two
-     * saves of one item apart. A write that fails or comes back stale keeps the board held: what it
-     * touched, and the item a stale refusal names, is read again by id onto it, so no call waits
-     * behind a whole read; only a board that cannot be read again so is forgotten.
-     */
-    private Snapshot writing(final Supplier<Snapshot> work) {
-        return writing(apart.readLock(), work);
-    }
-
-    /**
-     * Runs a write as {@link #writing(Supplier)} does, holding the lock given while it runs.
-     *
-     * @param hold the shared hold of every save, or the sole one of a save that no claim covers
-     * @param work the write
-     * @return the board after it
-     */
-    private Snapshot writing(
-            final java.util.concurrent.locks.Lock hold, final Supplier<Snapshot> work) {
-        // A save takes the token and the project's files from what is held across calls, and asks
-        // once for what is not, unless the call it runs in did.
-        final CallHold call = CallHold.open(parts.nanos());
-        try {
-            return writingHeld(hold, work);
-        } finally {
-            refresh.used();
-            if (call != null) {
-                call.close();
-            }
-        }
-    }
-
-    private Snapshot writingHeld(
-            final java.util.concurrent.locks.Lock hold, final Supplier<Snapshot> work) {
-        final CompletableFuture<Snapshot> running;
-        synchronized (fold) {
-            running = inFlight;
-        }
-        if (snapshot == null && running != null) {
-            // No board to save against yet: the whole read under way gives it, not a second one.
-            awaitRead(running, true);
-        }
-        return apart(
-                hold,
-                () -> {
-                    final Touched.Scope scope;
-                    synchronized (fold) {
-                        // Opened under the fold, so a read taking the saves ended meanwhile and
-                        // those in flight never misses one in between.
-                        scope = touched.open();
-                    }
-                    try {
-                        readUnread();
-                        readWholeIfUnseen();
-                        return work.get();
-                    } catch (final StoreException.StaleRevision e) {
-                        final Touched.Ids written = touched.ids();
-                        final String changed = e.changed();
-                        final Snapshot held = snapshot;
-                        if (changed != null && held != null && !held.items().containsKey(changed)) {
-                            // An item the board held does not name: only a whole read shows it.
-                            drop();
-                            throw staleNamingTheBoardNow(changed);
-                        }
-                        final Snapshot kept =
-                                readAgainById(
-                                        written, changed == null ? List.of() : List.of(changed));
-                        if (changed == null) {
-                            throw e;
-                        }
-                        // The writer named the board the window showed: the board read again is
-                        // named instead, and a board not read again names none to save against.
-                        throw new StoreException.StaleRevision(
-                                kept == null ? UNREAD : kept.board().revision().value(), changed);
-                    } catch (final StoreException.Changed e) {
-                        // The board shows the changed targets as GitHub holds them now.
-                        readAgainById(touched.ids(), e.ids());
-                        throw e;
-                    } catch (final BoardWriter.AfterWriting e) {
-                        // The read after the writes failed: the board held keeps every other item
-                        // and names what was written unread until the next look or save reads it.
-                        final Touched.Ids written = touched.ids();
-                        saves.forget(written);
-                        final boolean locked = lockedBy(e.failure()) || limited(e.failure());
-                        if (written.none() && !locked) {
-                            // Nothing says what was written, so only a whole read shows it; while
-                            // the vault is locked the board and its copy are kept instead.
-                            drop();
-                        } else if (written.none() && snapshot != null) {
-                            // Kept for reads, but it may not show the save: the next judging or
-                            // writing reads the board whole first.
-                            synchronized (holding) {
-                                savedUnseen = true;
-                                unreadFailed = saves.begin();
-                            }
-                        } else if (!written.none() && snapshot != null) {
-                            synchronized (holding) {
-                                unread = joined(unread, written);
-                                unreadFailed = saves.begin();
-                            }
-                        }
-                        throw e;
-                    } catch (final RuntimeException e) {
-                        readAgainById(touched.ids(), List.of());
-                        throw e;
-                    } finally {
-                        synchronized (fold) {
-                            final Touched.Ids wrote = touched.ids();
-                            if (callReads.isBound()) {
-                                callReads.get().wrote(wrote);
-                            }
-                            if (inFlight != null) {
-                                pending.add(wrote);
-                            }
-                            scope.close();
-                        }
-                    }
-                });
-    }
-
     /** Forgets as unread what a read by id gave, keeping what saves wrote unread meanwhile. */
     private void clearUnread(final Touched.Ids read) {
         synchronized (holding) {
@@ -3565,30 +2670,6 @@ public final class TrackerStore implements PlanningStore {
                             ? null
                             : new Touched.Ids(
                                     issues, items, pending.numbered(), pending.databaseIds());
-        }
-    }
-
-    /**
-     * Reads the board whole when a save was written that the board kept may not show, so a held
-     * save sent again is never judged on a board without it. Refused while the vault is still
-     * locked, with the board kept.
-     */
-    private void readWholeIfUnseen() {
-        if (savedUnseen) {
-            wholeBesideSaves(configNow(), true, WholeRead.SAVED);
-        }
-    }
-
-    /** Reads by id what earlier saves wrote and the tracker was not asked for again after them. */
-    private void readUnread() {
-        final Touched.Ids pending;
-        synchronized (holding) {
-            // Taken in one step, so two saves at once never both read it, nor lose a later one.
-            pending = unread;
-            unread = null;
-        }
-        if (pending != null) {
-            readAgainById(pending, List.of());
         }
     }
 
@@ -3633,101 +2714,12 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Answers a refusal for an item the board held does not name with the revision GitHub holds
-     * now, read anew, so the window is never told the revision it showed is current.
-     */
-    private StoreException.StaleRevision staleNamingTheBoardNow(final String changed) {
-        try {
-            return new StoreException.StaleRevision(current().board().revision().value(), changed);
-        } catch (final RuntimeException e) {
-            // The board read next tells the window; the refusal names no board to save against.
-            return new StoreException.StaleRevision(UNREAD, changed);
-        }
-    }
-
-    /**
      * The project's files for reading the copy: those the store was opened with, which its clone
      * here last opened, so the copy is shown without waiting for the git remote; the first look and
      * every save ask the remote whether they moved.
      */
     private ProjectConfig configForCopy() {
         return config;
-    }
-
-    /**
-     * Reads again by id, onto the board held, what a failed or stale save touched and the item a
-     * stale refusal names, so the board shows what GitHub holds of them; a save that touched
-     * nothing leaves the board as it is. A read that fails forgets the board, which is then read
-     * whole.
-     *
-     * @param written what the save's writes touched
-     * @param changed the board's ids of the items a person changed
-     * @return the board held afterwards, or null when it was forgotten
-     */
-    private @Nullable Snapshot readAgainById(
-            final Touched.Ids written, final List<String> changed) {
-        final Snapshot held = snapshot;
-        if (held == null) {
-            return null;
-        }
-        final Set<String> issues = new LinkedHashSet<>(written.issues());
-        final Set<String> items = new LinkedHashSet<>(written.items());
-        for (final String id : changed) {
-            final ItemView item = held.items().get(id);
-            if (item != null) {
-                issues.add(item.issueId());
-                items.add(item.itemId());
-            }
-        }
-        if (issues.isEmpty()
-                && items.isEmpty()
-                && written.numbered().isEmpty()
-                && written.databaseIds().isEmpty()) {
-            return held;
-        }
-        final Touched.Ids asked =
-                new Touched.Ids(issues, items, written.numbered(), written.databaseIds());
-        try {
-            final boolean wrote = !written.none();
-            // What the read finds is held over GitHub's lists until they show it, as after a save
-            // that ended.
-            final long began = saves.begin();
-            final Snapshot fresh = merged(fetchWithChildren(held, asked), began);
-            if (fresh == null) {
-                // Not laid on, as read under other project files: what it asked for stays unread
-                // until a read that covers it is held.
-                synchronized (holding) {
-                    if (snapshot != null) {
-                        unread = joined(unread, asked);
-                        unreadFailed = saves.begin();
-                    }
-                }
-                return null;
-            }
-            if (wrote) {
-                settle(fresh, true);
-            }
-            return fresh;
-        } catch (final RuntimeException e) {
-            final RuntimeException why = refused(e);
-            if (why instanceof StoreException.VaultLocked || limited(why)) {
-                // Kept with what it asked for unread, read once the vault is open or the
-                // tracker's limit has passed: a whole read would only meet the same limit.
-                synchronized (holding) {
-                    if (snapshot != null) {
-                        unread = joined(unread, asked);
-                        unreadFailed = saves.begin();
-                    }
-                }
-                return snapshot;
-            }
-            LOG.info(
-                    "The items a failed save touched could not be read again, the board is read"
-                            + " whole: {}",
-                    why.getMessage());
-            drop();
-            return null;
-        }
     }
 
     /**
@@ -3790,6 +2782,107 @@ public final class TrackerStore implements PlanningStore {
         } finally {
             held.unlock();
         }
+    }
+
+    /**
+     * Runs a write through the issues interface holding the lock given, as a save: the token and
+     * the project's files are taken from what is held across calls and asked once for what is not,
+     * a board held under files of another shape is read whole first, and the hold is renewed after.
+     */
+    private <T extends @Nullable Object> T saving(
+            final java.util.concurrent.locks.Lock hold, final Supplier<T> work) {
+        final CallHold call = CallHold.open(parts.nanos());
+        try {
+            return apart(
+                    hold,
+                    () -> {
+                        final ProjectConfig now = configNow();
+                        if (!current().config().standsUnder(now)) {
+                            wholeBesideSaves(now, true, WholeRead.CONFIG);
+                        }
+                        return work.get();
+                    });
+        } finally {
+            refresh.used();
+            if (call != null) {
+                call.close();
+            }
+        }
+    }
+
+    /**
+     * A run's outcome as the store answers it: each failure told as the store's refusal in words
+     * free of the tokens the call carried, and a token the tracker refused dropped, so the next
+     * call asks anew.
+     */
+    private PlanRun.Ran told(final ProjectConfig now, final PlanRun.Ran ran) {
+        if (ran.failures().values().stream()
+                .anyMatch(org.fuin.porelo.issues.api.Failure.CredentialRefused.class::isInstance)) {
+            tokens.refused(now.forge());
+        }
+        final List<org.fuin.porelo.planner.store.CommandWritten> commands = new ArrayList<>();
+        for (final org.fuin.porelo.planner.store.CommandWritten each : ran.commands()) {
+            commands.add(
+                    switch (each) {
+                        case org.fuin.porelo.planner.store.CommandWritten.Failed failed ->
+                                new org.fuin.porelo.planner.store.CommandWritten.Failed(
+                                        failed.command(), toldFailure(now, failed.why()));
+                        case org.fuin.porelo.planner.store.CommandWritten.Partly partly ->
+                                new org.fuin.porelo.planner.store.CommandWritten.Partly(
+                                        partly.command(), partlyTold(now, partly));
+                        case org.fuin.porelo.planner.store.CommandWritten.Unknown unknown ->
+                                new org.fuin.porelo.planner.store.CommandWritten.Unknown(
+                                        unknown.command(), unknownTold(now, unknown));
+                        default -> each;
+                    });
+        }
+        return new PlanRun.Ran(commands, ran.issues(), ran.failures());
+    }
+
+    /**
+     * A command whose outcome the tracker did not tell: a refusal before anything was sent, such as
+     * a locked vault, stays itself; any other is told as partly saved, since the tracker may have
+     * made it, never as not reached, so nobody takes it for unsent.
+     */
+    private RuntimeException unknownTold(
+            final ProjectConfig now,
+            final org.fuin.porelo.planner.store.CommandWritten.Unknown unknown) {
+        final RuntimeException told = toldFailure(now, unknown.why());
+        if (StoreException.refusedBeforeWriting(told)) {
+            return told;
+        }
+        return new StoreException.PartlySaved(
+                now.own(),
+                List.of(),
+                "the tracker did not say whether "
+                        + unknown.command()
+                        + " was written: "
+                        + told.getMessage());
+    }
+
+    /**
+     * A command the tracker wrote in part: told as partly saved whatever refused the rest, since a
+     * refusal of its own kind says nothing was written.
+     */
+    private RuntimeException partlyTold(
+            final ProjectConfig now,
+            final org.fuin.porelo.planner.store.CommandWritten.Partly partly) {
+        final RuntimeException told = toldFailure(now, partly.why());
+        final StoreException.PartlySaved saved =
+                new StoreException.PartlySaved(
+                        now.own(),
+                        List.of(),
+                        "the tracker wrote part of " + partly.command() + ": " + told.getMessage());
+        saved.initCause(told);
+        return saved;
+    }
+
+    /** A write's failure as the store tells it, in words free of the tokens the call carried. */
+    private RuntimeException toldFailure(final ProjectConfig now, final RuntimeException why) {
+        return refused(
+                why instanceof org.fuin.porelo.issues.api.TrackerException tracker
+                        ? writeRefused(now, tracker.failure())
+                        : why);
     }
 
     /** Whether this thread runs a save, which waits for a read only as long as allowed. */
@@ -3873,6 +2966,7 @@ public final class TrackerStore implements PlanningStore {
      */
     private void holdNow(final Snapshot fresh, final @Nullable Instant wholeReadBegan) {
         final boolean whole = wholeReadBegan != null;
+        final Snapshot previous = snapshot;
         final ReadTime before = readAt;
         final @Nullable Instant readTime =
                 whole ? wholeReadBegan : before == null ? null : before.at();
@@ -3891,7 +2985,9 @@ public final class TrackerStore implements PlanningStore {
             cursor = ChangeCursor.NONE;
         }
         final BoardCopies copies = parts.copies();
-        if (copies == null) {
+        if (copies == null || !whole && previous != null && previous.board() == fresh.board()) {
+            // No copy kept, or the board shown is the one held: only its token moved, which the
+            // picture does not keep.
             return;
         }
         // Taken now, so the copy describes this board even when it is written after the next.
@@ -3924,25 +3020,6 @@ public final class TrackerStore implements PlanningStore {
         }
     }
 
-    /** Whether a failure is the tracker's limit, which passes, rather than a fault of the board. */
-    private static boolean limited(final @Nullable Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof final StoreException.Unreachable unreachable
-                    && unreachable.retryAfter() != null) {
-                return true;
-            }
-            if (cause instanceof final org.fuin.porelo.issues.api.ForgeIssuesRefused refused
-                    && refused.reason()
-                            == org.fuin.porelo.issues.api.ForgeIssuesRefused.Reason.RATE_LIMITED) {
-                return true;
-            }
-            if (cause.getCause() == cause) {
-                break;
-            }
-        }
-        return false;
-    }
-
     /** Forgets the board held and removes its copy, so neither comes back at the next read. */
     private void drop() {
         files.drop();
@@ -3950,7 +3027,6 @@ public final class TrackerStore implements PlanningStore {
             snapshot = null;
             readAt = null;
             unread = null;
-            savedUnseen = false;
             // GitHub is read whole next: nothing read before is laid over it.
             saves.clear();
             listedAt.clear();

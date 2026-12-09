@@ -33,7 +33,7 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The planner's calls from HTTP to the tracker as production wires them, over a board of real size:
  * the controllers, the durable work record, the command queue and the call's hold, with an
- * adapter's issues service, the project's files and the token helper standing in on one clock.
+ * adapter's issue tracker, the project's files and the token helper standing in on one clock.
  */
 final class WritePathRig implements AutoCloseable {
 
@@ -77,6 +77,7 @@ final class WritePathRig implements AutoCloseable {
                     "setFields",
                     "setStoryIssues",
                     "setText",
+                    "write",
                     "writeAlone",
                     "writeTogether");
 
@@ -131,7 +132,7 @@ final class WritePathRig implements AutoCloseable {
     final VirtualClock clock = new VirtualClock();
     final WorkRecord records;
     final Projects projects;
-    final StandInAdapter tracker;
+    final StandInTracker tracker;
     final MockMvc mvc;
     final List<String> helpers = new ArrayList<>();
 
@@ -159,7 +160,7 @@ final class WritePathRig implements AutoCloseable {
         cache = Map.of("XDG_CACHE_HOME", privateDirectory(state.resolve("cache")).toString());
         records = new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), clock::nanos);
         tracker =
-                new StandInAdapter(
+                new StandInTracker(
                         clock, StandInBoard.WORKFLOW.states(), () -> records.held(PROJECT));
         StandInBoard.fill(tracker);
         projects =
@@ -216,19 +217,22 @@ final class WritePathRig implements AutoCloseable {
                         HOLD,
                         clock::nanos);
         final PlanningStore store =
-                (copies
-                                ? StoreConfiguration.adapters(
-                                        tokens,
-                                        adapter -> tracker,
-                                        Duration.ofMinutes(2),
-                                        clock::nanos,
-                                        () -> StoreConfiguration.boardCopies(cache))
-                                : StoreConfiguration.adapters(
-                                                tokens, adapter -> tracker, Duration.ofMinutes(2))
-                                        .timed(clock::nanos))
-                        // A held save's refresh asks the token and the files on a thread and a
-                        // clock of its own, which would make the rows differ from run to run.
-                        .refreshing(refresh -> {})
+                StoreConfiguration.adapters(
+                                tokens,
+                                adapter -> (access, board) -> tracker,
+                                Duration.ofMinutes(2),
+                                opener ->
+                                        (copies
+                                                        ? opener.keepingCopies(
+                                                                () ->
+                                                                        StoreConfiguration
+                                                                                .boardCopies(cache))
+                                                        : opener)
+                                                .timed(clock::nanos)
+                                                // A held save's refresh asks the token and the
+                                                // files on a thread and a clock of its own, which
+                                                // would make the rows differ from run to run.
+                                                .refreshing(refresh -> {}))
                         .open(PROJECT, project, () -> helper("files", 350, () -> project));
         return counted(store);
     }
@@ -421,7 +425,7 @@ final class WritePathRig implements AutoCloseable {
         final long started = clock.nanos();
         calls.run();
         final long millis = Duration.ofNanos(clock.nanos() - started).toMillis();
-        final List<StandInAdapter.Request> made = tracker.take();
+        final List<StandInTracker.Request> made = tracker.take();
         final Map<String, Integer> asked = new TreeMap<>();
         synchronized (helpers) {
             helpers.forEach(kind -> asked.merge(kind, 1, Integer::sum));
@@ -430,7 +434,7 @@ final class WritePathRig implements AutoCloseable {
         // What the calls left running asks after they answered.
         final Map<String, Integer> looked = new TreeMap<>();
         tracker.take().stream()
-                .filter(request -> request != StandInAdapter.BEGIN)
+                .filter(request -> request != StandInTracker.BEGIN)
                 .forEach(request -> looked.merge(request.kind(), 1, Integer::sum));
         synchronized (helpers) {
             helpers.forEach(kind -> looked.merge(kind, 1, Integer::sum));
@@ -441,14 +445,18 @@ final class WritePathRig implements AutoCloseable {
         final Map<String, Integer> after = new TreeMap<>();
         int locked = 0;
         boolean wrote = false;
-        for (final StandInAdapter.Request request : made) {
-            if (request == StandInAdapter.BEGIN) {
+        for (final StandInTracker.Request request : made) {
+            if (request == StandInTracker.BEGIN) {
                 wrote = false;
                 continue;
             }
             wrote = wrote || request.write();
             (request.write() ? writes : wrote ? after : before)
                     .merge(request.kind(), 1, Integer::sum);
+            if (request.write()) {
+                // An execute's cost lies in its batches as much as in the call.
+                writes.merge("batches", request.batches().size(), Integer::sum);
+            }
             locked += request.locked() ? 1 : 0;
         }
         return new Counts(saves.get(), before, writes, after, asked, locked, millis, looked);

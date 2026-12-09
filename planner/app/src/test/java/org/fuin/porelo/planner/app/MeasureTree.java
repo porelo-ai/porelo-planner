@@ -25,7 +25,7 @@ interface MeasureTree {
     ProjectQueues queues();
 
     /** The opener of the projects an adapter serves, over the stand-in. */
-    TrackedStores store(StandInAdapter tracker, TokenSource tokens, double factor);
+    TrackedStores store(StandInTracker tracker, TokenSource tokens, double factor);
 
     /** The filter that logs a call's phases, or null where the build has none. */
     jakarta.servlet.Filter callLog();

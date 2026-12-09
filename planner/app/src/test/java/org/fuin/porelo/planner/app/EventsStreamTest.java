@@ -349,6 +349,51 @@ class EventsStreamTest {
         }
     }
 
+    /** The board's freshness reaches the window by a change, and its loss by a whole board. */
+    @Test
+    void aFailedLookComesAsAChangeAndALookThatAnswersAfterItAsAWholeBoard() throws IOException {
+        // Harm: a window keeps showing a failed look the tracker has since answered, since a
+        // change can say a member's new value but never that the member went away.
+        final Board confirmed = answer(storeBoard("same", List.of(story("ST1")), List.of()));
+        final ObjectNode failedTree = JSON.valueToTree(confirmed);
+        failedTree.put("confirmedAt", "2026-12-09T09:00:00Z");
+        failedTree.set(
+                "lookFailure",
+                JSON.valueToTree(
+                        SerializationCheck.sample(
+                                org.fuin.porelo.planner.app.answers.LookFailure.class)));
+        final Board failed = JSON.treeToValue(failedTree, Board.class);
+        final ObjectNode answeredTree = failedTree.deepCopy();
+        answeredTree.remove("lookFailure");
+        answeredTree.put("confirmedAt", "2026-12-09T09:05:00Z");
+        final Board answered = JSON.treeToValue(answeredTree, Board.class);
+        final CapturingEmitter events = new CapturingEmitter();
+        final BoardChanges stream = new BoardChanges();
+        stream.send(events, confirmed);
+        stream.send(events, failed);
+        stream.send(events, answered);
+        stream.send(events, failed);
+
+        assertThat(events.frames.get(1))
+                .as("the failed look follows as a change")
+                .startsWith("event:change\n");
+        assertThat(apply(events.data(0), events.data(1)))
+                .as("the failed look applied")
+                .isEqualTo(JSON.valueToTree(failed));
+        assertThat(events.frames.get(2))
+                .as("the look that answered clears the failure by a whole board")
+                .startsWith("event:board\n");
+        assertThat(events.data(2))
+                .as("the whole board without the failure")
+                .isEqualTo(JSON.valueToTree(answered));
+        assertThat(events.data(3).path("after").asLong())
+                .as("a change after a whole board follows its frame 0")
+                .isZero();
+        assertThat(apply(events.data(2), events.data(3)))
+                .as("the next failure applied over the whole board")
+                .isEqualTo(JSON.valueToTree(failed));
+    }
+
     /** A same-revision work update has a consecutive connection frame. */
     @Test
     void aWorkOnlyChangeKeepsTheRevisionAndCountsOnlySentFrames() throws IOException {
@@ -676,6 +721,7 @@ class EventsStreamTest {
                 new Snapshot(0, Map.of()),
                 false,
                 Tracker.GITHUB,
+                new WorkViews.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null),
                 List.of());
     }
 

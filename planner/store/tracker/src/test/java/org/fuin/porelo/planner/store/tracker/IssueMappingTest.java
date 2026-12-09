@@ -1529,6 +1529,24 @@ class IssueMappingTest {
     }
 
     @Test
+    void itemsOfEqualPriorityAndRankShowInTheOrderOfTheirNumbers() {
+        // Harm: two stories of one rank swap places between reads, so a person's list jumps.
+        final List<Item> items = new ArrayList<>();
+        for (final int number : List.of(10, 2, 9)) {
+            items.add(
+                    new Item("example-project", number)
+                            .story()
+                            .field(FieldNames.PRIORITY, "High")
+                            .field(FieldNames.RANK, "3"));
+        }
+
+        assertThat(read(items.toArray(Item[]::new)).stories())
+                .as("equal ranks by number, not by text")
+                .extracting(Story::id)
+                .containsExactly("example-project#2", "example-project#9", "example-project#10");
+    }
+
+    @Test
     void anArchivedItemIsNotOnTheBoardAndItsSubIssueIsShownWithoutIt() {
         // Harm: an archived issue shown as open work, or its part hidden with it or shown under a
         // parent the board does not hold.

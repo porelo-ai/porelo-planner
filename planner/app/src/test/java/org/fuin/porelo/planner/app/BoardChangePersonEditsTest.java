@@ -75,7 +75,10 @@ class BoardChangePersonEditsTest {
         // Harm: a value a person set during a long call lost without a word.
         final List<String> lost = new ArrayList<>();
         final int saves = Integer.parseInt(run(-1, "size", lost));
-        assertThat(saves).as("the saves of the change").isGreaterThan(4);
+        // Each save of the change is one execute, so an edit falls between any two of them.
+        assertThat(saves)
+                .as("the saves of the change, so an edit falls between them")
+                .isGreaterThan(1);
         for (final String part : PARTS) {
             for (int gap = 0; gap < saves; gap++) {
                 run(gap, part, lost);

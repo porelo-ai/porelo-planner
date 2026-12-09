@@ -160,7 +160,7 @@ class EditsEndpointTest {
                                             current.work(),
                                             current.repositories());
                         }
-                        return write(fields);
+                        return wrote(fields);
                     }
 
                     @Override
@@ -170,7 +170,7 @@ class EditsEndpointTest {
                         if (priorityFailure != null) {
                             throw priorityFailure;
                         }
-                        return write(writes.priorities());
+                        return wrote(writes.priorities());
                     }
 
                     @Override
@@ -178,7 +178,7 @@ class EditsEndpointTest {
                             final Revision revision,
                             final String issue,
                             final List<String> blockedBy) {
-                        return write(blockedBy);
+                        return wrote(blockedBy);
                     }
 
                     @Override
@@ -186,7 +186,7 @@ class EditsEndpointTest {
                             final Revision revision,
                             final String story,
                             final List<String> issues) {
-                        return write(issues);
+                        return wrote(issues);
                     }
 
                     @Override
@@ -203,7 +203,7 @@ class EditsEndpointTest {
                                 && edit.labels() == null) {
                             return current;
                         }
-                        return write(edit);
+                        return wrote(edit);
                     }
 
                     @Override
@@ -215,7 +215,7 @@ class EditsEndpointTest {
 
                     @Override
                     public NewIdea.Added createIdea(final Revision revision, final NewIdea idea) {
-                        return new NewIdea.Added("ST2", List.of("AB3"), write(idea.title()));
+                        return new NewIdea.Added("ST2", List.of("AB3"), wrote(idea.title()));
                     }
 
                     @Override
@@ -267,7 +267,7 @@ class EditsEndpointTest {
                         return new NewIdea.Added(
                                 "ST2",
                                 story.existing(),
-                                write(story.title() + " " + story.existing()));
+                                wrote(story.title() + " " + story.existing()));
                     }
                 };
         final Projects projects = new Projects((project, repository, branch) -> store);
@@ -334,7 +334,7 @@ class EditsEndpointTest {
         }
     }
 
-    private Board write(final Object what) {
+    private Board wrote(final Object what) {
         refuse();
         written.add(what);
         current =

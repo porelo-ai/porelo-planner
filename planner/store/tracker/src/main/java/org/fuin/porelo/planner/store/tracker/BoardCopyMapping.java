@@ -155,7 +155,9 @@ final class BoardCopyMapping {
                 Boolean.TRUE.equals(item.valuesPage().hasNextPage())
                         || (issue != null && Boolean.TRUE.equals(issue.labelsPage().hasNextPage())),
                 // GitHub's count, which tells a value past the page read in the item's version.
-                item.valueCount());
+                item.valueCount(),
+                // The tracker's own version, so an item shown from the copy is expected as read.
+                item.version());
     }
 
     /**
@@ -183,7 +185,8 @@ final class BoardCopyMapping {
                         .toList(),
                 // Where a partial list goes on is not kept; it stays marked as not whole.
                 new BoardModel.PageInfo(item.partial(), null),
-                item.valueCount());
+                item.valueCount(),
+                item.version());
     }
 
     private static TrackedItem.Issue issue(final BoardModel.BoardIssue issue) {

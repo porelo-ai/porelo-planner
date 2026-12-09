@@ -40,8 +40,10 @@ final class CallerRecord {
             final List<Command> written,
             final Map<String, CommandOutcome.Created> created) {
         final Map<String, List<String>> changes = new LinkedHashMap<>();
+        // A later move of an item starts where the one before it left the item.
+        final Map<String, String> standing = new LinkedHashMap<>(from);
         for (final Command command : written) {
-            changes(command, from, created.get(command.id()), changes);
+            changes(command, standing, created.get(command.id()), changes);
         }
         final Map<String, String> texts = new LinkedHashMap<>();
         changes.forEach(
@@ -93,8 +95,18 @@ final class CallerRecord {
             final Writes writes,
             final Map<String, String> from,
             final Map<String, List<String>> changes) {
-        writes.issues().forEach((id, to) -> moved(changes, id, from.get(id), to));
-        writes.stories().forEach((id, to) -> moved(changes, id, from.get(id), to));
+        writes.issues()
+                .forEach(
+                        (id, to) -> {
+                            moved(changes, id, from.get(id), to);
+                            from.put(id, to);
+                        });
+        writes.stories()
+                .forEach(
+                        (id, to) -> {
+                            moved(changes, id, from.get(id), to);
+                            from.put(id, to);
+                        });
         writes.workers()
                 .forEach(
                         (id, worker) ->

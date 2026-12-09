@@ -12,14 +12,13 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.TokenSource;
+import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.cache.BoardCopies;
 import org.fuin.porelo.planner.store.cache.BoardCopy;
 import org.fuin.porelo.planner.store.cache.CopyFiles;
-import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -31,34 +30,32 @@ class IssuesStoreOpenerTest {
                     List.of(new Workflow.Phase("All", List.of("Idea", "Finished"))),
                     List.of("Finished"));
 
-    private final AtomicInteger locked = new AtomicInteger();
-
-    private final TokenSource tokens =
-            new TokenSource() {
-                @Override
-                public String token(final URI origin) {
-                    return "invented-token-0123456789";
-                }
-
-                @Override
-                public void locked() {
-                    locked.incrementAndGet();
-                }
-            };
-
+    /** How often the person's token was asked of its source. */
     private final AtomicInteger asked = new AtomicInteger();
+
+    private final TokenHold tokens =
+            new TokenHold(
+                    origin -> {
+                        asked.incrementAndGet();
+                        return "invented-token-0123456789";
+                    },
+                    Duration.ofMinutes(1));
+
+    private final MemoryTracker memory = new MemoryTracker(List.of("Idea", "Finished"));
+
+    private final CountingTracker counting = new CountingTracker(memory);
+
+    /** How often a board's tracker was opened. */
+    private final AtomicInteger opened = new AtomicInteger();
 
     private final IssuesStoreOpener opener =
             new IssuesStoreOpener(
                     tokens,
-                    name -> {
-                        asked.incrementAndGet();
-                        return new FakeIssues();
+                    (access, board) -> {
+                        opened.incrementAndGet();
+                        return counting;
                     },
-                    (issues, access, board, states) ->
-                            new IssuesBoardReader(issues, access, board, states),
-                    (issues, access, board, touched, repositoryScope) ->
-                            new IssuesBoardWriter(issues, access, board, touched, repositoryScope),
+                    instance -> null,
                     Duration.ofSeconds(1));
 
     private static TrackedProject project(final String board) {
@@ -91,31 +88,30 @@ class IssuesStoreOpenerTest {
                     .isInstanceOf(StoreException.Unreadable.class)
                     .hasMessageContaining("another host");
         }
-        assertThat(asked.get()).as("no adapter was asked").isZero();
+        assertThat(opened.get()).as("no tracker was opened").isZero();
+        assertThat(asked.get()).as("no token was asked").isZero();
     }
 
     // Harm: a locked vault leaves the person's token held for adapter projects, so calls go on
     // with a token the person locked away.
     @Test
-    void aLockedVaultIsPassedToTheTokens() {
+    void aLockedVaultDropsTheTokenHeld() {
+        final URI forge = URI.create("https://github.com");
+        tokens.token(forge);
+
         opener.vaultLocked();
-        assertThat(locked.get()).isEqualTo(1);
+        tokens.token(forge);
+
+        assertThat(asked.get()).as("the token asked again after the vault was locked").isEqualTo(2);
     }
 
     @TempDir Path directory;
 
     // Harm: a project over an adapter keeps no copy of its board, so a start with the vault
-    // locked serves nothing, or keeps no repository's labels, so no label warning is shown.
+    // locked serves nothing.
     @Test
-    void anOpenerKeepingCopiesOpensAStoreThatWritesItsBoardsCopyAndKeepsTheLabels() {
+    void anOpenerKeepingCopiesOpensAStoreThatWritesItsBoardsCopy() {
         final String board = "https://github.com/orgs/example-org/projects/7";
-        final FakeIssues issues = new FakeIssues();
-        issues.board(board)
-                .field(
-                        FieldNames.STATUS,
-                        org.fuin.porelo.issues.api.BoardField.Kind.SELECT,
-                        "Idea",
-                        "Finished");
         final BoardCopies copies =
                 new BoardCopies(
                         directory,
@@ -128,17 +124,7 @@ class IssuesStoreOpenerTest {
                             @Override
                             public void requireOwnFile(final Path file, final boolean alone) {}
                         });
-        final IssuesStoreOpener keeping =
-                new IssuesStoreOpener(
-                                tokens,
-                                name -> issues,
-                                (service, access, scope, states) ->
-                                        new IssuesBoardReader(service, access, scope, states),
-                                (service, access, scope, touched, repositoryScope) ->
-                                        new IssuesBoardWriter(
-                                                service, access, scope, touched, repositoryScope),
-                                Duration.ofSeconds(1))
-                        .keepingCopies(() -> copies);
+        final IssuesStoreOpener keeping = opener.keepingCopies(() -> copies);
         final TrackedProject project = project(board);
 
         final org.fuin.porelo.planner.store.PlanningStore store =
@@ -148,10 +134,27 @@ class IssuesStoreOpenerTest {
         assertThat(waitFor(copies, new BoardCopy.Project("github.com", "example-org", 7)))
                 .as("the board's copy after a whole read, written by a thread of its own")
                 .isTrue();
+    }
+
+    @Test
+    void anOpenerKeepsTheLabelsAndReadsThemOnceAtTheFirstReadThroughTheTracker() {
+        // Harm: a project over the issues interface keeps no repository's labels, so no label
+        // warning is shown, or reads them of another scope than the repository's, or at every
+        // read of the board.
+        final TrackedProject project = project("https://github.com/orgs/example-org/projects/7");
+        final org.fuin.porelo.planner.store.PlanningStore store =
+                opener.open(project, () -> project);
+
+        store.board();
+        store.board();
+
         assertThat(store.keepsRepositoryLabels()).as("the repositories' labels kept").isTrue();
-        assertThat(issues.calls(FakeIssues.Fn.LABELS))
-                .as("the labels read at the first read, one call per repository")
-                .isEqualTo(1);
+        assertThat(counting.reads(org.fuin.porelo.issues.api.view.View.Labels.class))
+                .as("the labels read once, of the repository's own scope")
+                .containsExactly(
+                        new org.fuin.porelo.issues.api.view.View.Labels(
+                                new org.fuin.porelo.issues.api.model.ScopeRef(
+                                        "https://github.com/example-org/example-project")));
     }
 
     /** Waits up to five seconds for the copy, which a thread of its own writes. */

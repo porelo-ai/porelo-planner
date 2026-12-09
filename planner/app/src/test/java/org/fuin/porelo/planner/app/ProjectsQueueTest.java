@@ -10,13 +10,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Supplier;
+import java.util.function.Function;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.PendingSave;
@@ -240,7 +241,7 @@ class ProjectsQueueTest {
                         place.repository(),
                         place.branch(),
                         place.files());
-        outbox.open(() -> opening);
+        outbox.open(ids -> opening);
         final Command.Write written = finish(flight);
         outbox.enqueue(new CommandGroup(flight, List.of(written)));
         outbox.begin(written.id());
@@ -455,7 +456,7 @@ class ProjectsQueueTest {
                         place.repository(),
                         place.branch(),
                         place.files());
-        outbox.open(() -> opening);
+        outbox.open(ids -> opening);
         for (final CommandGroup group : groups) {
             outbox.enqueue(group);
         }
@@ -544,7 +545,7 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public Map<String, CommandOutbox.State> open(final Supplier<Board> board) {
+        public Map<String, CommandOutbox.State> open(final Function<Set<String>, Board> board) {
             return queue.open(board);
         }
 
@@ -953,7 +954,7 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public Map<String, CommandOutbox.State> open(final Supplier<Board> board) {
+        public Map<String, CommandOutbox.State> open(final Function<Set<String>, Board> board) {
             events.add("open " + repository);
             if (pending == null) {
                 throw new IllegalStateException("The outbox cannot be read.");

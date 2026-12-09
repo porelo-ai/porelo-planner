@@ -44,8 +44,8 @@ final class StandInBoard {
 
     static TrackedProject project() {
         return new TrackedProject(
-                URI.create(StandInAdapter.FORGE),
-                StandInAdapter.OWNER,
+                URI.create(StandInTracker.FORGE),
+                StandInTracker.OWNER,
                 "adapter",
                 "7",
                 org.fuin.porelo.planner.store.ProjectRepository.named(REPOSITORIES),
@@ -61,7 +61,7 @@ final class StandInBoard {
                     return null;
                 },
                 "github",
-                StandInAdapter.BOARD);
+                StandInTracker.BOARD);
     }
 
     static Work rules() {
@@ -106,12 +106,12 @@ final class StandInBoard {
      * rest stand in no story; four stories have no priority, and each repository lacks one topic
      * label.
      */
-    static void fill(final StandInAdapter tracker) {
+    static void fill(final StandInTracker tracker) {
         for (int at = 0; at < 4; at++) {
             tracker.withoutPriority(story(100 + at));
         }
         for (int at = 1; at <= STORIES; at++) {
-            final StandInAdapter.Held story =
+            final StandInTracker.Held story =
                     tracker.add(
                             OWN,
                             org.fuin.porelo.planner.store.issues.IssueMapping.STORY_TYPE,
@@ -137,9 +137,9 @@ final class StandInBoard {
         }
     }
 
-    private static StandInAdapter.Held issue(
-            final StandInAdapter tracker, final String repository) {
-        final StandInAdapter.Held held = tracker.add(repository, null, "Backlog");
+    private static StandInTracker.Held issue(
+            final StandInTracker tracker, final String repository) {
+        final StandInTracker.Held held = tracker.add(repository, null, "Backlog");
         tracker.describe(held, "Issue", "**What must be true.** It works.\n", "M");
         return held;
     }

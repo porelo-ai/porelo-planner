@@ -146,16 +146,26 @@ final class BoardChangeCreates {
             return Sent.TOLD;
         }
         final CommandOutcome outcome = queue.submit(new CommandGroup(group, commands));
-        final int stand =
+        final List<Command> wrote =
                 switch (outcome) {
-                    case CommandOutcome.Done _ -> sent.size();
-                    case CommandOutcome.Refused refused -> refused.done().size();
-                    case CommandOutcome.Held held -> held.done().size();
+                    case CommandOutcome.Done _ -> commands;
+                    case CommandOutcome.Refused refused -> refused.done();
+                    case CommandOutcome.Held held -> held.done();
                 };
+        // The store writes each issue's blockers in a batch of its own, so a refused one leaves
+        // those after it written: what stands is told by the commands written, not by their count.
+        final Set<String> doneIds = new LinkedHashSet<>();
+        wrote.forEach(command -> doneIds.add(command.id()));
         final Set<String> written = new LinkedHashSet<>();
-        for (final Blocked each : sent.subList(0, stand)) {
-            written.add(each.issue());
-            progress.stands(each.index(), "blockers");
+        final List<Blocked> left = new ArrayList<>();
+        for (int at = 0; at < sent.size(); at++) {
+            final Blocked each = sent.get(at);
+            if (doneIds.contains(commands.get(at).id())) {
+                written.add(each.issue());
+                progress.stands(each.index(), "blockers");
+            } else {
+                left.add(each);
+            }
         }
         if (outcome instanceof CommandOutcome.Done done) {
             final Board board = done.board();
@@ -166,7 +176,6 @@ final class BoardChangeCreates {
             // The queue read what stands before it answered.
             progress.saved(before, store.board(), written);
         }
-        final List<Blocked> left = new ArrayList<>(sent.subList(stand, sent.size()));
         final RuntimeException why =
                 outcome instanceof CommandOutcome.Refused refused
                         ? !refused.mayHaveWritten() && !ruled.isEmpty()

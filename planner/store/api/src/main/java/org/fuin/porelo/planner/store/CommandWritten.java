@@ -1,0 +1,96 @@
+package org.fuin.porelo.planner.store;
+
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What became of one command of a group's write, its own outcome whatever became of the others: a
+ * conflict or a failure on one item leaves a command on an item of its own written.
+ */
+public sealed interface CommandWritten
+        permits CommandWritten.Done,
+                CommandWritten.Unchanged,
+                CommandWritten.Conflict,
+                CommandWritten.Partly,
+                CommandWritten.Failed,
+                CommandWritten.Unknown,
+                CommandWritten.NotSent {
+
+    /**
+     * Answers the command's id.
+     *
+     * @return the id within its group
+     */
+    String command();
+
+    /**
+     * Written.
+     *
+     * @param command the command's id
+     * @param created what a create made, or null for a command that creates nothing
+     */
+    record Done(String command, CommandOutcome.@Nullable Created created)
+            implements CommandWritten {}
+
+    /**
+     * Nothing written, since the store stood so already.
+     *
+     * @param command the command's id
+     */
+    record Unchanged(String command) implements CommandWritten {}
+
+    /**
+     * Not written: its item moved since it was judged, at places the command writes or its rule
+     * read, and the owner account decides.
+     *
+     * @param command the command's id
+     * @param places the places, as {@link Written.Conflict} names them
+     */
+    record Conflict(String command, List<String> places) implements CommandWritten {
+
+        /** Checks the places as a conflict of one command alone checks them. */
+        public Conflict {
+            places = new Written.Conflict(places).places();
+        }
+    }
+
+    /**
+     * Written in part: one of its steps failed, and the board read after shows what stands.
+     *
+     * @param command the command's id
+     * @param why the failure of the step that failed
+     */
+    record Partly(String command, RuntimeException why) implements CommandWritten {}
+
+    /**
+     * Not written, for certain.
+     *
+     * @param command the command's id
+     * @param why the refusal or failure
+     */
+    record Failed(String command, RuntimeException why) implements CommandWritten {}
+
+    /**
+     * Sent, and no answer came: it may stand or not, and it is never sent again unseen.
+     *
+     * @param command the command's id
+     * @param why the failure of the call that carried it
+     */
+    record Unknown(String command, RuntimeException why) implements CommandWritten {}
+
+    /**
+     * Not sent, since a command it depends on, or the call before it, did not stand.
+     *
+     * @param command the command's id
+     */
+    record NotSent(String command) implements CommandWritten {}
+
+    /**
+     * Whether the command stands as it would have written it.
+     *
+     * @return true when it was written or stood so already
+     */
+    default boolean stands() {
+        return this instanceof Done || this instanceof Unchanged;
+    }
+}

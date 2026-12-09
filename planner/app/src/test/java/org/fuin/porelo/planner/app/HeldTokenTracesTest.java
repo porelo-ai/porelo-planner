@@ -8,7 +8,6 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -17,20 +16,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.stream.Stream;
-import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.Issue;
-import org.fuin.porelo.planner.store.ProjectRepository;
-import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.issues.api.IssueTracker;
+import org.fuin.porelo.issues.api.Progress;
+import org.fuin.porelo.issues.api.command.Batch;
+import org.fuin.porelo.issues.api.command.BatchResult;
+import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.TokenHold;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.Writes;
-import org.fuin.porelo.planner.store.tracker.BoardWriter;
-import org.fuin.porelo.planner.store.tracker.IssuesRefusals;
-import org.fuin.porelo.planner.store.tracker.ProjectConfig;
-import org.fuin.porelo.planner.store.tracker.ProjectRef;
-import org.fuin.porelo.planner.store.tracker.Snapshot;
-import org.fuin.porelo.planner.store.tracker.TrackerStore;
+import org.fuin.porelo.planner.store.TrackedProject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
@@ -43,26 +36,6 @@ class HeldTokenTracesTest {
 
     private static final String TOKEN = "invented-token-0123456789";
 
-    private static final URI GITHUB = URI.create("https://github.com");
-
-    private static final Workflow WORKFLOW =
-            new Workflow(
-                    List.of("Idea", "Backlog", "Finished"),
-                    List.of(new Workflow.Phase("All", List.of("Idea", "Backlog", "Finished"))),
-                    List.of("Finished"));
-
-    private static final ProjectConfig CONFIG =
-            new ProjectConfig(
-                    GITHUB,
-                    new ProjectRef("example-org", 7),
-                    "c0ffee0",
-                    WORKFLOW,
-                    new Work(Map.of(), List.of()),
-                    ProjectRepository.named(List.of("porelo-store")),
-                    Map.of(),
-                    Map.of(),
-                    "PVT_7");
-
     @TempDir Path directory;
 
     @Test
@@ -70,26 +43,33 @@ class HeldTokenTracesTest {
         // Harm: the person's token in the log, the window's answer or the outbox on disk.
         final List<String> carried = new ArrayList<>();
         final TokenHold tokens = new TokenHold(origin -> TOKEN, Duration.ofSeconds(30));
-        final TrackerStore store =
-                new TrackerStore(
-                        CONFIG,
-                        () -> CONFIG,
-                        TrackerStore.Parts.reading(config -> snapshot(), states -> null)
-                                .refusals(new IssuesRefusals(GITHUB))
-                                .writer(
-                                        new BoardWriter() {
-                                            @Override
-                                            public void save(
-                                                    final Snapshot current,
-                                                    final org.fuin.porelo.planner.store.Basis basis,
-                                                    final Writes writes) {
-                                                final String token = tokens.token(GITHUB);
-                                                carried.add(token);
-                                                throw new IllegalStateException("echo " + token);
-                                            }
-                                        }),
-                        tokens,
-                        Duration.ofMinutes(1));
+        final StandInTracker board =
+                new StandInTracker(new RealClock(0), StandInBoard.WORKFLOW.states(), () -> false);
+        StandInBoard.fill(board);
+        final TrackedProject project = StandInBoard.project();
+        final PlanningStore store =
+                StoreConfiguration.adapters(
+                                tokens,
+                                adapter ->
+                                        (access, ref) ->
+                                                new IssueTracker() {
+                                                    @Override
+                                                    public <R> R read(
+                                                            final View<R> view,
+                                                            final Progress progress) {
+                                                        return board.read(view, progress);
+                                                    }
+
+                                                    @Override
+                                                    public List<BatchResult> execute(
+                                                            final List<Batch> batches) {
+                                                        carried.add(access.token());
+                                                        throw new IllegalStateException(
+                                                                "echo " + access.token());
+                                                    }
+                                                },
+                                Duration.ofMinutes(1))
+                        .open(StandInBoard.PROJECT, project, () -> project);
         final Logger root = (Logger) LoggerFactory.getLogger("org.fuin.porelo");
         final Level before = root.getLevel();
         final ListAppender<ILoggingEvent> lines = new ListAppender<>();
@@ -99,20 +79,28 @@ class HeldTokenTracesTest {
         final List<String> answers = new ArrayList<>();
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final Projects projects = new Projects((project, repository, branch) -> store, records);
+            final Projects projects = new Projects((name, repository, branch) -> store, records);
             try (ChangesRegistry changes =
                     new ChangesRegistry(
                             projects,
                             Duration.ofHours(1),
                             Executors.newSingleThreadScheduledExecutor())) {
                 final MockMvc mvc =
-                        MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
+                        MockMvcBuilders.standaloneSetup(
+                                        new BoardController(
+                                                projects,
+                                                changes,
+                                                // The outbox's queues, as the planner writes a
+                                                // tracked board's saves.
+                                                new StoreConfiguration().commandQueues(projects)))
                                 .setControllerAdvice(new Problems(projects))
                                 .addFilters(new SaveHolds(System::nanoTime))
                                 .build();
-                projects.put("alpha", "git@example.org:a/porelo-store.git", null);
+                projects.put(StandInBoard.PROJECT, StandInBoard.CLONE, null);
                 final String body =
-                        "{\"moves\": [{\"issue\": \"porelo-store#1\", \"to\": \"Backlog\"}]}";
+                        "{\"moves\": [{\"issue\": \""
+                                + StandInBoard.free(1)
+                                + "\", \"to\": \"Analyzed\"}]}";
                 final String preview = answer(mvc, "/projects/alpha/moves/preview", body);
                 answers.add(preview);
                 answers.add(answer(mvc, "/projects/alpha/moves", Previewed.moves(body, preview)));
@@ -154,28 +142,5 @@ class HeldTokenTracesTest {
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
-    }
-
-    private static Snapshot snapshot() {
-        return new Snapshot(
-                new Board(
-                        new Revision("r1"),
-                        WORKFLOW,
-                        List.of(),
-                        List.of(
-                                new Issue(
-                                        "porelo-store#1",
-                                        "porelo-store",
-                                        "One",
-                                        "Idea",
-                                        "S",
-                                        List.of(),
-                                        null,
-                                        null,
-                                        "# One")),
-                        new Work(Map.of(), List.of()),
-                        ProjectRepository.named(List.of("porelo-store"))),
-                Map.of(),
-                CONFIG);
     }
 }

@@ -6,13 +6,10 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.fuin.porelo.planner.store.StoreException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -50,7 +47,7 @@ class BoardChangeCreatesTest {
         assertThat(result.path("outcome").asString()).as(result.toString()).isEqualTo(outcome);
     }
 
-    private StandInAdapter.Held made(final JsonNode result) {
+    private StandInTracker.Held made(final JsonNode result) {
         return rig.tracker.held(result.path("item").asString());
     }
 
@@ -70,7 +67,9 @@ class BoardChangeCreatesTest {
 
         is(results[0].get(0), "SAVED");
         assertThat(counts.saves()).as("one save").isEqualTo(1);
-        assertThat(counts.writes()).as("no later write").doesNotContainKey("edit");
+        assertThat(counts.writes())
+                .as("one call of execute, no later write")
+                .containsEntry("execute", 1);
         assertThat(made(results[0].get(0)).body())
                 .as("the body made")
                 .contains("All of it.", "It works.", "1. Build it.", "- It is seen.");
@@ -120,56 +119,20 @@ class BoardChangeCreatesTest {
                                 .value());
     }
 
-    @Test
-    void anIssueAPersonEditsBeforeTheBlockersAreWrittenKeepsNoOtherFromItsBlocker()
-            throws Exception {
-        // Harm: one issue that moved leaves the others without what blocks them.
-        final ObjectNode body = WritePathRig.JSON.createObjectNode();
-        create(body, "first");
-        create(body, "second").withArray("blockedBy").add("first");
-        create(body, "third").withArray("blockedBy").add("first");
-        final AtomicInteger creates = new AtomicInteger();
-        final AtomicInteger reads = new AtomicInteger();
-        rig.tracker.gate(
-                request -> {
-                    if (request.kind().equals("create")) {
-                        creates.incrementAndGet();
-                    } else if (creates.get() == 3
-                            && request.kind().equals("board")
-                            && reads.incrementAndGet() == 2) {
-                        // The read that judges the blockers, after the one of the last create.
-                        rig.tracker.describe(
-                                rig.tracker.last("example-app"), "Edited", "By a person.", null);
-                    }
-                });
-
-        final JsonNode results = applied(body);
-
-        results.forEach(result -> is(result, "SAVED"));
-        for (int at = 1; at < 3; at++) {
-            assertThat(made(results.get(at)).blockers())
-                    .as("the blocker of " + at)
-                    .containsExactly(made(results.get(0)).id());
-        }
-        assertThat(made(results.get(2)).title()).as("the person's edit").isEqualTo("Edited");
-    }
-
-    /** Runs once at the read after the creates of the number given, the last create's own aside. */
-    private void atTheBlockers(final int made, final int read, final Runnable then) {
-        atTheBlockers(made, "board", read, then);
-    }
-
     /** Runs once at that read of the kind given after the creates of the number given. */
     private void atTheBlockers(
-            final int made, final String kind, final int read, final Runnable then) {
+            final int made,
+            final java.util.function.Predicate<StandInTracker.Request> kind,
+            final int read,
+            final Runnable then) {
         final AtomicInteger creates = new AtomicInteger();
         final AtomicInteger reads = new AtomicInteger();
         rig.tracker.gate(
                 request -> {
-                    if (request.kind().equals("create")) {
-                        creates.incrementAndGet();
+                    if (request.creates()) {
+                        creates.addAndGet(request.count("CreateIssue"));
                     } else if (creates.get() == made
-                            && request.kind().equals(kind)
+                            && kind.test(request)
                             && reads.incrementAndGet() == read) {
                         then.run();
                     }
@@ -190,7 +153,25 @@ class BoardChangeCreatesTest {
         return applied(body);
     }
 
-    private void onlyTheThirdIsRefused(final JsonNode results) {
+    @Test
+    void anIssueWhoseBlockersAPersonChangedKeepsNoOtherFromItsBlocker() throws Exception {
+        // Harm: a blocker a person set is written over, an issue is made twice, or an issue is
+        // answered by what became of another's blockers.
+        final String other = WritePathRig.free(0);
+        lastBefore =
+                Integer.parseInt(
+                        rig.tracker.last("example-app").id().substring("example-app#".length()));
+        // After the planner read the made issues, right before the link's check reads them.
+        atTheBlockers(
+                4,
+                StandInTracker.Request::readsIssues,
+                1,
+                () -> rig.tracker.held(toBeMade(3)).blockedBy(rig.tracker.held(other)));
+
+        final JsonNode results = fourOfThemBlockedByTheFirst();
+
+        // Each issue's blockers are a batch of their own: the one refused leaves the others
+        // written, and each is answered by what became of its own.
         for (final int at : List.of(0, 1, 3)) {
             is(results.get(at), "SAVED");
         }
@@ -200,52 +181,13 @@ class BoardChangeCreatesTest {
                     .as("the blocker of " + at)
                     .containsExactly(made(results.get(0)).id());
         }
-        assertThat(rig.heldSaves()).as("the held saves").isEmpty();
-    }
-
-    @Test
-    void anIssueWhoseBlockersAPersonChangedKeepsNoOtherFromItsBlocker() throws Exception {
-        // Harm: the issues after the one refused are left without what blocks them.
-        final String other = WritePathRig.free(0);
-        lastBefore =
-                Integer.parseInt(
-                        rig.tracker.last("example-app").id().substring("example-app#".length()));
-        // After the planner read the made issues, right before the link's check reads them.
-        atTheBlockers(
-                4,
-                "issue",
-                1,
-                () -> rig.tracker.held(toBeMade(3)).blockedBy(rig.tracker.held(other)));
-
-        final JsonNode results = fourOfThemBlockedByTheFirst();
-        onlyTheThirdIsRefused(results);
         assertThat(made(results.get(2)).blockers())
                 .as("what the person set")
                 .containsExactly(other);
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {2, 3})
-    // Seen at the judgment of the group, then only right before its write.
-    void anIssueWhoseBlockerWouldMakeACycleKeepsNoOtherFromItsBlocker(final int read)
-            throws Exception {
-        // Harm: the rule that refuses one issue refuses all, and their save is kept as if it may
-        // stand.
-        lastBefore =
-                Integer.parseInt(
-                        rig.tracker.last("example-app").id().substring("example-app#".length()));
-        atTheBlockers(
-                4,
-                read,
-                () -> {
-                    // The walk of the third's blockers then shows the cycle.
-                    final StandInAdapter.Held first = rig.tracker.held(toBeMade(1));
-                    final StandInAdapter.Held third = rig.tracker.held(toBeMade(3));
-                    third.blockedBy(first);
-                    first.blockedBy(third);
-                });
-
-        onlyTheThirdIsRefused(fourOfThemBlockedByTheFirst());
+        assertThat(rig.tracker.last("example-app").id())
+                .as("each issue made once")
+                .isEqualTo(toBeMade(4));
+        assertThat(rig.heldSaves()).as("the held saves").isEmpty();
     }
 
     void aGroupWhoseLaterLinkStandsIsSentAgainWithoutWritingItTwice() throws Exception {
@@ -258,16 +200,16 @@ class BoardChangeCreatesTest {
         final AtomicInteger links = new AtomicInteger();
         rig.tracker.refuseLinks(change -> links.incrementAndGet() == 1);
         final JsonNode results = applied(body);
-        final java.util.List<StandInAdapter.Held> blocked =
+        final java.util.List<StandInTracker.Held> blocked =
                 java.util.List.of(made(results.get(1)), made(results.get(2)));
-        final StandInAdapter.Held missing =
+        final StandInTracker.Held missing =
                 blocked.stream()
                         .filter(held -> held.blockers().isEmpty())
                         .findFirst()
                         .orElseThrow();
         final java.util.List<String> held = rig.heldSaves();
         assertThat(held).as("the group kept").hasSize(1);
-        final java.util.List<StandInAdapter.Link> sent = new java.util.ArrayList<>();
+        final java.util.List<StandInTracker.Link> sent = new java.util.ArrayList<>();
         rig.tracker.refuseLinks(
                 change -> {
                     sent.add(change);
@@ -279,7 +221,7 @@ class BoardChangeCreatesTest {
         assertThat(sent)
                 .as("only the link that was refused")
                 .containsExactly(
-                        new StandInAdapter.Link(missing.id(), List.of(made(results.get(0)).id())));
+                        new StandInTracker.Link(missing.id(), List.of(made(results.get(0)).id())));
         blocked.forEach(
                 each ->
                         assertThat(each.blockers())
@@ -298,16 +240,16 @@ class BoardChangeCreatesTest {
         final AtomicInteger links = new AtomicInteger();
         rig.tracker.refuseLinks(change -> links.incrementAndGet() == 1);
         final JsonNode results = applied(body);
-        final java.util.List<StandInAdapter.Held> blocked =
+        final java.util.List<StandInTracker.Held> blocked =
                 java.util.List.of(made(results.get(1)), made(results.get(2)));
-        final StandInAdapter.Held missing =
+        final StandInTracker.Held missing =
                 blocked.stream()
                         .filter(held -> held.blockers().isEmpty())
                         .findFirst()
                         .orElseThrow();
         final java.util.List<String> held = rig.heldSaves();
         assertThat(held).as("the group kept").hasSize(1);
-        final java.util.List<StandInAdapter.Link> sent = new java.util.ArrayList<>();
+        final java.util.List<StandInTracker.Link> sent = new java.util.ArrayList<>();
         rig.tracker.refuseLinks(
                 change -> {
                     sent.add(change);
@@ -363,12 +305,18 @@ class BoardChangeCreatesTest {
         create(body, "one").put("story", WritePathRig.story(9)).put("priority", "Highest");
         create(body, "two").put("story", WritePathRig.story(9)).put("priority", "High");
         final JsonNode[] results = new JsonNode[1];
+        final AtomicInteger raises = new AtomicInteger();
+        rig.tracker.gate(
+                // The board's option for Highest is named Urgent.
+                request ->
+                        raises.addAndGet(
+                                request.count("SetField example-project#9 Priority=Urgent")));
 
-        final WritePathRig.Counts counts = rig.measure(() -> results[0] = applied(body));
+        results[0] = applied(body);
 
         results[0].forEach(result -> is(result, "SAVED"));
         assertThat(priorityOfStory()).as("the story's priority").isEqualTo("Highest");
-        assertThat(counts.saves()).as("two creates and the story").isEqualTo(3);
+        assertThat(raises).as("the raises of the story sent").hasValue(1);
         assertThat(results[0].get(0).path("raised").toString())
                 .as("the story the first issue raised")
                 .contains(WritePathRig.story(9));
@@ -381,12 +329,8 @@ class BoardChangeCreatesTest {
         create(body, "one").put("story", WritePathRig.story(9)).put("priority", "High");
         create(body, "two").put("story", WritePathRig.story(9)).put("priority", "Highest");
         final AtomicInteger creates = new AtomicInteger();
-        rig.tracker.gate(
-                request -> {
-                    if (request.kind().equals("create") && creates.incrementAndGet() == 2) {
-                        throw new StoreException.NotSavable("", "GitHub refused it");
-                    }
-                });
+        rig.tracker.refuseCommands(
+                command -> command.startsWith("CreateIssue ") && creates.incrementAndGet() == 2);
 
         final JsonNode results = applied(body);
 
@@ -410,26 +354,24 @@ class BoardChangeCreatesTest {
 
         final JsonNode results = applied(body);
 
+        // The raise goes in the same write as the issue that asks for it, so neither is answered
+        // as saved.
         is(results.get(0), "REFUSED");
-        assertThat(results.get(0).path("item").asString()).as("the issue made").isNotEmpty();
         assertThat(results.get(0).path("raised").toString()).as("nothing raised").isEmpty();
-        is(results.get(1), "SAVED");
-        assertThat(made(results.get(1)).blockers())
-                .as("the issue that stands blocks the other")
-                .containsExactly(made(results.get(0)).id());
+        assertThat(results.get(1).path("outcome").asString())
+                .as("the issue written with it")
+                .isNotEqualTo("SAVED");
     }
 
-    /** Whether a request is the board write that raises the priority of story 9. */
-    private static boolean raisesStory9(final StandInAdapter.Request request) {
-        return request.kind().equals("boardWrite")
-                && request.detail().contains("example-project#9,")
-                && request.detail().contains("Priority=");
+    /** Whether a request is the call that raises the priority of story 9 on the board. */
+    private static boolean raisesStory9(final StandInTracker.Request request) {
+        return request.sends("SetField example-project#9 Priority=High");
     }
 
     /** Applies a body that the planner's stop cuts off at the write the gate throws at. */
     private void stoppedAt(
             final ObjectNode body,
-            final java.util.function.Predicate<StandInAdapter.Request> write) {
+            final java.util.function.Predicate<StandInTracker.Request> write) {
         final AtomicBoolean stopped = new AtomicBoolean();
         rig.tracker.gate(
                 request -> {
@@ -456,7 +398,9 @@ class BoardChangeCreatesTest {
         final AtomicInteger creates = new AtomicInteger();
 
         stoppedAt(
-                body, request -> request.kind().equals("create") && creates.incrementAndGet() == 2);
+                body,
+                request ->
+                        request.creates() && creates.addAndGet(request.count("CreateIssue")) >= 2);
         rig.reopen();
 
         assertThat(priorityOfStory()).as("the story's priority").isEqualTo("High");
@@ -480,12 +424,7 @@ class BoardChangeCreatesTest {
         // Harm: the caller sends it again and the person sends the held save, so two issues stand.
         final ObjectNode body = WritePathRig.JSON.createObjectNode();
         create(body, "one");
-        rig.tracker.gate(
-                request -> {
-                    if (request.kind().equals("create")) {
-                        throw new StoreException.NotSavable("", "GitHub refused it");
-                    }
-                });
+        rig.tracker.refuseCommands(command -> command.startsWith("CreateIssue "));
 
         is(applied(body).get(0), "REFUSED");
 

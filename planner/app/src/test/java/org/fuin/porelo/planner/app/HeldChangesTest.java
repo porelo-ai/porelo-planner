@@ -93,7 +93,7 @@ class HeldChangesTest {
                         "porelo-lib",
                         "main",
                         PrivateFiles.ofSystem());
-        outbox.open(() -> BOARD);
+        outbox.open(ids -> BOARD);
         outbox.enqueue(new CommandGroup("g1", List.of(command)));
         final CommandOutbox.Told told = outbox.told("g1").getFirst();
         outbox.close();

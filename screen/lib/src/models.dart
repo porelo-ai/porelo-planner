@@ -1259,6 +1259,53 @@ class PlanningTracker {
 }
 
 /// A workflow or a whole board reply; absent fields stay empty.
+/// How fresh the planner says its board is: when the tracker last confirmed it, and why its last look failed.
+class PlanBoardFreshness {
+  /// No word of the planner: a planner that does not say it, or a story list read.
+  const PlanBoardFreshness.unreported() : confirmedAt = null, failure = null, reported = false;
+
+  /// Reads the board's `confirmedAt` and `lookFailure`; a board that carries neither key said nothing.
+  PlanBoardFreshness.from(Map<String, dynamic> map)
+    : confirmedAt = _confirmedAt(map),
+      failure = map['lookFailure'] is Map<String, dynamic>
+          ? PlanLookFailure.from(map['lookFailure'] as Map<String, dynamic>)
+          : null,
+      // A garbled time says nothing, rather than that the board is unconfirmed.
+      reported =
+          (map.containsKey('confirmedAt') && (map['confirmedAt'] == null || _confirmedAt(map) != null)) ||
+          map['lookFailure'] is Map<String, dynamic>;
+
+  static DateTime? _confirmedAt(Map<String, dynamic> map) =>
+      map['confirmedAt'] is String ? DateTime.tryParse(map['confirmedAt'] as String)?.toUtc() : null;
+
+  /// When the tracker last confirmed the board; null while it shows the planner's picture from its last run.
+  final DateTime? confirmedAt;
+
+  /// Why the planner's last look at the tracker failed, while the board stands as held; null after a look that worked.
+  final PlanLookFailure? failure;
+
+  /// Whether the planner said either, as a whole board does.
+  final bool reported;
+}
+
+/// Why the planner's last look at its tracker failed; the board stays as it was held.
+class PlanLookFailure {
+  /// Reads one from the board's `lookFailure`.
+  PlanLookFailure.from(Map<String, dynamic> map)
+    : kind = map['kind'] is String ? map['kind'] as String : '',
+      message = map['message'] is String ? map['message'] as String : '',
+      retryAt = map['retryAt'] is String ? DateTime.tryParse(map['retryAt'] as String)?.toUtc() : null;
+
+  /// `RateLimited`, `Unreachable` or `Refused`; another word is shown as a refusal.
+  final String kind;
+
+  /// The tracker's own words.
+  final String message;
+
+  /// When the planner asks again, for a rate limit; null when it did not say.
+  final DateTime? retryAt;
+}
+
 class PlanningSnapshot {
   /// Applies destinations explicitly confirmed by the save answer.
   PlanningSnapshot.saved(
@@ -1273,6 +1320,7 @@ class PlanningSnapshot {
       faults = source.faults,
       vaultLocked = source.vaultLocked,
       vaultLockedReported = source.vaultLockedReported,
+      freshness = source.freshness,
       unlisted = source.unlisted,
       unlistedReported = source.unlistedReported,
       repositories = source.repositories,
@@ -1302,6 +1350,7 @@ class PlanningSnapshot {
       vaultLocked = map['vaultLocked'] == true,
       // A whole board leaves the lock out while it is open, so its held saves, which it must carry, say it was one.
       vaultLockedReported = map['vaultLocked'] is bool || map['heldSaves'] is List,
+      freshness = PlanBoardFreshness.from(map),
       unlisted = _planList(map['unlisted'], PlanUnlistedIssue.from),
       unlistedReported = map['unlisted'] is List || map['heldSaves'] is List,
       heldSaves = [
@@ -1339,6 +1388,8 @@ class PlanningSnapshot {
       // A whole board says it; a list read leaves the workflow's standing.
       vaultLocked = board.vaultLockedReported ? board.vaultLocked : workflow.vaultLocked,
       vaultLockedReported = board.vaultLockedReported || workflow.vaultLockedReported,
+      // A whole board says it; a list read leaves the workflow's standing.
+      freshness = board.freshness.reported ? board.freshness : workflow.freshness,
       // A whole board names them; a list read leaves the last whole board's standing.
       unlisted = board.unlistedReported ? board.unlisted : workflow.unlisted,
       unlistedReported = board.unlistedReported || workflow.unlistedReported,
@@ -1378,6 +1429,7 @@ class PlanningSnapshot {
       faults = source.faults,
       vaultLocked = source.vaultLocked,
       vaultLockedReported = source.vaultLockedReported,
+      freshness = source.freshness,
       unlisted = source.unlisted,
       unlistedReported = source.unlistedReported,
       heldSaves = source.heldSaves,
@@ -1408,6 +1460,7 @@ class PlanningSnapshot {
       faults = source.faults,
       vaultLocked = source.vaultLockedReported ? source.vaultLocked : prior.vaultLocked,
       vaultLockedReported = source.vaultLockedReported || prior.vaultLockedReported,
+      freshness = source.freshness.reported ? source.freshness : prior.freshness,
       unlisted = source.unlistedReported ? source.unlisted : prior.unlisted,
       unlistedReported = source.unlistedReported || prior.unlistedReported,
       heldSaves = source.heldSavesReported ? source.heldSaves : prior.heldSaves,
@@ -1437,6 +1490,7 @@ class PlanningSnapshot {
       faults = source.faults,
       vaultLocked = source.vaultLocked,
       vaultLockedReported = source.vaultLockedReported,
+      freshness = source.freshness,
       unlisted = source.unlisted,
       unlistedReported = source.unlistedReported,
       heldSaves = source.heldSaves,
@@ -1473,6 +1527,9 @@ class PlanningSnapshot {
 
   /// Whether the planner said whether that vault is locked, as a whole board does.
   final bool vaultLockedReported;
+
+  /// When the tracker last confirmed the board, and why the last look failed.
+  final PlanBoardFreshness freshness;
 
   /// The open issues of the project's repositories that are no items of the project; empty when none were reported.
   final List<PlanUnlistedIssue> unlisted;

@@ -19,6 +19,8 @@ import org.jspecify.annotations.Nullable;
  *     is never taken as complete and is read again at the next look
  * @param valueCount how many field values the tracker counts on the item, which may be more than
  *     the values it gave
+ * @param version the tracker's own version of the item's issue as it was read, or null where the
+ *     tracker gives none, or the copy was written before the planner kept it
  */
 public record TrackedItem(
         String id,
@@ -27,7 +29,8 @@ public record TrackedItem(
         List<Value> values,
         @Nullable Instant updatedAt,
         boolean partial,
-        int valueCount) {
+        int valueCount,
+        @Nullable String version) {
 
     /** Requires the id and copies the values. */
     public TrackedItem {
@@ -36,6 +39,28 @@ public record TrackedItem(
         if (valueCount < 0) {
             throw new IllegalArgumentException("An item counts no values below none");
         }
+    }
+
+    /**
+     * An item of a tracker that gives no version of its own.
+     *
+     * @param id the item's own id at the tracker
+     * @param archived whether the tracker keeps it off the board
+     * @param issue the issue it holds, or null for an item that holds none
+     * @param values the values of the board's fields, in the tracker's order
+     * @param updatedAt when the tracker last changed the item itself, or null
+     * @param partial whether the read that gave it held only part of its labels or field values
+     * @param valueCount how many field values the tracker counts on the item
+     */
+    public TrackedItem(
+            final String id,
+            final boolean archived,
+            final @Nullable Issue issue,
+            final List<Value> values,
+            final @Nullable Instant updatedAt,
+            final boolean partial,
+            final int valueCount) {
+        this(id, archived, issue, values, updatedAt, partial, valueCount, null);
     }
 
     /**

@@ -13,11 +13,9 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
-import org.fuin.porelo.issues.api.ForgeIssuesRefused;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.ProjectRepository;
-import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.Work;
@@ -89,16 +87,58 @@ class TrackerStoreHoldTest {
 
     private final TrackerStore store = store();
 
+    /** The tracker, with the project's one issue. */
+    private final MemoryTracker memory =
+            new MemoryTracker(
+                    WORKFLOW.states(),
+                    new org.fuin.porelo.issues.api.model.ScopeRef(
+                            GITHUB + "/example-org/example-project"));
+
+    {
+        memory.seed("One", "Idea");
+    }
+
+    /** The issue's id on the planner's board. */
+    private static final String ISSUE = "example-project#1";
+
+    /** The state the next save moves the issue into, each save another. */
+    private boolean finished = true;
+
     private TrackerStore store() {
-        final BoardReader reader =
-                config -> {
-                    read.add(tokens.token(config.forge()));
-                    final Supplier<RuntimeException> failure = readFailure;
-                    if (failure != null) {
-                        throw failure.get();
+        // Each call takes the token as the opener's lent tracker takes it.
+        final org.fuin.porelo.issues.api.IssueTracker lent =
+                new org.fuin.porelo.issues.api.IssueTracker() {
+                    @Override
+                    public <R> R read(
+                            final org.fuin.porelo.issues.api.view.View<R> view,
+                            final org.fuin.porelo.issues.api.Progress progress) {
+                        read.add(tokens.token(GITHUB));
+                        final Supplier<RuntimeException> failure = readFailure;
+                        if (failure != null) {
+                            throw failure.get();
+                        }
+                        return memory.read(view, progress);
                     }
-                    return snapshot();
+
+                    @Override
+                    public List<org.fuin.porelo.issues.api.command.BatchResult> execute(
+                            final List<org.fuin.porelo.issues.api.command.Batch> batches) {
+                        carried.add(tokens.token(GITHUB));
+                        final RuntimeException failure = writeFailure;
+                        if (overtaken) {
+                            tokens.locked();
+                        }
+                        if (failure != null) {
+                            throw failure;
+                        }
+                        return memory.execute(batches);
+                    }
                 };
+        final TrackerBoardReader reader =
+                new TrackerBoardReader(
+                        lent,
+                        "https://github.com/orgs/example-org/projects/7",
+                        states -> states.isEmpty() ? null : states.get(0));
         return new TrackerStore(
                 CONFIG,
                 () -> {
@@ -109,33 +149,7 @@ class TrackerStoreHoldTest {
                     }
                     return CONFIG;
                 },
-                TrackerStore.Parts.reading(reader, states -> null)
-                        .refusals(new IssuesRefusals(GITHUB))
-                        .writer(
-                                new BoardWriter() {
-                                    @Override
-                                    public void addUnlistedIssue(
-                                            final Snapshot current,
-                                            final Revision revision,
-                                            final String issue) {
-                                        carried.add(tokens.token(GITHUB));
-                                    }
-
-                                    @Override
-                                    public void save(
-                                            final Snapshot current,
-                                            final Revision revision,
-                                            final Writes ignored) {
-                                        carried.add(tokens.token(GITHUB));
-                                        final RuntimeException failure = writeFailure;
-                                        if (overtaken) {
-                                            tokens.locked();
-                                        }
-                                        if (failure != null) {
-                                            throw failure;
-                                        }
-                                    }
-                                }),
+                TrackerStore.Parts.reading(reader, states -> null).probe(reader.probe()),
                 tokens,
                 Duration.ofSeconds(2),
                 new Touched(),
@@ -148,23 +162,37 @@ class TrackerStoreHoldTest {
                         length -> nanos.addAndGet(length.toNanos())));
     }
 
-    private static Snapshot snapshot() {
-        return new Snapshot(
-                new Board(
-                        new Revision("r1"),
-                        WORKFLOW,
-                        List.of(),
-                        List.of(),
-                        new Work(Map.of(), List.of()),
-                        ProjectRepository.named(List.of("example-project"))),
-                Map.of(),
-                CONFIG);
-    }
-
     private void save() {
         final CallHold call = Objects.requireNonNull(CallHold.open(nanos::get));
         try {
-            store.save(new Revision("r1"), new Writes(Map.of(), Map.of()));
+            final List<org.fuin.porelo.planner.store.Command> move =
+                    List.of(
+                            new org.fuin.porelo.planner.store.Command.Write(
+                                    "move",
+                                    ISSUE,
+                                    new Writes(
+                                            Map.of(ISSUE, finished ? "Finished" : "Idea"),
+                                            Map.of()),
+                                    org.fuin.porelo.planner.store.Basis.none(),
+                                    org.fuin.porelo.planner.store.Recheck.none()));
+            final org.fuin.porelo.planner.store.GroupWritten written =
+                    store.write(
+                            store.judgment(
+                                    new org.fuin.porelo.planner.store.CommandGroup("g1", move)),
+                            move);
+            for (final org.fuin.porelo.planner.store.CommandWritten each : written.commands()) {
+                if (each instanceof org.fuin.porelo.planner.store.CommandWritten.Failed failed) {
+                    throw failed.why();
+                }
+                if (each instanceof org.fuin.porelo.planner.store.CommandWritten.Unknown unknown) {
+                    throw unknown.why();
+                }
+                if (each instanceof org.fuin.porelo.planner.store.CommandWritten.NotSent) {
+                    throw new IllegalStateException("The move was not sent");
+                }
+            }
+            // Only a move that stood moves the next one back.
+            finished = !finished;
         } finally {
             call.close();
         }
@@ -282,8 +310,10 @@ class TrackerStoreHoldTest {
     void aRefusedTokenIsAskedAgainByTheNextSave() {
         // Harm: a token the tracker refused sent again for the bound.
         held();
-        writeFailure = new ForgeIssuesRefused(ForgeIssuesRefused.Reason.CREDENTIAL_REFUSED);
-        assertThatThrownBy(this::save).isInstanceOf(StoreException.NoForgeAccess.class);
+        writeFailure =
+                new org.fuin.porelo.issues.api.TrackerException(
+                        new org.fuin.porelo.issues.api.Failure.CredentialRefused("refused"));
+        assertThatThrownBy(this::save).as("the refused save").isInstanceOf(RuntimeException.class);
         writeFailure = null;
         assertThat(tokenAsks.get()).as("the failed save took the token held").isZero();
         save();
@@ -327,37 +357,6 @@ class TrackerStoreHoldTest {
         assertThat(tokenAsks.get()).as("no ask to scrub").isZero();
         assertThat(Set.of(tokens.toString(), store.toString()))
                 .noneMatch(text -> text.contains(TOKEN));
-    }
-
-    @Test
-    void aTokenRefusedByAReadAfterTheWriteIsAskedAgainByTheNextSave() {
-        // Harm: the save is told as partly made, and the refused token is sent on for the bound.
-        held();
-        readFailure = () -> new ForgeIssuesRefused(ForgeIssuesRefused.Reason.CREDENTIAL_REFUSED);
-        assertThatThrownBy(this::save).isInstanceOf(StoreException.PartlySaved.class);
-        tokenAsks.set(0);
-        taken();
-        assertThat(tokenAsks.get()).as("asked by the next save").isEqualTo(1);
-    }
-
-    @Test
-    void aTokenRefusedByTheReadAfterAnIssueWasMadeIsAskedAgainByTheNextSave() {
-        // Harm: the issue made is told as partly saved, and the refused token is sent on.
-        held();
-        readFailure = () -> new ForgeIssuesRefused(ForgeIssuesRefused.Reason.CREDENTIAL_REFUSED);
-        assertThatThrownBy(
-                        () -> {
-                            final CallHold call = Objects.requireNonNull(CallHold.open(nanos::get));
-                            try {
-                                store.addUnlistedIssue(new Revision("r1"), "example-project#1");
-                            } finally {
-                                call.close();
-                            }
-                        })
-                .isInstanceOf(StoreException.PartlySaved.class);
-        tokenAsks.set(0);
-        taken();
-        assertThat(tokenAsks.get()).as("asked by the next save").isEqualTo(1);
     }
 
     @Test

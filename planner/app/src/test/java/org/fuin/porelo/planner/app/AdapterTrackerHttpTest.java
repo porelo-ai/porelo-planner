@@ -13,16 +13,17 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
-import org.fuin.porelo.issues.api.BoardField;
-import org.fuin.porelo.issues.api.ForgeIssuesRefused;
+import org.fuin.porelo.issues.api.Access;
+import org.fuin.porelo.issues.api.Failure;
+import org.fuin.porelo.issues.api.model.Issue;
+import org.fuin.porelo.issues.api.model.IssueRef;
+import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
-import org.fuin.porelo.planner.store.tracker.FakeIssues;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,10 +39,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * A project whose {@code planner.yml} names an adapter as its tracker, served as the window calls
- * it over HTTP, with an in-memory issues service standing in for the adapter: its board is read, a
+ * it over HTTP, with an in-memory issue tracker standing in for the adapter's: its board is read, a
  * move is saved and shown, a change made at the tracker meanwhile is refused as GitHub's is, an
- * unknown outcome is held and never sent again, a refused credential is told, and the token is in
- * no answer and no log line.
+ * unknown outcome is held and never sent again, a refused credential is told, and the token is lent
+ * to the tracker alone, with github.com's own API, and is in no answer and no log line.
  */
 class AdapterTrackerHttpTest {
 
@@ -53,13 +54,9 @@ class AdapterTrackerHttpTest {
 
     private static final String BOARD = FORGE + "/orgs/" + OWNER + "/projects/7";
 
-    private static final String OWN = FORGE + "/" + OWNER + "/example-project";
+    private static final String STORY = "example-project#1";
 
-    private static final String LIB = FORGE + "/" + OWNER + "/example-lib";
-
-    private static final String STORY = OWN + "#1";
-
-    private static final String ISSUE = LIB + "#3";
+    private static final String ISSUE = "example-lib#1";
 
     private static final String SOURCE = "{\"repository\": \"git@example.org:a/porelo-store.git\"}";
 
@@ -75,7 +72,14 @@ class AdapterTrackerHttpTest {
 
     @TempDir Path state;
 
-    private final FakeIssues fake = new FakeIssues();
+    private final StandInTracker tracker =
+            new StandInTracker(
+                    new VirtualClock(),
+                    WORKFLOW.states().stream().filter(state -> !state.equals("Rejected")).toList(),
+                    () -> false);
+
+    /** Every access the tracker was opened with. */
+    private final List<Access> lent = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     private final ListAppender<ILoggingEvent> lines = new ListAppender<>();
 
@@ -100,38 +104,18 @@ class AdapterTrackerHttpTest {
     }
 
     private void board() {
-        final FakeIssues.BoardBuilder board =
-                fake.board(BOARD)
-                        .field(
-                                FieldNames.STATUS,
-                                BoardField.Kind.SELECT,
-                                WORKFLOW.states().toArray(String[]::new))
-                        .field(FieldNames.RISK, BoardField.Kind.SELECT, "harm", "ordinary", "small")
-                        .field(FieldNames.WORKER, BoardField.Kind.SELECT, "Agent", "Manual")
-                        .field(
-                                FieldNames.SIZE,
-                                BoardField.Kind.SELECT,
-                                IssueMapping.SIZES.toArray(String[]::new));
-        for (final String number :
-                List.of(
-                        FieldNames.RANK,
-                        FieldNames.ESTIMATE,
-                        FieldNames.MINUTES,
-                        FieldNames.VM_MINUTES,
-                        FieldNames.TOKENS,
-                        FieldNames.STAGES)) {
-            board.field(number, BoardField.Kind.NUMBER);
-        }
-        board.issue(STORY)
-                .type(IssueMapping.STORY_TYPE)
-                .title("The story")
-                .field(FieldNames.STATUS, "Backlog")
-                .field(FieldNames.SIZE, "M");
-        board.issue(ISSUE)
-                .title("The issue")
-                .field(FieldNames.STATUS, "Idea")
-                .field(FieldNames.SIZE, "S")
-                .parent(STORY);
+        final StandInTracker.Held story =
+                tracker.add("example-project", IssueMapping.STORY_TYPE, "Backlog");
+        tracker.describe(story, "The story", "", "M");
+        final StandInTracker.Held issue = tracker.add("example-lib", null, "Idea");
+        tracker.describe(issue, "The issue", "", "S");
+        tracker.under(story, issue);
+    }
+
+    /** The issue as the tracker holds it. */
+    private Issue held() {
+        final IssueRef ref = new IssueRef(tracker.held(ISSUE).reference());
+        return tracker.read(new View.Issues(ref)).issue(ref).orElseThrow();
     }
 
     private static TrackedProject project() {
@@ -163,7 +147,11 @@ class AdapterTrackerHttpTest {
                             final PlanningStore store =
                                     StoreConfiguration.adapters(
                                                     tokens,
-                                                    adapter -> fake,
+                                                    adapter ->
+                                                            (access, board) -> {
+                                                                lent.add(access);
+                                                                return tracker;
+                                                            },
                                                     java.time.Duration.ofSeconds(5))
                                             .open(name, project, () -> project);
                             return store;
@@ -195,7 +183,7 @@ class AdapterTrackerHttpTest {
     }
 
     private static final String MOVE =
-            "{\"moves\": [{\"issue\": \"example-lib#3\", \"to\": \"Backlog\"}]}";
+            "{\"moves\": [{\"issue\": \"example-lib#1\", \"to\": \"Backlog\"}]}";
 
     private MockHttpServletResponse move() throws Exception {
         final String preview =
@@ -219,7 +207,7 @@ class AdapterTrackerHttpTest {
     }
 
     /** The saves the person is shown as held. */
-    private int held() {
+    private int heldSaves() {
         return projects.held("alpha").groups().size();
     }
 
@@ -228,7 +216,14 @@ class AdapterTrackerHttpTest {
         assertThat(lines.list)
                 .as("the log lines")
                 .noneMatch(line -> line.getFormattedMessage().contains(TOKEN));
-        assertThat(fake.tokens()).as("the token every call was lent").containsOnly(TOKEN);
+        assertThat(lent)
+                .as("every access lent the person's token, with github.com's own API")
+                .isNotEmpty()
+                .allSatisfy(
+                        access -> {
+                            assertThat(access.token()).as("the token").isEqualTo(TOKEN);
+                            assertThat(access.api()).as("github.com's own API").isNull();
+                        });
     }
 
     @Test
@@ -250,34 +245,39 @@ class AdapterTrackerHttpTest {
         assertThat(story.path("size").asText()).isEqualTo("M");
         assertThat(issues.path("issues")).as("the story's one issue").hasSize(1);
         final JsonNode issue = issues.path("issues").get(0);
-        assertThat(issue.path("id").asText()).isEqualTo("example-lib#3");
+        assertThat(issue.path("id").asText()).isEqualTo(ISSUE);
         assertThat(issue.path("state").asText()).isEqualTo("Idea");
         assertThat(issue.path("size").asText()).isEqualTo("S");
         assertTokenNowhere(stories.toString(), issues.toString());
     }
 
     @Test
-    void aMoveIsSavedAsOneEditAtTheVersionReadAndTheBoardShowsIt() throws Exception {
+    void aMoveIsSavedAsOneExecuteAtTheVersionReadAndTheBoardShowsIt() throws Exception {
         // Harm: a move that writes more than the one change, or at a version nobody read, or that
         // the board does not show after it.
         board();
         serve();
         read("/projects/alpha/stories");
-        final String version = fake.current(ISSUE).version();
+        final String version = held().version().value();
+        tracker.take();
 
         final MockHttpServletResponse answer = move();
 
         assertThat(answer.getStatus()).as("the move: %s", body(answer)).isEqualTo(200);
-        assertThat(fake.log().stream().filter(call -> call.fn().write()))
-                .as("one write, a board write that carries the status; no edit, the state is open")
-                .extracting(FakeIssues.Call::fn, FakeIssues.Call::target)
-                .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple(FakeIssues.Fn.BOARD_WRITE, BOARD));
-        assertThat(fake.current(ISSUE).fieldsSet()).containsKey(FieldNames.STATUS);
-        assertThat(fake.current(ISSUE).version())
+        assertThat(tracker.take().stream().filter(StandInTracker.Request::write))
+                .as("one execute that moves the issue; no edit, the state is open")
+                .singleElement()
+                .satisfies(
+                        request -> {
+                            assertThat(request.sends("MoveTo " + ISSUE + " Backlog"))
+                                    .as("the move: %s", request.detail())
+                                    .isTrue();
+                            assertThat(request.edits()).as("an edit").isFalse();
+                        });
+        assertThat(held().version().value())
                 .as("the tracker's version moved")
                 .isNotEqualTo(version);
-        final JsonNode issues = read("/projects/alpha/stories/{story}/issues", "example-project#1");
+        final JsonNode issues = read("/projects/alpha/stories/{story}/issues", STORY);
         assertThat(issues.path("issues").get(0).path("state").asText())
                 .as("the board shows the move")
                 .isEqualTo("Backlog");
@@ -299,8 +299,8 @@ class AdapterTrackerHttpTest {
                         .getResponse()
                         .getContentAsString();
         // A person moves the issue elsewhere at the tracker: the place the move changes.
-        fake.board(BOARD).issue(ISSUE).field(FieldNames.STATUS, "Finished");
-        final int writes = fake.writeCalls();
+        tracker.personEdits(ISSUE, "state", STORY);
+        tracker.take();
 
         final MockHttpServletResponse answer = save(Previewed.moves(MOVE, preview));
 
@@ -314,10 +314,12 @@ class AdapterTrackerHttpTest {
                 .isEqualTo(409);
         assertThat(JSON.readTree(answer.getContentAsString()).path("title").asText())
                 .isEqualTo("ItemChanged");
-        assertThat(fake.writeCalls()).as("nothing written").isEqualTo(writes);
-        assertThat(fake.current(ISSUE).fields())
+        assertThat(tracker.take().stream().filter(StandInTracker.Request::write))
+                .as("one execute at most, which the tracker refuses whole on its expectation")
+                .hasSizeLessThanOrEqualTo(1);
+        assertThat(tracker.personKept(ISSUE, "state", STORY))
                 .as("the person's move stands")
-                .containsEntry(FieldNames.STATUS, "Finished");
+                .isTrue();
         assertTokenNowhere(body(answer));
     }
 
@@ -328,7 +330,8 @@ class AdapterTrackerHttpTest {
         board();
         serve();
         read("/projects/alpha/stories");
-        fake.unknownWithoutWrite(FakeIssues.Fn.BOARD_WRITE);
+        tracker.unknownOutcome(command -> command.startsWith("MoveTo "));
+        tracker.take();
 
         final MockHttpServletResponse answer = move();
         changes.refresh("alpha");
@@ -337,11 +340,11 @@ class AdapterTrackerHttpTest {
         assertThat(answer.getStatus()).as("the save: %s", body(answer)).isGreaterThanOrEqualTo(400);
         assertThat(JSON.readTree(answer.getContentAsString()).path("title").asText())
                 .isEqualTo("PartlySaved");
-        assertThat(fake.calls(FakeIssues.Fn.BOARD_WRITE))
-                .as("one write, never resent")
-                .isEqualTo(1);
-        assertThat(fake.calls(FakeIssues.Fn.EDIT)).as("no edit").isZero();
-        assertThat(held()).as("held for the person").isEqualTo(1);
+        assertThat(tracker.take().stream().filter(StandInTracker.Request::write))
+                .as("one write, never resent, and no edit")
+                .singleElement()
+                .satisfies(request -> assertThat(request.edits()).as("an edit").isFalse());
+        assertThat(heldSaves()).as("held for the person").isEqualTo(1);
         assertTokenNowhere(body(answer));
     }
 
@@ -350,9 +353,7 @@ class AdapterTrackerHttpTest {
         // Harm: a refused login shown as a broken board, so the person is not told to sign in.
         board();
         serve();
-        fake.failNext(
-                FakeIssues.Fn.BOARD,
-                new ForgeIssuesRefused(ForgeIssuesRefused.Reason.CREDENTIAL_REFUSED));
+        tracker.failNextRead(new Failure.CredentialRefused("Bad credentials"));
 
         final MockHttpServletResponse answer =
                 mvc.perform(get("/projects/alpha/stories")).andReturn().getResponse();
@@ -365,27 +366,25 @@ class AdapterTrackerHttpTest {
     }
 
     @Test
-    void anUnchangedBoardPolledAgainReadsNoPageBeyondTheUnchangedAnswer() throws Exception {
+    void anUnchangedBoardPolledAgainIsAskedOnlyForItsChanges() throws Exception {
         // Harm: every poll of a quiet board reads all of it again.
         board();
-        // One issue to a page, so a whole read of the two issues would ask two pages.
-        fake.pageSize(1);
         serve();
         read("/projects/alpha/stories");
-        final int before = fake.calls();
+        tracker.take();
 
         projects.store("alpha").poll();
 
-        final List<FakeIssues.Call> asked = fake.log().subList(before, fake.calls());
+        final List<String> asked =
+                tracker.take().stream()
+                        .filter(request -> request != StandInTracker.BEGIN)
+                        .map(StandInTracker.Request::kind)
+                        .toList();
         assertThat(asked)
-                .as(
-                        "the board's first page asked with the change token, then each repository's list")
-                .extracting(FakeIssues.Call::fn, FakeIssues.Call::target)
-                .containsExactlyInAnyOrder(
-                        org.assertj.core.groups.Tuple.tuple(FakeIssues.Fn.BOARD, BOARD),
-                        org.assertj.core.groups.Tuple.tuple(FakeIssues.Fn.BOARD, OWN),
-                        org.assertj.core.groups.Tuple.tuple(FakeIssues.Fn.BOARD, LIB));
-        assertThat(asked.getFirst().target()).as("the board is asked first").isEqualTo(BOARD);
+                .as("the board's changes since its token, and the lists of its scopes at most")
+                .contains("ChangedSince")
+                .doesNotContain("WholeBoard", StandInTracker.EXECUTE)
+                .allMatch(kind -> kind.equals("ChangedSince") || kind.equals("Unlisted"));
         assertTokenNowhere();
     }
 }

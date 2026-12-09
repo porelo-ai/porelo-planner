@@ -3,7 +3,8 @@ package org.fuin.porelo.planner.app;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
+import java.util.Set;
+import java.util.function.Function;
 import org.fuin.porelo.planner.core.RefusedEventResave;
 import org.fuin.porelo.planner.core.WorkRecordGate;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -21,12 +22,12 @@ interface ProjectQueue extends CommandQueue {
 
     /**
      * Opens the project's outbox and settles every command a stopped planner left begun, reading
-     * the board only when one was.
+     * the items they name only when one was.
      *
-     * @param board reads the board the store holds now
+     * @param board reads the items named afresh from the tracker, by their ids
      * @return each command settled, by id, with the state it took
      */
-    Map<String, CommandOutbox.State> open(Supplier<Board> board);
+    Map<String, CommandOutbox.State> open(Function<Set<String>, Board> board);
 
     /**
      * Answers every group the outbox holds not written whole.

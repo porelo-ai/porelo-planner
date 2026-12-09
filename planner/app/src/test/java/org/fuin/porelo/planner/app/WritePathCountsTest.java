@@ -146,7 +146,7 @@ class WritePathCountsTest {
             assertThat("  one:  " + rig.measure(call))
                     .as("the row of a write that is sent twice")
                     .isNotEqualTo(expected().get(entry.name()).lines().toList().getFirst())
-                    .contains("writes boardWrite 2");
+                    .contains("execute 2");
         }
     }
 
@@ -191,7 +191,9 @@ class WritePathCountsTest {
                 .as("the reads, writes, tokens and files of %s", entry.name())
                 .containsExactly(
                         sum(counts.before()) + sum(counts.after()),
-                        sum(counts.writes()),
+                        // The batches an execute carried are counted beside it, no request of their
+                        // own.
+                        counts.writes().getOrDefault(StandInTracker.EXECUTE, 0),
                         counts.helpers().getOrDefault("token", 0),
                         counts.helpers().getOrDefault("files", 0));
     }

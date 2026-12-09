@@ -193,7 +193,9 @@ final class SerializationCheck {
                 filled.open(),
                 filled.rules(),
                 filled.heldSaves(),
-                filled.tracker());
+                filled.tracker(),
+                filled.confirmedAt(),
+                filled.lookFailure());
     }
 
     /**

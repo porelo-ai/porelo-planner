@@ -4,32 +4,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.net.URI;
+import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.Issue;
-import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.Writes;
-import org.fuin.porelo.planner.store.tracker.BoardReader;
-import org.fuin.porelo.planner.store.tracker.BoardWriter;
-import org.fuin.porelo.planner.store.tracker.ProjectConfig;
-import org.fuin.porelo.planner.store.tracker.ProjectRef;
-import org.fuin.porelo.planner.store.tracker.Snapshot;
-import org.fuin.porelo.planner.store.tracker.Touched;
-import org.fuin.porelo.planner.store.tracker.TrackerStore;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.TokenHold;
+import org.fuin.porelo.planner.store.TrackedProject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -40,122 +32,74 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
  */
 class GitHubMoveDuringReadHttpTest {
 
-    private static final String SOURCE = "{\"repository\": \"git@example.org:a/porelo-store.git\"}";
-
-    /** As many issues as the large board holds, stories counted as issues. */
-    private static final int ITEMS = 1_388;
+    private static final String SOURCE = "{\"repository\": \"" + StandInBoard.CLONE + "\"}";
 
     /** How long a whole read takes here; the large board's took about 50 s. */
     private static final Duration WHOLE_READ = Duration.ofSeconds(8);
 
-    private static final Workflow WORKFLOW =
-            new Workflow(
-                    List.of("Idea", "Backlog", "Finished"),
-                    List.of(new Workflow.Phase("All", List.of("Idea", "Backlog", "Finished"))),
-                    List.of("Finished"));
+    /** The issue moved: one in no story, in Backlog. */
+    private static final String MOVED = StandInBoard.free(1);
 
-    private static final ProjectConfig CONFIG =
-            new ProjectConfig(
-                    URI.create("https://github.com"),
-                    new ProjectRef("example-org", 7),
-                    "c0ffee0",
-                    WORKFLOW,
-                    new Work(Map.of(), List.of()),
-                    org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-store")),
-                    Map.of(),
-                    Map.of(),
-                    "PVT_7");
+    @TempDir Path state;
 
     private final AtomicInteger wholeReads = new AtomicInteger();
 
-    private final AtomicInteger revisions = new AtomicInteger();
-
     private final CountDownLatch reading = new CountDownLatch(2);
 
-    private final List<String> saved = new ArrayList<>();
+    /** Each call of execute, by what it sends. */
+    private final List<StandInTracker.Request> executed = new CopyOnWriteArrayList<>();
 
     private ChangesRegistry changes;
 
-    private static Board board(final String revision, final String movedTo) {
-        final List<Issue> issues = new ArrayList<>(ITEMS);
-        for (int n = 1; n <= ITEMS; n++) {
-            issues.add(
-                    new Issue(
-                            "porelo-store#" + n,
-                            "porelo-store",
-                            "Issue " + n,
-                            n == 1 ? movedTo : "Idea",
-                            "S",
-                            List.of(),
-                            null,
-                            null,
-                            "# Issue " + n + "\n\n" + "What must be true. ".repeat(40)));
-        }
-        return new Board(
-                new Revision(revision),
-                WORKFLOW,
-                List.of(),
-                issues,
-                new Work(Map.of(), List.of()),
-                org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-store")));
-    }
-
-    private Snapshot snapshot(final String movedTo) {
-        return new Snapshot(board("r" + revisions.incrementAndGet(), movedTo), Map.of(), CONFIG);
-    }
+    private WorkRecord records;
 
     private MockMvc serve() throws Exception {
-        final TrackerStore store =
-                new TrackerStore(
-                        CONFIG,
-                        () -> CONFIG,
-                        TrackerStore.Parts.reading(
-                                        new BoardReader() {
-                                            @Override
-                                            public Snapshot read(final ProjectConfig config) {
-                                                wholeReads.incrementAndGet();
-                                                reading.countDown();
-                                                try {
-                                                    Thread.sleep(WHOLE_READ);
-                                                } catch (final InterruptedException e) {
-                                                    Thread.currentThread().interrupt();
-                                                }
-                                                return snapshot(
-                                                        saved.isEmpty() ? "Idea" : "Backlog");
-                                            }
-
-                                            @Override
-                                            public Snapshot reread(
-                                                    final ProjectConfig config,
-                                                    final Snapshot held,
-                                                    final Touched.Ids touched) {
-                                                return snapshot("Backlog");
-                                            }
-                                        },
-                                        states -> null)
-                                .writer(
-                                        new BoardWriter() {
-                                            @Override
-                                            public void save(
-                                                    final Snapshot current,
-                                                    final org.fuin.porelo.planner.store.Basis basis,
-                                                    final Writes writes) {
-                                                saved.addAll(writes.issues().keySet());
-                                            }
-                                        }),
-                        origin -> "github_pat_measure_0123456789",
-                        Duration.ofMinutes(2));
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final StandInTracker tracker =
+                new StandInTracker(new RealClock(0), StandInBoard.WORKFLOW.states(), () -> false);
+        StandInBoard.fill(tracker);
+        tracker.gate(
+                request -> {
+                    if (request.write()) {
+                        executed.add(request);
+                    } else if (request.kind().equals("WholeBoard")) {
+                        wholeReads.incrementAndGet();
+                        reading.countDown();
+                        try {
+                            Thread.sleep(WHOLE_READ);
+                        } catch (final InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                });
+        final TrackedProject project = StandInBoard.project();
+        final PlanningStore store =
+                StoreConfiguration.adapters(
+                                new TokenHold(
+                                        origin -> "github_pat_measure_0123456789",
+                                        Duration.ofSeconds(30)),
+                                adapter -> (access, board) -> tracker,
+                                Duration.ofMinutes(2))
+                        .open(StandInBoard.PROJECT, project, () -> project);
+        // Durable records, as the planner keeps them: a tracked board's saves go through the
+        // outbox.
+        records = new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), false);
+        final Projects projects = new Projects((name, repository, branch) -> store, records);
         changes =
                 new ChangesRegistry(
                         projects,
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         final MockMvc mvc =
-                MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(
+                                        projects,
+                                        changes,
+                                        // The outbox's queues, as the planner writes a tracked
+                                        // board's saves.
+                                        new StoreConfiguration().commandQueues(projects)))
                         .setControllerAdvice(new Problems(projects))
                         .build();
-        GivenInTests.give(projects, "alpha", SOURCE);
+        GivenInTests.give(projects, StandInBoard.PROJECT, SOURCE);
         return mvc;
     }
 
@@ -164,6 +108,9 @@ class GitHubMoveDuringReadHttpTest {
         if (changes != null) {
             changes.close();
         }
+        if (records != null) {
+            records.close();
+        }
     }
 
     @Test
@@ -171,25 +118,25 @@ class GitHubMoveDuringReadHttpTest {
         // Harm: every move on a large board waits for a whole read of it, so its card stays
         // "Saving..." for most of a minute and the board cannot be worked on.
         final MockMvc mvc = serve();
-        final Changes.Subscription stream = changes.subscribe("alpha");
+        final Changes.Subscription stream = changes.subscribe(StandInBoard.PROJECT);
         // The subscription's first poll reads whole: the stand-in for a read under way.
-        final Thread reload = Thread.ofVirtual().start(() -> changes.refresh("alpha"));
+        final Thread reload = Thread.ofVirtual().start(() -> changes.refresh(StandInBoard.PROJECT));
         assertThat(reading.await(30, TimeUnit.SECONDS)).as("a whole read under way").isTrue();
         final int readsBefore = wholeReads.get();
         final String revision = stream.firstFrame().board().revision().value();
-        final String body = "{\"moves\": [{\"issue\": \"porelo-store#1\", \"to\": \"Backlog\"}]}";
+        final String body = "{\"moves\": [{\"issue\": \"" + MOVED + "\", \"to\": \"Analyzed\"}]}";
 
         final long start = System.nanoTime();
         final String preview =
                 mvc.perform(
-                                post("/projects/alpha/moves/preview")
+                                post("/projects/" + StandInBoard.PROJECT + "/moves/preview")
                                         .contentType(MediaType.APPLICATION_JSON)
                                         .content(body))
                         .andReturn()
                         .getResponse()
                         .getContentAsString();
         mvc.perform(
-                        post("/projects/alpha/moves")
+                        post("/projects/" + StandInBoard.PROJECT + "/moves")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(Previewed.moves(body, preview)))
                 .andExpect(status().isOk());
@@ -198,12 +145,7 @@ class GitHubMoveDuringReadHttpTest {
         while (shown.isEmpty() && System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5)) {
             shown =
                     stream.next(Duration.ofMillis(200))
-                            .filter(
-                                    b ->
-                                            b.issue("porelo-store#1")
-                                                    .orElseThrow()
-                                                    .state()
-                                                    .equals("Backlog"));
+                            .filter(b -> b.issue(MOVED).orElseThrow().state().equals("Analyzed"));
         }
         final Duration toStream = Duration.ofNanos(System.nanoTime() - start);
         reload.join(WHOLE_READ.multipliedBy(3));
@@ -215,13 +157,16 @@ class GitHubMoveDuringReadHttpTest {
                         + " ms, a whole read taking "
                         + WHOLE_READ.toMillis()
                         + " ms of "
-                        + ITEMS
+                        + StandInBoard.ITEMS
                         + " issues; whole reads after the move: "
                         + (wholeReads.get() - readsBefore)
                         + "; first revision "
                         + revision);
 
-        assertThat(saved).as("the move saved").containsExactly("porelo-store#1");
+        assertThat(executed)
+                .as("the move sent in one execute")
+                .singleElement()
+                .matches(StandInTracker.Request::writesBoard, "writes the board");
         assertThat(answered).as("the move's answer").isLessThan(Duration.ofSeconds(2));
         assertThat(shown).as("the move on the stream within 5 s").isPresent();
         assertThat(wholeReads.get() - readsBefore).as("whole reads after the move").isZero();

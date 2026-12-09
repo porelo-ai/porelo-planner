@@ -10,7 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Supplier;
+import java.util.function.Function;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Board;
@@ -34,11 +34,12 @@ import org.slf4j.LoggerFactory;
  * keeps the versions the command was judged on, of its target and of every item it read, and the
  * command's changes as data.
  *
- * <p>At open, a command the planner stopped in the middle of is settled against the board read
- * then: the board showing every part it writes means done, its target still at the version judged
- * means queued again, anything else holds it for the owner account. A command whose parts the board
- * cannot show is held, never told done and never sent twice. A file of another repository or branch
- * is never run again: its open commands are kept held under that source.
+ * <p>At open, a command the planner stopped in the middle of is settled against a fresh read of the
+ * items it names, never against a board copy taken before the stop: the board showing every part it
+ * writes means done, its target still at the version judged means queued again, anything else holds
+ * it for the owner account. A command whose parts the board cannot show is held, never told done
+ * and never sent twice. A file of another repository or branch is never run again: its open
+ * commands are kept held under that source.
  *
  * <p>Every try of a group that ends refused or held is kept on the command it ended at, with its
  * time and reason, until the group leaves the file.
@@ -650,15 +651,16 @@ final class CommandOutbox implements AutoCloseable {
     }
 
     /**
-     * Reads the file and settles every command the planner stopped in the middle of against the
-     * board read now; writes the result before it answers.
+     * Reads the file and settles every command the planner stopped in the middle of against a fresh
+     * read of the items they name; writes the result before it answers.
      *
-     * @param board reads the board from the store, called only when a command was begun
+     * @param board reads the items named afresh from the tracker, by their ids, called only when a
+     *     command was begun
      * @return each command settled, by id, with the state it took
      * @throws WorkRefusal for a file torn, forged, of another project, of a newer form, too large
      *     or not the account's own, or one that cannot be written
      */
-    synchronized Map<String, State> open(final Supplier<Board> board) {
+    synchronized Map<String, State> open(final Function<Set<String>, Board> board) {
         open();
         if (opened) {
             throw new IllegalStateException("The outbox is open already.");
@@ -861,7 +863,7 @@ final class CommandOutbox implements AutoCloseable {
     /**
      * Ends a command the store's call failed for. Refused before writing, it is refused; one that
      * may have written is done when the board shows every part of it, a task's with its record due,
-     * and held otherwise. The commands after it in its group are held.
+     * and held otherwise. The commands waiting after it in its group are held.
      *
      * @param id the command's id
      * @param cause what the call threw
@@ -893,7 +895,7 @@ final class CommandOutbox implements AutoCloseable {
 
     /**
      * Ends a command whose item moved at places it writes or read: nothing of it was written, so it
-     * is refused for the owner account with the places, and the commands after it are held. A
+     * is refused for the owner account with the places, and those waiting after it are held. A
      * command begun before this run may stand in part, so it is held instead.
      *
      * @param id the command's id
@@ -1260,7 +1262,11 @@ final class CommandOutbox implements AutoCloseable {
                 });
     }
 
-    /** Ends the command at the index in the state given, and holds the rest of its group. */
+    /**
+     * Ends the command at the index in the state given, and holds the commands of its group that
+     * wait after it. One begun with it keeps its own state: the runner ends each command of a write
+     * by its own outcome, and the next open settles one left begun.
+     */
     private State ended(final int at, final State state, final Why why, final Answer answer) {
         final Entry entry = entries.get(at);
         final List<Entry> ended = new ArrayList<>();
@@ -1269,10 +1275,7 @@ final class CommandOutbox implements AutoCloseable {
                 after < entries.size() && entries.get(after).group().equals(entry.group());
                 after++) {
             final Entry later = entries.get(after);
-            // One begun with it, as a group written together begins its commands, may stand.
-            ended.add(
-                    later.to(State.HELD, why)
-                            .resumed(later.resumed() || later.state() == State.IN_FLIGHT));
+            ended.add(later.state() == State.QUEUED ? later.to(State.HELD, why) : later);
         }
         replace(at, ended, false);
         return state;

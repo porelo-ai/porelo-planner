@@ -9,65 +9,69 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+import org.fuin.porelo.issues.api.IssueTracker;
+import org.fuin.porelo.issues.api.Progress;
+import org.fuin.porelo.issues.api.command.Batch;
+import org.fuin.porelo.issues.api.command.BatchResult;
+import org.fuin.porelo.issues.api.model.Label;
+import org.fuin.porelo.issues.api.model.ScopeRef;
+import org.fuin.porelo.issues.api.view.View;
 import org.junit.jupiter.api.Test;
 
 /** The labels kept of a project's repositories. */
 class RepositoryLabelsTest {
 
+    /** A tracker whose every read of a scope's labels answers what is given, as slow as it is. */
+    private record SlowTracker(Supplier<List<Label>> answer) implements IssueTracker {
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <R> R read(final View<R> view, final Progress progress) {
+            if (!(view instanceof View.Labels)) {
+                throw new IllegalArgumentException("only labels are read here");
+            }
+            return (R) answer.get();
+        }
+
+        @Override
+        public List<BatchResult> execute(final List<Batch> batches) {
+            throw new IllegalArgumentException("nothing is written here");
+        }
+    }
+
+    private static ScopeRef scope(final String repository) {
+        return new ScopeRef("https://github.com/o/" + repository);
+    }
+
+    private static void await(final CountDownLatch release) {
+        try {
+            if (!release.await(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("release was not counted down within 30 s");
+            }
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
     @Test
     void aBoardAnswerDoesNotWaitForALabelReadInFlight() throws Exception {
         // Harm: every board answer waits for the whole label read at the tracker, repository by
-        // repository and page by page, so the board stops while the tracker is slow.
+        // repository, so the board stops while the tracker is slow.
         final CountDownLatch inside = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
         final RepositoryLabels labels =
                 new RepositoryLabels(
-                        new RepositoryLabels.Forge() {
-                            @Override
-                            public RepositoryLabels.Page<RepositoryLabels.Label> labels(
-                                    final String token,
-                                    final String owner,
-                                    final String repository,
-                                    final int page) {
-                                inside.countDown();
-                                try {
-                                    if (!release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
-                                        throw new IllegalStateException(
-                                                "release was not counted down within 30 s");
-                                    }
-                                } catch (final InterruptedException e) {
-                                    throw new IllegalStateException(e);
-                                }
-                                throw new IllegalStateException("slow tracker");
-                            }
-
-                            @Override
-                            public void delete(
-                                    final String token,
-                                    final String owner,
-                                    final String repository,
-                                    final String name) {}
-
-                            @Override
-                            public void create(
-                                    final String token,
-                                    final String owner,
-                                    final String repository,
-                                    final String name,
-                                    final String color,
-                                    final String description) {}
-
-                            @Override
-                            public void update(
-                                    final String token,
-                                    final String owner,
-                                    final String repository,
-                                    final String name,
-                                    final String color,
-                                    final String description) {}
-                        });
+                        new SlowTracker(
+                                () -> {
+                                    inside.countDown();
+                                    await(release);
+                                    throw new IllegalStateException("slow tracker");
+                                }),
+                        RepositoryLabelsTest::scope);
         final CompletableFuture<?> read =
-                CompletableFuture.runAsync(() -> labels.read("t", "o", List.of("alpha")));
+                CompletableFuture.runAsync(() -> labels.read(List.of("alpha")));
         assertThat(inside.await(5, TimeUnit.SECONDS)).as("the read is at the tracker").isTrue();
         final CompletableFuture<?> served =
                 CompletableFuture.runAsync(
@@ -101,58 +105,21 @@ class RepositoryLabelsTest {
         final CountDownLatch release = new CountDownLatch(1);
         final RepositoryLabels labels =
                 new RepositoryLabels(
-                        new RepositoryLabels.Forge() {
-                            @Override
-                            public RepositoryLabels.Page<RepositoryLabels.Label> labels(
-                                    final String token,
-                                    final String owner,
-                                    final String repository,
-                                    final int page) {
-                                asked.incrementAndGet();
-                                inside.countDown();
-                                try {
-                                    if (!release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
-                                        throw new IllegalStateException(
-                                                "release was not counted down within 30 s");
-                                    }
-                                } catch (final InterruptedException e) {
-                                    throw new IllegalStateException(e);
-                                }
-                                return new RepositoryLabels.Page<>(List.of(), false);
-                            }
-
-                            @Override
-                            public void delete(
-                                    final String token,
-                                    final String owner,
-                                    final String repository,
-                                    final String name) {}
-
-                            @Override
-                            public void create(
-                                    final String token,
-                                    final String owner,
-                                    final String repository,
-                                    final String name,
-                                    final String color,
-                                    final String description) {}
-
-                            @Override
-                            public void update(
-                                    final String token,
-                                    final String owner,
-                                    final String repository,
-                                    final String name,
-                                    final String color,
-                                    final String description) {}
-                        });
+                        new SlowTracker(
+                                () -> {
+                                    asked.incrementAndGet();
+                                    inside.countDown();
+                                    await(release);
+                                    return List.of();
+                                }),
+                        RepositoryLabelsTest::scope);
         final List<CompletableFuture<?>> answers = new ArrayList<>();
         for (int answer = 0; answer < 4; answer++) {
             answers.add(
                     CompletableFuture.runAsync(
                             () -> {
                                 if (!labels.everRead()) {
-                                    labels.readFirst("t", "o", List.of("alpha"));
+                                    labels.readFirst(List.of("alpha"));
                                 }
                             }));
         }
@@ -164,5 +131,70 @@ class RepositoryLabelsTest {
         }
 
         assertThat(asked.get()).as("the calls to the tracker for one repository").isEqualTo(1);
+    }
+
+    @Test
+    void aRateLimitOnAReadSaysItsWaitAndAsksNoOtherRepository() {
+        // Harm: the planner keeps asking a tracker that told it to wait, and the person never
+        // learns when the labels can be read again.
+        final AtomicInteger asked = new AtomicInteger();
+        final RepositoryLabels labels =
+                new RepositoryLabels(
+                        new SlowTracker(
+                                () -> {
+                                    asked.incrementAndGet();
+                                    throw new org.fuin.porelo.issues.api.TrackerException(
+                                            new org.fuin.porelo.issues.api.Failure.RateLimited(
+                                                    java.time.Duration.ofSeconds(90), "limit"));
+                                }),
+                        RepositoryLabelsTest::scope);
+
+        labels.read(List.of("alpha", "beta"));
+
+        assertThat(asked).as("asked once, then no more").hasValue(1);
+        assertThat(labels.faults(List.of("alpha", "beta")))
+                .as("each repository's fault names the wait")
+                .hasSize(2)
+                .allSatisfy(fault -> assertThat(fault).contains("90 seconds"));
+    }
+
+    @Test
+    void aCorrectionTheTrackerAnswersOutOfItsContractReadsTheLabelsAgain() {
+        // Harm: a call the tracker may have made is shown as not made, and the labels kept stay
+        // as they were before it.
+        final AtomicInteger reads = new AtomicInteger();
+        final IssueTracker tracker =
+                new IssueTracker() {
+                    @Override
+                    @SuppressWarnings("unchecked")
+                    public <R> R read(final View<R> view, final Progress progress) {
+                        reads.incrementAndGet();
+                        return (R) List.of(new Label("bug", "d73a4a", "A fault"));
+                    }
+
+                    @Override
+                    public List<BatchResult> execute(final List<Batch> batches) {
+                        return List.of();
+                    }
+                };
+        final RepositoryLabels labels = new RepositoryLabels(tracker, RepositoryLabelsTest::scope);
+        labels.read(List.of("alpha"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                labels.correct(
+                                        "alpha",
+                                        List.of(
+                                                new org.fuin.porelo.planner.store.RepositoryWarning
+                                                        .Call(
+                                                        org.fuin.porelo.planner.store
+                                                                .RepositoryWarning.Call.Action
+                                                                .DELETE,
+                                                        "bug",
+                                                        null,
+                                                        null))))
+                .as("its outcome is not known")
+                .isInstanceOf(org.fuin.porelo.planner.store.StoreException.PartlySaved.class);
+        assertThat(reads).as("the labels read again after it").hasValue(2);
     }
 }

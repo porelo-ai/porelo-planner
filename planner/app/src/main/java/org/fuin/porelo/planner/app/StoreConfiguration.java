@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.app;
 
+import java.net.URI;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
 import java.time.Clock;
@@ -7,17 +8,21 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
-import org.fuin.porelo.issues.api.InstalledIssuesReader;
-import org.fuin.porelo.issues.api.IssuesReader;
+import java.util.function.UnaryOperator;
+import org.fuin.porelo.issues.api.InstalledIssueTrackers;
+import org.fuin.porelo.issues.api.IssueTrackers;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.mock.MockStore;
 import org.fuin.porelo.planner.store.CallPhases;
+import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TokenSource;
+import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.TrackedStores;
 import org.fuin.porelo.planner.store.cache.BoardCopies;
 import org.fuin.porelo.planner.store.cache.CopyFiles;
@@ -27,9 +32,6 @@ import org.fuin.porelo.planner.store.git.ForgeTokens;
 import org.fuin.porelo.planner.store.git.GitProjects;
 import org.fuin.porelo.planner.store.local.ItemsDirectories;
 import org.fuin.porelo.planner.store.local.LocalDirectoryStores;
-import org.fuin.porelo.planner.store.tracker.AdapterIssues;
-import org.fuin.porelo.planner.store.tracker.IssuesBoardReader;
-import org.fuin.porelo.planner.store.tracker.IssuesBoardWriter;
 import org.fuin.porelo.planner.store.tracker.IssuesStoreOpener;
 import org.fuin.porelo.planner.store.tracker.TrackerStore;
 import org.fuin.porelo.wire.LimitFactors;
@@ -250,7 +252,7 @@ public class StoreConfiguration {
     }
 
     /**
-     * Opens a project by its tracker's kind: one an installed adapter's issues service serves, with
+     * Opens a project by its tracker's kind: one an installed adapter's issue trackers serve, with
      * the token Porelo's vault lends for its forge, or one whose items lie in a directory on this
      * computer.
      */
@@ -273,11 +275,14 @@ public class StoreConfiguration {
     /** Where Porelo keeps the account's own adapters, below the account's data directory. */
     private static final String PORELO_DATA = "porelo";
 
+    /** github.com's own host, whose API the adapter reaches without an address given. */
+    private static final String GITHUB_COM = "github.com";
+
     /**
-     * Opens the projects whose board an adapter's issues service serves: the adapter of the name
+     * Opens the projects whose board an adapter's issue trackers serve: the adapter of the name
      * {@code planner.yml} gives is found as Porelo finds it, the account's own before a packaged
      * one, started at its first question on a socket in the planner's owner-only runtime directory,
-     * and kept for every project that names it.
+     * kept for every project that names it, and ended when the planner ends.
      *
      * @param environment the process's environment, for the account's directories
      * @param tokens holds the person's token for an instance
@@ -289,73 +294,124 @@ public class StoreConfiguration {
             final TokenHold tokens,
             final LimitFactors limits) {
         final PrivateFiles files = PrivateFiles.ofSystem();
-        final Map<String, AdapterIssues> started = new java.util.concurrent.ConcurrentHashMap<>();
+        final Map<String, AdapterTrackers> started = new ConcurrentHashMap<>();
         // An adapter's process lives as long as the planner, whose every project may ask it; it
         // ends with the planner, its socket with it.
         Runtime.getRuntime()
                 .addShutdownHook(
                         Thread.ofPlatform()
                                 .name("adapters-close")
-                                .unstarted(() -> started.values().forEach(AdapterIssues::close)));
+                                .unstarted(() -> started.values().forEach(AdapterTrackers::close)));
         return adapters(
                 tokens,
                 name ->
                         started.computeIfAbsent(
                                 name,
                                 each ->
-                                        new AdapterIssues(
+                                        new AdapterTrackers(
+                                                each,
                                                 () -> installed(each, environment, files, limits))),
                 // A save waits for a whole read under way rather than being refused as busy.
                 limits.services(Duration.ofMinutes(2)),
-                System::nanoTime,
                 // The copy on disk serves the board while the vault is locked.
-                () -> boardCopies(environment));
+                opener -> opener.keepingCopies(() -> boardCopies(environment)));
     }
 
     /**
-     * Opens the projects whose board an issues service serves, on a clock given and keeping each
-     * board's copy where the copies say: the environment's path, and a test's on its own clock.
+     * Opens the projects whose board an adapter's issue trackers serve, on a clock given and
+     * keeping each board's copy where the copies say: the environment's path, and a test's on its
+     * own clock.
      *
      * @param tokens holds the person's token for an instance
-     * @param issues the issues service of the adapter of a name
+     * @param trackers the issue trackers of the adapter of a name
      * @param lockWait how long a save waits for another of the same project
      * @param nanos the stores' monotonic clock, in nanoseconds
      * @param copies gives the place of the boards' copies
      * @return the opener
      */
-    static IssuesStoreOpener adapters(
+    static TrackedStores adapters(
             final TokenHold tokens,
-            final Function<String, IssuesReader> issues,
+            final Function<String, IssueTrackers> trackers,
             final Duration lockWait,
             final LongSupplier nanos,
             final Supplier<BoardCopies> copies) {
-        return adapters(tokens, issues, lockWait).timed(nanos).keepingCopies(copies);
+        return adapters(
+                tokens, trackers, lockWait, opener -> opener.timed(nanos).keepingCopies(copies));
     }
 
     /**
-     * Opens the projects whose board an issues service serves, the service of a name given.
+     * Opens the projects whose board an adapter's issue trackers serve, the trackers of a name
+     * given.
      *
      * @param tokens holds the person's token for an instance
-     * @param issues the issues service of the adapter of a name
+     * @param trackers the issue trackers of the adapter of a name
      * @param lockWait how long a save waits for another of the same project
      * @return the opener
      */
-    static IssuesStoreOpener adapters(
+    static TrackedStores adapters(
             final TokenHold tokens,
-            final Function<String, IssuesReader> issues,
+            final Function<String, IssueTrackers> trackers,
             final Duration lockWait) {
-        return new IssuesStoreOpener(
-                tokens,
-                issues,
-                (service, access, board, states) ->
-                        new IssuesBoardReader(service, access, board, states),
-                (service, access, board, touched, repositoryScope) ->
-                        new IssuesBoardWriter(service, access, board, touched, repositoryScope),
-                lockWait);
+        return adapters(tokens, trackers, lockWait, UnaryOperator.identity());
     }
 
-    /** Starts the installed adapter of a name for its issues service. */
-    private static InstalledIssuesReader installed(
+    /**
+     * Opens the projects whose board an adapter's issue trackers serve, each adapter's projects
+     * through an opener of its own that the shape given finishes.
+     *
+     * @param tokens holds the person's token for an instance
+     * @param trackers the issue trackers of the adapter of a name
+     * @param lockWait how long a save waits for another of the same project
+     * @param shaped finishes each adapter's opener, as its clock, copies and refreshes
+     * @return the opener
+     */
+    static TrackedStores adapters(
+            final TokenHold tokens,
+            final Function<String, IssueTrackers> trackers,
+            final Duration lockWait,
+            final UnaryOperator<IssuesStoreOpener> shaped) {
+        final Map<String, IssuesStoreOpener> openers = new ConcurrentHashMap<>();
+        return new TrackedStores() {
+            @Override
+            public PlanningStore open(final TrackedProject project, final Source again) {
+                return openers.computeIfAbsent(
+                                project.adapter(),
+                                name ->
+                                        shaped.apply(
+                                                new IssuesStoreOpener(
+                                                        tokens,
+                                                        trackers.apply(name),
+                                                        StoreConfiguration::api,
+                                                        lockWait)))
+                        .open(project, again);
+            }
+
+            @Override
+            public void vaultLocked() {
+                // The hold is every adapter's; a locked vault locks it once, opened or not.
+                tokens.locked();
+            }
+        };
+    }
+
+    /**
+     * The address of a GitHub instance, as the adapter's access names it: none for github.com,
+     * which the adapter knows, and the instance's web root for an Enterprise Server; the adapter
+     * derives the API addresses from it.
+     *
+     * @param instance the instance's web address, as the project's files name it
+     * @return the web root, or null for github.com
+     */
+    static @Nullable URI api(final URI instance) {
+        if (GITHUB_COM.equalsIgnoreCase(instance.getHost()) && instance.getPort() == -1) {
+            return null;
+        }
+        final String root = instance.toString();
+        return URI.create(root.endsWith("/") ? root : root + "/");
+    }
+
+    /** Starts the installed adapter of a name for its issue trackers. */
+    private static InstalledIssueTrackers installed(
             final String name,
             final Map<String, String> environment,
             final PrivateFiles files,
@@ -371,7 +427,7 @@ public class StoreConfiguration {
                         true,
                         PrivateFiles.Kind.RUNTIME,
                         steps);
-        return new InstalledIssuesReader(name, catalog, sockets.resolve(name + ".sock"), limits);
+        return new InstalledIssueTrackers(name, catalog, sockets.resolve(name + ".sock"), limits);
     }
 
     /**

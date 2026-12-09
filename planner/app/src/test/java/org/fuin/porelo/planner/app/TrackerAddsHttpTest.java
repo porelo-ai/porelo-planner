@@ -11,17 +11,10 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
-import org.fuin.porelo.issues.api.BoardField;
-import org.fuin.porelo.issues.api.IssueLabel;
-import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TokenHold;
-import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.issues.FieldNames;
-import org.fuin.porelo.planner.store.issues.IssueMapping;
-import org.fuin.porelo.planner.store.tracker.FakeIssues;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,7 +45,8 @@ class TrackerAddsHttpTest {
 
     @TempDir Path state;
 
-    private final FakeIssues fake = new FakeIssues();
+    private final StandInTracker tracker =
+            new StandInTracker(new VirtualClock(), WORKFLOW.states(), () -> false);
 
     private MockMvc mvc;
 
@@ -60,34 +54,8 @@ class TrackerAddsHttpTest {
 
     @BeforeEach
     void serve() throws Exception {
-        final FakeIssues.BoardBuilder board = fake.board(BOARD);
-        for (final String number :
-                List.of(
-                        FieldNames.RANK,
-                        FieldNames.ESTIMATE,
-                        FieldNames.MINUTES,
-                        FieldNames.VM_MINUTES,
-                        FieldNames.TOKENS,
-                        FieldNames.STAGES)) {
-            board.field(number, BoardField.Kind.NUMBER);
-        }
-        board.field(FieldNames.RISK, BoardField.Kind.SELECT, "harm", "ordinary", "small")
-                .field(FieldNames.STATUS, BoardField.Kind.SELECT, "Idea", "Finished")
-                .field(FieldNames.WORKER, BoardField.Kind.SELECT, "Agent", "Manual")
-                .field(
-                        FieldNames.SIZE,
-                        BoardField.Kind.SELECT,
-                        IssueMapping.SIZES.toArray(String[]::new))
-                .field(
-                        FieldNames.PRIORITY,
-                        BoardField.Kind.SELECT,
-                        Story.PRIORITIES.toArray(String[]::new));
         for (final String repository : List.of("porelo-store", "porelo-other")) {
-            for (final TopicLabels.Label label : TopicLabels.ALL) {
-                fake.label(
-                        FORGE + "/example-org/" + repository,
-                        new IssueLabel(label.name(), label.color(), label.description()));
-            }
+            tracker.labelsBut(repository, 0);
         }
         final TrackedProject project =
                 new TrackedProject(
@@ -110,7 +78,9 @@ class TrackerAddsHttpTest {
                 new Projects(
                         (name, repository, branch) ->
                                 StoreConfiguration.adapters(
-                                                tokens, adapter -> fake, Duration.ofSeconds(5))
+                                                tokens,
+                                                adapter -> (access, board) -> tracker,
+                                                Duration.ofSeconds(5))
                                         .open(name, project, () -> project),
                         new WorkRecord(
                                 Map.of("XDG_STATE_HOME", state.toString()), System::nanoTime),
@@ -120,14 +90,16 @@ class TrackerAddsHttpTest {
                         projects,
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
+        // The outbox's queues, as the planner writes a tracked board's saves.
+        final CommandQueues queues = new StoreConfiguration().commandQueues(projects);
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
+                                new BoardController(projects, changes, queues),
                                 new EditsController(
                                         BoardService.of(
                                                 projects,
                                                 changes,
-                                                CommandQueues.DIRECT,
+                                                queues,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT)))
                         .setControllerAdvice(new Problems(projects))
@@ -142,10 +114,12 @@ class TrackerAddsHttpTest {
 
     /** The scopes the tracker was asked to make an issue in, in order. */
     private List<String> made() {
-        return fake.log().stream()
-                .filter(call -> call.fn() == FakeIssues.Fn.CREATE)
-                .map(FakeIssues.Call::target)
-                .map(String::valueOf)
+        return tracker.take().stream()
+                .filter(StandInTracker.Request::write)
+                .flatMap(request -> request.batches().stream())
+                .flatMap(List::stream)
+                .filter(command -> command.startsWith("CreateIssue "))
+                .map(command -> command.split(" ")[1])
                 .toList();
     }
 
@@ -162,9 +136,7 @@ class TrackerAddsHttpTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value("porelo-other#1"))
                 .andExpect(jsonPath("$.revision").isNotEmpty());
-        assertThat(made())
-                .as("the issues the tracker made")
-                .containsExactly(FORGE + "/example-org/porelo-other");
+        assertThat(made()).as("the issues the tracker made").containsExactly("porelo-other");
     }
 
     @Test
@@ -180,7 +152,6 @@ class TrackerAddsHttpTest {
                 .andExpect(jsonPath("$.revision").isNotEmpty());
         assertThat(made())
                 .as("the issues the tracker made, the story first")
-                .containsExactly(
-                        FORGE + "/example-org/porelo-store", FORGE + "/example-org/porelo-other");
+                .containsExactly("porelo-store", "porelo-other");
     }
 }

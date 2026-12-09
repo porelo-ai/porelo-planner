@@ -27,15 +27,17 @@ public sealed interface CommandOutcome
     }
 
     /**
-     * One command refused: the commands before it written, each valid on its own version, and those
-     * after it unsent, held by the refusal and never written silently.
+     * One command refused, the first of the group that does not stand: the commands written, each
+     * valid on its own version, and every other command that does not stand, held by the refusal or
+     * by its own and never written silently.
      *
      * @param refused the command refused
      * @param cause the refusal or failure, as the store's call threw it, an {@link Error} included
      * @param mayHaveWritten false only when the store refused the command before writing any of it;
      *     otherwise part or all of it may stand at the store, and it is never sent again unseen
-     * @param done the commands written before it, in order
-     * @param unsent the commands after it, in order
+     * @param done the commands written, in order
+     * @param unsent the other commands that do not stand, in order: refused on their own, or not
+     *     sent
      * @param created what each create among those written made, by the create's command id
      */
     record Refused(

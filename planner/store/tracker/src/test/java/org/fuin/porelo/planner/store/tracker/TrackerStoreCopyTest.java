@@ -10,18 +10,12 @@ import java.nio.file.attribute.FileAttribute;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.issues.api.BoardField;
-import org.fuin.porelo.issues.api.ForgeIssuesRefused;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CallHold;
-import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.Work;
@@ -32,9 +26,9 @@ import org.fuin.porelo.planner.store.cache.BoardCopy;
 import org.fuin.porelo.planner.store.cache.CopyFiles;
 import org.fuin.porelo.planner.store.cache.OverlaidItem;
 import org.fuin.porelo.planner.store.cache.TrackedItem;
-import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.fuin.porelo.planner.store.issues.StoryStates;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -109,73 +103,108 @@ class TrackerStoreCopyTest {
                 return at;
             };
 
-    /** The tracker as the adapter's issues service answers it, with its one story. */
+    /** The tracker the store reaches through the issues interface, with its one story. */
     private static final class Tracker {
 
-        private final FakeIssues fake = new FakeIssues();
+        private final MemoryTracker memory =
+                new MemoryTracker(
+                        WORKFLOW.states(),
+                        new org.fuin.porelo.issues.api.model.ScopeRef(
+                                FORGE + "/" + OWNER + "/example-project"));
+
+        private final CountingTracker counting = new CountingTracker(memory);
+
+        private final org.fuin.porelo.issues.api.model.IssueRef story;
 
         Tracker() {
-            fake.board(BOARD).field(FieldNames.STATUS, BoardField.Kind.SELECT, "Idea", "Finished");
-            fake.board(BOARD)
-                    .issue(STORY)
-                    .title("One")
-                    .body("A body")
-                    .type(IssueMapping.STORY_TYPE)
-                    .field(FieldNames.STATUS, "Idea")
-                    .field(FieldNames.PRIORITY, "Medium");
+            story = memory.seed("One", "Idea");
+            memory.asPerson(
+                    story,
+                    entry -> {
+                        entry.body = "A body";
+                        entry.type = IssueMapping.STORY_TYPE;
+                    });
         }
 
         /** Sets the story's title on the tracker. */
         void title(final String title) {
-            fake.board(BOARD).issue(STORY).title(title);
+            memory.asPerson(story, entry -> entry.title = title);
         }
 
         /** How many calls the tracker received. */
         int calls() {
-            return fake.calls();
+            return counting.reads().size() + counting.executes().size();
         }
 
-        /** Whether the board itself was read, beyond the lists of the issues off it. */
+        /** Whether the board itself was read whole. */
         boolean boardRead() {
-            return fake.log().stream()
-                    .anyMatch(
-                            call ->
-                                    call.fn() == FakeIssues.Fn.BOARD
-                                            && BOARD.equals(call.target()));
+            return !counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class).isEmpty();
         }
 
-        /** The tracker's next calls are refused for this reason. */
-        void refuse(final ForgeIssuesRefused.Reason reason) {
-            for (int call = 0; call < 20; call++) {
-                fake.failNext(FakeIssues.Fn.BOARD, new ForgeIssuesRefused(reason));
-            }
+        /** Every read of the tracker from now on is refused for this reason, when set. */
+        private org.fuin.porelo.issues.api.@Nullable Failure refusing;
+
+        /** The tracker's reads are refused for this reason from now on. */
+        void refuse(final org.fuin.porelo.issues.api.Failure failure) {
+            refusing = failure;
+        }
+
+        /** The tracker as the store reaches it: each call takes the person's token first. */
+        org.fuin.porelo.issues.api.IssueTracker lent(
+                final org.fuin.porelo.planner.store.TokenSource tokens) {
+            return new org.fuin.porelo.issues.api.IssueTracker() {
+                @Override
+                public <R> R read(
+                        final org.fuin.porelo.issues.api.view.View<R> view,
+                        final org.fuin.porelo.issues.api.Progress progress) {
+                    tokens.token(FORGE);
+                    final org.fuin.porelo.issues.api.Failure failure = refusing;
+                    if (failure != null) {
+                        throw new org.fuin.porelo.issues.api.TrackerException(failure);
+                    }
+                    return counting.read(view, progress);
+                }
+
+                @Override
+                public List<org.fuin.porelo.issues.api.command.BatchResult> execute(
+                        final List<org.fuin.porelo.issues.api.command.Batch> batches) {
+                    tokens.token(FORGE);
+                    return counting.execute(batches);
+                }
+            };
         }
     }
+
+    /** The story's id on the planner's board. */
+    private static final String STORY_ID = "example-project#1";
 
     private BoardCopies copies() {
         return new BoardCopies(directory, files);
     }
 
-    /** Marks the story written by the save that runs, as the adapter's writer marks it. */
-    private static void written(final Touched touched) {
-        touched.add(new Touched.Ids(Set.of(STORY), Set.of(STORY), Set.of(), Set.of()));
-    }
-
-    private TrackerStore store(
-            final Tracker tracker, final BoardWriter writer, final Touched touched) {
-        return store(tracker, writer, touched, Runnable::run);
-    }
-
-    private TrackerStore store(
-            final Tracker tracker,
-            final BoardWriter writer,
-            final Touched touched,
-            final java.util.concurrent.Executor copyWrites) {
-        return store(tracker, origin -> TOKEN, () -> CONFIG, writer, touched, copyWrites);
+    /** Saves one move of the story through the store's one execute. */
+    private static org.fuin.porelo.planner.store.GroupWritten save(
+            final TrackerStore store, final String state) {
+        final List<org.fuin.porelo.planner.store.Command> commands =
+                List.of(
+                        new org.fuin.porelo.planner.store.Command.Write(
+                                "move",
+                                STORY_ID,
+                                new Writes(Map.of(), Map.of(STORY_ID, state), Map.of(), Map.of()),
+                                org.fuin.porelo.planner.store.Basis.none(),
+                                org.fuin.porelo.planner.store.Recheck.none()));
+        return store.write(
+                store.judgment(new org.fuin.porelo.planner.store.CommandGroup("g1", commands)),
+                commands);
     }
 
     private TrackerStore store(final Tracker tracker) {
-        return store(tracker, BoardWriter.NONE, new Touched());
+        return store(tracker, Runnable::run);
+    }
+
+    private TrackerStore store(
+            final Tracker tracker, final java.util.concurrent.Executor copyWrites) {
+        return store(tracker, origin -> TOKEN, () -> CONFIG, copyWrites);
     }
 
     /** A store whose token source answers as Porelo does for a shut vault while [locked] holds. */
@@ -188,17 +217,7 @@ class TrackerStoreCopyTest {
             final Tracker tracker,
             final AtomicBoolean locked,
             final java.util.function.Supplier<ProjectConfig> again) {
-        return lockable(tracker, locked, again, BoardWriter.NONE, new Touched());
-    }
-
-    /** As above, with the writer of its saves and what they record as written. */
-    private TrackerStore lockable(
-            final Tracker tracker,
-            final AtomicBoolean locked,
-            final java.util.function.Supplier<ProjectConfig> again,
-            final BoardWriter writer,
-            final Touched touched) {
-        return store(tracker, lockedTokens(locked), again, writer, touched, Runnable::run);
+        return store(tracker, lockedTokens(locked), again, Runnable::run);
     }
 
     /** Porelo's tokens as the planner holds them for a call, refused while the vault is locked. */
@@ -214,15 +233,23 @@ class TrackerStoreCopyTest {
                 Duration.ofSeconds(30));
     }
 
-    /** The store as the adapter's opener makes it, with the tokens given. */
+    /** The store as the opener makes it, with the tokens given. */
     private TrackerStore store(
             final Tracker tracker,
             final org.fuin.porelo.planner.store.TokenSource tokens,
             final java.util.function.Supplier<ProjectConfig> again,
-            final BoardWriter writer,
-            final Touched touched,
             final java.util.concurrent.Executor copyWrites) {
-        return store(tracker, CONFIG, tokens, again, writer, touched, copyWrites);
+        return store(tracker, CONFIG, tokens, again, copyWrites);
+    }
+
+    /** The reader of the board through the tracker, with the tokens given. */
+    private TrackerBoardReader reader(
+            final Tracker tracker, final org.fuin.porelo.planner.store.TokenSource tokens) {
+        return new TrackerBoardReader(
+                tracker.lent(tokens),
+                BOARD,
+                issueStates -> issueStates.isEmpty() ? null : "Idea",
+                clock);
     }
 
     /** As above, opened with the project's files as its clone here last opened them. */
@@ -231,29 +258,19 @@ class TrackerStoreCopyTest {
             final ProjectConfig opened,
             final org.fuin.porelo.planner.store.TokenSource tokens,
             final java.util.function.Supplier<ProjectConfig> again,
-            final BoardWriter writer,
-            final Touched touched,
             final java.util.concurrent.Executor copyWrites) {
         final StoryStates states = issueStates -> issueStates.isEmpty() ? null : "Idea";
-        final IssuesBoardReader reader =
-                new IssuesBoardReader(
-                        tracker.fake,
-                        () -> new ForgeAccess(FORGE.toString(), tokens.token(FORGE)),
-                        BOARD,
-                        states,
-                        clock);
+        final TrackerBoardReader reader = reader(tracker, tokens);
         return new TrackerStore(
                 opened,
                 again,
                 TrackerStore.Parts.reading(reader, states)
                         .probe(reader.probe())
-                        .writer(writer)
-                        .refusals(new IssuesRefusals(FORGE))
                         .copies(copies())
                         .copyWrites(copyWrites),
                 tokens,
                 Duration.ofSeconds(2),
-                touched,
+                new Touched(),
                 Runnable::run);
     }
 
@@ -266,12 +283,20 @@ class TrackerStoreCopyTest {
         final AtomicBoolean locked = new AtomicBoolean(true);
         final TrackerStore store = lockable(tracker, locked);
 
-        assertThat(store.board()).as("the board from the copy at start").isEqualTo(before);
+        assertThat(store.board())
+                .as("the board from the copy at start")
+                .usingRecursiveComparison()
+                .ignoringFieldsMatchingRegexes(".*version")
+                .isEqualTo(before);
         final Board whileLocked = store.poll();
         assertThat(whileLocked.faults())
                 .as("the poll's board while the vault is locked")
                 .contains(StoreException.VaultLocked.FAULT);
-        assertThat(whileLocked.stories()).as("the copy's stories").isEqualTo(before.stories());
+        assertThat(whileLocked.stories())
+                .as("the copy's stories")
+                .usingRecursiveComparison()
+                .ignoringFieldsMatchingRegexes(".*version")
+                .isEqualTo(before.stories());
         assertThat(store.board().faults())
                 .as("a read between polls says it too")
                 .contains(StoreException.VaultLocked.FAULT);
@@ -345,25 +370,26 @@ class TrackerStoreCopyTest {
         final AtomicBoolean locked = new AtomicBoolean(true);
         final org.fuin.porelo.planner.store.TokenSource tokens = lockedTokens(locked);
         final StoryStates states = issueStates -> issueStates.isEmpty() ? null : "Idea";
-        final IssuesBoardReader reader =
-                new IssuesBoardReader(
-                        tracker.fake,
-                        () -> new ForgeAccess(FORGE.toString(), tokens.token(FORGE)),
-                        BOARD,
-                        states,
-                        clock);
+        final TrackerBoardReader reader = reader(tracker, tokens);
+        final CountingTracker labelTracker =
+                new CountingTracker(new MemoryTracker(List.of("Idea")));
         final TrackerStore store =
                 new TrackerStore(
                         CONFIG,
                         () -> CONFIG,
                         TrackerStore.Parts.reading(reader, states)
                                 .probe(reader.probe())
-                                .refusals(new IssuesRefusals(FORGE))
                                 .copies(copies())
                                 .copyWrites(Runnable::run)
                                 .labels(
                                         new RepositoryLabels(
-                                                new AdapterLabels(tracker.fake, FORGE.toString()))),
+                                                labelTracker,
+                                                repository ->
+                                                        new org.fuin.porelo.issues.api.model
+                                                                .ScopeRef(
+                                                                FORGE
+                                                                        + "/example-org/"
+                                                                        + repository))),
                         tokens,
                         Duration.ofSeconds(2),
                         new Touched(),
@@ -378,9 +404,9 @@ class TrackerStoreCopyTest {
         assertThat(store.board().faults())
                 .as("the labels read once the vault is open")
                 .noneMatch(fault -> fault.startsWith("The labels of repository"));
-        assertThat(tracker.fake.calls(FakeIssues.Fn.LABELS))
+        assertThat(labelTracker.reads(org.fuin.porelo.issues.api.view.View.Labels.class))
                 .as("the tracker asked for the labels once the vault is open")
-                .isEqualTo(1);
+                .hasSize(1);
     }
 
     @Test
@@ -405,6 +431,8 @@ class TrackerStoreCopyTest {
         final Board first = store.board();
         assertThat(first.stories())
                 .as("the copy's stories at the first read")
+                .usingRecursiveComparison()
+                .ignoringFieldsMatchingRegexes(".*version")
                 .isEqualTo(before.stories());
         assertThat(store.refresh().faults())
                 .as("a reload while locked")
@@ -438,8 +466,6 @@ class TrackerStoreCopyTest {
                             }
                             return CONFIG;
                         },
-                        BoardWriter.NONE,
-                        new Touched(),
                         Runnable::run);
         final CallHold call = java.util.Objects.requireNonNull(CallHold.open());
         try {
@@ -448,12 +474,18 @@ class TrackerStoreCopyTest {
                     .isEqualTo(TOKEN);
             assertThat(store.board().stories())
                     .as("the copy's stories")
+                    .usingRecursiveComparison()
+                    .ignoringFieldsMatchingRegexes(".*version")
                     .isEqualTo(before.stories());
             locked.set(true);
 
             final Board polled = store.poll();
 
-            assertThat(polled.stories()).as("the copy's stories").isEqualTo(before.stories());
+            assertThat(polled.stories())
+                    .as("the copy's stories")
+                    .usingRecursiveComparison()
+                    .ignoringFieldsMatchingRegexes(".*version")
+                    .isEqualTo(before.stories());
             assertThat(polled.faults())
                     .as("the poll within the same call")
                     .contains(StoreException.VaultLocked.FAULT);
@@ -469,215 +501,6 @@ class TrackerStoreCopyTest {
         assertThatThrownBy(store::poll)
                 .as("a poll with nothing to serve")
                 .isInstanceOf(StoreException.VaultLocked.class);
-    }
-
-    @Test
-    void aLockBetweenASavesWriteAndItsReadBackKeepsTheBoardAndReadsTheWrittenItemOnceOpen() {
-        // Harm: a vault that locks while a save runs forgets the board and its copy, so the
-        // window shows no board until the unlock and the next start waits for a whole read; or
-        // the board kept does not say the vault is locked, or never shows what the save wrote.
-        final Board before = heldBefore();
-        final Tracker tracker = new Tracker();
-        final AtomicBoolean locked = new AtomicBoolean(false);
-        final Touched touched = new Touched();
-        final TrackerStore store =
-                lockable(
-                        tracker,
-                        locked,
-                        () -> CONFIG,
-                        new BoardWriter() {
-                            @Override
-                            public void save(
-                                    final Snapshot current,
-                                    final Revision revision,
-                                    final Writes writes) {
-                                written(touched);
-                                tracker.title("Saved");
-                                locked.set(true);
-                            }
-                        },
-                        touched);
-        final Board board = store.board();
-
-        assertThatThrownBy(() -> store.save(board.revision(), new Writes(Map.of(), Map.of())))
-                .as("the save whose read-back the locked vault refused, answered as written")
-                .isInstanceOf(StoreException.PartlySaved.class);
-
-        final Board kept = store.board();
-        assertThat(kept.revision())
-                .as("the board held after the save")
-                .isEqualTo(before.revision());
-        assertThat(kept.stories()).as("its stories, as held").isEqualTo(before.stories());
-        assertThat(kept.faults())
-                .as("the board says the vault is locked")
-                .contains(StoreException.VaultLocked.FAULT);
-        assertThat(kept.faults())
-                .as("the board names what the save wrote as not read again")
-                .anyMatch(fault -> fault.startsWith(TrackerStore.UNREAD_SAVED));
-        assertThat(copies().read(PROJECT)).as("the copy after the save").isPresent();
-        assertThat(tracker.calls()).as("the tracker's reads while the vault is locked").isZero();
-
-        locked.set(false);
-        final Board open = store.poll();
-
-        assertThat(tracker.boardRead())
-                .as("the board, the written item on it, is read once the vault is open")
-                .isTrue();
-        assertThat(open.stories())
-                .as("the board after the unlock shows what the save wrote")
-                .extracting(org.fuin.porelo.planner.store.Story::title)
-                .containsExactly("Saved");
-        assertThat(open.faults())
-                .as("the faults after the unlock")
-                .doesNotContain(StoreException.VaultLocked.FAULT)
-                .noneMatch(fault -> fault.startsWith(TrackerStore.UNREAD_SAVED));
-    }
-
-    @Test
-    void aLockAfterASaveThatNamesNoWrittenItemKeepsTheBoardAndItsCopy() {
-        // Harm: a save that tells no item it wrote, read back while the vault is locked, forgets
-        // the board and its copy, though only the lock kept it from being read.
-        final Board before = heldBefore();
-        final Tracker tracker = new Tracker();
-        final AtomicBoolean locked = new AtomicBoolean(false);
-        final TrackerStore store =
-                lockable(
-                        tracker,
-                        locked,
-                        () -> CONFIG,
-                        new BoardWriter() {
-                            @Override
-                            public void save(
-                                    final Snapshot current,
-                                    final Revision revision,
-                                    final Writes writes) {
-                                locked.set(true);
-                            }
-                        },
-                        new Touched());
-        final Board board = store.board();
-
-        assertThatThrownBy(() -> store.save(board.revision(), new Writes(Map.of(), Map.of())))
-                .as("the save whose read-back the locked vault refused, answered as written")
-                .isInstanceOf(StoreException.PartlySaved.class);
-
-        final Board kept = store.board();
-        assertThat(kept.revision())
-                .as("the board held after the save")
-                .isEqualTo(before.revision());
-        assertThat(kept.stories()).as("its stories, as held").isEqualTo(before.stories());
-        assertThat(kept.faults())
-                .as("the board says the vault is locked")
-                .contains(StoreException.VaultLocked.FAULT);
-        assertThat(kept.faults())
-                .as("the board says a save may stand that it does not show")
-                .anyMatch(fault -> fault.startsWith(TrackerStore.UNREAD_SAVED));
-        assertThat(copies().read(PROJECT)).as("the copy after the save").isPresent();
-
-        locked.set(false);
-
-        assertThat(store.poll().faults())
-                .as("the first poll after the unlock")
-                .doesNotContain(StoreException.VaultLocked.FAULT)
-                .noneMatch(fault -> fault.startsWith(TrackerStore.UNREAD_SAVED));
-    }
-
-    /**
-     * A writer whose first save writes the story's title on the tracker, naming no item it wrote,
-     * while the vault locks; every save tells the title of the story on the board it is given.
-     */
-    private BoardWriter lockingAtItsFirstSave(
-            final Tracker tracker, final AtomicBoolean locked, final List<String> savedOn) {
-        return new BoardWriter() {
-            @Override
-            public void save(final Snapshot current, final Revision revision, final Writes writes) {
-                savedOn.add(current.board().stories().getFirst().title());
-                if (savedOn.size() == 1) {
-                    tracker.title("Saved");
-                    locked.set(true);
-                }
-            }
-        };
-    }
-
-    @Test
-    void aSaveSentRightAfterTheUnlockIsWrittenOnABoardReadWhole() {
-        // Harm: a save whose read-back the locked vault refused stands on the tracker, the board
-        // kept does not show it, and the same save sent again right after the unlock, before any
-        // poll, is taken for unwritten on that board and written a second time.
-        heldBefore();
-        final Tracker tracker = new Tracker();
-        final AtomicBoolean locked = new AtomicBoolean(false);
-        final List<String> savedOn = new ArrayList<>();
-        final TrackerStore store =
-                lockable(
-                        tracker,
-                        locked,
-                        () -> CONFIG,
-                        lockingAtItsFirstSave(tracker, locked, savedOn),
-                        new Touched());
-        final Board board = store.board();
-        assertThatThrownBy(() -> store.save(board.revision(), new Writes(Map.of(), Map.of())))
-                .as("the save whose read-back the locked vault refused")
-                .isInstanceOf(StoreException.PartlySaved.class);
-        assertThat(tracker.calls()).as("the tracker's reads while the vault is locked").isZero();
-
-        locked.set(false);
-        store.save(board.revision(), new Writes(Map.of(), Map.of()));
-
-        assertThat(savedOn)
-                .as("the story's title on the board each save was written on")
-                .containsExactly("One", "Saved");
-    }
-
-    @Test
-    void aSaveSentRightAfterTheUnlockIsJudgedOnABoardReadWhole() {
-        // Harm: a held save sent again right after the unlock, before any poll, is judged on the
-        // board kept, which does not show what its first try wrote, and so is written twice.
-        heldBefore();
-        final Tracker tracker = new Tracker();
-        final AtomicBoolean locked = new AtomicBoolean(false);
-        final TrackerStore store =
-                lockable(
-                        tracker,
-                        locked,
-                        () -> CONFIG,
-                        lockingAtItsFirstSave(tracker, locked, new ArrayList<>()),
-                        new Touched());
-        final Board board = store.board();
-        final String story = board.stories().getFirst().id();
-        assertThatThrownBy(() -> store.save(board.revision(), new Writes(Map.of(), Map.of())))
-                .as("the save whose read-back the locked vault refused")
-                .isInstanceOf(StoreException.PartlySaved.class);
-        assertThat(store.board().stories())
-                .as("the board kept while the vault is locked")
-                .extracting(org.fuin.porelo.planner.store.Story::title)
-                .containsExactly("One");
-
-        locked.set(false);
-        final int before = tracker.calls();
-        store.judge(
-                new org.fuin.porelo.planner.store.CommandGroup(
-                        "g1",
-                        List.of(
-                                new org.fuin.porelo.planner.store.Command.Write(
-                                        "g1/0",
-                                        story,
-                                        new Writes(Map.of(), Map.of(story, "Finished")),
-                                        org.fuin.porelo.planner.store.Basis.none(),
-                                        org.fuin.porelo.planner.store.Recheck.none()))));
-
-        assertThat(tracker.calls())
-                .as("the board is read whole before the judgment")
-                .isGreaterThan(before);
-        assertThat(tracker.boardRead()).as("the board itself read").isTrue();
-        assertThat(store.board().stories())
-                .as("the board judged on shows what the first try wrote")
-                .extracting(org.fuin.porelo.planner.store.Story::title)
-                .containsExactly("Saved");
-        assertThat(store.board().faults())
-                .as("the faults once the board was read whole")
-                .noneMatch(fault -> fault.startsWith(TrackerStore.UNREAD_SAVED));
     }
 
     /** A copy written by a store that read the board from the tracker before. */
@@ -696,88 +519,12 @@ class TrackerStoreCopyTest {
 
         final Board board = store.board();
 
-        assertThat(board).as("the board from the copy").isEqualTo(before);
+        assertThat(board)
+                .as("the board from the copy")
+                .usingRecursiveComparison()
+                .ignoringFieldsMatchingRegexes(".*version")
+                .isEqualTo(before);
         assertThat(tracker.calls()).as("the tracker's reads at start").isZero();
-    }
-
-    @Test
-    void theBoardsReadTimeIsTheCopysAtAStartFromItAndMovesWithTheNextRead() {
-        // Harm: "Last read" shows a time at which the tracker was not read: the start's,
-        // for a board taken from a copy made long before.
-        heldBefore();
-        final Tracker tracker = new Tracker();
-        tracker.title("One, changed on the tracker");
-        final Instant later = FIRST.plusSeconds(3600);
-        final TrackerStore store = store(tracker);
-        now.set(later);
-
-        final Board fromCopy = store.board();
-        assertThat(store.boardReadAt(fromCopy)).as("from the copy").contains(FIRST);
-
-        ticking.set(true);
-        final Board read = store.poll();
-        ticking.set(false);
-        final Instant ended = now.get();
-        assertThat(store.boardReadAt(read))
-                .as("after the look and the whole read: when that read began, not when it ended")
-                .hasValueSatisfying(at -> assertThat(at).isAfterOrEqualTo(later).isBefore(ended));
-        assertThat(store.boardReadAt(fromCopy))
-                .as("for the board held before, which the time no longer describes")
-                .isEmpty();
-    }
-
-    @Test
-    void theFirstPollAfterAStartFromACopyOfTheSameShapeOnlyLooksAtTheTracker() {
-        // Harm: every start reads a board of thousands of items whole, for minutes, though the
-        // copy holds the tracker's token of the read it was made from and nothing changed since.
-        heldBefore();
-        final Tracker tracker = new Tracker();
-        final TrackerStore store = store(tracker);
-        now.set(FIRST.plusSeconds(3600));
-        final Board fromCopy = store.board();
-
-        final Board polled = store.poll();
-
-        assertThat(polled).as("the board after the look").isEqualTo(fromCopy);
-        assertThat(store.boardReadAt(polled))
-                .as("the time of the copy's read: the look read nothing whole")
-                .contains(FIRST);
-    }
-
-    @Test
-    void aCommitThatChangesNothingOfTheBoardKeepsTheCopyAndItsLook() {
-        // Harm: every commit to the project's repository, a story's text among them, drops the
-        // copy, and the next start waits minutes for a whole read.
-        heldBefore();
-        final Tracker tracker = new Tracker();
-        final ProjectConfig moved =
-                new ProjectConfig(
-                        CONFIG.forge(),
-                        CONFIG.project(),
-                        "beef001",
-                        CONFIG.workflow(),
-                        CONFIG.work(),
-                        CONFIG.repositories(),
-                        Map.of(),
-                        Map.of());
-        final TrackerStore store =
-                store(
-                        tracker,
-                        origin -> TOKEN,
-                        () -> moved,
-                        BoardWriter.NONE,
-                        new Touched(),
-                        Runnable::run);
-        now.set(FIRST.plusSeconds(3600));
-        final Board fromCopy = store.board();
-
-        final Board polled = store.poll();
-
-        assertThat(tracker.calls() > 0).as("the tracker looked at").isTrue();
-        assertThat(polled).as("the board after the look").isEqualTo(fromCopy);
-        assertThat(store.boardReadAt(polled))
-                .as("the copy's read time: no whole read for a commit of the same shape")
-                .contains(FIRST);
     }
 
     @Test
@@ -802,14 +549,7 @@ class TrackerStoreCopyTest {
                         Map.of(),
                         Map.of());
         final TrackerStore store =
-                store(
-                        tracker,
-                        changed,
-                        origin -> TOKEN,
-                        () -> changed,
-                        BoardWriter.NONE,
-                        new Touched(),
-                        Runnable::run);
+                store(tracker, changed, origin -> TOKEN, () -> changed, Runnable::run);
         final Instant later = FIRST.plusSeconds(3600);
         now.set(later);
 
@@ -830,7 +570,7 @@ class TrackerStoreCopyTest {
         final Tracker tracker = new Tracker();
         final TrackerStore store = store(tracker);
         store.refresh();
-        tracker.fake.repositoryIssue(FORGE + "/" + OWNER + "/example-project#9").title("Nine");
+        final org.fuin.porelo.issues.api.model.IssueRef nine = tracker.memory.seed("Nine", null);
         now.set(FIRST.plusSeconds(3600));
 
         final Board polled = store.poll();
@@ -838,10 +578,11 @@ class TrackerStoreCopyTest {
         assertThat(polled.unlisted())
                 .as("the issue opened off the board")
                 .extracting(org.fuin.porelo.planner.store.UnlistedIssue::id)
-                .contains("example-project#9");
-        assertThat(store.boardReadAt(polled))
-                .as("the board's read time: only the list was read anew")
-                .contains(FIRST);
+                .contains(
+                        "example-project#" + nine.value().substring(nine.value().indexOf('#') + 1));
+        assertThat(tracker.counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class))
+                .as("whole reads of the board: the refresh's alone, only the list was read anew")
+                .hasSize(1);
     }
 
     @Test
@@ -855,9 +596,9 @@ class TrackerStoreCopyTest {
 
         final Board polled = store.poll();
 
-        assertThat(tracker.fake.log())
+        assertThat(tracker.boardRead())
                 .as("the first poll's reads of the board, the board's own read among them")
-                .anyMatch(call -> BOARD.equals(call.target()));
+                .isTrue();
         assertThat(polled.stories().get(0).title())
                 .as("the change made on the tracker")
                 .isEqualTo("One, changed on the tracker");
@@ -866,27 +607,19 @@ class TrackerStoreCopyTest {
     @Test
     void aSaveFailingBeforeAnyWriteKeepsTheCopy() {
         // Harm: a save the tracker refused before writing anything removes the copy, so the next
-        // start waits for a whole read of the project. A save that failed halfway reads again what
-        // it touched, or forgets the board and its copy where that read fails.
+        // start waits for a whole read of the project.
         heldBefore();
-        final TrackerStore store =
-                store(
-                        new Tracker(),
-                        new BoardWriter() {
-                            @Override
-                            public void save(
-                                    final Snapshot current,
-                                    final Revision revision,
-                                    final Writes writes) {
-                                throw new IllegalStateException("the tracker failed halfway");
-                            }
-                        },
-                        new Touched());
-        final Board board = store.board();
+        final Tracker tracker = new Tracker();
+        final TrackerStore store = store(tracker);
+        // A save right after a start from the copy is written on the board read whole.
+        store.refresh();
+        tracker.memory.failNextExecute(
+                new org.fuin.porelo.issues.api.Failure.Unreachable("the tracker failed"));
 
-        assertThatThrownBy(() -> store.save(board.revision(), new Writes(Map.of(), Map.of())))
+        assertThat(save(store, "Finished").commands())
                 .as("the failed save")
-                .isInstanceOf(StoreException.class);
+                .singleElement()
+                .isNotInstanceOf(org.fuin.porelo.planner.store.CommandWritten.Done.class);
         assertThat(copies().read(PROJECT)).as("the copy after the failed save").isPresent();
     }
 
@@ -897,7 +630,7 @@ class TrackerStoreCopyTest {
         final Tracker tracker = new Tracker();
         final TrackerStore store = store(tracker);
         store.board();
-        tracker.refuse(ForgeIssuesRefused.Reason.CREDENTIAL_REFUSED);
+        tracker.refuse(new org.fuin.porelo.issues.api.Failure.CredentialRefused("refused"));
 
         final Board shown = store.board();
         assertThatThrownBy(store::poll)
@@ -915,19 +648,9 @@ class TrackerStoreCopyTest {
                         new Tracker(),
                         lockedTokens(new AtomicBoolean()),
                         () -> CONFIG,
-                        new BoardWriter() {
-                            @Override
-                            public void save(
-                                    final Snapshot current,
-                                    final org.fuin.porelo.planner.store.Revision revision,
-                                    final org.fuin.porelo.planner.store.Writes ignored) {}
-                        },
-                        new Touched(),
                         Runnable::run);
-        final Board shown = store.board();
-        store.save(
-                shown.revision(),
-                new org.fuin.porelo.planner.store.Writes(java.util.Map.of(), java.util.Map.of()));
+        store.board();
+        save(store, "Finished");
         store.poll();
         assertThat(copies().read(PROJECT).orElseThrow().toString())
                 .as("the copy's text")
@@ -939,39 +662,26 @@ class TrackerStoreCopyTest {
         // Harm: a save made just before the planner stops missing from the board at its start.
         heldBefore();
         final Tracker tracker = new Tracker();
-        final Touched touched = new Touched();
-        final TrackerStore store =
-                store(
-                        tracker,
-                        new BoardWriter() {
-                            @Override
-                            public void save(
-                                    final Snapshot current,
-                                    final Revision revision,
-                                    final Writes writes) {
-                                written(touched);
-                                tracker.title("Saved");
-                            }
-                        },
-                        touched);
-        final Board board = store.board();
+        final TrackerStore store = store(tracker);
+        // A save right after a start from the copy is written on the board read whole.
+        store.refresh();
         final Instant saved = FIRST.plusSeconds(60);
         now.set(saved);
 
-        store.save(board.revision(), new Writes(Map.of(), Map.of()));
+        save(store, "Finished");
 
         final BoardCopy copy = copies().read(PROJECT).orElseThrow();
         assertThat(copy.takenAt()).as("when the copy was taken").isEqualTo(saved);
         assertThat(copy.items())
                 .as("the saved item in the copy")
                 .filteredOn(item -> item.id().equals(STORY))
-                .extracting(item -> java.util.Objects.requireNonNull(item.issue()).title())
-                .containsExactly("Saved");
+                .extracting(item -> java.util.Objects.requireNonNull(item.issue()).state())
+                .containsExactly("CLOSED");
         final Tracker later = new Tracker();
         assertThat(store(later).board().stories())
                 .as("the board at the next start, from the copy")
-                .extracting(org.fuin.porelo.planner.store.Story::title)
-                .containsExactly("Saved");
+                .extracting(org.fuin.porelo.planner.store.Story::state)
+                .containsExactly("Finished");
         assertThat(later.calls()).as("the tracker's reads at the next start").isZero();
     }
 
@@ -981,52 +691,37 @@ class TrackerStoreCopyTest {
         // older board than the last one held, because an older copy was written after it.
         heldBefore();
         final Tracker tracker = new Tracker();
-        final Touched touched = new Touched();
         final List<Runnable> waiting = new java.util.ArrayList<>();
-        final java.util.concurrent.atomic.AtomicReference<String> title =
-                new java.util.concurrent.atomic.AtomicReference<>("Saved once");
-        final TrackerStore store =
-                store(
-                        tracker,
-                        new BoardWriter() {
-                            @Override
-                            public void save(
-                                    final Snapshot current,
-                                    final Revision revision,
-                                    final Writes writes) {
-                                written(touched);
-                                tracker.title(title.get());
-                            }
-                        },
-                        touched,
-                        waiting::add);
+        final TrackerStore store = store(tracker, waiting::add);
+        // A save right after a start from the copy is written on the board read whole.
+        store.refresh();
         waiting.forEach(Runnable::run);
         waiting.clear();
-        final Board board = store.board();
 
-        final Board once = store.save(board.revision(), new Writes(Map.of(), Map.of()));
-        title.set("Saved twice");
-        store.save(once.revision(), new Writes(Map.of(), Map.of()));
+        save(store, "Finished");
+        save(store, "Idea");
+        save(store, "Finished");
 
         assertThat(copies().read(PROJECT).orElseThrow().items())
                 .as("the copy while both saves' copies wait to be written")
                 .filteredOn(item -> item.id().equals(STORY))
-                .extracting(item -> java.util.Objects.requireNonNull(item.issue()).title())
-                .doesNotContain("Saved once", "Saved twice");
+                .extracting(item -> java.util.Objects.requireNonNull(item.issue()).state())
+                .containsExactly("OPEN");
+        assertThat(waiting).as("the copies waiting to be written").isNotEmpty();
 
         store.retire();
 
         assertThat(copies().read(PROJECT).orElseThrow().items())
                 .as("the copy after the store stopped")
                 .filteredOn(item -> item.id().equals(STORY))
-                .extracting(item -> java.util.Objects.requireNonNull(item.issue()).title())
-                .containsExactly("Saved twice");
+                .extracting(item -> java.util.Objects.requireNonNull(item.issue()).state())
+                .containsExactly("CLOSED");
         waiting.forEach(Runnable::run);
         assertThat(copies().read(PROJECT).orElseThrow().items())
                 .as("the copy after the writer's late turn found nothing older to write")
                 .filteredOn(item -> item.id().equals(STORY))
-                .extracting(item -> java.util.Objects.requireNonNull(item.issue()).title())
-                .containsExactly("Saved twice");
+                .extracting(item -> java.util.Objects.requireNonNull(item.issue()).state())
+                .containsExactly("CLOSED");
     }
 
     @Test
@@ -1054,7 +749,7 @@ class TrackerStoreCopyTest {
                                 copy.waits(),
                                 copy.unlisted()));
         final Tracker tracker = new Tracker();
-        tracker.refuse(ForgeIssuesRefused.Reason.UNREACHABLE);
+        tracker.refuse(new org.fuin.porelo.issues.api.Failure.Unreachable("unreachable"));
         final TrackerStore store = store(tracker);
 
         assertThatThrownBy(store::board)

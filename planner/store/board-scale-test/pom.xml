@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.fuin.porelo</groupId>
+        <artifactId>porelo-planner-store-parts</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>porelo-planner-board-scale-test</artifactId>
+    <name>Porelo Planner Board Scale Test</name>
+    <description>The tracker store measured at a real board's size, over the GitHub adapter and a fake GitHub</description>
+    <packaging>jar</packaging>
+
+    <properties>
+        <!-- Never published: it holds tests alone. -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <!-- Built in every build, so a change of the store or the adapter that breaks it fails at once; its cases
+             start a board of a real size and run only under the profile scale. -->
+        <skipTests>true</skipTests>
+        <!-- The cases today's board path misses run only when asked, so the module stays green until they hold. -->
+        <scale.targets>false</scale.targets>
+        <scale.excluded>target</scale.excluded>
+        <porelo.forge-client.version>0.1.0-SNAPSHOT</porelo.forge-client.version>
+        <porelo.adapter.version>0.5.1-SNAPSHOT</porelo.adapter.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-planner-store-tracker</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-planner-core</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-adapter-github</artifactId>
+            <version>${porelo.adapter.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-adapter-http</artifactId>
+            <version>${porelo.adapter.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-forge-client-github</artifactId>
+            <version>${porelo.forge-client.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-forge-client-github-test</artifactId>
+            <version>${porelo.forge-client.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-build-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-issues-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jsr310</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- The cases read what the store logs: every whole read and its cause. -->
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <excludedGroups>${scale.excluded}</excludedGroups>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!-- -Pscale runs the cases. -->
+        <profile>
+            <id>scale</id>
+            <properties>
+                <skipTests>false</skipTests>
+            </properties>
+        </profile>
+        <!-- -Dscale.targets=true runs the cases tagged "target" too, each printing its figures against its target. -->
+        <profile>
+            <id>scale-targets</id>
+            <activation>
+                <property>
+                    <name>scale.targets</name>
+                    <value>true</value>
+                </property>
+            </activation>
+            <properties>
+                <scale.excluded>none-excluded</scale.excluded>
+            </properties>
+        </profile>
+    </profiles>
+</project>

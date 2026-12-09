@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.List;
-import org.fuin.porelo.issues.api.ForgeIssuesRefused;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,11 +51,12 @@ class BoardChangeGroupsOrderTest {
                         .getContentAsString());
     }
 
-    /** The writes that reached the tracker, each as its kind and what it names. */
+    /** The batches that reached the tracker, each as the words of its commands. */
     private List<String> writes() {
         return rig.tracker.take().stream()
-                .filter(StandInAdapter.Request::write)
-                .map(request -> request.kind() + " " + request.detail())
+                .filter(StandInTracker.Request::write)
+                .flatMap(request -> request.batches().stream())
+                .map(String::valueOf)
                 .toList();
     }
 
@@ -71,18 +71,23 @@ class BoardChangeGroupsOrderTest {
                 .isEqualTo("SAVED");
         final List<String> writes = writes();
         assertThat(writes)
-                .as("the issue's fields, then the story's issue list, then the story's raise")
-                .hasSize(3);
+                .as("the issue's own batch, then the story's: its issue list and its raise")
+                .hasSize(2);
         assertThat(writes.get(0))
                 .as("the issue's own group first")
-                .startsWith("boardWrite ")
-                .contains(issue + ",", "Size=L");
-        assertThat(writes.get(1)).as("then the story's issue list").startsWith("edit");
-        assertThat(writes.get(2))
-                .as("then the story raised to the issue")
-                .startsWith("boardWrite ")
-                .contains(story + ",", "Priority=")
+                .contains("SetField " + issue + " Size=L")
+                .doesNotContain("SetChildren", "SetParent");
+        final String storys = writes.get(1);
+        assertThat(storys)
+                .as("then the story's issue list")
+                .containsAnyOf("SetChildren " + story, "SetParent " + issue)
                 .doesNotContain("Size=");
+        assertThat(storys.indexOf("SetField " + story + " Priority="))
+                .as("the story raised to the issue after its issue list: %s", storys)
+                .isGreaterThan(
+                        Math.max(
+                                storys.indexOf("SetChildren " + story),
+                                storys.indexOf("SetParent " + issue)));
         assertThat(rig.issuesOf(9)).as("the issue stands in the story").contains(issue);
     }
 
@@ -90,13 +95,7 @@ class BoardChangeGroupsOrderTest {
     void anIssuesGroupTheTrackerRefusesLeavesTheStorysGroupUnsent() throws Exception {
         // Harm: an issue hung into a story and the story raised although the issue's own write
         // was refused, so the board stands half changed for an item answered as refused.
-        rig.tracker.gate(
-                request -> {
-                    if (request.kind().equals("boardWrite")
-                            && request.detail().contains(issue + ",")) {
-                        throw ForgeIssuesRefused.refused("Size", issue);
-                    }
-                });
+        rig.tracker.refuseCommands(command -> command.equals("SetField " + issue + " Size=L"));
 
         final JsonNode answer = applied();
 
@@ -107,8 +106,8 @@ class BoardChangeGroupsOrderTest {
                 .as("the refused write of the issue alone, nothing of the story's group")
                 .singleElement()
                 .asString()
-                .startsWith("boardWrite ")
-                .contains(issue + ",");
+                .contains("SetField " + issue + " Size=L")
+                .doesNotContain("SetChildren", "SetParent");
         assertThat(rig.issuesOf(9)).as("the issue stays out of the story").doesNotContain(issue);
     }
 }

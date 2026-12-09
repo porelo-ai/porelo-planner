@@ -258,8 +258,29 @@ public final class Projects {
             opened = true;
             final CommandQueue queue;
             if (records.durable() && store.tracker().kind() == Tracker.Kind.GITHUB) {
-                kept = queues.queue(records.place(project), store, () -> told(project));
-                kept.open(store::board);
+                final ProjectQueue opening =
+                        queues.queue(records.place(project), store, () -> told(project));
+                kept = opening;
+                opening.open(
+                        named -> {
+                            // The board held first, a copy taken before the stop at worst, so the
+                            // items named are then read afresh by name alone over it: a command
+                            // written before the stop shows only on the tracker. The read goes
+                            // through the queue, the one way a read for a write reaches the store.
+                            final org.fuin.porelo.planner.store.Board held = store.board();
+                            if (named.isEmpty()) {
+                                return held;
+                            }
+                            final org.fuin.porelo.planner.store.@Nullable Board read =
+                                    opening.readAfter(named);
+                            if (read == null) {
+                                throw new StoreException.Unreachable(
+                                        source.repository(),
+                                        "the items a stopped planner's commands name could not be"
+                                                + " read again");
+                            }
+                            return read;
+                        });
                 reconciled(kept, record.locked(WorkRun.Session::read));
                 queue = kept;
             } else {

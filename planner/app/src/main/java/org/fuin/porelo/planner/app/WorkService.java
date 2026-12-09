@@ -244,7 +244,9 @@ public class WorkService {
     /** Answers the workflow and the store's supported features. */
     public org.fuin.porelo.planner.app.answers.Workflow workflow(final String project) {
         final PlanningStore store = projects.store(project);
-        return WorkViews.workflowOf(store.board(), store.keepsReasons(), store.tracker());
+        final Board board = store.board();
+        return WorkViews.workflowOf(
+                board, store.keepsReasons(), store.tracker(), WorkViews.Freshness.of(store, board));
     }
 
     /**
@@ -931,6 +933,7 @@ public class WorkService {
                     frame.work(),
                     frame.reasons(),
                     store.tracker(),
+                    WorkViews.Freshness.of(store, frame.board()),
                     frame.held().stream()
                             .map(org.fuin.porelo.planner.app.answers.HeldSave.class::cast)
                             .toList());

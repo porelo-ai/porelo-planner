@@ -1,0 +1,353 @@
+package org.fuin.porelo.planner.store.tracker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.issues.api.Failure;
+import org.fuin.porelo.issues.api.TrackerException;
+import org.fuin.porelo.issues.api.command.Batch;
+import org.fuin.porelo.issues.api.command.BatchResult;
+import org.fuin.porelo.issues.api.command.CommandResult;
+import org.fuin.porelo.issues.api.model.IssueRef;
+import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.CommandWritten;
+import org.fuin.porelo.planner.store.GroupWritten;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.StageResult;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.WorkRule;
+import org.fuin.porelo.planner.store.Writes;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The store's saves through the issues interface: one execute for all the commands of a save, the
+ * rules' one read before it and nothing read after it, each command answered on its own.
+ */
+class TrackerStoreWritesTest {
+
+    private final TrackerBoards boards = new TrackerBoards();
+
+    private final TrackerStore store = (TrackerStore) boards.store();
+
+    private static Command.Write move(final String id, final String state) {
+        return new Command.Write(
+                "move-" + id,
+                id,
+                new Writes(Map.of(id, state), Map.of(), Map.of(), Map.of()),
+                Basis.none(),
+                Recheck.none());
+    }
+
+    private static Command.Write moveReadingBlockers(final String id, final String state) {
+        return new Command.Write(
+                "move-" + id,
+                id,
+                new Writes(Map.of(id, state), Map.of(), Map.of(), Map.of()),
+                Basis.none(),
+                new Recheck(Set.of(Recheck.Need.BLOCKERS), Set.of(id), dependencies -> {}));
+    }
+
+    private GroupWritten save(final Command... commands) {
+        final List<Command> all = List.of(commands);
+        return store.write(store.judgment(new CommandGroup("group", all)), all);
+    }
+
+    /** The planner's id of an issue seeded in the project's repository. */
+    private static String idOf(final IssueRef ref) {
+        return "example-project#" + ref.value().substring(ref.value().lastIndexOf('#') + 1);
+    }
+
+    private String column(final IssueRef ref) {
+        return boards.memory.read(new View.Issues(ref)).issue(ref).orElseThrow().column();
+    }
+
+    @Test
+    void aSaveOfOneMoveIsOneExecuteOfOneBatchAndTheBoardShowsItWithoutARead() {
+        // Harm: a move costs reads before or after its write, or more than one call, so a save
+        // is slow and spends the person's rate; or the board answered lacks the move.
+        store.board();
+        boards.counting.reset();
+
+        final GroupWritten written = save(move(TrackerBoards.ISSUE_ID, "Backlog"));
+
+        assertThat(boards.counting.reads()).as("reads of a plain move").isEmpty();
+        assertThat(boards.counting.executes()).as("executes of the save").hasSize(1);
+        assertThat(boards.counting.executes().getFirst()).as("batches sent").hasSize(1);
+        assertThat(written.commands())
+                .as("what became of the move")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+        final Board board = written.board();
+        assertThat(board).as("the board answered").isNotNull();
+        assertThat(board.issue(TrackerBoards.ISSUE_ID).map(Issue::state))
+                .as("the issue on the board answered")
+                .contains("Backlog");
+        assertThat(store.board().issue(TrackerBoards.ISSUE_ID).map(Issue::state))
+                .as("the issue on the board held after")
+                .contains("Backlog");
+    }
+
+    @Test
+    void aSaveWhoseRuleReadsBlockersReadsOnceBeforeItsOneExecute() {
+        // Harm: the rules of a save read once for each item, or not at all, so a save is slow or
+        // judged on what the window saw instead of what stands.
+        store.board();
+        boards.counting.reset();
+
+        save(moveReadingBlockers(TrackerBoards.ISSUE_ID, "Backlog"));
+
+        assertThat(boards.counting.reads())
+                .as("reads of the save: the rules' one read")
+                .singleElement()
+                .isInstanceOf(View.Issues.class);
+        assertThat(boards.counting.executes()).as("executes of the save").hasSize(1);
+    }
+
+    @Test
+    void aSaveOfFortyMovesIsOneExecute() {
+        // Harm: a large save sends one call for each item, so forty moves take forty round trips.
+        final List<IssueRef> refs = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            refs.add(boards.memory.seed("Issue " + i, "Idea"));
+        }
+        store.board();
+        boards.counting.reset();
+
+        final GroupWritten written =
+                save(refs.stream().map(ref -> move(idOf(ref), "Backlog")).toArray(Command[]::new));
+
+        assertThat(boards.counting.executes()).as("executes of the save").hasSize(1);
+        assertThat(boards.counting.reads()).as("reads of the save").isEmpty();
+        assertThat(written.commands())
+                .as("what became of each move")
+                .hasSize(40)
+                .allMatch(CommandWritten.Done.class::isInstance);
+        assertThat(refs.stream().map(this::column).distinct().toList())
+                .as("the columns at the tracker")
+                .containsExactly("Backlog");
+    }
+
+    @Test
+    void aConflictAnswersConflictForItsCommandAndTheOthersAreWritten() {
+        // Harm: one item a person changed stops the whole save, or the person's change is written
+        // over.
+        final IssueRef changed = boards.memory.seed("Changed by a person", "Idea");
+        final IssueRef other = boards.memory.seed("Other", "Idea");
+        store.board();
+        boards.memory.asPerson(changed, entry -> entry.column = "Finished");
+
+        final GroupWritten written =
+                save(move(idOf(changed), "Backlog"), move(idOf(other), "Backlog"));
+
+        assertThat(written.commands().get(0))
+                .as("the move of the issue a person changed")
+                .isInstanceOf(CommandWritten.Conflict.class);
+        assertThat(written.commands().get(1))
+                .as("the move of the other issue")
+                .isInstanceOf(CommandWritten.Done.class);
+        assertThat(column(changed)).as("the person's change at the tracker").isEqualTo("Finished");
+        assertThat(column(other)).as("the other issue at the tracker").isEqualTo("Backlog");
+    }
+
+    @Test
+    void anExecuteThatThrowsUnreachableLeavesItsCommandsUnknownAndTheBoardAsHeld() {
+        // Harm: a call whose outcome nobody knows is answered as not written, so the window sends
+        // it again and a create is made twice, or the board shows a move nobody confirmed.
+        final Board before = store.board();
+        boards.executeThrows.set(new TrackerException(new Failure.Unreachable("Cut off.")));
+
+        final GroupWritten written = save(move(TrackerBoards.ISSUE_ID, "Backlog"));
+
+        assertThat(written.commands())
+                .as("what became of the move")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Unknown.class);
+        assertThat(store.board().issue(TrackerBoards.ISSUE_ID))
+                .as("the issue on the board held")
+                .isEqualTo(before.issue(TrackerBoards.ISSUE_ID));
+    }
+
+    @Test
+    void aCommandTheTrackerWroteInPartIsNeverToldAsRefusedBeforeWriting() {
+        // Harm: a command the tracker wrote in part is told as refused with nothing written, so
+        // the window shows the issue as it was and the person sends it again over a half-made one.
+        store.board();
+        boards.executeAnswered.set(
+                results ->
+                        results.stream()
+                                .map(
+                                        result ->
+                                                result instanceof BatchResult.Written written
+                                                        ? (BatchResult)
+                                                                new BatchResult.Written(
+                                                                        written.batch(),
+                                                                        written.commands().stream()
+                                                                                .map(
+                                                                                        one ->
+                                                                                                (CommandResult)
+                                                                                                        new CommandResult
+                                                                                                                .Partly(
+                                                                                                                one
+                                                                                                                        .command(),
+                                                                                                                new Failure
+                                                                                                                        .Refused(
+                                                                                                                        null,
+                                                                                                                        "The close was refused.")))
+                                                                                .toList(),
+                                                                        written.created(),
+                                                                        written.comments(),
+                                                                        written.issues())
+                                                        : result)
+                                .toList());
+
+        final GroupWritten written = save(move(TrackerBoards.ISSUE_ID, "Backlog"));
+
+        final CommandWritten told = written.commands().getFirst();
+        assertThat(told).as("what became of the move").isInstanceOf(CommandWritten.Partly.class);
+        final RuntimeException why = ((CommandWritten.Partly) told).why();
+        assertThat(StoreException.refusedBeforeWriting(why))
+                .as("a move written in part, told as refused before writing: " + why)
+                .isFalse();
+        assertThat(why).as("what the store tells").isInstanceOf(StoreException.PartlySaved.class);
+    }
+
+    @Test
+    void anIssueTakenOutOfItsStoryCanBeHungIntoAnotherAtOnce() {
+        // Harm: the board held keeps the parent a write of the planner's own took away, so the
+        // next save refuses to hang the issue into another story until a look happens to come.
+        final IssueRef other = boards.memory.seed("The other story", "Backlog");
+        boards.memory.asPerson(other, entry -> entry.type = IssueMapping.STORY_TYPE);
+        store.board();
+        final String issue = idOf(boards.issue);
+
+        save(
+                new Command.SetStoryIssues(
+                        "out", idOf(boards.story), List.of(), Basis.none(), Recheck.none()));
+        save(
+                new Command.SetStoryIssues(
+                        "in", idOf(other), List.of(issue), Basis.none(), Recheck.none()));
+
+        assertThat(boards.memory.read(new View.Issues(boards.issue)).issue(boards.issue))
+                .as("the issue at the tracker after it was hung into the other story")
+                .hasValueSatisfying(
+                        held -> assertThat(held.parent()).as("its parent").isEqualTo(other));
+    }
+
+    @Test
+    void aRateLimitRefusesTheSaveWithItsWait() {
+        // Harm: the tracker's wait is lost, so the window sends the save again at once and the
+        // limit lasts longer.
+        store.board();
+        boards.memory.failNextExecute(
+                new Failure.RateLimited(Duration.ofSeconds(30), "Too many calls."));
+
+        assertThatThrownBy(() -> save(move(TrackerBoards.ISSUE_ID, "Backlog")))
+                .as("the save the tracker limited")
+                .isInstanceOfSatisfying(
+                        StoreException.Unreachable.class,
+                        refused ->
+                                assertThat(refused.retryAfter())
+                                        .as("the tracker's wait")
+                                        .isEqualTo(Duration.ofSeconds(30)));
+        assertThat(column(boards.issue)).as("the issue at the tracker").isEqualTo("Idea");
+    }
+
+    @Test
+    void aSaveDuringAWholeReadShowsAsSavedWhenTheReadLands() {
+        // Harm: a whole read that began before a save lays the older issue over the saved one.
+        store.board();
+        final GroupWritten[] during = new GroupWritten[1];
+        boards.afterWholeRead.set(() -> during[0] = save(move(TrackerBoards.ISSUE_ID, "Backlog")));
+
+        final Board reloaded = store.refresh();
+
+        assertThat(during[0]).as("the save during the read").isNotNull();
+        for (final Board board : List.of(reloaded, store.board())) {
+            assertThat(board.issue(TrackerBoards.ISSUE_ID).map(Issue::state))
+                    .as("the saved move on the board")
+                    .contains("Backlog");
+            assertThat(board.faults())
+                    .as("faults of the board")
+                    .noneMatch(fault -> fault.startsWith(TrackerStore.UNREAD_SAVED));
+        }
+    }
+
+    @Test
+    void aCommentIsOneAddCommentInOneExecute() {
+        // Harm: a comment costs reads, or goes through another path than the tracker's interface.
+        store.board();
+        boards.counting.reset();
+
+        store.comment(TrackerBoards.ISSUE_ID, "A note.");
+
+        assertThat(boards.counting.reads()).as("reads of the comment").isEmpty();
+        assertThat(boards.counting.executes()).as("executes of the comment").hasSize(1);
+        final List<Batch> batches = boards.counting.executes().getFirst();
+        assertThat(batches).as("batches of the comment").hasSize(1);
+        assertThat(batches.getFirst().commands())
+                .as("commands of the batch")
+                .singleElement()
+                .isInstanceOf(org.fuin.porelo.issues.api.command.Command.AddComment.class);
+        assertThat(boards.memory.read(new View.Comments(boards.issue)))
+                .as("the comments at the tracker")
+                .singleElement()
+                .satisfies(
+                        comment -> assertThat(comment.text()).as("its text").isEqualTo("A note."));
+    }
+
+    @Test
+    void aStageResultIsOneExecuteAndItsMoveLandsOnTheBoardWithoutARead() {
+        // Harm: a stage's result is written through another path than the tracker's interface,
+        // or read back after its write.
+        store.board();
+        boards.counting.reset();
+
+        final Board board =
+                store.saveResult(
+                        new StageResult(
+                                WorkRule.Result.READINESS,
+                                List.of(),
+                                List.of(
+                                        new StageResult.Verdict(
+                                                TrackerBoards.ISSUE_ID, "Idea", "Backlog", null))));
+
+        assertThat(boards.counting.reads()).as("reads of the result").isEmpty();
+        assertThat(boards.counting.executes()).as("executes of the result").hasSize(1);
+        assertThat(board.issue(TrackerBoards.ISSUE_ID).map(Issue::state))
+                .as("the issue on the board answered")
+                .contains("Backlog");
+        assertThat(column(boards.issue)).as("the issue at the tracker").isEqualTo("Backlog");
+    }
+
+    @Test
+    void aStoreTheInterfaceOpenerOpensWritesAMoveInOneExecute() {
+        // Harm: the opener's store still needs an issues service to write, so a store opened on
+        // the interface alone refuses every save.
+        final PlanningStore opened = boards.storeThroughInterface();
+        opened.board();
+        boards.counting.reset();
+        final List<Command> commands = List.of(move(TrackerBoards.ISSUE_ID, "Backlog"));
+
+        final GroupWritten written =
+                opened.write(opened.judgment(new CommandGroup("group", commands)), commands);
+
+        assertThat(written.commands())
+                .as("what became of the move")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+        assertThat(boards.counting.executes()).as("executes of the save").hasSize(1);
+        assertThat(column(boards.issue)).as("the issue at the tracker").isEqualTo("Backlog");
+    }
+}

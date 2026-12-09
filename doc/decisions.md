@@ -236,73 +236,79 @@ rendered piece, character references included. A text past a size or nesting bou
 since the parser follows nesting by recursion. The text is parsed again on each rebuild of its page: within the bounds
 that costs milliseconds, and a cache would hold a second copy of every description.
 
-## A tracked board starts from its own copy, written by Apache Fory
+## The adapter owns the board's copy; the planner keeps a picture, written by Apache Fory
 
-A tracked board is kept as a copy on the person's computer, so a start shows it at once, before the tracker is read. The copy lies in the planner's cache, a file the person
-alone may read and write, checked on every read, and is never the truth: one the planner cannot read, or one written
-for another project or board, is dropped and the board read whole. A start opens the project from the files its clone
-here last opened and shows the copy before the git remote is asked; the remote is asked before the first look and before
-every save. The copy holds a digest of what of the project's files shapes the board - forge, project, workflow, work
-rules, repositories - not their commit, so a commit that changes none of them keeps it; one under another shape is shown
-under the files as they stand and read whole behind it. It also holds the tracker's change tokens of the read it comes
-from, the board's and each repository list's, taken with that board, never a later one, so the first look after a start
-asks the tracker only what changed since; a token the tracker will not take is dropped and the board read whole.
-Apache Fory writes it in its compatible mode, which reads a record by its components' names: a copy written before a
-component was added or removed is still read, a missing component taking its record's default or refusing the copy, so
-an upgrade keeps the board shown. The copy's format, `BoardCopies.FORMAT`, is raised by hand only where a copy written
-before would be read into a wrong board; a test holds the digest of the records, so every change of them is that
+The tracker's adapter alone owns the durable copy of a board: its file, its change tokens, the marks of the repositories'
+issue lists, the lag after its own writes and the one gate for the tracker's rate limit. Four copies, a memory and a
+file in each program, met writes, restarts, limits and failed calls, and each pair one of them did not handle fell back to
+a whole read of the board; one owner leaves no pair. The planner holds its board in memory, and beside it the adapter's
+change token, which it never writes, judges or compares: it passes the token back on its next look and replaces it only
+together with the board the token describes, so an answer the planner never held is told again. A token the adapter
+cannot place costs a whole answer from the adapter's copy, never a walk of the tracker. The planner keeps no rate state:
+a limit keeps board and token, and the planner asks again after exactly the wait the adapter names. A failed read keeps
+the board, marked unconfirmed, and is never a reason to read it whole.
+Two parts of the planner still stand beside this rule, and neither is a second owner. The reader keeps the end of the
+last wait the adapter named, so the poll and a look do not ask inside it; it counts nothing, holds no budget and never
+waits longer than the adapter said. The store keeps `OwnSaves`: a sequence mark taken when a read or a save begins, so
+an answer that began before a save is never laid over the save's answer. It also still lays the planner's own saves
+over each answer of a look (`TrackerStore.listsHeld`) and over a whole answer: an item the planner saved stays as its
+save left it while the answer shows an earlier version of it. That correction for a lagging list is the adapter's
+now, and it carries a risk: when a person sets an item back to the very version the planner's save replaced, the board
+keeps showing the planner's save until a later change of that item reaches it. It goes when `OwnSaves` is removed.
+The one file the planner keeps of a tracked board is a picture, so a start shows the board at once, before the adapter
+is asked: the items as shown and the time they were shown, no token and no versions to judge a change by. A start shows
+the picture, marked unconfirmed, and asks the adapter for the whole board without a token, which the adapter answers
+from its copy. The picture lies in the planner's cache, a file the person alone may read and write, checked on every
+read, and is never the truth: one the planner cannot read, or one written for another project or board, is dropped and
+the board shown once the adapter answers. A start opens the project from the files its clone here last opened and shows
+the picture before the git remote is asked. The picture holds a digest of what of the project's files shapes the board -
+forge, project, workflow, work rules, repositories - not their commit; one under another shape is not shown.
+Apache Fory writes it in its compatible mode, which reads a record by its components' names: a picture written before a
+component was added or removed is still read, a missing component taking its record's default or refusing the picture,
+so an upgrade keeps the board shown. The picture's format, `BoardCopies.FORMAT`, is raised by hand only where a picture
+written before would be read into a wrong board; a test holds the digest of the records, so every change of them is that
 decision. Measured in the native image as on the JVM: a record with a component moved, one removed and two added reads
-the older file, and a component whose type changed is refused. Fory writes with its strings compressed, the copy's
+the older file, and a component whose type changed is refused. Fory writes with its strings compressed, the picture's
 records registered with it and its serializers made when the executable is built.
 On a board of 1,388 items, measured in the native executable against the same copy written as strict JSON by Jackson,
 a write took 25 ms against 59 ms (16 ms with the strings compressed), a read at start 18 to 22 ms against 57 to
 74 ms (14 to 16 ms compressed), and the file 4.6 MB compressed against 5.4 MB. The price is 13 MB more executable, a
-copy no person can read, and a build that warns of Fory's use of `sun.misc.Unsafe`, which a later JDK may refuse;
-the copy is then dropped and the board read whole, as with any copy the planner cannot read. Fory carries the Janino
+file no person can read, and a build that warns of Fory's use of `sun.misc.Unsafe`, which a later JDK may refuse;
+the picture is then dropped and the board shown once the adapter answers, as with any picture the planner cannot read. Fory carries the Janino
 compiler it builds its serializers with inside itself, so its separate jars are not linked.
 
-## A board change reads its items once, and judges each save against that read
+## A save is judged by the tracker against what the person saw, and each command answered on its own
 
-A board change reads the items it writes in one request before the first write and once after the last, where each item
-had reads of its own before: four issues cost one read before and one after. Each save of the call is judged against
-that read and against the board values its items hold right before the write, as a save alone is: an item in which
-anything differs from the read but what the call itself wrote before is refused as changed, and the person's value
-stands. The parts the call wrote are known by name, so its own write refuses nothing of its next step. The read is
-kept for one constant, `CallReads.KEPT`, ten seconds, counted to the begin of each save; an issue begun later is read
-again. A title or a text keeps its own read right before its write, since a person's words cannot be set again as a
-field can. GitHub offers no conditional write, so a change made in the moment between a save's own read and its write
-is not caught. The read after the call shows what stands.
-Each story the issues join is written once, after the issues. A story an issue's fields raise is written in that
-issue's own save, so a planner that stops between the two resumes the raise, and an issue that was refused raises
-nothing; an issue that needs no more than an earlier one raised writes none, and one that needs more writes it again. A
-new issue is made with its texts, fields, worker, story and the raise of that story in one save, then all their
-blockers are written in one save. A stop between a new issue and its raise holds the raise for the person, since the
-new issue's link moved the story; a stop before the blockers leaves the issues without them, and the same call sent
-again makes again an issue made whole under no story, since a person may want two alike. A new issue refused before
-anything was written is not kept to be sent again, since its caller sends it again. The answer names each issue made,
-refused later or not. A link to a story is a call
-of its own for each new issue, as GitHub takes one at a time, and it is what tells an earlier try's issue from a
-person's.
-A state is moved by a save of its own, with its own reads, after all other parts of the call, from the state the call
-read the issue in: an issue that stands in another state by then, neither the target nor a state passed, is refused as
-changed, so a state a person set during the call is not moved over. So the parts of an issue
-listed after one whose move fails because GitHub cannot be reached or is busy stand already, and only its state is
-refused, as PartlySaved; an issue with no state of its own is SAVED. A story whose write is refused
-before anything is written, for an issue named in the refusal, is tried again without that issue; a refusal that names
-none keeps out every issue that would join, and what may pass, such as a locked vault, is not tried again. The call's
-time is asked before each issue that has nothing written yet: before its parts, its story, each further try of that
-story, and its state. A group the planner's own judgment refuses as a whole writes none of its parts. A read after
-the call that fails answers the issues as SAVED without a version.
+A save's commands become batches of the tracker's commands, each batch guarded by expectations: the version of each issue
+it writes and of each issue its rule read, as the person saw them, and that the issue is still on the board. The adapter
+checks every expectation of a batch before its first write and refuses the batch as a conflict, naming the parts that
+changed, so a person's change made since is never written over; there is no read of the planner's own before or after.
+A batch is written in order as far as it goes, and once a command fails nothing more of it is sent. Commands on items of
+their own go in batches of their own, so one conflict or refusal stops only the commands that depend on its item; all
+batches of a save go in one call.
+Each command is answered on its own: done, unchanged, written in part, failed before anything of it was written, a
+conflict, not sent, or unknown. A call that broke after it may have been sent, or an answer that leaves a command out,
+is unknown, never not sent: the outbox holds an unknown command for the person and never sends it again unseen, and
+the next open of the project settles a command whose call was out at a stop from one read of the items it names.
+A command that writes a comment besides its state - a closing reason, a readiness verdict, a measured stage's figures -
+is guarded on the whole issue, so the same comment is not posted twice, and reads the issue's comments first: a comment
+that already stands is not posted again, and one an earlier try left out is posted though the state stands already.
+A new issue or story first looks among the issues the person saw for one an earlier try left unfinished - the same
+scope, title and text, short of a planned value - and finishes that one; one written whole is the person's own repeat,
+and a new one is made. A repository's labels are corrected with each call a batch of its own, since each label stands
+alone.
 
-## A save reads its items by name, before and after its write
+## A save is one call to the adapter, and its answer is laid on the board
 
-The planner never reads the whole board right away because the person did something. Right before a write, it asks
-the tracker's adapter for the board values of exactly the items it writes (Issues1 `BoardIssues`, at most 100 a call),
-and after the write it reads back by name only those items, with the stories and issues linked to them, and lays them
-onto the newest board held, so a whole read that ended meanwhile is never written over with older items. An item the
-tracker no longer holds, or holds off the board, leaves the board. The board's change token stays as it stood before
-the save, since `BoardIssues` answers none and a token comes only on the last page of a whole read: the next
-background check finds the board changed, the save's own write included, and reads it whole, so a person's edit of
-another item shows then and not before. The read after a save is a whole read only where a read by name cannot
-answer: when what the save touched is not issues alone, when the board held was not read under the project files read
-now, or before a whole read under them gave the board's fields.
+The planner never reads the whole board because the person did something, and never reads back after its own write. A
+save is one `execute` of the tracker's adapter: the planner's commands become batches, each carrying as its expectation
+the version of every issue it writes as the board held it, and a read happens before only where a rule needs issues the
+board does not hold, as one read of those issues by name. The adapter compares each expectation with what the tracker
+holds, writes, and answers each issue as it stands after its write; the planner lays that answer on the newest board it
+holds, so a look that the planner held after the save was sent is never written over with older issues. The lag of a
+tracker's own lists behind a write is the adapter's to carry, in its copy and its tokens, so the next look neither misses
+the write nor reads the board whole for it. A plain move costs two requests at the tracker, the adapter's read of its
+target and its write; a rule that needs issues the board does not hold costs a third.
+The board answered tells the person when the tracker last confirmed it and, while a look fails, why and when the
+planner looks again: a rate limit keeps the board and is waited out from the moment it was told, for the poll and every
+look, while what the person asks for, a reload or a start, is asked at once.

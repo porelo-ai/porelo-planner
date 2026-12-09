@@ -588,13 +588,15 @@ public class BoardController {
      * @param board the board
      * @param reasons whether the board's store keeps a move's reason
      * @param tracker where the board's store keeps the stories and issues
+     * @param freshness when the board's source confirmed it, and why its last look failed
      * @return the workflow's answer
      */
     static org.fuin.porelo.planner.app.answers.Workflow workflowOf(
             final Board board,
             final boolean reasons,
-            final org.fuin.porelo.planner.store.Tracker tracker) {
-        return WorkViews.workflowOf(board, reasons, tracker);
+            final org.fuin.porelo.planner.store.Tracker tracker,
+            final WorkViews.Freshness freshness) {
+        return WorkViews.workflowOf(board, reasons, tracker, freshness);
     }
 
     /**
@@ -605,6 +607,7 @@ public class BoardController {
      * @param snapshot the local work generation
      * @param reasons whether the board's store keeps a move's reason
      * @param tracker where the board's store keeps the stories and issues
+     * @param freshness when the board's source confirmed it, and why its last look failed
      * @param heldSaves the saves the project's outbox keeps for the person
      * @return the workflow's answer and every story in one
      */
@@ -614,8 +617,9 @@ public class BoardController {
             final Snapshot snapshot,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
+            final WorkViews.Freshness freshness,
             final List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves) {
-        return WorkViews.boardOf(held, board, snapshot, reasons, tracker, heldSaves);
+        return WorkViews.boardOf(held, board, snapshot, reasons, tracker, freshness, heldSaves);
     }
 
     /**

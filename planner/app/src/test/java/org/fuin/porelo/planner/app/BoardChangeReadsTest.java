@@ -54,11 +54,12 @@ class BoardChangeReadsTest {
         rig.tracker.describe(rig.tracker.held(issue), "Issue", BODY, "XL");
     }
 
-    private void atTheFirst(final String write, final Runnable then) {
+    private void atTheFirst(
+            final java.util.function.Predicate<StandInTracker.Request> write, final Runnable then) {
         final AtomicBoolean once = new AtomicBoolean();
         rig.tracker.gate(
                 request -> {
-                    if (request.kind().equals(write) && once.compareAndSet(false, true)) {
+                    if (write.test(request) && once.compareAndSet(false, true)) {
                         then.run();
                     }
                 });
@@ -92,7 +93,7 @@ class BoardChangeReadsTest {
         // issues, however long that took.
         final String edited = WritePathRig.free(1);
         atTheFirst(
-                "boardWrite",
+                StandInTracker.Request::writesBoard,
                 () -> {
                     rig.clock.pass(Duration.ofSeconds(11));
                     editedByAPerson(edited);
@@ -117,7 +118,7 @@ class BoardChangeReadsTest {
         // The next issue is begun within the call's read, which judges it against the issue as the
         // save's check reads it right before the write, so the person's edit is seen and stands.
         final String edited = WritePathRig.free(1);
-        atTheFirst("boardWrite", () -> editedByAPerson(edited));
+        atTheFirst(StandInTracker.Request::writesBoard, () -> editedByAPerson(edited));
 
         final JsonNode results = applied(sizes(WritePathRig.free(0), edited));
 
@@ -139,7 +140,7 @@ class BoardChangeReadsTest {
         final ObjectNode body = sizes(WritePathRig.free(0), edited);
         ((ObjectNode) body.withArray("updates").get(1)).put("title", "Ours");
         atTheFirst(
-                "boardWrite",
+                StandInTracker.Request::writesBoard,
                 () -> rig.tracker.describe(rig.tracker.held(edited), "Theirs", BODY, null));
 
         final JsonNode results = applied(body);
@@ -151,76 +152,31 @@ class BoardChangeReadsTest {
         assertThat(rig.tracker.held(edited).title()).as("the person's title").isEqualTo("Theirs");
     }
 
-    /**
-     * Runs a change once, at the first read of board issues within the project's lock after the
-     * call's first board write: a save's check reads its items' board values there, after the
-     * call's own read of the save's items and before what it writes.
-     */
-    private void inTheCheckAfterTheFirstWrite(final Runnable then) {
-        final AtomicBoolean wrote = new AtomicBoolean();
-        final AtomicBoolean once = new AtomicBoolean();
-        rig.tracker.gate(
-                request -> {
-                    if (request.kind().equals("boardWrite")) {
-                        wrote.set(true);
-                    } else if (wrote.get()
-                            && request.locked()
-                            && request.kind().equals("boardIssues")
-                            && once.compareAndSet(false, true)) {
-                        then.run();
-                    }
-                });
-    }
-
     private String sizeOnTheTracker(final String issue) {
-        return String.valueOf(
-                rig.tracker
-                        .fake
-                        .current(rig.tracker.held(issue).reference())
-                        .fields()
-                        .get(FieldNames.SIZE));
+        return String.valueOf(rig.tracker.held(issue).field(FieldNames.SIZE));
     }
 
     @Test
-    void anIssueAPersonEditsRightAfterTheCallsYoungReadIsRefusedAsChanged() throws Exception {
-        // Harm: a field a person changes within the ten seconds the call's read judges a save is
-        // taken as unchanged, and the save is written on an issue the person changed unseen.
+    void anIssueAPersonEditsWhileTheSaveIsOnItsWayIsRefusedAsChanged() throws Exception {
+        // Harm: a field a person changes after the window saw the issue is taken as unchanged,
+        // and the save is written on an issue the person changed unseen.
         final String edited = WritePathRig.free(1);
         final String size = sizeOnTheTracker(edited);
-        inTheCheckAfterTheFirstWrite(() -> rig.tracker.personEdits(edited, "priority", ""));
+        atTheFirst(
+                StandInTracker.Request::writesBoard,
+                () -> rig.tracker.personEdits(edited, "size", WritePathRig.story(8)));
 
         final JsonNode results = applied(sizes(WritePathRig.free(0), edited));
 
         saved(results.get(0));
         assertThat(results.get(1).toString())
-                .as("the issue whose priority a person changed after the call's read")
+                .as("the issue whose size a person changed while the save was on its way")
                 .contains("REFUSED")
                 .contains("ItemChanged");
-        assertThat(rig.tracker.personKept(edited, "priority", ""))
-                .as("the priority the person set stands")
+        assertThat(rig.tracker.personKept(edited, "size", WritePathRig.story(8)))
+                .as("the size the person set stands")
                 .isTrue();
-        assertThat(sizeOnTheTracker(edited)).as("no size written on it").isEqualTo(size);
-    }
-
-    @Test
-    void aPersonsEditOfAFieldTheCallWroteItselfWithinItsYoungReadIsNotTakenForAChange()
-            throws Exception {
-        // Harm: a call's later step on an issue is refused for the call's own write of it.
-        // The call's own parts are left out of the comparison by name, not by value: a person's
-        // edit of the very field the call wrote earlier on the issue, made while the call's read is
-        // young, is taken as the call's own. The later step writes no size, so the person's size
-        // stands; once the read is too old the issue is read again and the edit is seen.
-        final String issue = WritePathRig.free(0);
-        final ObjectNode body = sizes(issue);
-        ((ObjectNode) body.withArray("updates").get(0)).put("story", WritePathRig.story(9));
-        inTheCheckAfterTheFirstWrite(() -> rig.tracker.personEdits(issue, "size", ""));
-
-        applied(body).forEach(BoardChangeReadsTest::saved);
-
-        assertThat(rig.issuesOf(9)).as("the story's issues on GitHub").contains(issue);
-        assertThat(rig.tracker.personKept(issue, "size", ""))
-                .as("the size the person set after the call's own size stands")
-                .isTrue();
+        assertThat(sizeOnTheTracker(edited)).as("the size is the person's").isNotEqualTo(size);
     }
 
     @Test
@@ -230,7 +186,8 @@ class BoardChangeReadsTest {
         final ObjectNode body = sizes(WritePathRig.free(0), WritePathRig.free(1));
         body.withArray("updates")
                 .forEach(each -> ((ObjectNode) each).put("story", WritePathRig.story(9)));
-        atTheFirst("boardWrite", () -> rig.clock.pass(Duration.ofSeconds(11)));
+        atTheFirst(
+                StandInTracker.Request::writesBoard, () -> rig.clock.pass(Duration.ofSeconds(11)));
 
         final WritePathRig.Counts counts =
                 rig.measure(() -> applied(body).forEach(BoardChangeReadsTest::saved));
@@ -251,7 +208,7 @@ class BoardChangeReadsTest {
                 .put("title", "Another")
                 .putArray("blockedBy")
                 .add(WritePathRig.free(5));
-        atTheFirst("edit", () -> rig.clock.pass(Duration.ofSeconds(11)));
+        atTheFirst(StandInTracker.Request::edits, () -> rig.clock.pass(Duration.ofSeconds(11)));
 
         applied(body).forEach(BoardChangeReadsTest::saved);
 
@@ -288,58 +245,37 @@ class BoardChangeReadsTest {
     }
 
     @Test
-    void anIssueAPersonEditsAfterTheCallWroteItIsNotWrittenAgainOnceItsReadIsTooOld()
-            throws Exception {
-        // Harm: the story's list takes an issue a person changed long after the call's read, since
-        // the call had written that issue before and took the change for its own.
+    void anIssueEditedBeforeItsStoryIsWrittenIsLeftOutAlone() throws Exception {
+        // Harm: an issue a person moved joins the story unseen, or the story's list is written
+        // over what the person set.
+        // The story's list is one write, so a conflict on it refuses every issue that joins it.
         final String edited = WritePathRig.free(0);
-        final ObjectNode body = sizes(edited, WritePathRig.free(1));
-        body.withArray("updates")
-                .forEach(each -> ((ObjectNode) each).put("story", WritePathRig.story(9)));
-        final java.util.concurrent.atomic.AtomicInteger writes =
+        final ObjectNode body = WritePathRig.JSON.createObjectNode();
+        update(body, edited).put("story", WritePathRig.story(9));
+        update(body, WritePathRig.free(1)).put("story", WritePathRig.story(9));
+        rig.tracker.personEdits(edited, "parent", WritePathRig.story(8));
+        final java.util.concurrent.atomic.AtomicInteger executes =
                 new java.util.concurrent.atomic.AtomicInteger();
         rig.tracker.gate(
                 request -> {
-                    if (request.kind().equals("boardWrite") && writes.incrementAndGet() == 2) {
-                        rig.clock.pass(Duration.ofSeconds(11));
-                        rig.tracker.describe(rig.tracker.held(edited), "Theirs", BODY, null);
+                    if (request.write()) {
+                        executes.incrementAndGet();
                     }
                 });
 
         final JsonNode results = applied(body);
 
-        assertThat(results.get(0).toString())
-                .as("the issue a person edited after the call wrote its size")
-                .contains("PartlySaved")
-                .contains("fields")
-                .contains("ItemChanged");
-        saved(results.get(1));
+        for (int at = 0; at < 2; at++) {
+            assertThat(results.get(at).toString())
+                    .as("an issue of the story's refused list")
+                    .contains("REFUSED")
+                    .contains("ItemChanged");
+        }
         assertThat(rig.issuesOf(9))
                 .as("the story's issues on GitHub")
-                .contains(WritePathRig.free(1))
-                .doesNotContain(edited);
-    }
-
-    @Test
-    void anIssueEditedBeforeItsStoryIsWrittenIsLeftOutAlone() throws Exception {
-        // Harm: one issue a person edits keeps the others out of the story, or joins it unseen.
-        final String edited = WritePathRig.free(0);
-        final ObjectNode body = WritePathRig.JSON.createObjectNode();
-        update(body, edited).put("story", WritePathRig.story(9));
-        update(body, WritePathRig.free(1)).put("story", WritePathRig.story(9));
-        editedByAPerson(edited);
-
-        final JsonNode results = applied(body);
-
-        assertThat(results.get(0).toString())
-                .as("the issue a person edited")
-                .contains("REFUSED")
-                .contains("ItemChanged");
-        saved(results.get(1));
-        assertThat(rig.issuesOf(9))
-                .as("the story's issues on GitHub")
-                .contains(WritePathRig.free(1))
-                .doesNotContain(edited);
+                .doesNotContain(edited, WritePathRig.free(1));
+        assertThat(rig.issuesOf(8)).as("where the person put the issue").contains(edited);
+        assertThat(executes).as("the writes sent, none twice").hasValue(1);
     }
 
     @Test
@@ -347,7 +283,7 @@ class BoardChangeReadsTest {
         // Harm: the story is raised for an issue whose own priority was refused, and stands above
         // its issues for no reason.
         final String issue = rig.issuesOf(9).getFirst();
-        rig.tracker.describe(rig.tracker.held(issue), "Issue", BODY, "XL");
+        rig.tracker.personEdits(issue, "priority", WritePathRig.story(8));
         final ObjectNode body = WritePathRig.JSON.createObjectNode();
         update(body, issue).put("priority", "High");
         update(body, rig.issuesOf(9).get(1)).put("size", "L");
@@ -371,11 +307,18 @@ class BoardChangeReadsTest {
         final ObjectNode body = WritePathRig.JSON.createObjectNode();
         rig.issuesOf(9).subList(0, 3).forEach(id -> update(body, id).put("priority", "High"));
 
-        final WritePathRig.Counts counts =
-                rig.measure(() -> applied(body).forEach(BoardChangeReadsTest::saved));
+        final java.util.concurrent.atomic.AtomicInteger raises =
+                new java.util.concurrent.atomic.AtomicInteger();
+        rig.tracker.gate(
+                request ->
+                        raises.addAndGet(
+                                request.count(
+                                        "SetField " + WritePathRig.story(9) + " Priority=High")));
+
+        applied(body).forEach(BoardChangeReadsTest::saved);
 
         assertThat(priorityOfStory()).as("the story's priority").isEqualTo("High");
-        assertThat(counts.saves()).as("three issues and their story").isEqualTo(4);
+        assertThat(raises).as("the raises of the story sent").hasValue(1);
     }
 
     @Test
@@ -385,46 +328,27 @@ class BoardChangeReadsTest {
         update(body, rig.issuesOf(9).getFirst()).put("priority", "High");
         update(body, rig.issuesOf(9).get(1)).withArray("blockedBy").add(WritePathRig.free(0));
 
-        stopped(body, kind -> kind.equals("boardWrite"));
+        stopped(body, StandInTracker.Request::writesBoard);
         rig.reopen();
 
-        assertThat(priorityOfStory()).as("the story's priority").isEqualTo("High");
-    }
-
-    @Test
-    void aStopBetweenAnIssuesFieldsAndTheRaiseOfItsStoryIsResumed() throws Exception {
-        // Harm: the issue stands above its story, and nothing raises the story any more.
-        final ObjectNode body = WritePathRig.JSON.createObjectNode();
-        update(body, rig.issuesOf(9).getFirst()).put("priority", "High");
-        final java.util.concurrent.atomic.AtomicInteger writes =
-                new java.util.concurrent.atomic.AtomicInteger();
-        stopped(body, kind -> writes.incrementAndGet() == 2);
-        rig.reopen();
-
-        assertThat(priorityOfStory()).as("the story's priority").isEqualTo("High");
-        assertThat(rig.heldSaves()).as("the held saves").isEmpty();
-    }
-
-    @Test
-    void aStoryRaisedTwiceInOneCallIsThenJoinedByAnotherIssue() throws Exception {
-        // Harm: the second raise, or the join, is refused for the raise the call itself wrote.
-        final ObjectNode body = WritePathRig.JSON.createObjectNode();
-        update(body, rig.issuesOf(9).getFirst()).put("priority", "High");
-        update(body, rig.issuesOf(9).get(1)).put("priority", "Highest");
-        update(body, WritePathRig.free(0)).put("story", WritePathRig.story(9));
-
-        applied(body).forEach(BoardChangeReadsTest::saved);
-
-        assertThat(priorityOfStory()).as("the story's priority").isEqualTo("Highest");
-        assertThat(rig.issuesOf(9)).as("the story's issues").contains(WritePathRig.free(0));
+        // The issue's fields and the raise go in one execute, so they stand or fall together.
+        assertThat(priorityOfStory())
+                .as("the story's priority, as the issue's own stands")
+                .isEqualTo(
+                        String.valueOf(
+                                rig.tracker
+                                        .held(rig.issuesOf(9).getFirst())
+                                        .field(FieldNames.PRIORITY)));
     }
 
     /** Applies a body that the planner's stop cuts off at the write named. */
-    private void stopped(final ObjectNode body, final java.util.function.Predicate<String> write) {
+    private void stopped(
+            final ObjectNode body,
+            final java.util.function.Predicate<StandInTracker.Request> write) {
         final AtomicBoolean stopped = new AtomicBoolean();
         rig.tracker.gate(
                 request -> {
-                    if (request.write() && (stopped.get() || write.test(request.kind()))) {
+                    if (request.write() && (stopped.get() || write.test(request))) {
                         stopped.set(true);
                         throw new Error("the planner stops");
                     }
@@ -461,10 +385,10 @@ class BoardChangeReadsTest {
         final AtomicBoolean failed = new AtomicBoolean();
         rig.tracker.gate(
                 request -> {
-                    if (request.kind().equals("boardWrite")) {
+                    if (request.writesBoard()) {
                         joined.set(true);
                     } else if (joined.get()
-                            && request.kind().equals("boardIssues")
+                            && request.readsIssues()
                             && failed.compareAndSet(false, true)) {
                         throw new IllegalStateException("GitHub answers nothing");
                     }
@@ -502,47 +426,12 @@ class BoardChangeReadsTest {
     }
 
     @Test
-    void anIssueThatJoinedIsAnsweredAsSavedWhenOnlyTheRaiseOfItsStoryFails() throws Exception {
-        // Harm: an issue that stands in the story is answered as refused, nothing written.
-        final String raiser = WritePathRig.free(0);
-        final String other = WritePathRig.free(1);
-        final ObjectNode body = joins(9, raiser, other);
-        ((ObjectNode) body.withArray("updates").get(0)).put("priority", "High");
-        final AtomicBoolean joined = new AtomicBoolean();
-        rig.tracker.gate(
-                request -> {
-                    // The join is an edit of the story; the raise after it a board write.
-                    if (request.kind().equals("edit")) {
-                        joined.set(true);
-                    } else if (joined.get() && request.write()) {
-                        throw new IllegalStateException("The tracker answers nothing");
-                    }
-                });
-
-        final JsonNode results = applied(body);
-
-        rig.tracker.gate(null);
-        rig.forget();
-        assertThat(rig.issuesOf(9)).as("the story on GitHub").contains(raiser, other);
-        assertThat(results.get(0).toString())
-                .as("the issue that needs the raise")
-                .contains("PartlySaved")
-                .contains("(fields, story)");
-        saved(results.get(1));
-    }
-
-    @Test
     void anIssueThatMayNotJoinDoesNotKeepAnotherFromRaisingTheStory() throws Exception {
         // Harm: the issue already in the story is answered with the joining one's refusal, and the
         // story stays below it.
         // The tracker refuses the join, an edit of the story.
-        rig.tracker.gate(
-                request -> {
-                    if (request.kind().equals("edit")) {
-                        throw org.fuin.porelo.issues.api.ForgeIssuesRefused.refused(
-                                "children", null);
-                    }
-                });
+        rig.tracker.refuseCommands(
+                command -> command.startsWith("SetChildren ") || command.startsWith("SetParent "));
         final ObjectNode body = joins(9, WritePathRig.free(0));
         update(body, rig.issuesOf(9).getFirst()).put("priority", "High");
 
@@ -557,28 +446,37 @@ class BoardChangeReadsTest {
     @Test
     void anIssueStillAboveItsStoryIsNotAnsweredAsSaved() throws Exception {
         // Harm: an issue is answered as saved while the story, whose priority a person took away,
-        // stays below it.
-        // The person's change lands within the call; the first raise is refused for it, as the
-        // check
-        // before that write reads the story's board values, and the next raise is judged on what
-        // the
-        // person set.
+        // stays below it, or the raise is written over what the person set.
+        // The person's change lands at the call's write; the issue's priority and its story's
+        // raise go in one batch, so the conflict on the story refuses both. The other issue's
+        // raise is judged again on what the person set.
         atTheFirst(
-                "boardWrite",
+                StandInTracker.Request::writesBoard,
                 () -> rig.tracker.withoutPriority(rig.tracker.held(WritePathRig.story(9))));
         final ObjectNode body = WritePathRig.JSON.createObjectNode();
         rig.issuesOf(9).subList(0, 2).forEach(id -> update(body, id).put("priority", "High"));
+
+        final String before = priorityOfStory();
 
         final JsonNode results = applied(body);
 
         assertThat(results.get(0).toString())
                 .as("the issue whose raise met the person's change")
-                .contains("PartlySaved")
+                .contains("REFUSED")
                 .contains("ItemChanged");
+        rig.forget();
+        assertThat(
+                        rig.board()
+                                .issue(results.get(0).path("item").asString())
+                                .orElseThrow()
+                                .priority())
+                .as("the refused issue's priority, not written without its raise")
+                .isNotEqualTo("High");
         saved(results.get(1));
         assertThat(priorityOfStory())
-                .as("the story raised for the issue answered as saved")
-                .isEqualTo("High");
+                .as("the story raised for the issue answered as saved, on what the person set")
+                .isEqualTo("High")
+                .isNotEqualTo(before);
     }
 
     @Test
@@ -591,7 +489,7 @@ class BoardChangeReadsTest {
         rig.tracker.gate(
                 request -> {
                     // A story's issues are written in an edit of the story.
-                    if (request.kind().equals("edit")) {
+                    if (request.edits()) {
                         rig.clock.pass(Duration.ofSeconds(50));
                     }
                 });
@@ -612,7 +510,8 @@ class BoardChangeReadsTest {
         final String moved = rig.issuesOf(8).getFirst();
         final ObjectNode body = joins(9, moved);
         update(body, WritePathRig.free(0)).put("story", WritePathRig.story(8));
-        atTheFirst("boardWrite", () -> rig.clock.pass(Duration.ofSeconds(11)));
+        atTheFirst(
+                StandInTracker.Request::writesBoard, () -> rig.clock.pass(Duration.ofSeconds(11)));
 
         applied(body).forEach(BoardChangeReadsTest::saved);
 
@@ -649,7 +548,8 @@ class BoardChangeReadsTest {
                         reads -> {
                             reads.read(java.util.Set.of(story, WritePathRig.free(0)));
                             final var basis = org.fuin.porelo.planner.store.Basis.of(store.board());
-                            return new org.fuin.porelo.planner.store.DirectQueue(store)
+                            return rig.projects
+                                    .queue(WritePathRig.PROJECT, store)
                                     .submitUnread(
                                             new org.fuin.porelo.planner.store.CommandGroup(
                                                     "g",
@@ -686,57 +586,6 @@ class BoardChangeReadsTest {
     }
 
     @Test
-    void aReadAfterThatFailsLeavesEveryWriteAnsweredAsSaved() throws Exception {
-        // Harm: issues that stand are answered as refused, so the caller sends them again.
-        final AtomicBoolean written = new AtomicBoolean();
-        final AtomicBoolean tried = new AtomicBoolean();
-        rig.tracker.gate(
-                request -> {
-                    if (request.write()) {
-                        written.set(true);
-                    } else if (written.get() && request.kind().equals("boardIssues")) {
-                        tried.set(true);
-                        throw new IllegalStateException("GitHub answers nothing");
-                    }
-                });
-
-        final JsonNode results = applied(sizes(WritePathRig.free(0)));
-
-        saved(results.get(0));
-        assertThat(results.get(0).has("version")).as("a version nobody read is answered").isFalse();
-        assertThat(tried).as("the read after was tried").isTrue();
-        rig.tracker.gate(null);
-        applied(sizes(WritePathRig.free(1)));
-        assertThat(sizeOf(WritePathRig.free(0)))
-                .as("what the next save's read shows of the issue")
-                .isEqualTo("L");
-    }
-
-    @Test
-    void whatACallWroteAndNeverReadIsReadByTheNextSave() throws Exception {
-        // Harm: a call that ends before its read after leaves the board without what it wrote.
-        final var store = rig.projects.store(WritePathRig.PROJECT);
-        final String issue = WritePathRig.free(0);
-        store.together(
-                reads ->
-                        store.setFields(
-                                org.fuin.porelo.planner.store.Basis.of(store.board()),
-                                issue,
-                                new org.fuin.porelo.planner.store.Fields(
-                                        java.util.Set.of(
-                                                org.fuin.porelo.planner.store.Fields.Field.SIZE),
-                                        "L",
-                                        null,
-                                        null,
-                                        null),
-                                org.fuin.porelo.planner.store.Recheck.none()));
-
-        applied(sizes(WritePathRig.free(1)));
-
-        assertThat(sizeOf(issue)).as("the issue on the board").isEqualTo("L");
-    }
-
-    @Test
     void aStoryRefusedByAClosingRecordLeavesEachItemItsOwnAnswer() throws Exception {
         // Harm: the call ends in an error though issues of it stand, so the caller sends them all
         // again.
@@ -752,7 +601,7 @@ class BoardChangeReadsTest {
                             }
                         });
         atTheFirst(
-                "boardWrite",
+                StandInTracker.Request::writesBoard,
                 () -> {
                     closing.start();
                     while (closing.isAlive() && closing.getState() != Thread.State.TIMED_WAITING) {
@@ -779,7 +628,7 @@ class BoardChangeReadsTest {
         rig.tracker.gate(
                 request -> {
                     // A story's issues are written in an edit of the story.
-                    if (request.kind().equals("edit")) {
+                    if (request.edits()) {
                         throw new org.fuin.porelo.planner.store.StoreException.VaultLocked(
                                 "https://github.com");
                     }
@@ -806,22 +655,24 @@ class BoardChangeReadsTest {
         rig.tracker.describe(
                 rig.tracker.held(WritePathRig.story(8)), "Story 8", text.toString(), null);
         rig.projects.store(WritePathRig.PROJECT).refresh();
+        final java.util.concurrent.atomic.AtomicInteger writes =
+                new java.util.concurrent.atomic.AtomicInteger();
         rig.tracker.gate(
                 request -> {
-                    // Each try reads its items' board values; the call's time runs out over them.
-                    if (request.kind().equals("boardIssues")) {
-                        rig.clock.pass(Duration.ofSeconds(35));
+                    if (request.write()) {
+                        writes.incrementAndGet();
                     }
                 });
 
         final JsonNode results = applied(joins(9, issues));
 
-        assertThat(results.get(0).toString())
-                .as("the issue refused first")
-                .contains("stands under Also needs");
-        assertThat(results.get(4).toString())
-                .as("the issue not tried within the call's time")
-                .contains("CallTimeSpent");
+        // Each issue is judged once, before the one write, so none is tried again.
+        for (int at = 0; at < issues.length; at++) {
+            assertThat(results.get(at).toString())
+                    .as("issue %s, refused on its own", at)
+                    .contains("stands under Also needs");
+        }
+        assertThat(writes).as("the writes sent for issues that may not join").hasValue(0);
     }
 
     private static void saved(final JsonNode result) {

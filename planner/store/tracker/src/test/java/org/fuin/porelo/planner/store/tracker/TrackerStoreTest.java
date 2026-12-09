@@ -11,23 +11,14 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.issues.api.ForgeIssuesRefused;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
-import org.fuin.porelo.planner.store.NewIdea;
-import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.StageEntry;
-import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TextFormat;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
-import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
@@ -225,44 +216,6 @@ class TrackerStoreTest {
     }
 
     @Test
-    void aSaveWaitingTooLongForTheFirstReadIsRefusedAsBusy() throws Exception {
-        // Harm: two saves on one project interleaving and overwriting each other's fields.
-        final CountDownLatch inside = new CountDownLatch(1);
-        final CountDownLatch release = new CountDownLatch(1);
-        final TrackerStore store =
-                store(
-                        TrackerStore.Parts.reading(
-                                config -> {
-                                    inside.countDown();
-                                    try {
-                                        // Bounded, so a broken lock fails the test instead of
-                                        // hanging it.
-                                        release.await(5, TimeUnit.SECONDS);
-                                    } catch (final InterruptedException e) {
-                                        Thread.currentThread().interrupt();
-                                    }
-                                    return snapshot("one");
-                                },
-                                states -> null));
-        final Thread first = Thread.ofVirtual().start(store::refresh);
-        if (!inside.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
-            throw new IllegalStateException("inside was not counted down within 30 s");
-        }
-        try {
-            // A reader joins the read and waits for it; a save waits only as long as for the lock.
-            assertThatThrownBy(
-                            () -> store.save(new Revision("one"), new Writes(Map.of(), Map.of())))
-                    .as("the save while the first read holds the project")
-                    .isInstanceOf(StoreException.Busy.class);
-        } finally {
-            release.countDown();
-            if (!first.join(java.time.Duration.ofSeconds(30))) {
-                throw new IllegalStateException("first did not end within 30 s");
-            }
-        }
-    }
-
-    @Test
     void aReaderDuringTheFirstWholeReadIsToldItLoadsWithinTheBoundAndGetsTheBoardAfterIt()
             throws Exception {
         // Harm: an agent's read waits for the whole read of a large board and is answered that the
@@ -338,11 +291,6 @@ class TrackerStoreTest {
                                             .call(store::board))
                     .as("a write's read of the board during the read")
                     .isInstanceOf(StoreException.Busy.class);
-            // A save keeps its own wait for the read and is refused busy past it.
-            assertThatThrownBy(
-                            () -> store.save(new Revision("one"), new Writes(Map.of(), Map.of())))
-                    .as("a save during the read")
-                    .isInstanceOf(StoreException.Busy.class);
         } finally {
             release.countDown();
         }
@@ -411,55 +359,6 @@ class TrackerStoreTest {
     }
 
     @Test
-    void aBoardHeldWhileTheFirstReadWaitedToBeginIsAnsweredWithoutASecondWholeRead()
-            throws Exception {
-        // Harm: a save's read and the store's own first read both read a large board whole, one
-        // after the other, doubling the wait and GitHub's cost.
-        final AtomicInteger reads = new AtomicInteger();
-        final AtomicInteger asked = new AtomicInteger();
-        final CountDownLatch entered = new CountDownLatch(1);
-        final CountDownLatch go = new CountDownLatch(1);
-        final TrackerStore store =
-                store(
-                        TrackerStore.Parts.reading(
-                                config -> {
-                                    reads.incrementAndGet();
-                                    return snapshot("one");
-                                },
-                                states -> null),
-                        () -> {
-                            if (asked.getAndIncrement() == 0) {
-                                // The store's own read waits here, before it reads anything.
-                                entered.countDown();
-                                try {
-                                    go.await(5, TimeUnit.SECONDS);
-                                } catch (final InterruptedException e) {
-                                    Thread.currentThread().interrupt();
-                                }
-                            }
-                            return CONFIG;
-                        });
-        final java.util.concurrent.CompletableFuture<Board> first =
-                java.util.concurrent.CompletableFuture.supplyAsync(
-                        store::board,
-                        java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
-        assertThat(entered.await(5, TimeUnit.SECONDS)).as("the store's own read begun").isTrue();
-        try {
-            // A save's own read reads the board meanwhile; its write itself is not what is shown.
-            store.save(new Revision("one"), new Writes(Map.of(), Map.of()));
-        } catch (final RuntimeException e) {
-            // Only its read counts here.
-        }
-        assertThat(reads.get()).as("the save's whole read").isEqualTo(1);
-        go.countDown();
-
-        assertThat(first.get(5, TimeUnit.SECONDS).revision().value())
-                .as("the board the save's read holds")
-                .isEqualTo("one");
-        assertThat(reads.get()).as("whole reads in all").isEqualTo(1);
-    }
-
-    @Test
     void aStoreGivenAnewReadsNothingMore() {
         // Harm: a project given anew still read or written through its old store.
         final AtomicInteger reads = new AtomicInteger();
@@ -477,135 +376,6 @@ class TrackerStoreTest {
                 .as("a refresh after the store was retired")
                 .isInstanceOf(StoreException.Unreadable.class);
         assertThat(reads.get()).as("GitHub reads after the retirement").isZero();
-    }
-
-    @Test
-    void aStageResultReadsOnlyItsIssuesAgainNotTheWholeBoard() {
-        // Harm: every stage result a task hands in reads the whole board, minutes on a large
-        // project, while the person's moves wait behind it.
-        final AtomicInteger wholeReads = new AtomicInteger();
-        final List<Touched.Ids> rereads = new java.util.ArrayList<>();
-        final Snapshot board = withIssue("PL1", "I_one");
-        final TrackerStore store =
-                store(
-                        TrackerStore.Parts.reading(
-                                        new BoardReader() {
-                                            @Override
-                                            public Snapshot read(final ProjectConfig config) {
-                                                wholeReads.incrementAndGet();
-                                                return board;
-                                            }
-
-                                            @Override
-                                            public Snapshot reread(
-                                                    final ProjectConfig config,
-                                                    final Snapshot held,
-                                                    final Touched.Ids touched) {
-                                                rereads.add(touched);
-                                                return held;
-                                            }
-                                        },
-                                        states -> null)
-                                .writer(
-                                        new BoardWriter() {
-                                            @Override
-                                            public void saveResult(
-                                                    final Snapshot current,
-                                                    final StageResult result,
-                                                    final @org.jspecify.annotations.Nullable
-                                                            StageEntry stage) {
-                                                // Written; what GitHub holds is read after it.
-                                            }
-                                        }));
-        store.refresh();
-
-        store.saveResult(
-                new StageResult(
-                        WorkRule.Result.ANALYSIS,
-                        List.of(
-                                new StageResult.ForIssue(
-                                        "PL1",
-                                        "Analysis",
-                                        "Backlog",
-                                        "- a step",
-                                        "S",
-                                        "small",
-                                        null,
-                                        List.of(),
-                                        List.of()))));
-
-        assertThat(wholeReads.get()).as("whole reads after the board was read").isEqualTo(1);
-        assertThat(rereads)
-                .as("the issues read again before the result is written")
-                .first()
-                .satisfies(ids -> assertThat(ids.issues()).containsExactly("I_one"));
-    }
-
-    @Test
-    void aReadinessVerdictOfOneIssueReadsOnlyThatIssueAndCarriesItsStage() {
-        // Harm: a readiness check's verdicts, which name no issue in the result's issues, read the
-        // whole board or none of it again, or a check of one issue loses its stage's minutes and
-        // tokens.
-        final List<Touched.Ids> rereads = new java.util.ArrayList<>();
-        final List<String> asked = new java.util.ArrayList<>();
-        final List<@org.jspecify.annotations.Nullable StageEntry> written =
-                new java.util.ArrayList<>();
-        final AtomicInteger wholeReads = new AtomicInteger();
-        final Snapshot board = withIssue("PL1", "I_one");
-        final StageEntry entry =
-                new StageEntry(
-                        "task-1:4", "check", "done", "agent", null, null, 2.0, 0.0, Map.of());
-        final TrackerStore store =
-                store(
-                        TrackerStore.Parts.reading(
-                                        new BoardReader() {
-                                            @Override
-                                            public Snapshot read(final ProjectConfig config) {
-                                                wholeReads.incrementAndGet();
-                                                return board;
-                                            }
-
-                                            @Override
-                                            public Snapshot reread(
-                                                    final ProjectConfig config,
-                                                    final Snapshot held,
-                                                    final Touched.Ids touched) {
-                                                rereads.add(touched);
-                                                return held;
-                                            }
-                                        },
-                                        states -> null)
-                                .writer(
-                                        new BoardWriter() {
-                                            @Override
-                                            public void saveResult(
-                                                    final Snapshot current,
-                                                    final StageResult result,
-                                                    final @org.jspecify.annotations.Nullable
-                                                            StageEntry stage) {
-                                                written.add(stage);
-                                            }
-                                        })
-                                .metrics(
-                                        (issue, result) -> {
-                                            asked.add(issue);
-                                            return java.util.Optional.of(entry);
-                                        }));
-        store.refresh();
-
-        store.saveResult(
-                new StageResult(
-                        WorkRule.Result.READINESS,
-                        List.of(),
-                        List.of(new StageResult.Verdict("PL1", "Idea", "Finished", null))));
-
-        assertThat(wholeReads.get()).as("whole reads after the board was read").isEqualTo(1);
-        assertThat(rereads)
-                .as("the verdict's issue read again before the result is written")
-                .first()
-                .satisfies(ids -> assertThat(ids.issues()).containsExactly("I_one"));
-        assertThat(asked).as("the stage's numbers asked for the one issue").containsExactly("PL1");
-        assertThat(written).as("the stage written with the verdict").containsExactly(entry);
     }
 
     private static Snapshot withIssue(final String id, final String node) {
@@ -677,8 +447,22 @@ class TrackerStoreTest {
         final TrackerStore store =
                 store(TrackerStore.Parts.reading(config -> snapshot("one"), states -> null));
 
-        assertThatThrownBy(() -> store.save(new Revision("one"), new Writes(Map.of(), Map.of())))
-                .as("a move on a store without a writer")
+        final List<org.fuin.porelo.planner.store.Command> move =
+                List.of(
+                        new org.fuin.porelo.planner.store.Command.Write(
+                                "move",
+                                "PL1",
+                                new Writes(Map.of("PL1", "Finished"), Map.of()),
+                                org.fuin.porelo.planner.store.Basis.none(),
+                                org.fuin.porelo.planner.store.Recheck.none()));
+        assertThatThrownBy(
+                        () ->
+                                store.write(
+                                        new org.fuin.porelo.planner.store.Judgment.Held(
+                                                new org.fuin.porelo.planner.store.CommandGroup(
+                                                        "g1", move)),
+                                        move))
+                .as("a move on a store that reads its board another way than the tracker's")
                 .isInstanceOf(UnsupportedOperationException.class);
         assertThat(store.textFormat())
                 .as("the text format GitHub keeps")
@@ -724,20 +508,32 @@ class TrackerStoreTest {
                     }
                     return TOKEN;
                 };
-        final FakeIssues issues = new FakeIssues();
-        issues.board("https://github.com/orgs/example-org/projects/7");
+        final List<String> carried = new java.util.ArrayList<>();
+        final MemoryTracker memory = new MemoryTracker(List.of("Backlog"));
+        final org.fuin.porelo.issues.api.IssueTracker lent =
+                new org.fuin.porelo.issues.api.IssueTracker() {
+                    @Override
+                    public <R> R read(
+                            final org.fuin.porelo.issues.api.view.View<R> view,
+                            final org.fuin.porelo.issues.api.Progress progress) {
+                        carried.add(tokens.token(URI.create("https://github.com")));
+                        return memory.read(view, progress);
+                    }
+
+                    @Override
+                    public List<org.fuin.porelo.issues.api.command.BatchResult> execute(
+                            final List<org.fuin.porelo.issues.api.command.Batch> batches) {
+                        carried.add(tokens.token(URI.create("https://github.com")));
+                        return memory.execute(batches);
+                    }
+                };
         final TrackerStore store =
                 new TrackerStore(
                         CONFIG,
                         () -> CONFIG,
                         TrackerStore.Parts.reading(
-                                new IssuesBoardReader(
-                                        issues,
-                                        () ->
-                                                new ForgeAccess(
-                                                        "https://github.com",
-                                                        tokens.token(
-                                                                URI.create("https://github.com"))),
+                                new TrackerBoardReader(
+                                        lent,
                                         "https://github.com/orgs/example-org/projects/7",
                                         states -> null),
                                 states -> null),
@@ -755,304 +551,13 @@ class TrackerStoreTest {
         assertThat(renewed.revision().value())
                 .as("the board read anew has a revision")
                 .isNotEmpty();
-        assertThat(issues.tokens())
+        assertThat(carried)
                 .as("the renewed token reaches every call of the tracker's reader")
                 .isNotEmpty()
                 .containsOnly(TOKEN);
-        assertThat(calls.get()).as("the token source is asked on both reads").isEqualTo(2);
-    }
-
-    @Test
-    void aSaveRefusedAfterAPartWasWrittenReadsTheBoardAgainInsteadOfAnsweringTheBoardItKept() {
-        // Harm: the window shown the board from before the save, as if nothing of it was written.
-        final AtomicInteger reads = new AtomicInteger();
-        final TrackerStore store =
-                store(
-                        TrackerStore.Parts.reading(
-                                        config -> snapshot("r" + reads.incrementAndGet()),
-                                        states -> null)
-                                .refusals(new IssuesRefusals(URI.create("https://github.com")))
-                                .writer(
-                                        new BoardWriter() {
-                                            @Override
-                                            public void save(
-                                                    final Snapshot current,
-                                                    final Revision revision,
-                                                    final Writes writes) {
-                                                throw new BoardWriter.AfterWriting(
-                                                        new ForgeIssuesRefused(
-                                                                ForgeIssuesRefused.Reason
-                                                                        .CREDENTIAL_REFUSED));
-                                            }
-                                        }));
-        store.board();
-
-        assertThatThrownBy(() -> store.save(new Revision("r1"), new Writes(Map.of(), Map.of())))
-                .as("a save refused after its first part was written")
-                .isInstanceOf(StoreException.PartlySaved.class);
-        assertThat(store.board().revision())
-                .as("the board asked for after the partly saved write")
-                .isEqualTo(new Revision("r2"));
-    }
-
-    @Test
-    void anEditThatWroteIsAnsweredWithTheBoardReadAgainAndOneThatWroteNothingIsNot() {
-        // Harm: the window shown the board from before a written edit, or the person's rate
-        // limit spent on a full read after an edit or a comment that changed no board.
-        final AtomicInteger reads = new AtomicInteger();
-        final java.util.List<String> written = new java.util.ArrayList<>();
-        final TrackerStore store =
-                store(
-                        TrackerStore.Parts.reading(
-                                        config -> snapshot("r" + reads.incrementAndGet()),
-                                        states -> null)
-                                .probe(current -> true)
-                                .writer(
-                                        new BoardWriter() {
-                                            @Override
-                                            public boolean setBlockedBy(
-                                                    final Snapshot current,
-                                                    final Revision revision,
-                                                    final String issue,
-                                                    final List<String> blockedBy) {
-                                                return !blockedBy.isEmpty();
-                                            }
-
-                                            @Override
-                                            public boolean setText(
-                                                    final Snapshot current,
-                                                    final Revision revision,
-                                                    final String id,
-                                                    final TextEdit edit) {
-                                                written.add(edit.title());
-                                                return true;
-                                            }
-
-                                            @Override
-                                            public void comment(
-                                                    final Snapshot current,
-                                                    final String issue,
-                                                    final String text) {
-                                                written.add(text);
-                                            }
-                                        }));
-        store.board();
-
-        assertThat(store.setBlockedBy(new Revision("r1"), "AB1", List.of()).revision())
-                .as("the board after an edit that wrote nothing")
-                .isEqualTo(new Revision("r1"));
-        store.comment("AB1", "A note.");
-        assertThat(reads.get()).as("full reads before anything was written").isEqualTo(1);
-        assertThat(written).as("the comment written").containsExactly("A note.");
-
-        assertThat(store.setBlockedBy(new Revision("r1"), "AB1", List.of("AB2")).revision())
-                .as("the board after an edit that wrote")
-                .isEqualTo(new Revision("r2"));
-        assertThat(
-                        store.setText(
-                                        new Revision("r2"),
-                                        "AB1",
-                                        new TextEdit(
-                                                TextEdit.Kind.ISSUE,
-                                                "A title",
-                                                java.util.Map.of(),
-                                                java.util.Set.of()))
-                                .revision())
-                .as("the board after a text written")
-                .isEqualTo(new Revision("r3"));
-        assertThat(written).as("the text written").endsWith("A title");
-    }
-
-    @Test
-    void aTextTheWriterRefusesIsTheRefusalNotAnUnreachableRepository() {
-        // Harm: a text refused before any call answered as GitHub unreachable, so the caller
-        // tries the same text again and again instead of correcting it.
-        final TrackerStore store =
-                store(
-                        TrackerStore.Parts.reading(config -> snapshot("r1"), states -> null)
-                                .probe(current -> true)
-                                .writer(
-                                        new BoardWriter() {
-                                            @Override
-                                            public boolean setText(
-                                                    final Snapshot current,
-                                                    final Revision revision,
-                                                    final String id,
-                                                    final TextEdit edit) {
-                                                throw new TextEdit.Refused(id, "A fixed reason.");
-                                            }
-                                        }));
-        store.board();
-
-        assertThatThrownBy(
-                        () ->
-                                store.setText(
-                                        new Revision("r1"),
-                                        "AB1",
-                                        new TextEdit(
-                                                TextEdit.Kind.ISSUE,
-                                                "A title",
-                                                Map.of(),
-                                                java.util.Set.of())))
-                .as("a text the writer refused")
-                .isInstanceOf(TextEdit.Refused.class)
-                .hasMessageContaining("A fixed reason.");
-    }
-
-    @Test
-    void aReadRefusedAfterAWriteIsPartlySavedNeverAMissingAccess() {
-        // Harm: a write that reached GitHub answered as refused before writing, so the window or
-        // a stage's hand-in makes it again once a token is handed on, writing it twice.
-        final AtomicInteger reads = new AtomicInteger();
-        final AtomicInteger writes = new AtomicInteger();
-        final TrackerStore store =
-                store(
-                        TrackerStore.Parts.reading(
-                                        config -> {
-                                            if (reads.incrementAndGet() == 1) {
-                                                return snapshot("r1");
-                                            }
-                                            throw new ForgeIssuesRefused(
-                                                    ForgeIssuesRefused.Reason.CREDENTIAL_REFUSED);
-                                        },
-                                        states -> null)
-                                .refusals(new IssuesRefusals(URI.create("https://github.com")))
-                                .writer(
-                                        new BoardWriter() {
-                                            @Override
-                                            public void save(
-                                                    final Snapshot current,
-                                                    final Revision revision,
-                                                    final Writes what) {
-                                                writes.incrementAndGet();
-                                            }
-                                        }));
-        store.board();
-
-        assertThatThrownBy(() -> store.save(new Revision("r1"), new Writes(Map.of(), Map.of())))
-                .as("a save written whose following read GitHub refused")
-                .isInstanceOf(StoreException.PartlySaved.class)
-                .isNotInstanceOf(StoreException.NoForgeAccess.class);
-        assertThat(writes.get()).as("the writes made").isEqualTo(1);
-    }
-
-    /** A store that makes the given items, then fails to read the board after the first read. */
-    private static TrackerStore failingReadAfterMaking(
-            final String issue, final BoardWriter.IdeaIds idea) {
-        final AtomicInteger reads = new AtomicInteger();
-        return store(
-                TrackerStore.Parts.reading(
-                                config -> {
-                                    if (reads.incrementAndGet() == 1) {
-                                        return snapshot("r1");
-                                    }
-                                    throw new IllegalStateException("GitHub went away");
-                                },
-                                states -> null)
-                        .writer(
-                                new BoardWriter() {
-                                    @Override
-                                    public String createIssue(
-                                            final Snapshot current,
-                                            final Revision revision,
-                                            final NewIssue added) {
-                                        return issue;
-                                    }
-
-                                    @Override
-                                    public BoardWriter.IdeaIds createIdea(
-                                            final Snapshot current,
-                                            final Revision revision,
-                                            final NewIdea added) {
-                                        return idea;
-                                    }
-                                }));
-    }
-
-    @Test
-    void aBoardReadFailingAfterAWholeCreateIsPartlySavedNamingWhatWasMade() {
-        // Harm: an issue or an idea GitHub holds answered as if nothing was made, so the window
-        // records nothing pushed and the same idea is handed in and made again.
-        final NewIssue issue =
-                new NewIssue("example-lib", "A new thing", "It works.", "S", Worker.AGENT, null);
-        final BoardWriter.IdeaIds made =
-                new BoardWriter.IdeaIds(
-                        "example-project#5", List.of("example-lib#6", "example-other#7"));
-        final TrackerStore issues = failingReadAfterMaking("example-lib#100", made);
-        issues.board();
-        final TrackerStore ideas = failingReadAfterMaking("example-lib#100", made);
-        ideas.board();
-
-        assertThatThrownBy(() -> issues.createIssue(new Revision("r1"), issue))
-                .as("an issue made whose following read failed")
-                .isInstanceOfSatisfying(
-                        StoreException.PartlySaved.class,
-                        partly -> {
-                            assertThat(partly.pushed())
-                                    .as("the repositories written")
-                                    .containsExactly("example-lib");
-                            assertThat(partly.getMessage())
-                                    .as("the refusal's words")
-                                    .contains("example-lib#100");
-                        });
-        assertThatThrownBy(
-                        () ->
-                                ideas.createIdea(
-                                        new Revision("r1"),
-                                        new NewIdea(
-                                                "A story",
-                                                "A gain",
-                                                "A test",
-                                                "High",
-                                                List.of(issue))))
-                .as("an idea made whose following read failed")
-                .isInstanceOfSatisfying(
-                        StoreException.PartlySaved.class,
-                        partly -> {
-                            assertThat(partly.pushed())
-                                    .as("the repositories written")
-                                    .containsExactly(
-                                            "example-project", "example-lib", "example-other");
-                            assertThat(partly.getMessage())
-                                    .as("the refusal's words")
-                                    .contains(
-                                            "example-project#5",
-                                            "example-lib#6",
-                                            "example-other#7");
-                        });
-    }
-
-    @Test
-    void aChangeByAPersonIsRefusedNamingTheRevisionGitHubHoldsNow() {
-        // Harm: the window told the revision it showed is still current, so it saves against it
-        // again and is refused again without end.
-        final AtomicInteger reads = new AtomicInteger();
-        final TrackerStore store =
-                store(
-                        TrackerStore.Parts.reading(
-                                        config -> snapshot("r" + reads.incrementAndGet()),
-                                        states -> null)
-                                .writer(
-                                        new BoardWriter() {
-                                            @Override
-                                            public void save(
-                                                    final Snapshot current,
-                                                    final Revision revision,
-                                                    final Writes writes) {
-                                                throw new StoreException.StaleRevision(
-                                                        current.board().revision().value(), "PL1");
-                                            }
-                                        }));
-        store.board();
-
-        assertThatThrownBy(() -> store.save(new Revision("r1"), new Writes(Map.of(), Map.of())))
-                .as("a save over an item a person changed")
-                .isInstanceOfSatisfying(
-                        StoreException.StaleRevision.class,
-                        stale -> {
-                            assertThat(stale.current()).as("the revision named").isEqualTo("r2");
-                            assertThat(stale.changed()).as("the item named").isEqualTo("PL1");
-                        });
+        assertThat(calls.get())
+                .as("the token source is asked again after the refused read")
+                .isGreaterThanOrEqualTo(2);
     }
 
     @Test
@@ -1141,5 +646,292 @@ class TrackerStoreTest {
                 .as("the project read with the files of each head")
                 .extracting(ProjectConfig::commit)
                 .containsExactly("c0ffee0", "d00d1e5");
+    }
+
+    // ------------------------------------------------------------------ through the issues
+    // interface
+
+    @Test
+    void refreshItemReadsOneIssuesViewNeverTheWholeBoard() {
+        // Harm: a person's refresh of one item reads the whole board, minutes on a large one, and
+        // spends the tracker's rate limit on thousands of items nobody asked for.
+        final TrackerBoards boards = new TrackerBoards();
+        final org.fuin.porelo.planner.store.PlanningStore store = boards.store();
+        store.board();
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "Renamed at the tracker");
+        boards.counting.reset();
+
+        final Board read = store.refreshItem(TrackerBoards.ISSUE_ID);
+
+        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class))
+                .as("whole reads for one item")
+                .isEmpty();
+        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.Issues.class))
+                .as("reads by name for one item")
+                .hasSize(1);
+        assertThat(read.issue(TrackerBoards.ISSUE_ID).map(Issue::title))
+                .as("the item as the tracker holds it now")
+                .contains("Renamed at the tracker");
+    }
+
+    @Test
+    void refreshItemUnderChangedProjectFilesFailsWithoutReadingTheWholeBoard() {
+        // Harm: a refresh of one item after the project's files changed falls back to a whole
+        // read of the board, as costly as a reload the person never asked for.
+        final TrackerBoards boards = new TrackerBoards();
+        final java.util.concurrent.atomic.AtomicReference<
+                        org.fuin.porelo.planner.store.TrackedProject>
+                files = new java.util.concurrent.atomic.AtomicReference<>();
+        final org.fuin.porelo.planner.store.PlanningStore store = boards.store(files);
+        store.board();
+        final org.fuin.porelo.planner.store.TrackedProject opened = files.get();
+        files.set(
+                new org.fuin.porelo.planner.store.TrackedProject(
+                        opened.forge(),
+                        opened.owner(),
+                        opened.kind(),
+                        opened.project(),
+                        opened.repositories(),
+                        new Workflow(
+                                List.of("Idea", "Backlog", "Ready", "Finished", "Rejected"),
+                                List.of(
+                                        new Workflow.Phase(
+                                                "All",
+                                                List.of(
+                                                        "Idea",
+                                                        "Backlog",
+                                                        "Ready",
+                                                        "Finished",
+                                                        "Rejected"))),
+                                List.of("Finished", "Rejected")),
+                        opened.work(),
+                        "d00d1e5",
+                        opened.storyStates(),
+                        opened.adapter(),
+                        opened.board()));
+        boards.counting.reset();
+
+        assertThatThrownBy(() -> store.refreshItem(TrackerBoards.ISSUE_ID))
+                .as("a refresh of one item under changed files")
+                .isInstanceOf(StoreException.Unreadable.class)
+                .hasMessageContaining("project's files changed");
+        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class))
+                .as("whole reads for one item")
+                .isEmpty();
+    }
+
+    @Test
+    void openingReadsTheBoardsSchemaAndTheWholeBoardAndNothingByName() {
+        // Harm: opening a board reads its issues one by one, or never learns the board's columns
+        // and fields, so a state the board lacks is not named.
+        final TrackerBoards boards = new TrackerBoards();
+
+        boards.store().board();
+
+        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.BoardSchema.class))
+                .as("schema reads at opening")
+                .hasSize(1);
+        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class))
+                .as("whole reads at opening")
+                .hasSize(1);
+        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.Issues.class))
+                .as("reads by name at opening")
+                .isEmpty();
+        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.ChangedSince.class))
+                .as("change questions at opening")
+                .isEmpty();
+    }
+
+    @Test
+    void aReloadReadsTheWholeBoardAndNotTheSchemaAgain() {
+        // Harm: a person's reload asks only what changed and misses a change the token does not
+        // cover, or reads the schema again on every reload.
+        final TrackerBoards boards = new TrackerBoards();
+        final org.fuin.porelo.planner.store.PlanningStore store = boards.store();
+        store.board();
+        boards.counting.reset();
+
+        store.refresh();
+
+        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class))
+                .as("whole reads at a reload")
+                .hasSize(1);
+        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.BoardSchema.class))
+                .as("schema reads at a reload")
+                .isEmpty();
+    }
+
+    @Test
+    void aQuietPollAsksOnlyWhatChangedSinceTheBoardsToken() {
+        // Harm: every poll reads the whole board, seconds to minutes each, though nothing changed.
+        final TrackerBoards boards = new TrackerBoards();
+        final org.fuin.porelo.planner.store.PlanningStore store = boards.store();
+        final Board before = store.board();
+        boards.counting.reset();
+
+        final Board polled = store.poll();
+
+        assertThat(boards.counting.reads())
+                .as("the reads of a quiet poll")
+                .singleElement()
+                .isInstanceOf(org.fuin.porelo.issues.api.view.View.ChangedSince.class);
+        assertThat(polled.revision())
+                .as("the board after a quiet poll")
+                .isEqualTo(before.revision());
+    }
+
+    @Test
+    void aPersonsChangeAtTheTrackerShowsAfterTheNextPollWithoutAWholeRead() {
+        // Harm: a change made at the tracker never reaches the board, or reaches it only by a
+        // whole read of the board at each change.
+        final TrackerBoards boards = new TrackerBoards();
+        final org.fuin.porelo.planner.store.PlanningStore store = boards.store();
+        store.board();
+        boards.counting.reset();
+        boards.memory.asPerson(boards.issue, entry -> entry.column = "Backlog");
+
+        final Board polled = store.poll();
+
+        assertThat(polled.issue(TrackerBoards.ISSUE_ID).map(Issue::state))
+                .as("the issue's state after the poll")
+                .contains("Backlog");
+        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class))
+                .as("whole reads for one change")
+                .isEmpty();
+        boards.counting.reset();
+        assertThat(store.poll().issue(TrackerBoards.ISSUE_ID).map(Issue::state))
+                .as("the issue's state at the poll after")
+                .contains("Backlog");
+        assertThat(boards.counting.reads())
+                .as("the next poll asks from the token of the board laid")
+                .singleElement()
+                .isInstanceOf(org.fuin.porelo.issues.api.view.View.ChangedSince.class);
+    }
+
+    @Test
+    void anItemsVersionOnTheBoardStandsForTheTrackersOwnVersionAlone() {
+        // Harm: the window sends back a version that does not stand for the tracker's own, so a
+        // write cannot be judged against what the person saw and is refused or unguarded.
+        final TrackerBoards boards = new TrackerBoards();
+
+        final Board board = boards.store().board();
+
+        final org.fuin.porelo.issues.api.view.IssueSet read =
+                boards.memory.read(
+                        new org.fuin.porelo.issues.api.view.View.Issues(
+                                boards.story, boards.issue));
+        assertThat(board.issue(TrackerBoards.ISSUE_ID).map(issue -> issue.version().value()))
+                .as("the issue's version")
+                .contains(
+                        TrackerBoardReader.shown(read.issue(boards.issue).orElseThrow().version()));
+        assertThat(board.story(TrackerBoards.STORY_ID).map(story -> story.version().value()))
+                .as("the story's version")
+                .contains(
+                        TrackerBoardReader.shown(read.issue(boards.story).orElseThrow().version()));
+    }
+
+    @Test
+    void aRateLimitTheTrackerNamesHoldsThePollsForItsWait() {
+        // Harm: the planner asks again at its usual interval while the tracker asked to wait,
+        // and the limit is spent for longer.
+        final TrackerBoards boards = new TrackerBoards();
+        final org.fuin.porelo.planner.store.PlanningStore store = boards.store();
+        store.board();
+        boards.memory.failNextRead(
+                new org.fuin.porelo.issues.api.Failure.RateLimited(
+                        Duration.ofMinutes(5), "The rate limit is spent."));
+
+        assertThatThrownBy(store::poll)
+                .as("the poll the tracker limited")
+                .isInstanceOf(StoreException.Unreachable.class);
+
+        assertThat(store.pollDelay(Duration.ofSeconds(30), Duration.ofSeconds(30)))
+                .as("the wait before the next poll")
+                .isGreaterThan(Duration.ofMinutes(4));
+    }
+
+    @Test
+    void aStartSeesABlockerOffTheBoardClosedAtTheTrackerSinceTheBoardWasRead() {
+        // Harm: a blocker off the board closed by a person still holds its issue at a Start, since
+        // the poll asks only what changed on the board, and the work never starts.
+        final TrackerBoards boards = new TrackerBoards();
+        final org.fuin.porelo.issues.api.model.IssueRef blocker =
+                boards.memory.seed("Off the board", null);
+        boards.memory.asPerson(
+                boards.issue,
+                entry -> entry.blockedBy = new java.util.ArrayList<>(List.of(blocker)));
+        final org.fuin.porelo.planner.store.PlanningStore store = boards.store();
+        store.board();
+        assertThat(store.waitsNow(List.of(TrackerBoards.ISSUE_ID)).get(TrackerBoards.ISSUE_ID))
+                .as("the waits at a Start while the blocker is open")
+                .anyMatch(org.fuin.porelo.planner.store.Wait::holds);
+        boards.memory.asPerson(
+                blocker,
+                entry -> {
+                    entry.open = false;
+                    entry.closeReason = org.fuin.porelo.issues.api.model.CloseReason.COMPLETED;
+                });
+        store.poll();
+        boards.counting.reset();
+
+        final Map<String, List<org.fuin.porelo.planner.store.Wait>> waits =
+                store.waitsNow(List.of(TrackerBoards.ISSUE_ID));
+
+        assertThat(waits.get(TrackerBoards.ISSUE_ID))
+                .as("the waits at a Start after the blocker was closed")
+                .noneMatch(org.fuin.porelo.planner.store.Wait::holds);
+        assertThat(boards.counting.reads())
+                .as("a Start reads the blockers by name in one read")
+                .singleElement()
+                .isInstanceOf(org.fuin.porelo.issues.api.view.View.Issues.class);
+    }
+
+    @Test
+    void anItemReadAgainOntoANewerBoardIsRefusedWhenTheFilesChangedSinceThatBoard() {
+        // Harm: a refresh of one item lays it onto a newer board read under files that changed
+        // again since, so the board answered mixes two versions of the project's files.
+        final TrackerBoards boards = new TrackerBoards();
+        final java.util.concurrent.atomic.AtomicReference<
+                        org.fuin.porelo.planner.store.TrackedProject>
+                files = new java.util.concurrent.atomic.AtomicReference<>();
+        final org.fuin.porelo.planner.store.PlanningStore store = boards.store(files);
+        store.board();
+        final org.fuin.porelo.planner.store.TrackedProject opened = files.get();
+        boards.beforeIssuesRead.set(
+                () -> {
+                    // A reload under new files holds a newer board while the item is read, and
+                    // the files change once more before the item is laid on it.
+                    files.set(withState(opened, "d00d1e5", "Ready"));
+                    store.refresh();
+                    files.set(withState(opened, "e11e1e7", "Waiting"));
+                });
+
+        assertThatThrownBy(() -> store.refreshItem(TrackerBoards.ISSUE_ID))
+                .as("a refresh of one item onto a board under files changed since")
+                .isInstanceOf(StoreException.Unreadable.class)
+                .hasMessageContaining("project's files changed");
+    }
+
+    /** The project's files with one state more in its workflow, at another commit. */
+    private static org.fuin.porelo.planner.store.TrackedProject withState(
+            final org.fuin.porelo.planner.store.TrackedProject opened,
+            final String commit,
+            final String state) {
+        final List<String> states = List.of("Idea", "Backlog", state, "Finished", "Rejected");
+        return new org.fuin.porelo.planner.store.TrackedProject(
+                opened.forge(),
+                opened.owner(),
+                opened.kind(),
+                opened.project(),
+                opened.repositories(),
+                new Workflow(
+                        states,
+                        List.of(new Workflow.Phase("All", states)),
+                        List.of("Finished", "Rejected")),
+                opened.work(),
+                commit,
+                opened.storyStates(),
+                opened.adapter(),
+                opened.board());
     }
 }

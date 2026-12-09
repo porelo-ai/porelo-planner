@@ -3,6 +3,7 @@ import 'dart:convert';
 /// A fresh board for the interactive mock and scenarios to change independently.
 Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
 {
+  "confirmedAt": "2026-12-09T09:00:00Z",
   "states": [
     {
       "name": "New",
@@ -3487,4 +3488,7 @@ Map<String, dynamic> planningSummary(Map<String, dynamic> board) => {
     ],
   if (board['reasons'] case final bool reasons) 'reasons': reasons,
   if (board['tracker'] case final Map<String, dynamic> tracker) 'tracker': tracker,
+  // A planner's event carries the board's freshness as its whole board does.
+  for (final part in const ['confirmedAt', 'lookFailure'])
+    if (board.containsKey(part)) part: board[part],
 };

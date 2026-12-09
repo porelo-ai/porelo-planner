@@ -9,6 +9,7 @@ import '../planning_board.dart';
 import '../vault_unlock_offer.dart';
 import 'board_columns.dart';
 import 'board_filter_menu.dart';
+import 'board_freshness.dart';
 import 'board_marks.dart';
 import 'board_problems.dart';
 import 'board_settings.dart';
@@ -136,6 +137,7 @@ class _BoardViewState extends State<BoardView> {
                         ),
                       if (board.readProblem case final problem?)
                         FailureLine(problem, textKey: const Key('planning-read-error')),
+                      if (board.snapshot case final snapshot?) BoardFreshnessLine(freshness: snapshot.freshness),
                       if (board.snapshot != null && !board.snapshot!.complete)
                         const Text('The planner did not report the complete planning workflow and story list.'),
                       if (board.moveProblem case final problem?)

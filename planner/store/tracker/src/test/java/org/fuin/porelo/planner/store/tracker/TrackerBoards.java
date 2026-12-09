@@ -1,0 +1,215 @@
+package org.fuin.porelo.planner.store.tracker;
+
+import java.net.URI;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.issues.api.IssueTracker;
+import org.fuin.porelo.issues.api.Progress;
+import org.fuin.porelo.issues.api.command.Batch;
+import org.fuin.porelo.issues.api.command.BatchResult;
+import org.fuin.porelo.issues.api.model.IssueRef;
+import org.fuin.porelo.issues.api.model.ScopeRef;
+import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.ProjectRepository;
+import org.fuin.porelo.planner.store.TrackedProject;
+import org.fuin.porelo.planner.store.Work;
+import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A project whose board is kept by a tracker in memory and read through the issues interface, each
+ * read counted: one story with one issue under it, in one repository of the project.
+ */
+final class TrackerBoards {
+
+    static final String FORGE = "https://github.com";
+
+    static final String OWNER = "example-org";
+
+    static final String BOARD = FORGE + "/orgs/" + OWNER + "/projects/7";
+
+    /** The story's id on the planner's board. */
+    static final String STORY_ID = "example-project#1";
+
+    /** The issue's id on the planner's board. */
+    static final String ISSUE_ID = "example-project#2";
+
+    static final Workflow WORKFLOW =
+            new Workflow(
+                    List.of("Idea", "Backlog", "Finished", "Rejected"),
+                    List.of(
+                            new Workflow.Phase(
+                                    "All", List.of("Idea", "Backlog", "Finished", "Rejected"))),
+                    List.of("Finished", "Rejected"));
+
+    final MemoryTracker memory =
+            new MemoryTracker(
+                    WORKFLOW.states(), new ScopeRef(FORGE + "/" + OWNER + "/example-project"));
+
+    final CountingTracker counting = new CountingTracker(memory);
+
+    /** Runs once before the next read by name the store makes, when set. */
+    final java.util.concurrent.atomic.AtomicReference<@Nullable Runnable> beforeIssuesRead =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    /** Thrown once by the next execute in place of sending it, when set. */
+    final java.util.concurrent.atomic.AtomicReference<@Nullable RuntimeException> executeThrows =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    /** Rewrites the next execute's answer once, as a tracker that answers otherwise would. */
+    final java.util.concurrent.atomic.AtomicReference<
+                    java.util.function.@Nullable UnaryOperator<List<BatchResult>>>
+            executeAnswered = new java.util.concurrent.atomic.AtomicReference<>();
+
+    /** Runs once after the next whole read the store makes has been answered, when set. */
+    final java.util.concurrent.atomic.AtomicReference<@Nullable Runnable> afterWholeRead =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    /**
+     * The tracker the store reads through: the counting one, with the hook before a read by name
+     * and the hook after a whole read.
+     */
+    private final IssueTracker served =
+            new IssueTracker() {
+                @Override
+                public <R> R read(final View<R> view, final Progress progress) {
+                    if (view instanceof View.Issues) {
+                        final Runnable hook = beforeIssuesRead.getAndSet(null);
+                        if (hook != null) {
+                            hook.run();
+                        }
+                    }
+                    final R answer = counting.read(view, progress);
+                    if (view instanceof View.WholeBoard) {
+                        final Runnable hook = afterWholeRead.getAndSet(null);
+                        if (hook != null) {
+                            hook.run();
+                        }
+                    }
+                    return answer;
+                }
+
+                @Override
+                public List<BatchResult> execute(final List<Batch> batches) {
+                    final RuntimeException fails = executeThrows.getAndSet(null);
+                    if (fails != null) {
+                        throw fails;
+                    }
+                    final java.util.function.UnaryOperator<List<BatchResult>> answers =
+                            executeAnswered.getAndSet(null);
+                    final List<BatchResult> results = counting.execute(batches);
+                    return answers == null ? results : answers.apply(results);
+                }
+            };
+
+    final IssueRef story;
+
+    final IssueRef issue;
+
+    /** Seeds the story and its issue. */
+    TrackerBoards() {
+        story = memory.seed("The story", "Backlog");
+        issue = memory.seed("The issue", "Idea");
+        memory.asPerson(
+                story,
+                entry -> {
+                    entry.type = IssueMapping.STORY_TYPE;
+                    entry.children = new java.util.ArrayList<>(List.of(issue));
+                });
+        memory.asPerson(issue, entry -> entry.parent = story);
+    }
+
+    /** The project's files as the store opened reads them, for a reader alone. */
+    static ProjectConfig config() {
+        return new ProjectConfig(
+                URI.create(FORGE),
+                new ProjectRef(OWNER, 7),
+                "c0ffee0",
+                WORKFLOW,
+                new Work(Map.of(), List.of()),
+                ProjectRepository.named(List.of("example-project")),
+                Map.of(),
+                Map.of());
+    }
+
+    /** A reader of the board alone, through the counting tracker. */
+    TrackerBoardReader reader() {
+        return new TrackerBoardReader(
+                counting, BOARD, states -> states.isEmpty() ? null : states.get(0));
+    }
+
+    /**
+     * Opens the project's store with the opener that reads and writes through the issues interface
+     * alone, its board opened on the counting tracker.
+     */
+    PlanningStore storeThroughInterface() {
+        final TrackedProject project =
+                new TrackedProject(
+                        URI.create(FORGE),
+                        OWNER,
+                        IssuesStoreOpener.KIND,
+                        "7",
+                        ProjectRepository.named(List.of("example-project")),
+                        WORKFLOW,
+                        new Work(Map.of(), List.of()),
+                        "c0ffee0",
+                        states -> states.isEmpty() ? null : states.get(0),
+                        "github",
+                        BOARD);
+        return new IssuesStoreOpener(
+                        new org.fuin.porelo.planner.store.TokenHold(
+                                origin -> "invented-token-0123456789", Duration.ofMinutes(1)),
+                        (access, board) -> served,
+                        instance -> null,
+                        Duration.ofSeconds(2))
+                .open(project, () -> project);
+    }
+
+    /** Opens the project's store, its board read through the counting tracker. */
+    PlanningStore store() {
+        return store(new java.util.concurrent.atomic.AtomicReference<>());
+    }
+
+    /**
+     * Opens the project's store, its files as the reference holds them at each read: set to the
+     * files it opened with, for a test to change.
+     */
+    PlanningStore store(final java.util.concurrent.atomic.AtomicReference<TrackedProject> files) {
+        return store(files, null);
+    }
+
+    /**
+     * Opens the project's store keeping the board's picture in the copies given, its files as the
+     * reference holds them at each read.
+     */
+    PlanningStore store(
+            final java.util.concurrent.atomic.AtomicReference<TrackedProject> files,
+            final org.fuin.porelo.planner.store.cache.@Nullable BoardCopies copies) {
+        final TrackedProject project =
+                new TrackedProject(
+                        URI.create(FORGE),
+                        OWNER,
+                        IssuesStoreOpener.KIND,
+                        "7",
+                        ProjectRepository.named(List.of("example-project")),
+                        WORKFLOW,
+                        new Work(Map.of(), List.of()),
+                        "c0ffee0",
+                        states -> states.isEmpty() ? null : states.get(0),
+                        "github",
+                        BOARD);
+        files.set(project);
+        final IssuesStoreOpener opener =
+                new IssuesStoreOpener(
+                        new org.fuin.porelo.planner.store.TokenHold(
+                                origin -> "invented-token-0123456789", Duration.ofMinutes(1)),
+                        (access, board) -> served,
+                        instance -> null,
+                        Duration.ofSeconds(2));
+        return (copies == null ? opener : opener.keepingCopies(() -> copies))
+                .open(project, () -> java.util.Objects.requireNonNull(files.get()));
+    }
+}

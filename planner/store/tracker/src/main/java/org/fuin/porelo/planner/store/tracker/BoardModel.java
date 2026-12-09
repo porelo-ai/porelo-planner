@@ -176,6 +176,8 @@ public final class BoardModel {
      * @param values its field values read
      * @param valuesPage whether values were left unread
      * @param valueCount how many values there are
+     * @param version the tracker's own version of the issue as read, which the board shows as the
+     *     item's version, or null where the tracker gives none and the planner derives its own
      */
     public record ProjectItem(
             String id,
@@ -183,7 +185,8 @@ public final class BoardModel {
             @Nullable BoardIssue issue,
             List<ItemValue> values,
             PageInfo valuesPage,
-            int valueCount) {
+            int valueCount,
+            @Nullable String version) {
 
         /** Copies the values and checks what must be given. */
         public ProjectItem {
@@ -191,6 +194,29 @@ public final class BoardModel {
             Objects.requireNonNull(valuesPage, "valuesPage");
             values = List.copyOf(values);
             if (valueCount < 0) throw new IllegalArgumentException("Expected a count of 0 or more");
+            if (version != null && version.isBlank()) {
+                throw new IllegalArgumentException("Expected no version or one not blank");
+            }
+        }
+
+        /**
+         * An item of a tracker that gives no version of its own.
+         *
+         * @param id the item's id
+         * @param archived whether it is archived
+         * @param issue its issue, or null for an item that is no issue
+         * @param values its field values read
+         * @param valuesPage whether values were left unread
+         * @param valueCount how many values there are
+         */
+        public ProjectItem(
+                final String id,
+                final boolean archived,
+                final @Nullable BoardIssue issue,
+                final List<ItemValue> values,
+                final PageInfo valuesPage,
+                final int valueCount) {
+            this(id, archived, issue, values, valuesPage, valueCount, null);
         }
     }
 }

@@ -1,16 +1,29 @@
 package org.fuin.porelo.planner.store.tracker;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import org.fuin.porelo.issues.api.ForgeIssuesRefused;
+import java.util.function.Function;
+import org.fuin.porelo.issues.api.Failure;
+import org.fuin.porelo.issues.api.IssueTracker;
+import org.fuin.porelo.issues.api.TrackerException;
+import org.fuin.porelo.issues.api.command.Batch;
+import org.fuin.porelo.issues.api.command.BatchResult;
+import org.fuin.porelo.issues.api.command.Command;
+import org.fuin.porelo.issues.api.command.CommandResult;
+import org.fuin.porelo.issues.api.model.BatchId;
+import org.fuin.porelo.issues.api.model.CommandId;
+import org.fuin.porelo.issues.api.model.Label;
+import org.fuin.porelo.issues.api.model.LabelEdit;
+import org.fuin.porelo.issues.api.model.ScopeRef;
+import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.RepositoryWarning;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TopicLabels;
-import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,126 +32,27 @@ import org.slf4j.LoggerFactory;
  * Each repository's labels as last read, compared with the topic labels and the tracker's default
  * labels. They are read only when asked - at the project's first read and at each refresh, and one
  * repository's at its correction's preview and confirm - and kept between, so a plain read of the
- * board asks the tracker nothing about them; a correction's calls change the labels kept as they
+ * board asks the tracker nothing about them; a correction's commands change the labels kept as they
  * change the tracker's.
+ *
+ * <p>A repository's labels are one {@code Labels} view of its scope, and a correction is one batch
+ * of label commands without expectations, carried out by one call.
  */
 public final class RepositoryLabels {
 
     private static final Logger LOG = LoggerFactory.getLogger(RepositoryLabels.class);
 
-    /** The most labels a page carries, as the list is asked for them. */
-    static final int PAGE_SIZE = 100;
-
-    /** The most pages read of one repository's labels; a list longer is a fault. */
-    static final int MOST_PAGES = 30;
-
-    /** One repository's labels as the tracker keeps them. */
-    public interface Forge {
-
-        /**
-         * Asks for a page of a repository's labels.
-         *
-         * @param token the person's token
-         * @param owner the repository's owner
-         * @param repository the repository's name
-         * @param page the page, from 1
-         * @return the page
-         */
-        Page<Label> labels(String token, String owner, String repository, int page);
-
-        /**
-         * Deletes a label by its name.
-         *
-         * @param token the person's token
-         * @param owner the repository's owner
-         * @param repository the repository's name
-         * @param name the label's name
-         */
-        void delete(String token, String owner, String repository, String name);
-
-        /**
-         * Creates a label.
-         *
-         * @param token the person's token
-         * @param owner the repository's owner
-         * @param repository the repository's name
-         * @param name the label's name
-         * @param color its color
-         * @param description its description
-         */
-        void create(
-                String token,
-                String owner,
-                String repository,
-                String name,
-                String color,
-                String description);
-
-        /**
-         * Sets a label's color and description, keeping its name.
-         *
-         * @param token the person's token
-         * @param owner the repository's owner
-         * @param repository the repository's name
-         * @param name the label's name
-         * @param color its color
-         * @param description its description
-         */
-        void update(
-                String token,
-                String owner,
-                String repository,
-                String name,
-                String color,
-                String description);
-    }
-
-    /**
-     * A label as the tracker keeps it.
-     *
-     * @param name the label's name
-     * @param color its color, six hex digits
-     * @param description its description, or null
-     */
-    public record Label(String name, String color, @Nullable String description) {
-
-        /** Checks the name and color. */
-        public Label {
-            Objects.requireNonNull(name, "name");
-            Objects.requireNonNull(color, "color");
-        }
-    }
-
-    /**
-     * A page of labels.
-     *
-     * @param items the labels
-     * @param more whether a next page follows
-     * @param <T> the entry
-     */
-    public record Page<T>(List<T> items, boolean more) {
-
-        /** Copies the entries. */
-        public Page {
-            items = List.copyOf(items);
-        }
-    }
-
-    private static final class TooMany extends RuntimeException {
-        private static final long serialVersionUID = 1L;
-
-        TooMany() {
-            super("More labels than the planner reads", null, false, false);
-        }
-    }
+    private static final String NO_ANSWER = "the tracker did not answer";
 
     /** A label as kept: its color, lower-case, and its description, empty when it has none. */
     private record Kept(String color, String description) {}
 
     /** A store that keeps no repository's labels: it reads none and makes no call. */
-    public static final RepositoryLabels NONE = new RepositoryLabels(null);
+    public static final RepositoryLabels NONE = new RepositoryLabels();
 
-    private final @Nullable Forge forge;
+    private final @Nullable IssueTracker tracker;
+
+    private final Function<String, ScopeRef> scopes;
 
     /** Each repository's labels as last read, by repository, then by lower-cased label name. */
     private final Map<String, Map<String, Kept>> kept = new LinkedHashMap<>();
@@ -156,22 +70,32 @@ public final class RepositoryLabels {
     private final Object calling = new Object();
 
     /**
-     * Keeps the labels read through a forge.
+     * Keeps the labels of a tracker's repositories.
      *
-     * @param forge the forge's calls, or null for a store that keeps none
+     * @param tracker the board's tracker, lent the person's token at each call
+     * @param scopes the scope of a repository of the project, by its name
      */
-    public RepositoryLabels(final @Nullable Forge forge) {
-        this.forge = forge;
+    public RepositoryLabels(final IssueTracker tracker, final Function<String, ScopeRef> scopes) {
+        this.tracker = Objects.requireNonNull(tracker);
+        this.scopes = Objects.requireNonNull(scopes);
+    }
+
+    private RepositoryLabels() {
+        this.tracker = null;
+        this.scopes =
+                repository -> {
+                    throw new UnsupportedOperationException("no repository's labels are kept");
+                };
     }
 
     /**
      * Whether the labels are kept: a store with them names its repositories' warnings and makes a
      * correction's calls.
      *
-     * @return true when a forge was given
+     * @return true when a tracker was given
      */
     public boolean kept() {
-        return forge != null;
+        return tracker != null;
     }
 
     /**
@@ -184,20 +108,19 @@ public final class RepositoryLabels {
     }
 
     /**
-     * Reads every repository's labels anew, each to its last page; one that cannot be read is a
-     * fault naming the tracker's refusal alone, and its warning is left out until the next read.
+     * Reads every repository's labels anew, one view each; one that cannot be read is a fault
+     * naming the kind of the tracker's refusal alone, and its warning is left out until the next
+     * read.
      *
-     * @param token the person's token
-     * @param owner the repositories' owner
      * @param repositories the project's repositories
      */
-    public void read(final String token, final String owner, final List<String> repositories) {
-        final Forge calls = forge;
+    public void read(final List<String> repositories) {
+        final IssueTracker calls = tracker;
         if (calls == null) {
             return;
         }
         synchronized (calling) {
-            readAll(calls, token, owner, repositories);
+            readAll(calls, repositories);
         }
     }
 
@@ -206,38 +129,41 @@ public final class RepositoryLabels {
      * several board answers that find the labels unread at once, one reads them and the others,
      * once it ends, find them read and ask the tracker nothing.
      *
-     * @param token the person's token
-     * @param owner the repositories' owner
      * @param repositories the project's repositories
      */
-    public void readFirst(final String token, final String owner, final List<String> repositories) {
-        final Forge calls = forge;
+    public void readFirst(final List<String> repositories) {
+        final IssueTracker calls = tracker;
         if (calls == null) {
             return;
         }
         synchronized (calling) {
             if (!everRead()) {
-                readAll(calls, token, owner, repositories);
+                readAll(calls, repositories);
             }
         }
     }
 
-    private void readAll(
-            final Forge calls,
-            final String token,
-            final String owner,
-            final List<String> repositories) {
+    private void readAll(final IssueTracker calls, final List<String> repositories) {
         final Map<String, Map<String, Kept>> found = new LinkedHashMap<>();
         final Map<String, String> failed = new LinkedHashMap<>();
+        @Nullable String limited = null;
         for (final String repository : repositories) {
+            if (limited != null) {
+                // The tracker is asked no more while its rate limit stands.
+                failed.put(repository, limited);
+                continue;
+            }
             try {
-                found.put(repository, labelsOf(calls, token, owner, repository));
-            } catch (final ForgeIssuesRefused e) {
-                failed.put(repository, "the tracker refused the read: " + e.reason().wire());
-            } catch (final TooMany e) {
-                failed.put(repository, "it has more than " + MOST_PAGES * PAGE_SIZE + " labels");
+                found.put(repository, labelsOf(calls, repository));
+            } catch (final TrackerException e) {
+                if (e.failure() instanceof Failure.RateLimited rate) {
+                    limited = limitWords(rate.retryAfter());
+                    failed.put(repository, limited);
+                    continue;
+                }
+                failed.put(repository, refusedRead(e.failure()));
             } catch (final RuntimeException e) {
-                failed.put(repository, "the tracker did not answer");
+                failed.put(repository, NO_ANSWER);
                 LOG.warn(
                         "The labels of a repository could not be read: {}",
                         e.getClass().getSimpleName());
@@ -253,45 +179,45 @@ public final class RepositoryLabels {
     }
 
     /**
-     * Reads one repository's labels anew to their last page, as {@link #read} reads each, and keeps
-     * them in place of those read before, so a correction is computed from the labels as they stand
-     * now; one that cannot be read is a fault until the next read, and the read is refused.
+     * Reads one repository's labels anew, as {@link #read} reads each, and keeps them in place of
+     * those read before, so a correction is computed from the labels as they stand now; one that
+     * cannot be read is a fault until the next read, and the read is refused.
      *
-     * @param token the person's token
-     * @param owner the repository's owner
      * @param repository the repository's name
-     * @throws StoreException.NotSavable when the tracker refused the read, named by its refusal, or
-     *     the repository has more labels than the planner reads
-     * @throws ForgeIssuesRefused for a read the tracker did not answer, or refused for the login or
-     *     its rate limit, which the store's refusals answer
+     * @throws StoreException.NotSavable when the tracker refused the read, named by the kind of its
+     *     refusal
+     * @throws StoreException for a read refused for the login or the tracker's rate limit, the rate
+     *     limit with its wait, or one the tracker did not answer
      * @throws UnsupportedOperationException when no labels are kept
      */
-    public void reread(final String token, final String owner, final String repository) {
-        final Forge calls = forge;
+    public void reread(final String repository) {
+        final IssueTracker calls = tracker;
         if (calls == null) {
             throw new UnsupportedOperationException("no repository's labels are kept");
         }
         synchronized (calling) {
-            try {
-                final Map<String, Kept> found = labelsOf(calls, token, owner, repository);
-                synchronized (this) {
-                    kept.put(repository, found);
-                    faults.remove(repository);
-                }
-            } catch (final ForgeIssuesRefused e) {
-                failed(repository, "the tracker refused the read: " + e.reason().wire());
-                if (refusedCall(e)) {
-                    throw unread(repository, "the tracker refused the read: " + e.reason().wire());
-                }
-                throw e;
-            } catch (final TooMany e) {
-                final String why = "it has more than " + MOST_PAGES * PAGE_SIZE + " labels";
-                failed(repository, why);
-                throw unread(repository, why);
-            } catch (final RuntimeException e) {
-                failed(repository, "the tracker did not answer");
-                throw e;
+            rereading(calls, repository);
+        }
+    }
+
+    private void rereading(final IssueTracker calls, final String repository) {
+        try {
+            final Map<String, Kept> found = labelsOf(calls, repository);
+            synchronized (this) {
+                kept.put(repository, found);
+                faults.remove(repository);
             }
+        } catch (final TrackerException e) {
+            final String why = refusedRead(e.failure());
+            failed(repository, why);
+            final StoreException access = access(repository, e.failure());
+            throw access != null ? access : unread(repository, why);
+        } catch (final StoreException e) {
+            // The person's token could not be lent, which is no fault of the labels.
+            throw e;
+        } catch (final RuntimeException e) {
+            failed(repository, NO_ANSWER);
+            throw e;
         }
     }
 
@@ -307,6 +233,11 @@ public final class RepositoryLabels {
                 "The labels of repository " + repository + " could not be read: " + why);
     }
 
+    /** A refused read, named by the kind of the tracker's failure alone, never by its words. */
+    private static String refusedRead(final Failure failure) {
+        return "the tracker refused the read: " + failure.getClass().getSimpleName();
+    }
+
     /**
      * Notes that the labels could not be read at all, as when no token is at hand; each repository
      * is a fault until the next read. They count as never read, so the first board served once a
@@ -316,33 +247,27 @@ public final class RepositoryLabels {
      * @param why why, in the planner's words
      */
     public synchronized void unread(final List<String> repositories, final String why) {
-        if (forge == null) {
+        if (tracker == null) {
             return;
         }
+        read = false;
         kept.clear();
         faults.clear();
         repositories.forEach(repository -> faults.put(repository, why));
     }
 
-    private static Map<String, Kept> labelsOf(
-            final Forge calls, final String token, final String owner, final String repository) {
+    private Map<String, Kept> labelsOf(final IssueTracker calls, final String repository) {
         final Map<String, Kept> labels = new LinkedHashMap<>();
-        for (int page = 1; ; page++) {
-            if (page > MOST_PAGES) {
-                throw new TooMany();
-            }
-            final Page<Label> answer = calls.labels(token, owner, repository, page);
-            for (final Label label : answer.items()) {
-                labels.put(
-                        label.name().toLowerCase(Locale.ROOT),
-                        new Kept(
-                                label.color().toLowerCase(Locale.ROOT),
-                                Objects.requireNonNullElse(label.description(), "")));
-            }
-            if (!answer.more()) {
-                return labels;
-            }
+        for (final Label label : calls.read(new View.Labels(scopes.apply(repository)))) {
+            labels.put(
+                    label.name().toLowerCase(Locale.ROOT),
+                    new Kept(
+                            // A label without a color differs from a topic label's, so it is
+                            // offered for an update.
+                            Objects.requireNonNullElse(label.color(), "").toLowerCase(Locale.ROOT),
+                            Objects.requireNonNullElse(label.description(), "")));
         }
+        return labels;
     }
 
     /**
@@ -412,98 +337,270 @@ public final class RepositoryLabels {
     }
 
     /**
-     * Makes a correction's calls on one repository in their order and keeps the labels as each call
-     * left them; a call the tracker refuses, or one its adapter does not offer, stops the calls
-     * after it, those made before it stay made.
+     * Carries out a correction's calls on one repository as one batch of label commands, in their
+     * order, and keeps the labels as each command left them; the commands after one the tracker
+     * refused are not made, those before it stay made, and a command whose outcome is unknown has
+     * the repository's labels read again, so the labels kept are the tracker's.
      *
-     * @param token the person's token
-     * @param owner the repository's owner
      * @param repository the repository's name
      * @param calls the calls
-     * @throws StoreException.NotSavable for a call the tracker refused, named by its refusal, or
-     *     one its adapter does not offer
-     * @throws ForgeIssuesRefused for a call the tracker did not answer, or refused for the login or
-     *     its rate limit, which the store's refusals answer
+     * @throws StoreException.NotSavable for a command the tracker refused, named by the kind of its
+     *     refusal, or one it does not offer
+     * @throws StoreException.PartlySaved for a command whose outcome the tracker did not tell
+     * @throws StoreException for a correction refused for the login or the tracker's rate limit,
+     *     the rate limit with its wait, or one the tracker did not answer
      * @throws UnsupportedOperationException when no labels are kept
      */
-    public void correct(
-            final String token,
-            final String owner,
-            final String repository,
-            final List<RepositoryWarning.Call> calls) {
-        final Forge made = forge;
+    public void correct(final String repository, final List<RepositoryWarning.Call> calls) {
+        final IssueTracker made = tracker;
         if (made == null) {
             throw new UnsupportedOperationException("no repository's labels are kept");
         }
+        if (calls.isEmpty()) {
+            return;
+        }
         synchronized (calling) {
             final Map<String, Kept> labels;
-            final boolean read;
+            final boolean known;
             synchronized (this) {
-                read = kept.containsKey(repository);
+                known = kept.containsKey(repository);
                 labels = new LinkedHashMap<>(kept.getOrDefault(repository, Map.of()));
             }
+            final StoreException refusal;
             try {
-                correcting(made, token, owner, repository, calls, labels);
+                refusal = correcting(made, repository, calls, labels);
             } finally {
-                // The labels as the calls made so far left them, also when one was refused; a
-                // repository never read keeps none, since the calls show only what they set.
-                if (read) {
+                // The labels as the commands made so far left them, also when one was refused; a
+                // repository never read keeps none, since the commands show only what they set.
+                if (known) {
                     synchronized (this) {
                         kept.put(repository, labels);
                     }
                 }
             }
-        }
-    }
-
-    private static void correcting(
-            final Forge made,
-            final String token,
-            final String owner,
-            final String repository,
-            final List<RepositoryWarning.Call> calls,
-            final Map<String, Kept> labels) {
-        for (final RepositoryWarning.Call call : calls) {
-            final String name = call.label();
-            final String key = name.toLowerCase(Locale.ROOT);
-            try {
-                switch (call.action()) {
-                    case DELETE -> {
-                        made.delete(token, owner, repository, name);
-                        labels.remove(key);
-                    }
-                    case CREATE -> {
-                        final String color = Objects.requireNonNull(call.color());
-                        final String description = Objects.requireNonNull(call.description());
-                        made.create(token, owner, repository, name, color, description);
-                        labels.put(key, new Kept(color.toLowerCase(Locale.ROOT), description));
-                    }
-                    case UPDATE -> {
-                        final String color = Objects.requireNonNull(call.color());
-                        final String description = Objects.requireNonNull(call.description());
-                        made.update(token, owner, repository, name, color, description);
-                        labels.put(key, new Kept(color.toLowerCase(Locale.ROOT), description));
-                    }
+            if (refusal instanceof StoreException.PartlySaved && known) {
+                try {
+                    rereading(made, repository);
+                } catch (final RuntimeException e) {
+                    // The fault the read noted stands for the labels; the correction's own
+                    // refusal is what the person is told.
+                    LOG.debug(
+                            "The labels after an unknown outcome could not be read again: {}",
+                            e.getClass().getSimpleName());
                 }
-            } catch (final ForgeIssuesRefused e) {
-                if (refusedCall(e)) {
-                    throw new StoreException.NotSavable(
-                            repository, "the tracker refused the call: " + e.reason().wire());
-                }
-                throw e;
-            } catch (final FunctionNotSupported e) {
-                throw new StoreException.NotSavable(
-                        repository,
-                        "the tracker's adapter does not offer the call " + e.function());
+            }
+            if (refusal != null) {
+                throw refusal;
             }
         }
     }
 
-    /** A refusal of the call itself, not of the login, its rate limit or an unanswered call. */
-    private static boolean refusedCall(final ForgeIssuesRefused e) {
-        return switch (e.reason()) {
-            case REFUSED, CONFLICT, NO_SUCH_SCOPE, NO_SUCH_ISSUE -> true;
-            default -> false;
+    /**
+     * Sends the correction's calls, each a batch of its own in one execute, since a batch is
+     * written whole or not at all and every call stands alone; applies each call that stood to the
+     * labels and answers the refusal of the first that did not, or null when every one stood.
+     */
+    private @Nullable StoreException correcting(
+            final IssueTracker made,
+            final String repository,
+            final List<RepositoryWarning.Call> calls,
+            final Map<String, Kept> labels) {
+        final ScopeRef scope = scopes.apply(repository);
+        final List<Batch> batches = new ArrayList<>();
+        for (int i = 0; i < calls.size(); i++) {
+            batches.add(
+                    new Batch(
+                            new BatchId("label-" + (i + 1)),
+                            List.of(
+                                    command(
+                                            new CommandId("label-" + (i + 1)),
+                                            scope,
+                                            calls.get(i)))));
+        }
+        final List<BatchResult> results;
+        try {
+            results = made.execute(batches);
+        } catch (final TrackerException e) {
+            return switch (e.failure()) {
+                // The call may have been sent before it broke.
+                case Failure.Unreachable ignored -> unknown(repository, calls.getFirst());
+                case Failure.Internal ignored -> unknown(repository, calls.getFirst());
+                default -> refusal(repository, null, e.failure());
+            };
+        } catch (final RuntimeException e) {
+            LOG.warn("A labels correction broke: {}", e.getClass().getSimpleName());
+            return unknown(repository, calls.getFirst());
+        }
+        if (results.size() != calls.size()) {
+            // A tracker out of its contract may have made any of the calls.
+            return unknown(repository, calls.getFirst());
+        }
+        StoreException first = null;
+        for (int i = 0; i < calls.size(); i++) {
+            final RepositoryWarning.Call call = calls.get(i);
+            final StoreException refusal =
+                    switch (results.get(i)) {
+                        case BatchResult.NotWritten none ->
+                                failed(repository, call, none.why(), labels);
+                        // A batch without expectations has none to fail; a tracker answering one is
+                        // out of its contract.
+                        case BatchResult.Conflict ignored ->
+                                new StoreException.Unreachable(repository, NO_ANSWER);
+                        case BatchResult.Written written ->
+                                written.commands().size() != 1
+                                        ? new StoreException.Unreachable(repository, NO_ANSWER)
+                                        : applied(
+                                                repository,
+                                                call,
+                                                written.commands().getFirst(),
+                                                labels);
+                    };
+            if (first == null) {
+                first = refusal;
+            }
+        }
+        return first;
+    }
+
+    private static @Nullable StoreException applied(
+            final String repository,
+            final RepositoryWarning.Call call,
+            final CommandResult result,
+            final Map<String, Kept> labels) {
+        return switch (result) {
+            case CommandResult.Done ignored -> keep(call, labels);
+            case CommandResult.Unchanged ignored -> keep(call, labels);
+            case CommandResult.Failed failed -> failed(repository, call, failed.why(), labels);
+            case CommandResult.Partly ignored -> unknown(repository, call);
+            case CommandResult.Unknown ignored -> unknown(repository, call);
+            case CommandResult.NotSent ignored ->
+                    new StoreException.Unreachable(repository, NO_ANSWER);
         };
+    }
+
+    private static @Nullable StoreException failed(
+            final String repository,
+            final RepositoryWarning.Call call,
+            final Failure why,
+            final Map<String, Kept> labels) {
+        return call.action() == RepositoryWarning.Call.Action.DELETE
+                        && why instanceof Failure.NotFound
+                // A label already gone is what the delete was for.
+                ? keep(call, labels)
+                : refusal(repository, call, why);
+    }
+
+    private static StoreException.PartlySaved unknown(
+            final String repository, final RepositoryWarning.Call call) {
+        return new StoreException.PartlySaved(
+                repository,
+                List.of(),
+                "The tracker did not say whether the call \""
+                        + call.action().spelled()
+                        + " "
+                        + call.label()
+                        + "\" was made; the repository's labels are read again");
+    }
+
+    private static Command command(
+            final CommandId id, final ScopeRef scope, final RepositoryWarning.Call call) {
+        return switch (call.action()) {
+            case DELETE -> new Command.DeleteLabel(id, scope, call.label());
+            case CREATE ->
+                    new Command.CreateLabel(
+                            id,
+                            scope,
+                            new Label(
+                                    call.label(),
+                                    Objects.requireNonNull(call.color()),
+                                    Objects.requireNonNull(call.description())));
+            case UPDATE ->
+                    new Command.UpdateLabel(
+                            id,
+                            scope,
+                            call.label(),
+                            new LabelEdit(
+                                    null,
+                                    Objects.requireNonNull(call.color()),
+                                    Objects.requireNonNull(call.description())));
+        };
+    }
+
+    /** Sets the label kept as a call that stands at the tracker left it; answers no refusal. */
+    private static @Nullable StoreException keep(
+            final RepositoryWarning.Call call, final Map<String, Kept> labels) {
+        final String key = call.label().toLowerCase(Locale.ROOT);
+        switch (call.action()) {
+            case DELETE -> labels.remove(key);
+            case CREATE, UPDATE ->
+                    labels.put(
+                            key,
+                            new Kept(
+                                    Objects.requireNonNull(call.color()).toLowerCase(Locale.ROOT),
+                                    Objects.requireNonNull(call.description())));
+        }
+        return null;
+    }
+
+    /**
+     * The store's refusal of a correction the tracker failed, named by the kind of its failure
+     * alone, never by its words.
+     */
+    private static StoreException refusal(
+            final String repository,
+            final RepositoryWarning.@Nullable Call call,
+            final Failure failure) {
+        final StoreException access = access(repository, failure);
+        if (access != null) {
+            return access;
+        }
+        if (call != null
+                && call.action() == RepositoryWarning.Call.Action.UPDATE
+                && failure instanceof Failure.NotFound) {
+            return new StoreException.NotSavable(
+                    repository,
+                    "the label "
+                            + call.label()
+                            + " is no longer in the repository, so it was not updated");
+        }
+        if (failure instanceof Failure.NotSupported) {
+            return new StoreException.NotSavable(
+                    repository,
+                    "the tracker does not offer the call"
+                            + (call == null ? "" : " " + call.action().spelled()));
+        }
+        return new StoreException.NotSavable(
+                repository, "the tracker refused the call: " + failure.getClass().getSimpleName());
+    }
+
+    /**
+     * The store's refusal of a failure that is none of the labels' own: the login, the rate limit
+     * with its wait, or a tracker that did not answer; null for any other.
+     */
+    private static @Nullable StoreException access(final String repository, final Failure failure) {
+        return switch (failure) {
+            case Failure.RateLimited limited -> rateLimited(repository, limited.retryAfter());
+            case Failure.CredentialRefused ignored ->
+                    new StoreException.CredentialRefused(repository);
+            case Failure.Unreachable ignored ->
+                    new StoreException.Unreachable(repository, NO_ANSWER);
+            case Failure.Internal ignored -> new StoreException.Unreachable(repository, NO_ANSWER);
+            default -> null;
+        };
+    }
+
+    private static StoreException.Unreachable rateLimited(
+            final String repository, final Duration retryAfter) {
+        return new StoreException.Unreachable(repository, limitWords(retryAfter), retryAfter);
+    }
+
+    /** The rate limit with its wait, in the planner's words. */
+    private static String limitWords(final Duration retryAfter) {
+        return retryAfter.isPositive()
+                ? "the tracker limits how often it is asked; it may be asked again in "
+                        + retryAfter.toSeconds()
+                        + " seconds"
+                : "the tracker limits how often it is asked and did not say when it may be asked"
+                        + " again";
     }
 }

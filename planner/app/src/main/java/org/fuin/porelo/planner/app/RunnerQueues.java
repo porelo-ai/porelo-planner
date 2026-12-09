@@ -5,7 +5,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Supplier;
+import java.util.function.Function;
 import org.fuin.porelo.planner.core.RefusedEventResave;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.store.Board;
@@ -90,7 +90,7 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         @Override
-        public Map<String, CommandOutbox.State> open(final Supplier<Board> board) {
+        public Map<String, CommandOutbox.State> open(final Function<Set<String>, Board> board) {
             final Map<String, CommandOutbox.State> states = outbox.open(board);
             // Taken before the project is given: a group queued later is its submitter's alone.
             atOpen = outbox.waiting();

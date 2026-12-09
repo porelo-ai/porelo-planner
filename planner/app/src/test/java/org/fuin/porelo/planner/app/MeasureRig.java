@@ -38,7 +38,7 @@ final class MeasureRig implements AutoCloseable {
 
     final MeasureTree tree = MeasureTree.current();
     final RealClock clock;
-    final StandInAdapter tracker;
+    final StandInTracker tracker;
     final Projects projects;
     final MockMvc mvc;
 
@@ -51,7 +51,7 @@ final class MeasureRig implements AutoCloseable {
     MeasureRig(final Path state, final double factor) {
         clock = new RealClock(factor);
         final WorkRecord records = tree.records(state);
-        tracker = new StandInAdapter(clock, StandInBoard.WORKFLOW.states(), () -> false);
+        tracker = new StandInTracker(clock, StandInBoard.WORKFLOW.states(), () -> false);
         StandInBoard.fill(tracker);
         projects = new Projects((name, repository, branch) -> open(factor), records, tree.queues());
         final ChangesRegistry changes =

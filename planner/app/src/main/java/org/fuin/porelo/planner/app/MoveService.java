@@ -758,6 +758,7 @@ public class MoveService {
             final boolean step) {
         final Map<Integer, ItemResult> unsaved = new java.util.HashMap<>();
         final List<Integer> left = new ArrayList<>();
+        final Set<String> written = new LinkedHashSet<>();
         for (int at = 0; at < asks.size(); at++) {
             left.add(at);
         }
@@ -786,9 +787,52 @@ public class MoveService {
                 unsaved.put(at, refused(ask.issue(), items.refused(unsavable(board, e, ask.to()))));
                 left.remove(Integer.valueOf(at));
                 continue;
+            } catch (final StoreException.PartlySaved e) {
+                // One save writes the moves apart: the one the tracker refused is answered alone,
+                // and the others, written already, are judged again at their target.
+                if (!(e.getCause() instanceof StoreException.NotSavable refusedOne)) {
+                    throw e;
+                }
+                final int at = askOf(asks, left, refusedOne.subject());
+                if (at < 0) {
+                    throw e;
+                }
+                final MoveIssues.Ask ask = asks.get(at);
+                e.issues().forEach(stands -> written.add(stands.split("=", 2)[0]));
+                unsaved.put(
+                        at,
+                        refused(
+                                ask.issue(),
+                                items.refused(unsavable(store.board(), refusedOne, ask.to()))));
+                left.remove(Integer.valueOf(at));
+                continue;
             }
-            return unsaved.isEmpty() ? saved : merged(saved, asks.size(), left, unsaved);
+            final SavedMoves answered = written.isEmpty() ? saved : writtenSaved(saved, written);
+            return unsaved.isEmpty() ? answered : merged(answered, asks.size(), left, unsaved);
         }
+    }
+
+    /** The moves an earlier try of this call wrote, answered saved though found at their target. */
+    private static SavedMoves writtenSaved(final SavedMoves saved, final Set<String> written) {
+        final List<ItemResult> results =
+                saved.answer().results().stream()
+                        .map(
+                                result ->
+                                        result.outcome() == ItemResult.OutcomeEnum.UNCHANGED
+                                                        && written.contains(result.item())
+                                                ? new ItemResult(
+                                                        result.item(),
+                                                        result.key(),
+                                                        ItemResult.OutcomeEnum.SAVED,
+                                                        result.state(),
+                                                        result.version(),
+                                                        result.raised(),
+                                                        result.refusal())
+                                                : result)
+                        .toList();
+        return new SavedMoves(
+                saved.board(),
+                new BatchSaved(saved.answer().revision(), results, saved.answer().versions()));
     }
 
     /** The position of the ask that moves the item, among those still left, or -1 for none. */

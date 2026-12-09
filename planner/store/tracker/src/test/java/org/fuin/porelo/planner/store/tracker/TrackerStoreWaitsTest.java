@@ -7,9 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.store.Board;
@@ -316,66 +314,5 @@ class TrackerStoreWaitsTest {
         // The waits are read before the fold, so they may be read; they are not laid onto the board
         // that replaced the one they were read against, and the probe is not told.
         assertThat(probe.waitsRead.get()).as("the probe not told they were read").isZero();
-    }
-
-    @Test
-    void aSaveThatLandsWhileALookLaysTheWaitsOnStaysTheBoard() throws Exception {
-        // Harm: a look lays the waits it read onto the board it began from after a save replaced
-        // that board, so the save's board is gone until the next whole read.
-        final Reader reader = new Reader();
-        final Probe probe = new Probe();
-        final TrackerStore store = store(reader, probe);
-        store.refresh();
-        store.poll();
-        probe.waitsChanged.set(true);
-
-        final java.util.concurrent.atomic.AtomicReference<RuntimeException> failed =
-                new java.util.concurrent.atomic.AtomicReference<>();
-        final Thread poller =
-                new Thread(
-                        () -> {
-                            try {
-                                store.poll();
-                            } catch (final RuntimeException e) {
-                                failed.set(e);
-                            }
-                        },
-                        "poller");
-        synchronized (holding(store)) {
-            poller.start();
-            // The look read the waits and waits to lay them on; the save's read lands first.
-            awaitWaitingIn(poller, "waitsBesideSaves");
-            store.readAfter(Set.of());
-        }
-        poller.join(5000);
-
-        assertThat(failed.get()).as("a failure of the look").isNull();
-        assertThat(store.board().revision().value())
-                .as("the board the save read after its write")
-                .isEqualTo("whole-2");
-    }
-
-    /** The store's lock that a save holds while it writes. */
-    private static Object holding(final TrackerStore store) throws ReflectiveOperationException {
-        final java.lang.reflect.Field field = TrackerStore.class.getDeclaredField("holding");
-        field.setAccessible(true);
-        return Objects.requireNonNull(field.get(store));
-    }
-
-    /** Waits until the thread given waits for a lock or a monitor inside the method named. */
-    private static void awaitWaitingIn(final Thread thread, final String method) {
-        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (System.nanoTime() < until) {
-            final Thread.State state = thread.getState();
-            if (state != Thread.State.RUNNABLE
-                    && state != Thread.State.NEW
-                    && state != Thread.State.TERMINATED
-                    && java.util.Arrays.stream(thread.getStackTrace())
-                            .anyMatch(frame -> frame.getMethodName().contains(method))) {
-                return;
-            }
-            java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
-        }
-        throw new AssertionError(thread.getName() + " never waited in " + method);
     }
 }

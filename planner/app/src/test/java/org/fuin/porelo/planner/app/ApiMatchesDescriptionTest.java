@@ -53,6 +53,7 @@ class ApiMatchesDescriptionTest {
                     Map.entry("Health", org.fuin.porelo.planner.app.answers.Health.class),
                     Map.entry("Workflow", org.fuin.porelo.planner.app.answers.Workflow.class),
                     Map.entry("Tracker", org.fuin.porelo.planner.app.answers.Tracker.class),
+                    Map.entry("LookFailure", org.fuin.porelo.planner.app.answers.LookFailure.class),
                     Map.entry(
                             "ItemsDirectoryRequest", TrackerController.ItemsDirectoryRequest.class),
                     Map.entry("State", org.fuin.porelo.planner.app.answers.State.class),

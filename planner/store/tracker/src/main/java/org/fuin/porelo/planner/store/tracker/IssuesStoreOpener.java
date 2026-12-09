@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.store.tracker;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executor;
@@ -9,11 +10,19 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
-import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.issues.api.IssuesReader;
+import org.fuin.porelo.issues.api.Access;
+import org.fuin.porelo.issues.api.IssueTracker;
+import org.fuin.porelo.issues.api.IssueTrackers;
+import org.fuin.porelo.issues.api.Progress;
+import org.fuin.porelo.issues.api.command.Batch;
+import org.fuin.porelo.issues.api.command.BatchResult;
+import org.fuin.porelo.issues.api.model.BoardRef;
+import org.fuin.porelo.issues.api.model.ScopeRef;
+import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.TrackedStores;
@@ -35,56 +44,7 @@ public final class IssuesStoreOpener implements TrackedStores {
     /** The kind of tracker this opener keeps, as {@code planner.yml} names it. */
     public static final String KIND = "adapter";
 
-    /** Makes the board's reader for one project. */
-    @FunctionalInterface
-    public interface Readers {
-
-        /**
-         * Makes the reader.
-         *
-         * @param issues the adapter's issues service
-         * @param access the access lent to one call, asked for at each call
-         * @param board the board's address, the scope the service reads
-         * @param states how a story's state follows its issues'
-         * @return the reader, whose probe tells the store whether the board changed
-         */
-        IssuesBoardReader reader(
-                IssuesReader issues,
-                Supplier<ForgeAccess> access,
-                String board,
-                StoryStates states);
-    }
-
-    /** Makes the board's writer for one project. */
-    @FunctionalInterface
-    public interface Writers {
-
-        /**
-         * Makes the writer.
-         *
-         * @param issues the adapter's issues service
-         * @param access the access lent to one call, asked for at each call
-         * @param board the board's address, the scope the service writes
-         * @param touched what the writer's calls touch, so a save reads again only that
-         * @param repositoryScope the scope of a repository of the project, by its name: where an
-         *     issue of it is created and listed
-         * @return the writer
-         */
-        BoardWriter writer(
-                IssuesReader issues,
-                Supplier<ForgeAccess> access,
-                String board,
-                Touched touched,
-                Function<String, String> repositoryScope);
-    }
-
     private final TokenSource tokens;
-
-    private final Function<String, IssuesReader> adapters;
-
-    private final Readers readers;
-
-    private final Writers writers;
 
     private final Duration lockWait;
 
@@ -95,50 +55,56 @@ public final class IssuesStoreOpener implements TrackedStores {
 
     private final Executor refreshes;
 
+    /** Opens the board's tracker through the issues interface. */
+    private final Trackers trackers;
+
     /**
-     * Makes the opener.
+     * The tracker kind a board is read through, and the API address the access names for an
+     * instance.
      *
-     * @param tokens the person's token for an instance, as the credential names it
-     * @param adapters the issues service of the adapter of a name; refuses with a {@link
-     *     StoreException} when none of that name is installed
-     * @param readers makes a board's reader
-     * @param writers makes a board's writer
+     * @param kind opens a board of the tracker
+     * @param api the tracker's API address for the instance the project's files name, or null for
+     *     the tracker's public one
+     */
+    private record Trackers(IssueTrackers kind, Function<URI, @Nullable URI> api) {}
+
+    /**
+     * Makes the opener whose stores read and write their board through the issues interface alone:
+     * each read and execute opens the board with the person's token as it is lent at that moment.
+     *
+     * @param tokens the person's token for an instance, held for a bound time
+     * @param trackers opens a board of the tracker
+     * @param api the tracker's API address for the instance the project's files name, or null for
+     *     the tracker's public one
      * @param lockWait how long a save waits for another of the same project
      */
     public IssuesStoreOpener(
-            final TokenSource tokens,
-            final Function<String, IssuesReader> adapters,
-            final Readers readers,
-            final Writers writers,
+            final TokenHold tokens,
+            final IssueTrackers trackers,
+            final Function<URI, @Nullable URI> api,
             final Duration lockWait) {
         this(
                 tokens,
-                adapters,
-                readers,
-                writers,
                 lockWait,
                 null,
                 System::nanoTime,
-                TrackerStore.Holding.REFRESHES);
+                TrackerStore.Holding.REFRESHES,
+                new Trackers(Objects.requireNonNull(trackers), Objects.requireNonNull(api)));
     }
 
     private IssuesStoreOpener(
             final TokenSource tokens,
-            final Function<String, IssuesReader> adapters,
-            final Readers readers,
-            final Writers writers,
             final Duration lockWait,
             final @Nullable Supplier<BoardCopies> copies,
             final LongSupplier nanos,
-            final Executor refreshes) {
+            final Executor refreshes,
+            final Trackers trackers) {
         this.tokens = tokens;
-        this.adapters = adapters;
-        this.readers = readers;
-        this.writers = writers;
         this.lockWait = lockWait;
         this.copies = copies;
         this.nanos = nanos;
         this.refreshes = refreshes;
+        this.trackers = trackers;
     }
 
     /**
@@ -151,14 +117,7 @@ public final class IssuesStoreOpener implements TrackedStores {
      */
     public IssuesStoreOpener keepingCopies(final Supplier<BoardCopies> copies) {
         return new IssuesStoreOpener(
-                tokens,
-                adapters,
-                readers,
-                writers,
-                lockWait,
-                Objects.requireNonNull(copies),
-                nanos,
-                refreshes);
+                tokens, lockWait, Objects.requireNonNull(copies), nanos, refreshes, trackers);
     }
 
     /**
@@ -170,14 +129,7 @@ public final class IssuesStoreOpener implements TrackedStores {
      */
     public IssuesStoreOpener timed(final LongSupplier clock) {
         return new IssuesStoreOpener(
-                tokens,
-                adapters,
-                readers,
-                writers,
-                lockWait,
-                copies,
-                Objects.requireNonNull(clock),
-                refreshes);
+                tokens, lockWait, copies, Objects.requireNonNull(clock), refreshes, trackers);
     }
 
     /**
@@ -189,29 +141,25 @@ public final class IssuesStoreOpener implements TrackedStores {
      */
     public IssuesStoreOpener refreshing(final Executor threads) {
         return new IssuesStoreOpener(
-                tokens,
-                adapters,
-                readers,
-                writers,
-                lockWait,
-                copies,
-                nanos,
-                Objects.requireNonNull(threads));
+                tokens, lockWait, copies, nanos, Objects.requireNonNull(threads), trackers);
     }
 
     @Override
     public PlanningStore open(final TrackedProject project, final Source again) {
         final ProjectConfig first = config(project);
         final URI instance = first.forge();
-        final IssuesReader issues = adapters.apply(project.adapter());
-        final Supplier<ForgeAccess> access =
-                () -> new ForgeAccess(instance.toString(), tokens.token(instance));
         // The workflow read last decides a story's state, so a changed one counts at once.
         final AtomicReference<TrackedProject> latest = new AtomicReference<>(project);
         final StoryStates states =
                 StoryStates.following(() -> Objects.requireNonNull(latest.get()).storyStates());
-        final Touched touched = new Touched();
-        final IssuesBoardReader reader = readers.reader(issues, access, project.board(), states);
+        final IssueTracker lent = new Lent(trackers, instance, new BoardRef(project.board()));
+        final TrackerBoardReader reader = new TrackerBoardReader(lent, project.board(), states);
+        // A repository's scope is its https address, as the board's issues name it.
+        final RepositoryLabels labels =
+                new RepositoryLabels(
+                        lent,
+                        repository ->
+                                new ScopeRef(instance + "/" + project.owner() + "/" + repository));
         return new TrackerStore(
                 first,
                 () -> {
@@ -237,21 +185,6 @@ public final class IssuesStoreOpener implements TrackedStores {
                         // A poll asks the board's token and the lists off it, never the whole
                         // board.
                         .probe(reader.probe())
-                        .writer(
-                                writers.writer(
-                                        issues,
-                                        access,
-                                        project.board(),
-                                        touched,
-                                        // A repository's scope is its https address, as the
-                                        // reader lists its issues not on the board.
-                                        repository ->
-                                                instance
-                                                        + "/"
-                                                        + project.owner()
-                                                        + "/"
-                                                        + repository))
-                        .refusals(new IssuesRefusals(instance))
                         .copies(copies())
                         // A save answers before the board's copy is on disk.
                         .copyWrites(
@@ -259,13 +192,11 @@ public final class IssuesStoreOpener implements TrackedStores {
                                         Thread.ofVirtual()
                                                 .name("planner-board-copy")
                                                 .start(command))
-                        .labels(
-                                new RepositoryLabels(
-                                        new AdapterLabels(issues, instance.toString())))
+                        .labels(labels)
                         .nanos(nanos),
                 tokens,
                 lockWait,
-                touched,
+                new Touched(),
                 Runnable::run,
                 TrackerStore.LOAD_WAIT,
                 new TrackerStore.Holding(TrackerStore.HOLD_BOUND, nanos, refreshes, Thread::sleep));
@@ -286,6 +217,40 @@ public final class IssuesStoreOpener implements TrackedStores {
                             + " tracker",
                     e.getClass().getSimpleName());
             return null;
+        }
+    }
+
+    /**
+     * A board's tracker opened anew for each read and call with the token lent at that moment, so a
+     * token the person changes or locks away is never held past one call.
+     */
+    private final class Lent implements IssueTracker {
+
+        private final Trackers through;
+
+        private final URI instance;
+
+        private final BoardRef board;
+
+        Lent(final Trackers through, final URI instance, final BoardRef board) {
+            this.through = through;
+            this.instance = instance;
+            this.board = board;
+        }
+
+        private IssueTracker opened() {
+            return through.kind()
+                    .open(new Access(through.api().apply(instance), tokens.token(instance)), board);
+        }
+
+        @Override
+        public <R> R read(final View<R> view, final Progress progress) {
+            return opened().read(view, progress);
+        }
+
+        @Override
+        public List<BatchResult> execute(final List<Batch> batches) {
+            return opened().execute(batches);
         }
     }
 

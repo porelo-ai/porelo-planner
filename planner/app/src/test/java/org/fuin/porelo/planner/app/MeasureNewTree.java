@@ -40,10 +40,10 @@ final class MeasureNewTree implements MeasureTree {
 
     @Override
     public TrackedStores store(
-            final StandInAdapter tracker, final TokenSource tokens, final double factor) {
+            final StandInTracker tracker, final TokenSource tokens, final double factor) {
         return StoreConfiguration.adapters(
                 StoreConfiguration.tokenHold(tokens, TrackerStore.HOLD_BOUND, System::nanoTime),
-                adapter -> tracker,
+                adapter -> (access, board) -> tracker,
                 Duration.ofMinutes(2));
     }
 

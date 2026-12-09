@@ -104,6 +104,17 @@ final class LoggedStore implements PlanningStore {
     }
 
     @Override
+    public java.util.Optional<java.time.Instant> confirmedAt(
+            final org.fuin.porelo.planner.store.Board board) {
+        return store.confirmedAt(board);
+    }
+
+    @Override
+    public java.util.Optional<org.fuin.porelo.planner.store.LookFailure> lookFailure() {
+        return store.lookFailure();
+    }
+
+    @Override
     public java.time.Duration pollDelay(
             final java.time.Duration fetched, final java.time.Duration probed) {
         return store.pollDelay(fetched, probed);
@@ -278,6 +289,26 @@ final class LoggedStore implements PlanningStore {
     @Override
     public void judge(final org.fuin.porelo.planner.store.CommandGroup group) {
         store.judge(group);
+    }
+
+    /** The store's own judgment, carrying its one read to its own write. */
+    @Override
+    public org.fuin.porelo.planner.store.Judgment judgment(
+            final org.fuin.porelo.planner.store.CommandGroup group) {
+        return store.judgment(group);
+    }
+
+    /** The store's own write of a judged group, each command answered on its own. */
+    @Override
+    public org.fuin.porelo.planner.store.GroupWritten write(
+            final org.fuin.porelo.planner.store.Judgment judged,
+            final List<org.fuin.porelo.planner.store.Command> commands) {
+        final org.fuin.porelo.planner.store.GroupWritten written = store.write(judged, commands);
+        final @Nullable Board after = written.board();
+        return after == null
+                ? written
+                : new org.fuin.porelo.planner.store.GroupWritten(
+                        written.commands(), BoardLog.read(project, after));
     }
 
     /** The store's own write of one command, with its own conflict check. */

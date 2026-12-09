@@ -3,10 +3,11 @@ package org.fuin.porelo.planner.app;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Supplier;
+import java.util.function.Function;
 import org.fuin.porelo.planner.app.CommandOutbox.Earlier;
 import org.fuin.porelo.planner.app.CommandOutbox.Entry;
 import org.fuin.porelo.planner.app.CommandOutbox.RecordDue;
@@ -29,12 +30,15 @@ final class OutboxRecovery {
     private OutboxRecovery() {}
 
     /**
-     * Settles each begun command against the board, holds the rest of a held one's group, and keeps
-     * one begun behind a command that waits again waiting behind it, as one that may stand.
+     * Settles each begun command against one fresh read of the items the begun commands name, holds
+     * the rest of a held one's group, and keeps one begun behind a command that waits again waiting
+     * behind it, as one that may stand. A board copy taken before the stop never settles a command:
+     * a group's commands are begun together, so one written before the stop stands only on the
+     * tracker.
      */
     static List<Entry> settledAtOpen(
             final List<Entry> list,
-            final Supplier<Board> boards,
+            final Function<Set<String>, Board> boards,
             final Map<String, State> settled,
             final Clock clock) {
         final List<Entry> next = new ArrayList<>();
@@ -68,7 +72,7 @@ final class OutboxRecovery {
             }
             if (board == null) {
                 // Read once, and only when a command was begun: a plain open reads nothing.
-                board = boards.get();
+                board = boards.apply(named(list));
             }
             final Entry settledNow = settled(entry, board);
             // A try begun before the stop ends here when the repair holds it.
@@ -105,6 +109,40 @@ final class OutboxRecovery {
             return entry.to(State.QUEUED, Why.NONE).resumed(true);
         }
         return entry.to(State.HELD, new Why("Changed", subject(entry.target()), ""));
+    }
+
+    /**
+     * The items the begun commands name: each one's target, every item it was judged on, and every
+     * item it writes.
+     */
+    static Set<String> named(final List<Entry> list) {
+        final Set<String> ids = new LinkedHashSet<>();
+        for (final Entry entry : list) {
+            if (entry.state() != State.IN_FLIGHT) {
+                continue;
+            }
+            ids.add(entry.target());
+            ids.addAll(entry.judged().keySet());
+            switch (OutboxStates.command(entry)) {
+                case Command.Write write -> {
+                    ids.addAll(write.writes().issues().keySet());
+                    ids.addAll(write.writes().stories().keySet());
+                    ids.addAll(write.writes().workers().keySet());
+                    ids.addAll(write.writes().priorities().keySet());
+                }
+                case Command.SetFields set -> ids.add(set.issue());
+                case Command.SetText set -> ids.add(set.item());
+                case Command.SetBlockers set -> ids.add(set.issue());
+                case Command.SetStoryIssues set -> {
+                    ids.add(set.story());
+                    ids.addAll(set.issues());
+                }
+                default -> {
+                    // A create names no item yet; its target and judged items are named above.
+                }
+            }
+        }
+        return ids;
     }
 
     static String subject(final String target) {

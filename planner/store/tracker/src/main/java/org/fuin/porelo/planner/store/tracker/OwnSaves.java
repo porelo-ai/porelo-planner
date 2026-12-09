@@ -234,15 +234,6 @@ final class OwnSaves {
         return differs ? new Reread(board.config(), null, put, issues, archived, Map.of()) : null;
     }
 
-    /**
-     * Drops the entries of a write that failed: what GitHub holds of them is read anew.
-     *
-     * @param touched what the write touched
-     */
-    synchronized void forget(final Touched.Ids touched) {
-        entries.values().removeIf(entry -> matches(entry.item(), touched));
-    }
-
     /** Drops every entry, as the board is dropped and read anew from the tracker. */
     synchronized void clear() {
         entries.clear();

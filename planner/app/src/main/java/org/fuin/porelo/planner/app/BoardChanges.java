@@ -28,7 +28,8 @@ final class BoardChanges {
     BoardChanges() {}
 
     /**
-     * Sends the whole first answer or the difference from the last answer sent successfully.
+     * Sends the whole first answer or the difference from the last answer sent successfully; an
+     * answer that lost its freshness member goes whole again, at frame 0.
      *
      * @param emitter the connection
      * @param board the current complete answer
@@ -40,12 +41,15 @@ final class BoardChanges {
         if (board.equals(before)) {
             return false;
         }
+        final boolean whole;
         final Object data;
         final String event;
-        if (before == null) {
+        if (before == null || freshnessLost(before, board)) {
+            whole = true;
             data = board;
             event = "board";
         } else {
+            whole = false;
             data = difference(before, board, frame);
             event = "change";
         }
@@ -54,11 +58,18 @@ final class BoardChanges {
                         .name(event)
                         .id(board.revision())
                         .data(data, MediaType.APPLICATION_JSON));
-        if (before != null) {
-            frame++;
-        }
+        frame = whole ? 0 : frame + 1;
         last = board;
         return true;
+    }
+
+    /**
+     * Whether a freshness member the window holds went away: a change leaves an absent member as it
+     * was, so only a whole board clears a failed look once a look answered.
+     */
+    private static boolean freshnessLost(final Board before, final Board board) {
+        return (before.lookFailure() != null && board.lookFailure() == null)
+                || (before.confirmedAt() != null && board.confirmedAt() == null);
     }
 
     /**
@@ -97,7 +108,9 @@ final class BoardChanges {
                 changed(before.open(), board.open()),
                 changed(before.rules(), board.rules()),
                 changed(before.heldSaves(), board.heldSaves()),
-                changed(before.tracker(), board.tracker()));
+                changed(before.tracker(), board.tracker()),
+                changed(before.confirmedAt(), board.confirmedAt()),
+                changed(before.lookFailure(), board.lookFailure()));
     }
 
     /** Equality is over whole groups because warned ids can occur more than once. */

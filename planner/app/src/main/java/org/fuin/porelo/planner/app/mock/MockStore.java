@@ -45,6 +45,10 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class MockStore implements PlanningStore {
 
+    /** When the window's stand-in board says the tracker confirmed it. */
+    private static final java.time.Instant CONFIRMED =
+            java.time.Instant.parse("2026-12-09T09:00:00Z");
+
     /** Where the mock board lies on the class path. */
     public static final String BOARD = "mock/board.json";
 
@@ -429,6 +433,14 @@ public final class MockStore implements PlanningStore {
     @Override
     public Board board() {
         return current;
+    }
+
+    /**
+     * The window's stand-in board is confirmed at one fixed time, as the mock board it compares.
+     */
+    @Override
+    public java.util.Optional<java.time.Instant> confirmedAt(final Board board) {
+        return java.util.Optional.of(CONFIRMED);
     }
 
     @Override

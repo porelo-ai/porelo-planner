@@ -9,8 +9,8 @@ import org.fuin.porelo.planner.store.StoreException;
 public interface AccessRefusals {
 
     /**
-     * Keeps a store refusal as it is, answers a failure after a part of a save was written as
-     * partly saved, and any other failure as the tracker unreachable, in words free of the token.
+     * Keeps a store refusal as it is, and answers any other failure as the tracker unreachable, in
+     * words free of the token.
      */
     AccessRefusals DEFAULT = AccessRefusals::plain;
 
@@ -44,14 +44,6 @@ public interface AccessRefusals {
             final String repository,
             final RuntimeException failure,
             final Collection<String> tokens) {
-        if (failure instanceof BoardWriter.AfterWriting after) {
-            return after.failure() instanceof StoreException.PartlySaved partly
-                    ? partly
-                    : new StoreException.PartlySaved(
-                            repository,
-                            List.of(),
-                            "A part of the save was written before a call failed");
-        }
         return failure instanceof StoreException refusal
                 ? refusal
                 : new StoreException.Unreachable(

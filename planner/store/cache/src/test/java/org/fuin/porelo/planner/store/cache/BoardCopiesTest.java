@@ -673,6 +673,6 @@ class BoardCopiesTest {
                                 + " written before reads into a right board with each new"
                                 + " component's default (keep FORMAT and take the new shape here)"
                                 + " or not (raise FORMAT)")
-                .isEqualTo("7fc8e3dac0cf5c31");
+                .isEqualTo("6022a76e4527196b");
     }
 }

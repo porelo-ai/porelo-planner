@@ -1,0 +1,299 @@
+package org.fuin.porelo.planner.store.tracker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.issues.api.Failure;
+import org.fuin.porelo.issues.api.model.IssueRef;
+import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.cache.BoardCopy;
+import org.fuin.porelo.planner.store.cache.ChangeCursor;
+import org.fuin.porelo.planner.store.cache.TrackedItem;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The reader through the issues interface asks from the token of the board it is given, reads the
+ * whole picture in one read, and writes a picture with no token and no versions.
+ */
+class TrackerBoardReaderTest {
+
+    private final TrackerBoards boards = new TrackerBoards();
+
+    private final TrackerBoardReader reader = boards.reader();
+
+    private final ProjectConfig config = TrackerBoards.config();
+
+    private static String title(final Snapshot board) {
+        return board.board().issue(TrackerBoards.ISSUE_ID).map(Issue::title).orElseThrow();
+    }
+
+    @Test
+    void aLookAsksFromTheTokenOfTheBoardItIsGivenNotFromALaterReadTheStoreNeverHeld() {
+        // Harm: a whole read whose board the store never held moves the token on, so the next
+        // poll asks from a token whose changes the board held never got, and it stays stale.
+        final Snapshot held = reader.read(config);
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "Renamed at the tracker");
+        reader.read(config);
+        boards.counting.reset();
+
+        final Snapshot looked = reader.probe().look(held);
+
+        assertThat(looked).as("the board the look answered").isNotNull();
+        assertThat(title(looked))
+                .as("the change on the board looked at")
+                .isEqualTo("Renamed at the tracker");
+        assertThat(boards.counting.reads(View.ChangedSince.class))
+                .as("the look asks from the token of the board given")
+                .singleElement()
+                .extracting(since -> since.since().value())
+                .isEqualTo(held.tokens().board());
+    }
+
+    @Test
+    void aLookWhoseBoardTheStoreNeverHeldIsAnsweredAgainAtTheNextLook() {
+        // Harm: a look's answer the store never held moves the token anyway, and the change it
+        // named is never told again.
+        final Snapshot held = reader.read(config);
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "Renamed at the tracker");
+        reader.probe().look(held);
+
+        final Snapshot again = reader.probe().look(held);
+
+        assertThat(again).as("the board the second look answered").isNotNull();
+        assertThat(title(again))
+                .as("the change the unheld look named, told again")
+                .isEqualTo("Renamed at the tracker");
+    }
+
+    @Test
+    void aQuietLookAnswersTheBoardGivenWithOneRead() {
+        // Harm: a quiet poll reads more than the one question, or replaces the board held though
+        // nothing changed.
+        final Snapshot held = reader.read(config);
+        boards.counting.reset();
+
+        final Snapshot looked = reader.probe().look(held);
+
+        assertThat(looked).as("the board after a quiet look").isSameAs(held);
+        assertThat(boards.counting.reads())
+                .as("the reads of a quiet look")
+                .singleElement()
+                .isInstanceOf(View.ChangedSince.class);
+    }
+
+    @Test
+    void aWholeAnswerOfALookIsTheBoardWithItsTokenWithoutAWholeRead() {
+        // Harm: a token the tracker could not place leads to a second, whole read of the board,
+        // or the whole answer is laid without its token and every poll after it answers whole.
+        final Snapshot held = reader.read(config);
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "First change");
+        boards.memory.forgetChangesBefore();
+        boards.counting.reset();
+
+        final Snapshot looked = reader.probe().look(held);
+
+        assertThat(looked).as("the board the whole answer gave").isNotNull();
+        assertThat(title(looked)).as("the issue as answered").isEqualTo("First change");
+        assertThat(boards.counting.reads())
+                .as("the reads of a look answered whole")
+                .singleElement()
+                .isInstanceOf(View.ChangedSince.class);
+        assertThat(reader.probe().look(looked))
+                .as("the look after it, from the whole answer's token")
+                .isSameAs(looked);
+    }
+
+    @Test
+    void aWholeAnswerToALookReplacesTheBoardAtOnceAndIsNeverServedToALaterReload() {
+        // Harm: a whole answer kept for a later read is served long after, and a reload hides
+        // what a person changed since.
+        final Snapshot held = reader.read(config);
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "First change");
+        boards.memory.forgetChangesBefore();
+
+        final Snapshot looked = reader.probe().look(held);
+
+        assertThat(looked).as("the board the whole answer replaced the held one with").isNotNull();
+        assertThat(title(looked)).as("the issue as answered").isEqualTo("First change");
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "Second change");
+        assertThat(title(reader.read(config)))
+                .as("the issue after a later reload")
+                .isEqualTo("Second change");
+    }
+
+    @Test
+    void aLookWhoseAnswerNamesAnIssueTheBoardLacksReadsItByNameInOneRead() {
+        // Harm: an answer naming an issue neither held nor answered leads to a whole read, or
+        // the issue is left out of its story.
+        final Snapshot held = reader.read(config);
+        final IssueRef part = boards.memory.seed("A closed part off the board", null);
+        boards.memory.asPerson(
+                part,
+                entry -> {
+                    entry.open = false;
+                    entry.parent = boards.story;
+                });
+        boards.memory.asPerson(
+                boards.story,
+                entry -> entry.children = new ArrayList<>(List.of(boards.issue, part)));
+        boards.counting.reset();
+
+        final Snapshot looked = reader.probe().look(held);
+
+        assertThat(looked).as("the board the look answered").isNotNull();
+        assertThat(boards.counting.reads())
+                .as("one change question and one read by name")
+                .extracting(read -> (Object) read.getClass())
+                .containsExactly(View.ChangedSince.class, View.Issues.class);
+    }
+
+    @Test
+    void aWholeReadTakesTheOpenIssuesOffTheBoardFromTheWholeBoardAlone() {
+        // Harm: every whole read asks the lists off the board apart, a read the whole picture
+        // already answers.
+        boards.memory.seed("Open off the board", null);
+
+        final Snapshot read = reader.read(config);
+
+        assertThat(read.unlisted())
+                .as("the open issues off the board")
+                .extracting(Snapshot.Unlisted::title)
+                .containsExactly("Open off the board");
+        assertThat(boards.counting.reads(View.Unlisted.class))
+                .as("reads of the lists off the board")
+                .isEmpty();
+    }
+
+    @Test
+    void aLookLaysAnOpenIssueOffTheBoardAsOfferedAndDropsItOnceClosed() {
+        // Harm: an issue opened or closed off the board is offered as it was until a reload.
+        final Snapshot held = reader.read(config);
+        final IssueRef opened = boards.memory.seed("Opened off the board", null);
+
+        final Snapshot offered = reader.probe().look(held);
+
+        assertThat(offered).as("the board after the issue was opened").isNotNull();
+        assertThat(offered.unlisted())
+                .as("the issues offered after it was opened")
+                .extracting(Snapshot.Unlisted::nodeId)
+                .containsExactly(opened.value());
+        boards.memory.asPerson(opened, entry -> entry.open = false);
+        final Snapshot closed = reader.probe().look(offered);
+        assertThat(closed).as("the board after the issue was closed").isNotNull();
+        assertThat(closed.unlisted()).as("the issues offered after it was closed").isEmpty();
+    }
+
+    @Test
+    void aRateLimitsWaitIsCountedFromTheFailureAndOnlyALaterLimitMovesItLater() {
+        // Harm: the wait is counted anew whenever it is asked for, a read answered between
+        // lifts it, or a shorter limit after it lets the planner ask early.
+        final java.util.concurrent.atomic.AtomicReference<Instant> now =
+                new java.util.concurrent.atomic.AtomicReference<>(Instant.EPOCH);
+        final TrackerBoardReader timed =
+                new TrackerBoardReader(
+                        boards.counting,
+                        TrackerBoards.BOARD,
+                        states -> states.isEmpty() ? null : states.get(0),
+                        now::get);
+        final Snapshot held = timed.read(config);
+        boards.memory.failNextRead(
+                new Failure.RateLimited(Duration.ofSeconds(90), "The rate limit is spent."));
+        try {
+            timed.probe().look(held);
+        } catch (final RuntimeException expected) {
+            // The look fails as the tracker answered.
+        }
+        now.set(Instant.EPOCH.plusSeconds(30));
+        timed.read(config);
+        boards.memory.failNextRead(
+                new Failure.RateLimited(Duration.ofSeconds(10), "The rate limit is spent."));
+        try {
+            timed.read(config);
+        } catch (final RuntimeException expected) {
+            // The reload fails as the tracker answered.
+        }
+
+        assertThat(timed.probe().pace().delay(Duration.ofSeconds(30)))
+                .as("the wait 30 s after the first limit")
+                .isEqualTo(Duration.ofSeconds(60));
+        assertThat(timed.probe().pace().hold()).as("the hold inside the wait").isNotNull();
+        now.set(Instant.EPOCH.plusSeconds(90));
+        assertThat(timed.probe().pace().hold()).as("the hold once the wait passed").isNull();
+        assertThat(timed.probe().pace().delay(Duration.ofSeconds(30)))
+                .as("the wait once it passed")
+                .isEqualTo(Duration.ofSeconds(30));
+    }
+
+    @Test
+    void theBoardsPictureCarriesNoTokenAndNoVersions() {
+        // Harm: a picture keeps the adapter's token or the tracker's versions, and a start asks
+        // from a token or writes against versions nobody confirmed.
+        final Snapshot held = reader.read(config);
+
+        final BoardCopy picture = reader.toCopy(held, ChangeCursor.NONE, List.of());
+
+        assertThat(picture).as("the picture").isNotNull();
+        assertThat(picture.boardToken()).as("the token in the picture").isNull();
+        assertThat(picture.items())
+                .as("the items of the picture")
+                .isNotEmpty()
+                .extracting(TrackedItem::version)
+                .containsOnlyNulls();
+    }
+
+    @Test
+    void aPictureShowsItsItemsWithNoTokenToAskFrom() {
+        // Harm: a start asks what changed since a token kept on disk, which the adapter may no
+        // longer place, rather than asking the whole board.
+        final BoardCopy picture = reader.toCopy(reader.read(config), ChangeCursor.NONE, List.of());
+
+        final Snapshot shown = boards.reader().fromCopy(picture, config);
+
+        assertThat(shown).as("the board the picture shows").isNotNull();
+        assertThat(title(shown)).as("the issue shown").isEqualTo("The issue");
+        assertThat(shown.tokens().board()).as("the token after a start").isNull();
+    }
+
+    @Test
+    void aCopyOfTheOlderFormatWithATokenReadsAsNoCopy() {
+        // Harm: a copy of the older format hands its token and versions to the store, which then
+        // asks from it or judges by it.
+        final Snapshot held = reader.read(config);
+        final BoardCopy older =
+                BoardCopyMapping.toCopy(
+                        held, ChangeCursor.NONE, List.of(), Map.of(), Instant.EPOCH);
+
+        assertThat(boards.reader().fromCopy(older, config))
+                .as("the board an older copy shows")
+                .isNull();
+    }
+
+    @Test
+    void aRereadOfTheItemsASaveTouchedReadsThemByNameNeverTheWholeBoard() {
+        // Harm: a reread after a save reads the whole board, minutes on a large one, for the few
+        // items the save touched.
+        final Snapshot held = reader.read(config);
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "Renamed at the tracker");
+        boards.counting.reset();
+
+        final Snapshot reread =
+                reader.reread(
+                        config,
+                        held,
+                        new Touched.Ids(
+                                Set.of(boards.issue.value()), Set.of(), Set.of(), Set.of()));
+
+        assertThat(boards.counting.reads(View.WholeBoard.class))
+                .as("whole reads for a reread")
+                .isEmpty();
+        assertThat(title(reread))
+                .as("the item as the tracker holds it")
+                .isEqualTo("Renamed at the tracker");
+    }
+}

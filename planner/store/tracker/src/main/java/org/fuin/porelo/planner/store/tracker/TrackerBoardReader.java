@@ -1,0 +1,1239 @@
+package org.fuin.porelo.planner.store.tracker;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.issues.api.Failure;
+import org.fuin.porelo.issues.api.IssueTracker;
+import org.fuin.porelo.issues.api.TrackerException;
+import org.fuin.porelo.issues.api.model.ChangeToken;
+import org.fuin.porelo.issues.api.model.CloseReason;
+import org.fuin.porelo.issues.api.model.Field;
+import org.fuin.porelo.issues.api.model.FieldName;
+import org.fuin.porelo.issues.api.model.FieldValue;
+import org.fuin.porelo.issues.api.model.Issue;
+import org.fuin.porelo.issues.api.model.IssueRef;
+import org.fuin.porelo.issues.api.model.Schema;
+import org.fuin.porelo.issues.api.model.ScopeRef;
+import org.fuin.porelo.issues.api.view.BoardContent;
+import org.fuin.porelo.issues.api.view.Changes;
+import org.fuin.porelo.issues.api.view.IssueSet;
+import org.fuin.porelo.issues.api.view.Related;
+import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.LookFailure;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.cache.BoardCopy;
+import org.fuin.porelo.planner.store.cache.ChangeCursor;
+import org.fuin.porelo.planner.store.cache.OverlaidItem;
+import org.fuin.porelo.planner.store.cache.TrackedItem;
+import org.fuin.porelo.planner.store.cache.TrackedWait;
+import org.fuin.porelo.planner.store.cache.TrackerBoard;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.IssuePriority;
+import org.fuin.porelo.planner.store.issues.StoryStates;
+import org.fuin.porelo.planner.store.issues.Waited;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Reads a board through the issues interface: the board's schema once, the whole board to open or
+ * reload it, the issues of one item by name with those around them, and what changed since the
+ * board's token for a poll. It never reads the whole board for anything but a whole read: a read by
+ * name it cannot answer fails loudly.
+ */
+public final class TrackerBoardReader implements BoardReader {
+
+    private static final Logger LOG = LoggerFactory.getLogger(TrackerBoardReader.class);
+
+    /** The planner's priorities a field Priority can hold, the highest first: it has no Lowest. */
+    private static final List<String> HOLDABLE = List.of("Highest", "High", "Medium", "Low");
+
+    /**
+     * The start of the board's fault while the tracker's last answer to a read was a failure: the
+     * board and its token are kept, not confirmed until a read succeeds.
+     */
+    static final String UNCONFIRMED = "Not confirmed by the tracker since its last read failed: ";
+
+    /** A list read whole, which names no next page. */
+    private static final BoardModel.PageInfo WHOLE = new BoardModel.PageInfo(false, null);
+
+    /** What is read around an issue read by name: its story, its issues and what it waits on. */
+    private static final Set<Related> AROUND =
+            EnumSet.of(Related.PARENT, Related.CHILDREN, Related.BLOCKERS);
+
+    private final IssueTracker tracker;
+
+    private final String board;
+
+    private final StoryStates states;
+
+    private final InstantSource clock;
+
+    /** The board's schema, read once at the first whole read. */
+    private final AtomicReference<@Nullable Schema> schema = new AtomicReference<>();
+
+    /**
+     * The tracker's failure of the last read and when it came, until a look or a whole read is
+     * answered: it marks the board held unconfirmed and says when to ask again, and is no gate.
+     */
+    private record Failed(Failure failure, Instant at) {}
+
+    private final AtomicReference<@Nullable Failed> failed = new AtomicReference<>();
+
+    /**
+     * Until when the tracker asked not to be asked, and its words: the failure's time plus its
+     * wait. Only a later rate limit moves it, and only later; no answer and no other failure lifts
+     * it.
+     */
+    private record Wait(Instant until, String words) {}
+
+    private final AtomicReference<@Nullable Wait> notBefore = new AtomicReference<>();
+
+    private final ChangeProbe probe = new Probe();
+
+    /**
+     * Each issue as last read or answered, by the planner's id: what a save's expectations are
+     * taken from, so a write needs no read of its own before it.
+     */
+    private final Map<String, Issue> held = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Makes the reader.
+     *
+     * @param tracker the board's tracker
+     * @param board the board's address, which a snapshot read here names as its project id
+     * @param states derives a story's state from its issues' when its {@code Status} is empty
+     */
+    public TrackerBoardReader(
+            final IssueTracker tracker, final String board, final StoryStates states) {
+        this(tracker, board, states, InstantSource.system());
+    }
+
+    /**
+     * Makes the reader with its own clock.
+     *
+     * @param tracker the board's tracker
+     * @param board the board's address, which a snapshot read here names as its project id
+     * @param states derives a story's state from its issues' when its {@code Status} is empty
+     * @param clock tells the time of a failure, from which the tracker's wait is counted
+     */
+    public TrackerBoardReader(
+            final IssueTracker tracker,
+            final String board,
+            final StoryStates states,
+            final InstantSource clock) {
+        if (board.isBlank()) {
+            throw new IllegalArgumentException("A board is read by its address");
+        }
+        this.tracker = tracker;
+        this.board = board;
+        this.states = states;
+        this.clock = clock;
+    }
+
+    /**
+     * Answers the probe that asks the tracker what changed since the token of the board it is
+     * given.
+     *
+     * @return the probe
+     */
+    public ChangeProbe probe() {
+        return probe;
+    }
+
+    /**
+     * Answers the board's tracker, which a save writes to.
+     *
+     * @return the tracker
+     */
+    IssueTracker tracker() {
+        return tracker;
+    }
+
+    @Override
+    public Instant now() {
+        return clock.instant();
+    }
+
+    // ------------------------------------------------------------------ whole reads
+
+    /**
+     * Reads the whole board in one read, the schema once before it; the board answered carries the
+     * read's token, so it and its token are held together or not at all.
+     */
+    @Override
+    public Snapshot read(final ProjectConfig config) {
+        final Schema read = schema(config);
+        final BoardContent content = asked(config, new View.WholeBoard());
+        final Snapshot whole = whole(config, defined(read), content.issues(), content.token());
+        failed.set(null);
+        return whole;
+    }
+
+    /**
+     * The board a whole answer gives: its items, the open issues off it of the project's
+     * repositories and the issues off it the items wait on, with the token beside it. Issues the
+     * answer names but does not hold are read by name in one read.
+     */
+    private Snapshot whole(
+            final ProjectConfig config,
+            final Map<String, Field> defined,
+            final List<Issue> issues,
+            final ChangeToken token) {
+        final ProjectConfig mapped = mapped(config, defined);
+        final List<String> faults = new ArrayList<>();
+        checkFields(config, defined, faults);
+        final Map<String, Issue> named = new LinkedHashMap<>();
+        for (final Issue issue : issues) {
+            named.putIfAbsent(issue.ref().value(), issue);
+        }
+        // A whole read is all there is: an issue it lacks is no longer held.
+        held.clear();
+        final Set<IssueRef> around = new LinkedHashSet<>();
+        for (final Issue issue : issues) {
+            if (issue.onBoard()) {
+                around.addAll(issue.children());
+                around.addAll(issue.blockedBy());
+            }
+        }
+        around.removeIf(ref -> named.containsKey(ref.value()));
+        if (!around.isEmpty()) {
+            // The issues the board names that the answer does not hold, for their numbers.
+            asked(config, new View.Issues(List.copyOf(around), Set.of()))
+                    .issues()
+                    .forEach((ref, issue) -> named.putIfAbsent(ref.value(), issue));
+        }
+        final Map<String, BoardModel.ProjectItem> items = new LinkedHashMap<>();
+        for (final Issue issue : issues) {
+            if (!issue.onBoard()) {
+                continue;
+            }
+            final BoardModel.ProjectItem item = item(mapped, issue, defined, named, null, faults);
+            if (item != null) {
+                items.put(item.id(), item);
+            }
+        }
+        held.putAll(named);
+        return BoardMapping.mappedSnapshot(
+                        mapped,
+                        faults,
+                        items,
+                        fieldNames(defined),
+                        Map.of(),
+                        waits(mapped, items, named, null),
+                        unlisted(mapped, offered(issues)),
+                        states)
+                .withTokens(new Snapshot.Tokens(token.value(), Map.of()));
+    }
+
+    /** The open issues off the board among those given, which the board offers. */
+    private static List<Issue> offered(final List<Issue> issues) {
+        return issues.stream().filter(issue -> !issue.onBoard() && issue.open()).toList();
+    }
+
+    /** The board's schema, read at the first whole read and kept. */
+    private Schema schema(final ProjectConfig config) {
+        final Schema held = schema.get();
+        if (held != null) {
+            return held;
+        }
+        final Schema read = asked(config, new View.BoardSchema());
+        schema.compareAndSet(null, read);
+        return read;
+    }
+
+    // ------------------------------------------------------------------ reads by name
+
+    /**
+     * Reads the issues touched by name in one read, with each one's story, issues and blockers,
+     * never the board whole: an id it cannot read by name, or a board not read here, fails loudly.
+     */
+    @Override
+    public Reread fetch(
+            final ProjectConfig config,
+            final Snapshot held,
+            final Touched.Ids touched,
+            final Map<String, Boolean> archived) {
+        if (!board.equals(held.config().projectId()) || !touched.databaseIds().isEmpty()) {
+            throw new StoreException.Unreadable(
+                    config.own(), "the items asked for cannot be read by name from the tracker");
+        }
+        final Set<String> asked = new LinkedHashSet<>(touched.issues());
+        asked.addAll(touched.items());
+        // The story each stood under and the issues it held, so the board agrees after a move.
+        final Set<String> laid = linked(asked, held);
+        final IssueSet set =
+                asked(config, new View.Issues(laid.stream().map(IssueRef::new).toList(), AROUND));
+        final Map<String, Issue> named = new LinkedHashMap<>();
+        set.issues().forEach((ref, issue) -> named.put(ref.value(), issue));
+        for (final String reference : asked) {
+            final Issue now = named.get(reference);
+            if (now != null) {
+                if (now.parent() != null) {
+                    laid.add(now.parent().value());
+                }
+                now.children().forEach(child -> laid.add(child.value()));
+            }
+        }
+        return delta(held, laid, named, archived);
+    }
+
+    /** Reads the items touched by name, as {@link #fetch} does, and lays them on the board held. */
+    @Override
+    public Snapshot reread(
+            final ProjectConfig config, final Snapshot held, final Touched.Ids touched) {
+        return reread(config, held, touched, Map.of());
+    }
+
+    /** Reads the items touched by name, as {@link #fetch} does, and lays them on the board held. */
+    @Override
+    public Snapshot reread(
+            final ProjectConfig config,
+            final Snapshot held,
+            final Touched.Ids touched,
+            final Map<String, Boolean> archived) {
+        return apply(held, fetch(config, held, touched, archived));
+    }
+
+    /** The issues named with the story each stands under and the issues under each, as held. */
+    private static Set<String> linked(final Set<String> issues, final Snapshot held) {
+        final Set<String> linked = new LinkedHashSet<>(issues);
+        for (final BoardModel.ProjectItem item : held.raw().values()) {
+            final BoardModel.BoardIssue issue = item.issue();
+            if (issue == null) {
+                continue;
+            }
+            final String parent = issue.parentId();
+            if (issues.contains(issue.id())) {
+                if (parent != null) {
+                    linked.add(parent);
+                }
+                issue.subIssues().nodes().forEach(sub -> linked.add(sub.id()));
+            } else if (parent != null && issues.contains(parent)) {
+                linked.add(issue.id());
+            }
+        }
+        return linked;
+    }
+
+    /** What was read by name, as a delta of the board held: each issue laid is put or gone. */
+    private Reread delta(
+            final Snapshot held,
+            final Set<String> laid,
+            final Map<String, Issue> named,
+            final Map<String, Boolean> archived) {
+        final ProjectConfig config = held.config();
+        final Map<String, Field> defined = defined(held);
+        final List<String> faults = new ArrayList<>();
+        keep(laid, named);
+        final Map<String, BoardModel.ProjectItem> put = new LinkedHashMap<>();
+        for (final String reference : laid) {
+            final Issue now = named.get(reference);
+            if (now != null && now.onBoard()) {
+                final BoardModel.ProjectItem item = item(config, now, defined, named, held, faults);
+                if (item != null) {
+                    put.put(item.id(), item);
+                }
+            }
+        }
+        if (!faults.isEmpty()) {
+            LOG.info("{} issues read by name are left out: {}", faults.size(), faults);
+        }
+        final Map<String, BoardModel.ProjectItem> items = new LinkedHashMap<>(held.raw());
+        items.values().removeIf(item -> item.issue() != null && laid.contains(item.issue().id()));
+        items.putAll(put);
+        return new Reread(config, null, put, laid, archived, waits(config, items, named, held));
+    }
+
+    /** Keeps each issue laid as it was named now, and forgets one laid that is gone. */
+    private void keep(final Set<String> laid, final Map<String, Issue> named) {
+        for (final String reference : laid) {
+            final Issue now = named.get(reference);
+            if (now == null) {
+                this.held.remove(reference);
+            } else {
+                this.held.put(reference, now);
+            }
+        }
+        named.forEach(this.held::putIfAbsent);
+    }
+
+    /**
+     * Answers the issues as last read or answered, which a save's expectations are taken from: each
+     * item of the board by the planner's id for it, every other issue held by its reference.
+     *
+     * @param board the board held, which names each item's issue
+     * @return what is held
+     */
+    Seen seen(final Snapshot board) {
+        final Map<String, Issue> byRef = Map.copyOf(held);
+        final Map<String, Issue> seen = new LinkedHashMap<>();
+        final Set<String> placed = new java.util.HashSet<>();
+        board.items()
+                .forEach(
+                        (id, item) -> {
+                            final Issue issue = byRef.get(item.issueId());
+                            if (issue != null) {
+                                seen.put(id, issue);
+                                placed.add(item.issueId());
+                            }
+                        });
+        // An issue offered off the board is named by its repository and number, as the window adds
+        // it.
+        for (final Snapshot.Unlisted offered : board.unlisted()) {
+            final Issue issue = byRef.get(offered.nodeId());
+            if (issue != null) {
+                seen.put(offered.repository() + "#" + offered.number(), issue);
+                placed.add(offered.nodeId());
+            }
+        }
+        byRef.forEach(
+                (ref, issue) -> {
+                    if (!placed.contains(ref)) {
+                        seen.putIfAbsent(ref, issue);
+                    }
+                });
+        return new Seen(seen);
+    }
+
+    @Override
+    public Snapshot apply(final Snapshot newest, final Reread delta) {
+        return BoardMapping.laidOn(newest, delta, states);
+    }
+
+    // ------------------------------------------------------------------ waits off the board
+
+    /**
+     * Reads the issues named with their blockers by name in one read, as a Start reads them: the
+     * change check names only issues of the board, so a blocker off it is seen closed only here.
+     */
+    @Override
+    public StartRead waitsOf(
+            final ProjectConfig config, final Snapshot held, final Set<String> issueIds) {
+        if (issueIds.isEmpty()) {
+            return new StartRead(Map.of(), Set.of(), held.waits());
+        }
+        if (!board.equals(held.config().projectId())) {
+            throw new StoreException.Unreadable(
+                    config.own(), "the blockers asked for cannot be read by name from the tracker");
+        }
+        final IssueSet set =
+                asked(
+                        config,
+                        new View.Issues(
+                                issueIds.stream().map(IssueRef::new).toList(),
+                                Set.of(Related.BLOCKERS)));
+        final Map<String, Issue> named = new LinkedHashMap<>();
+        set.issues().forEach((ref, issue) -> named.put(ref.value(), issue));
+        final Map<String, List<BoardModel.IssueRef>> blockers = new LinkedHashMap<>();
+        final Set<String> unread = new LinkedHashSet<>();
+        final Map<String, Waited> waits = new LinkedHashMap<>(held.waits());
+        for (final String id : issueIds) {
+            final Issue issue = named.get(id);
+            if (issue == null) {
+                unread.add(id);
+                continue;
+            }
+            final BoardModel.IssueRefs refs = refs(held.config(), issue.blockedBy(), named, held);
+            if (refs.nodes().size() < issue.blockedBy().size()) {
+                // A blocker neither read nor held is not known done.
+                unread.add(id);
+            }
+            blockers.put(id, refs.nodes());
+            for (final BoardModel.IssueRef ref : refs.nodes()) {
+                final Issue blocker = named.get(ref.id());
+                if (blocker != null && !held.raw().containsKey(ref.id())) {
+                    waits.put(
+                            ref.id(),
+                            new Waited(
+                                    ref.repository(),
+                                    ref.number(),
+                                    !blocker.open() && done(blocker)));
+                }
+            }
+        }
+        return new StartRead(blockers, unread, waits);
+    }
+
+    /**
+     * Reads the issues the board's issues wait on off the board by name in one read, never the
+     * board whole; null when none changed.
+     */
+    @Override
+    public @Nullable Reread fetchWaits(final ProjectConfig config, final Snapshot held) {
+        final Map<String, BoardModel.IssueRef> offBoard =
+                BoardMapping.offBoard(held.raw(), held.config());
+        if (offBoard.isEmpty()) {
+            return null;
+        }
+        if (!board.equals(held.config().projectId())) {
+            throw new StoreException.Unreadable(
+                    config.own(), "the blockers asked for cannot be read by name from the tracker");
+        }
+        final IssueSet set =
+                asked(
+                        config,
+                        new View.Issues(
+                                offBoard.keySet().stream().map(IssueRef::new).toList(), Set.of()));
+        final Map<String, Issue> named = new LinkedHashMap<>();
+        set.issues().forEach((ref, issue) -> named.put(ref.value(), issue));
+        final Map<String, Waited> waits = waits(held.config(), held.raw(), named, held);
+        return waits.equals(held.waits())
+                ? null
+                : new Reread(held.config(), null, Map.of(), Set.of(), Map.of(), waits);
+    }
+
+    @Override
+    public Snapshot rewait(final ProjectConfig config, final Snapshot held) {
+        final Reread delta = fetchWaits(config, held);
+        return delta == null ? held : apply(held, delta);
+    }
+
+    // ------------------------------------------------------------------ the board's picture
+
+    /**
+     * The board's picture: its items as shown and a time, with no token and no version of the
+     * tracker's, so a start shows it and asks the whole board, never judging anything by it.
+     */
+    @Override
+    public @Nullable BoardCopy toCopy(
+            final Snapshot held, final ChangeCursor cursor, final List<OverlaidItem> heldItems) {
+        if (!board.equals(held.config().projectId())) {
+            return null;
+        }
+        final Map<String, BoardModel.ProjectItem> shown = new LinkedHashMap<>();
+        held.raw()
+                .forEach(
+                        (id, item) ->
+                                shown.put(
+                                        id,
+                                        new BoardModel.ProjectItem(
+                                                item.id(),
+                                                item.archived(),
+                                                item.issue(),
+                                                item.values(),
+                                                item.valuesPage(),
+                                                item.valueCount(),
+                                                null)));
+        final Snapshot picture =
+                new Snapshot(
+                        held.board(),
+                        held.items(),
+                        held.config(),
+                        shown,
+                        held.fieldFaults(),
+                        held.fieldNames(),
+                        held.restFieldIds(),
+                        held.waits(),
+                        held.unlisted(),
+                        Snapshot.Tokens.NONE);
+        return BoardCopyMapping.toCopy(
+                picture, ChangeCursor.NONE, heldItems, Map.of(), clock.instant());
+    }
+
+    /**
+     * Shows the board's picture, without a token: a copy that carries a token or a tracker's
+     * version is of the older format and reads as no copy.
+     */
+    @Override
+    public @Nullable Snapshot fromCopy(final BoardCopy copy, final ProjectConfig config) {
+        final TrackerBoard copied = copy.board();
+        if (!copy.project().equals(BoardCopyMapping.project(config))
+                || !board.equals(copied.id())
+                || !Story.PRIORITIES.containsAll(copied.priorities())
+                || copy.boardToken() != null
+                || !copy.lists().isEmpty()
+                || copy.items().stream().anyMatch(item -> item.version() != null)) {
+            return null;
+        }
+        final ProjectConfig read =
+                new ProjectConfig(
+                        config.forge(),
+                        config.project(),
+                        config.commit(),
+                        config.workflow(),
+                        config.work(),
+                        config.repositories(),
+                        copied.fieldIds(),
+                        copied.optionIds(),
+                        board,
+                        copied.priorities());
+        final Map<String, BoardModel.ProjectItem> items = new LinkedHashMap<>();
+        for (final TrackedItem item : copy.items()) {
+            items.putIfAbsent(item.id(), BoardCopyMapping.item(item));
+        }
+        final Map<String, Waited> waits = new LinkedHashMap<>();
+        for (final TrackedWait wait : copy.waits()) {
+            waits.put(wait.id(), new Waited(wait.repository(), wait.number(), wait.closed()));
+        }
+        final Set<String> named = Set.copyOf(config.names());
+        final List<Snapshot.Unlisted> unlisted =
+                copy.unlisted().stream()
+                        .filter(issue -> named.contains(issue.repository()))
+                        .map(
+                                issue ->
+                                        new Snapshot.Unlisted(
+                                                issue.id(),
+                                                issue.repository(),
+                                                issue.number(),
+                                                issue.title(),
+                                                issue.type(),
+                                                issue.author(),
+                                                issue.authorAssociation()))
+                        .toList();
+        return BoardMapping.mappedSnapshot(
+                read,
+                BoardMapping.withStatusOptions(copied.faults(), read),
+                items,
+                copied.fieldNames(),
+                copied.restFieldIds(),
+                waits,
+                unlisted,
+                states);
+    }
+
+    // ------------------------------------------------------------------ an execute's answer
+
+    /**
+     * The issues an execute answered, as a delta of the board held, read from nothing: the answer
+     * is laid as it comes, never read back.
+     *
+     * @param held the newest board held
+     * @param issues the issues the answer gives, as the tracker holds them after the write
+     * @return the delta
+     */
+    Reread answered(final Snapshot held, final List<Issue> issues) {
+        final Map<String, Issue> named = new LinkedHashMap<>();
+        issues.forEach(issue -> named.put(issue.ref().value(), issue));
+        return delta(held, new LinkedHashSet<>(named.keySet()), named, Map.of());
+    }
+
+    // ------------------------------------------------------------------ the poll
+
+    /**
+     * Asks the tracker what changed since the token of the board it is given, and answers the board
+     * with the answer and its token laid on; it keeps neither, so a board the store never holds
+     * leaves the next look asking from the board it does hold.
+     */
+    private final class Probe implements ChangeProbe {
+
+        @Override
+        public @Nullable Snapshot look(final Snapshot current) {
+            final String token = current.tokens().board();
+            if (token == null || !board.equals(current.config().projectId())) {
+                // No token to ask from: the store reads the board whole.
+                return null;
+            }
+            final ProjectConfig config = current.config();
+            final Wait wait = notBefore.get();
+            final Instant now = clock.instant();
+            if (wait != null && now.isBefore(wait.until())) {
+                // The tracker's wait stands: no look is made inside it.
+                throw new StoreException.Unreachable(
+                        config.own(), wait.words(), Duration.between(now, wait.until()));
+            }
+            final Changes answer = asked(config, new View.ChangedSince(new ChangeToken(token)));
+            final Snapshot looked;
+            if (answer.whole()) {
+                looked = whole(config, defined(current), answer.changed(), answer.token());
+            } else if (answer.changed().isEmpty() && answer.gone().isEmpty()) {
+                // Nothing to lay on, a refused scope at most: the board held, the token moved.
+                looked =
+                        answer.token().value().equals(token)
+                                ? current
+                                : current.withTokens(
+                                        new Snapshot.Tokens(
+                                                answer.token().value(), current.tokens().lists()));
+            } else {
+                looked = laidOn(current, answer);
+            }
+            final Failure refused = worst(answer.failed().values());
+            if (refused == null) {
+                failed.set(null);
+            } else {
+                // The token moves, since the tracker keeps the scope in it; the board is not
+                // confirmed while a scope of it was refused.
+                failedNow(refused);
+            }
+            return looked;
+        }
+
+        @Override
+        public boolean unchanged(final Snapshot current) {
+            return look(current) == current;
+        }
+
+        @Override
+        public Pace pace() {
+            return TrackerBoardReader.this.pace();
+        }
+
+        @Override
+        public java.util.Optional<LookFailure> lookFailure() {
+            final Failed last = failed.get();
+            if (last == null) {
+                return java.util.Optional.empty();
+            }
+            return java.util.Optional.of(
+                    switch (last.failure()) {
+                        case Failure.RateLimited limited ->
+                                new LookFailure(
+                                        LookFailure.Kind.RATE_LIMITED,
+                                        limited.message(),
+                                        last.at().plus(limited.retryAfter()));
+                        case Failure.Unreachable unreachable ->
+                                new LookFailure(
+                                        LookFailure.Kind.UNREACHABLE, unreachable.message(), null);
+                        default ->
+                                new LookFailure(
+                                        LookFailure.Kind.REFUSED, last.failure().message(), null);
+                    });
+        }
+
+        @Override
+        public boolean readsGiveTheToken() {
+            return true;
+        }
+
+        @Override
+        public boolean confirmsByLook() {
+            return true;
+        }
+
+        @Override
+        public boolean looksAfterSaves() {
+            return false;
+        }
+
+        @Override
+        public boolean waitsChanged(final Snapshot current) {
+            // A blocker off the board is answered with the board's own changes.
+            return false;
+        }
+    }
+
+    /**
+     * The board held with a look's answer laid on and the answer's token beside it. Issues the
+     * answer names that neither it nor the board holds are read by name in one read.
+     */
+    private Snapshot laidOn(final Snapshot current, final Changes answer) {
+        final ProjectConfig config = current.config();
+        final Map<String, Issue> named = new LinkedHashMap<>();
+        answer.changed().forEach(issue -> named.put(issue.ref().value(), issue));
+        final Set<IssueRef> lacking = new LinkedHashSet<>();
+        for (final Issue issue : answer.changed()) {
+            if (!issue.onBoard()) {
+                continue;
+            }
+            for (final IssueRef ref : concat(issue.children(), issue.blockedBy())) {
+                if (!named.containsKey(ref.value()) && heldRef(current, ref.value()) == null) {
+                    lacking.add(ref);
+                }
+            }
+        }
+        if (!lacking.isEmpty()) {
+            asked(config, new View.Issues(List.copyOf(lacking), Set.of()))
+                    .issues()
+                    .forEach((ref, issue) -> named.putIfAbsent(ref.value(), issue));
+        }
+        final Set<String> laid = new LinkedHashSet<>();
+        answer.changed().forEach(issue -> laid.add(issue.ref().value()));
+        answer.gone().forEach(ref -> laid.add(ref.value()));
+        // The issues offered off the board: those the answer names leave as they were, and
+        // those it gives open off the board come in as they stand now.
+        final List<Snapshot.Unlisted> offered = new ArrayList<>();
+        current.unlisted().stream()
+                .filter(issue -> !laid.contains(issue.nodeId()))
+                .forEach(offered::add);
+        offered.addAll(unlisted(config, offered(answer.changed())));
+        final Snapshot base =
+                offered.equals(current.unlisted())
+                        ? current
+                        : BoardMapping.mappedSnapshot(
+                                        config,
+                                        current.fieldFaults(),
+                                        current.raw(),
+                                        current.fieldNames(),
+                                        current.restFieldIds(),
+                                        current.waits(),
+                                        offered,
+                                        states)
+                                .withTokens(current.tokens());
+        final Reread delta = delta(base, laid, named, Map.of());
+        return BoardMapping.laidOn(base, delta, states)
+                .withTokens(new Snapshot.Tokens(answer.token().value(), current.tokens().lists()));
+    }
+
+    private static List<IssueRef> concat(final List<IssueRef> one, final List<IssueRef> two) {
+        final List<IssueRef> all = new ArrayList<>(one);
+        all.addAll(two);
+        return all;
+    }
+
+    // ------------------------------------------------------------------ the tracker's answers
+
+    /** Reads a view, telling a tracker's failure as the store's and keeping it as the last. */
+    private <R> R asked(final ProjectConfig config, final View<R> view) {
+        try {
+            return tracker.read(view);
+        } catch (final TrackerException e) {
+            failedNow(e.failure());
+            throw refused(config, e.failure(), e);
+        }
+    }
+
+    /**
+     * Keeps a failure as the last, and a rate limit's wait counted from now unless one is later.
+     */
+    private void failedNow(final Failure failure) {
+        final Instant at = clock.instant();
+        failed.set(new Failed(failure, at));
+        if (failure instanceof Failure.RateLimited limited) {
+            final Wait asked = new Wait(at.plus(limited.retryAfter()), limited.message());
+            notBefore.accumulateAndGet(
+                    asked,
+                    (held, given) ->
+                            held == null || given.until().isAfter(held.until()) ? given : held);
+        }
+    }
+
+    /** The worst of the failures of refused scopes: the longest rate limit first, else any. */
+    private static @Nullable Failure worst(final java.util.Collection<Failure> failures) {
+        Failure worst = null;
+        for (final Failure failure : failures) {
+            if (failure instanceof Failure.RateLimited limited) {
+                if (!(worst instanceof Failure.RateLimited held)
+                        || limited.retryAfter().compareTo(held.retryAfter()) > 0) {
+                    worst = limited;
+                }
+            } else if (worst == null) {
+                worst = failure;
+            }
+        }
+        return worst;
+    }
+
+    private static StoreException refused(
+            final ProjectConfig config, final Failure failure, final TrackerException e) {
+        final String own = config.own();
+        return switch (failure) {
+            case Failure.RateLimited limited ->
+                    new StoreException.Unreachable(own, limited.message(), limited.retryAfter());
+            // The tracker refused the person's token: no Git login, the forge's own access.
+            case Failure.CredentialRefused ignored ->
+                    new StoreException.NoForgeAccess(config.forge().toString(), null);
+            case Failure.Unreachable unreachable ->
+                    new StoreException.Unreachable(own, unreachable.message());
+            default -> {
+                LOG.debug("The tracker refused a read", e);
+                yield new StoreException.Unreadable(own, failure.message());
+            }
+        };
+    }
+
+    /**
+     * What the last read's failure says, the board unconfirmed while it stands, and the tracker's
+     * wait: no poll before the failure's time plus its wait, whatever answered or failed since.
+     */
+    private Pace pace() {
+        final Failed last = failed.get();
+        final Wait wait = notBefore.get();
+        final Instant now = clock.instant();
+        final @Nullable Duration left =
+                wait == null || !now.isBefore(wait.until())
+                        ? null
+                        : Duration.between(now, wait.until());
+        if (last == null && left == null) {
+            return Pace.STEADY;
+        }
+        return new Pace() {
+            @Override
+            public @Nullable String hold() {
+                return left == null || wait == null ? null : wait.words();
+            }
+
+            @Override
+            public List<String> faults() {
+                return last == null ? List.of() : List.of(UNCONFIRMED + last.failure().message());
+            }
+
+            @Override
+            public Duration delay(final Duration probed) {
+                return left == null ? probed : left;
+            }
+        };
+    }
+
+    // ------------------------------------------------------------------ mapping
+
+    /** The board's fields by name, its column as the field Status with each column an option. */
+    private static Map<String, Field> defined(final Schema schema) {
+        final Map<String, Field> defined = new LinkedHashMap<>();
+        defined.put(
+                FieldNames.STATUS,
+                new Field(new FieldName(FieldNames.STATUS), Field.Kind.SELECT, schema.columns()));
+        for (final Field field : schema.fields()) {
+            // A later field of the same name stands for it, as on the tracker.
+            defined.put(field.name().value(), field);
+        }
+        return defined;
+    }
+
+    /** The fields of the schema read, or of the board held where none was read in this process. */
+    private Map<String, Field> defined(final Snapshot held) {
+        final Schema read = schema.get();
+        if (read != null) {
+            return defined(read);
+        }
+        final Map<String, Field> defined = new LinkedHashMap<>();
+        held.config()
+                .fieldIds()
+                .keySet()
+                .forEach(
+                        name -> {
+                            final Map<String, String> options = held.config().optionIds().get(name);
+                            defined.put(
+                                    name,
+                                    new Field(
+                                            new FieldName(name),
+                                            options == null ? Field.Kind.TEXT : Field.Kind.SELECT,
+                                            options == null
+                                                    ? List.of()
+                                                    : List.copyOf(options.keySet())));
+                        });
+        return defined;
+    }
+
+    private static Map<String, String> fieldNames(final Map<String, Field> defined) {
+        final Map<String, String> names = new LinkedHashMap<>();
+        defined.keySet().forEach(name -> names.put(name, name));
+        return names;
+    }
+
+    /** What the board is read with: each field and option named by its name, as written. */
+    private ProjectConfig mapped(final ProjectConfig config, final Map<String, Field> defined) {
+        final Map<String, Map<String, String>> optionIds = new LinkedHashMap<>();
+        for (final Field field : defined.values()) {
+            if (field.kind() == Field.Kind.SELECT) {
+                final Map<String, String> byName = new LinkedHashMap<>();
+                field.options().forEach(option -> byName.put(option, option));
+                optionIds.put(field.name().value(), byName);
+            }
+        }
+        return new ProjectConfig(
+                config.forge(),
+                config.project(),
+                config.commit(),
+                config.workflow(),
+                config.work(),
+                config.repositories(),
+                fieldNames(defined),
+                optionIds,
+                board,
+                priorities(defined.get(FieldNames.PRIORITY)));
+    }
+
+    private static void checkFields(
+            final ProjectConfig config,
+            final Map<String, Field> defined,
+            final List<String> faults) {
+        final Map<String, String> dataTypes = new LinkedHashMap<>();
+        final Map<String, Map<String, String>> optionIds = new LinkedHashMap<>();
+        for (final Field field : defined.values()) {
+            final String name = field.name().value();
+            dataTypes.put(
+                    name,
+                    field.kind() == Field.Kind.SELECT
+                            ? FieldNames.Kind.SINGLE_SELECT.name()
+                            : field.kind().name());
+            if (field.kind() == Field.Kind.SELECT) {
+                final Map<String, String> byName = new LinkedHashMap<>();
+                field.options().forEach(option -> byName.put(option, option));
+                optionIds.put(name, byName);
+            }
+        }
+        BoardMapping.checkFields(config, dataTypes, optionIds, faults);
+    }
+
+    /**
+     * The priorities a board's select Priority holds, the highest first; without one, every
+     * priority it can hold is offered, and the tracker refuses a write of one it lacks.
+     */
+    private static List<String> priorities(final @Nullable Field field) {
+        if (field == null) {
+            return HOLDABLE;
+        }
+        if (field.kind() != Field.Kind.SELECT) {
+            return List.of();
+        }
+        return HOLDABLE.stream()
+                .filter(priority -> field.options().contains(IssuePriority.option("", priority)))
+                .toList();
+    }
+
+    /**
+     * Gives one issue of the board as a project item, with the tracker's version, or answers null
+     * with a fault for one the mapping cannot place: one without a number.
+     */
+    private static BoardModel.@Nullable ProjectItem item(
+            final ProjectConfig config,
+            final Issue issue,
+            final Map<String, Field> defined,
+            final Map<String, Issue> named,
+            final @Nullable Snapshot held,
+            final List<String> faults) {
+        final String repository = repository(config, issue.scope());
+        final Long number = issue.number();
+        if (number == null || number <= 0 || number > Integer.MAX_VALUE) {
+            faults.add("An item has no number in its repository and is left out");
+            return null;
+        }
+        final CloseReason why = issue.closeReason();
+        final String state = issue.open() ? "OPEN" : "CLOSED";
+        final String reason = issue.open() || why == null ? null : why.name();
+        final List<BoardModel.ItemValue> values = values(issue, defined);
+        final FieldValue priority = issue.fields().get(new FieldName(FieldNames.PRIORITY));
+        final BoardModel.BoardIssue mapped =
+                new BoardModel.BoardIssue(
+                        issue.ref().value(),
+                        0L,
+                        (int) (long) number,
+                        issue.title(),
+                        issue.body(),
+                        state,
+                        reason,
+                        issue.updated(),
+                        repository,
+                        issue.labels(),
+                        issue.parent() == null ? null : issue.parent().value(),
+                        refs(config, issue.children(), named, held),
+                        refs(config, issue.blockedBy(), named, held),
+                        WHOLE,
+                        issue.type(),
+                        issue.closed(),
+                        priority == null
+                                ? List.of()
+                                : List.of(
+                                        new BoardModel.IssueFieldOption(
+                                                FieldNames.PRIORITY, text(priority))),
+                        issue.labels().size(),
+                        issue.assignees(),
+                        issue.author() == null ? null : issue.author().name(),
+                        issue.author() == null ? "NONE" : issue.author().standing().name());
+        return new BoardModel.ProjectItem(
+                issue.ref().value(),
+                issue.archived(),
+                mapped,
+                values,
+                WHOLE,
+                values.size(),
+                shown(issue.version()));
+    }
+
+    /**
+     * The version the window is shown of an issue: the SHA-256 of the tracker's own version, which
+     * is opaque and of any form, so the window's versions keep their one form.
+     */
+    static String shown(final org.fuin.porelo.issues.api.model.Version version) {
+        try {
+            return java.util.HexFormat.of()
+                    .formatHex(
+                            java.security.MessageDigest.getInstance("SHA-256")
+                                    .digest(
+                                            version.value()
+                                                    .getBytes(
+                                                            java.nio.charset.StandardCharsets
+                                                                    .UTF_8)));
+        } catch (final java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is missing", e);
+        }
+    }
+
+    /**
+     * The issues named, each with its repository and number; one the tracker did not show is
+     * counted but not named, so it holds its issue back.
+     */
+    private static BoardModel.IssueRefs refs(
+            final ProjectConfig config,
+            final List<IssueRef> refs,
+            final Map<String, Issue> named,
+            final @Nullable Snapshot held) {
+        final List<BoardModel.IssueRef> mapped = new ArrayList<>();
+        for (final IssueRef ref : refs) {
+            final Issue issue = named.get(ref.value());
+            final Long number = issue == null ? null : issue.number();
+            if (issue != null && number != null && number > 0 && number <= Integer.MAX_VALUE) {
+                mapped.add(
+                        new BoardModel.IssueRef(
+                                ref.value(),
+                                0L,
+                                (int) (long) number,
+                                repository(config, issue.scope())));
+            } else if (issue == null && held != null) {
+                // One not read now stands as the board held it, on the board or off it.
+                final BoardModel.IssueRef was = heldRef(held, ref.value());
+                if (was != null) {
+                    mapped.add(was);
+                }
+            }
+        }
+        return new BoardModel.IssueRefs(mapped, WHOLE, refs.size());
+    }
+
+    /** An issue as the board held names it, on the board or as a blocker off it, or null. */
+    private static BoardModel.@Nullable IssueRef heldRef(
+            final Snapshot held, final String reference) {
+        final BoardModel.ProjectItem item = held.raw().get(reference);
+        final BoardModel.BoardIssue issue = item == null ? null : item.issue();
+        if (issue != null) {
+            return new BoardModel.IssueRef(
+                    reference, issue.databaseId(), issue.number(), issue.repository());
+        }
+        final Waited wait = held.waits().get(reference);
+        return wait == null
+                ? null
+                : new BoardModel.IssueRef(reference, 0L, wait.number(), wait.repository());
+    }
+
+    /**
+     * An issue's values of the board's fields: its column as the field Status, an option by its
+     * name, a number as a number, anything else as text, each with the time it was last set.
+     */
+    private static List<BoardModel.ItemValue> values(
+            final Issue issue, final Map<String, Field> defined) {
+        final List<BoardModel.ItemValue> values = new ArrayList<>();
+        final String column = issue.column();
+        if (column != null) {
+            values.add(
+                    new BoardModel.ItemValue(
+                            FieldNames.STATUS,
+                            column,
+                            column,
+                            null,
+                            null,
+                            issue.fieldsSet().get(Issue.COLUMN)));
+        }
+        for (final Map.Entry<FieldName, FieldValue> value : issue.fields().entrySet()) {
+            final String name = value.getKey().value();
+            final Field field = defined.get(name);
+            if (field == null
+                    || FieldNames.PRIORITY.equals(name)
+                    || FieldNames.STATUS.equals(name)) {
+                continue;
+            }
+            final Instant at = issue.fieldsSet().get(value.getKey());
+            switch (value.getValue()) {
+                case FieldValue.Option option ->
+                        values.add(
+                                new BoardModel.ItemValue(
+                                        name, option.name(), option.name(), null, null, at));
+                case FieldValue.Number number ->
+                        values.add(
+                                new BoardModel.ItemValue(
+                                        name, null, null, null, number(number.value()), at));
+                default ->
+                        values.add(
+                                new BoardModel.ItemValue(
+                                        name, null, null, text(value.getValue()), null, at));
+            }
+        }
+        return values;
+    }
+
+    private static double number(final BigDecimal value) {
+        return value.doubleValue();
+    }
+
+    private static String text(final FieldValue value) {
+        return switch (value) {
+            case FieldValue.Text text -> text.value();
+            case FieldValue.Number number -> number.value().toPlainString();
+            case FieldValue.Option option -> option.name();
+            case FieldValue.Date date -> date.value().toString();
+            case FieldValue.Iteration iteration -> iteration.title();
+        };
+    }
+
+    /** The waits of the board's issues on issues off it, each with its state as read. */
+    private static Map<String, Waited> waits(
+            final ProjectConfig config,
+            final Map<String, BoardModel.ProjectItem> items,
+            final Map<String, Issue> named,
+            final @Nullable Snapshot held) {
+        final Map<String, Waited> waits = new LinkedHashMap<>();
+        for (final Map.Entry<String, BoardModel.IssueRef> blocker :
+                BoardMapping.offBoard(items, config).entrySet()) {
+            final Issue issue = named.get(blocker.getKey());
+            final BoardModel.IssueRef ref = blocker.getValue();
+            final Waited was = held == null ? null : held.waits().get(blocker.getKey());
+            waits.put(
+                    blocker.getKey(),
+                    new Waited(
+                            ref.repository(),
+                            ref.number(),
+                            issue != null
+                                    ? Boolean.valueOf(!issue.open() && done(issue))
+                                    : was == null ? null : was.closed()));
+        }
+        return waits;
+    }
+
+    /** Done only when closed as completed, or closed where the tracker keeps no reason. */
+    private static boolean done(final Issue issue) {
+        return issue.closeReason() != CloseReason.NOT_PLANNED;
+    }
+
+    /** The open issues off the board of the project's repositories, as the planner shows them. */
+    private static List<Snapshot.Unlisted> unlisted(
+            final ProjectConfig config, final List<Issue> issues) {
+        final String owner = config.project().owner().toLowerCase(Locale.ROOT) + "/";
+        final List<Snapshot.Unlisted> unlisted = new ArrayList<>();
+        for (final Issue issue : issues) {
+            final String repository = repository(config, issue.scope());
+            final Long number = issue.number();
+            if (number == null
+                    || number <= 0
+                    || number > Integer.MAX_VALUE
+                    || !repository.toLowerCase(Locale.ROOT).startsWith(owner)) {
+                continue;
+            }
+            unlisted.add(
+                    new Snapshot.Unlisted(
+                            issue.ref().value(),
+                            repository.substring(owner.length()),
+                            (int) (long) number,
+                            issue.title(),
+                            issue.type(),
+                            issue.author() == null ? null : issue.author().name(),
+                            issue.author() == null ? null : issue.author().standing().name()));
+        }
+        return unlisted;
+    }
+
+    /**
+     * An issue's repository, owner and name, from its scope on the project's forge; a scope of
+     * another form stays as it is, which the mapping leaves out as outside the project's owner.
+     */
+    static String repository(final ProjectConfig config, final ScopeRef scope) {
+        final String forge = config.forge().toString();
+        final String prefix = forge.endsWith("/") ? forge : forge + "/";
+        final String value = scope.value();
+        if (!value.startsWith(prefix)) {
+            return value;
+        }
+        final String path = value.substring(prefix.length());
+        return path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+    }
+}

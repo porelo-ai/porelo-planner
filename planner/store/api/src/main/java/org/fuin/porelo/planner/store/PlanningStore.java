@@ -151,14 +151,39 @@ public interface PlanningStore {
     }
 
     /**
-     * Answers when a board was last read whole from its source, so a person sees how current a
-     * value shown from it is: only while the store holds that very board, so a board and a time
-     * read apart never pair a time with a board it does not describe.
+     * Answers when the source last confirmed a board, by a whole read or a look that answered, so a
+     * person sees how current a value shown from it is: only while the store holds that very board,
+     * so a board and a time read apart never pair a time with a board it does not describe. A board
+     * shown from a picture before the source first answered has none, and a failed look keeps the
+     * time before it.
      *
      * @param board a board the store answered
-     * @return the time of that read, or empty when the store holds another board or tells no time
+     * @return the time the source last confirmed it, or empty when the store holds another board,
+     *     the source has not confirmed it yet, or the store tells no time
      */
     default java.util.Optional<java.time.Instant> boardReadAt(final Board board) {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * Answers when the source confirmed a board, for the person: a store that reads its source on
+     * each answer confirms it as it answers; one that holds a board between looks tells when the
+     * source last confirmed it, as {@link #boardReadAt} does.
+     *
+     * @param board a board the store answered
+     * @return the time, or empty while the board is a picture the source has not confirmed yet
+     */
+    default java.util.Optional<java.time.Instant> confirmedAt(final Board board) {
+        return java.util.Optional.of(java.time.Instant.now());
+    }
+
+    /**
+     * Answers why the last look at the source failed, while the board held stands as it was.
+     *
+     * @return the failure, or empty after a look that answered and for a store that looks at no
+     *     source
+     */
+    default java.util.Optional<LookFailure> lookFailure() {
         return java.util.Optional.empty();
     }
 
@@ -464,6 +489,40 @@ public interface PlanningStore {
         for (final Command command : group.commands()) {
             command.recheck().rule().accept(Dependencies.of(board));
         }
+    }
+
+    /**
+     * Judges a group before anything of it is written, as a save's one read for its rules: every
+     * command's rule runs on what the store reads once for all of them, and the judgment carries
+     * that read to {@link #write}, which reads nothing again for the rules. The default judges as
+     * {@link #judge(CommandGroup)} does and carries nothing.
+     *
+     * @param group the group, with the commands still to write
+     * @return the judgment, for this store's {@link #write} alone
+     * @throws StoreException a rule's refusal; then nothing of the group is written
+     */
+    default Judgment judgment(final CommandGroup group) {
+        judge(group);
+        return new Judgment.Held(group);
+    }
+
+    /**
+     * Writes commands of a judged group in one call to the store's source where it can: a command's
+     * write is checked at the parts it writes and the parts its rule read, so a change elsewhere on
+     * its item since it was judged is kept, and a change there is a conflict of that command alone.
+     * A conflict or failure on one item leaves the commands on other items written; a command that
+     * depends on an item that did not stand is not sent. Each command is answered on its own. The
+     * default writes as {@link #writeAlone}, {@link #writeTogether} and {@link #blockTogether}
+     * write, and stops every command after a failure.
+     *
+     * @param judged the judgment this store answered for the group
+     * @param commands the group's commands to write now, in their order: all of them, or those not
+     *     sent by an earlier write of the same judgment
+     * @return what became of each command, in their order
+     * @throws Error as a call threw it, which leaves every command sent unknown
+     */
+    default GroupWritten write(final Judgment judged, final java.util.List<Command> commands) {
+        return WriteEach.write(this, commands);
     }
 
     /**

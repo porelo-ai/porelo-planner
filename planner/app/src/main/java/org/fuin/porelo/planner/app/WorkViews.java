@@ -53,16 +53,69 @@ final class WorkViews {
                 tracker.defaultItems());
     }
 
+    /**
+     * How current a board answered is: when its source confirmed it, and why the last look at the
+     * source failed.
+     *
+     * @param confirmedAt when the source confirmed the board, or null while it is an unconfirmed
+     *     picture
+     * @param lookFailure why the last look failed, or null after one that answered
+     */
+    record Freshness(
+            java.time.@org.jspecify.annotations.Nullable Instant confirmedAt,
+            org.fuin.porelo.planner.app.answers.@org.jspecify.annotations.Nullable LookFailure
+                    lookFailure) {
+
+        /**
+         * What a store says of a board it answered.
+         *
+         * @param store the store
+         * @param board the board
+         * @return its freshness
+         */
+        static Freshness of(
+                final org.fuin.porelo.planner.store.PlanningStore store, final Board board) {
+            return new Freshness(
+                    store.confirmedAt(board).orElse(null),
+                    store.lookFailure().map(Freshness::answer).orElse(null));
+        }
+
+        private static org.fuin.porelo.planner.app.answers.LookFailure answer(
+                final org.fuin.porelo.planner.store.LookFailure failure) {
+            return new org.fuin.porelo.planner.app.answers.LookFailure(
+                    switch (failure.kind()) {
+                        case RATE_LIMITED ->
+                                org.fuin.porelo.planner.app.answers.LookFailure.KindEnum
+                                        .RATE_LIMITED;
+                        case UNREACHABLE ->
+                                org.fuin.porelo.planner.app.answers.LookFailure.KindEnum
+                                        .UNREACHABLE;
+                        case REFUSED ->
+                                org.fuin.porelo.planner.app.answers.LookFailure.KindEnum.REFUSED;
+                    },
+                    failure.message().length() > MESSAGE
+                            ? failure.message().substring(0, MESSAGE)
+                            : failure.message(),
+                    failure.retryAt() == null ? null : failure.retryAt().toString());
+        }
+    }
+
+    /** The longest message of a failed look the contract lets through. */
+    private static final int MESSAGE = 1000;
+
     static org.fuin.porelo.planner.app.answers.Workflow workflowOf(
             final Board board,
             final boolean reasons,
-            final org.fuin.porelo.planner.store.Tracker tracker) {
+            final org.fuin.porelo.planner.store.Tracker tracker,
+            final Freshness freshness) {
         final Workflow workflow = board.workflow();
         final WorkRules.Checked checked = WorkRules.check(workflow, board.work());
         final List<org.fuin.porelo.planner.app.answers.WorkRule> work = new ArrayList<>();
         checked.rules().forEach((state, rule) -> work.add(rule(state, rule)));
         return new org.fuin.porelo.planner.app.answers.Workflow(
                 board.revision().value(),
+                freshness.confirmedAt() == null ? null : freshness.confirmedAt().toString(),
+                freshness.lookFailure(),
                 tracker(tracker),
                 workflow.states().stream()
                         .map(
@@ -87,13 +140,16 @@ final class WorkViews {
             final Snapshot snapshot,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
+            final Freshness freshness,
             final List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves) {
         final org.fuin.porelo.planner.app.answers.Workflow workflow =
-                workflowOf(board, reasons, tracker);
+                workflowOf(board, reasons, tracker, freshness);
         final OpenWork.Counter counter = new OpenWork.Counter(board);
         final Map<String, String> least = StoryRules.leastPriorities(board);
         return new org.fuin.porelo.planner.app.answers.Board(
                 workflow.revision(),
+                workflow.confirmedAt(),
+                workflow.lookFailure(),
                 workflow.tracker(),
                 board.faults().contains(StoreException.VaultLocked.FAULT) ? Boolean.TRUE : null,
                 board.names(),

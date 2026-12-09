@@ -28,19 +28,10 @@ class VaultLockedWiringTest {
                                 IssuesStoreOpener.KIND,
                                 new IssuesStoreOpener(
                                         tokens,
-                                        name -> {
-                                            throw new AssertionError("no adapter is started");
+                                        (access, board) -> {
+                                            throw new AssertionError("no tracker is opened");
                                         },
-                                        (issues, access, board, states) ->
-                                                new IssuesBoardReader(
-                                                        issues, access, board, states),
-                                        (issues, access, board, touched, repositoryScope) ->
-                                                new IssuesBoardWriter(
-                                                        issues,
-                                                        access,
-                                                        board,
-                                                        touched,
-                                                        repositoryScope),
+                                        instance -> null,
                                         Duration.ofSeconds(1))));
         assertThat(taken(tokens)).isEqualTo("token-1");
         assertThat(taken(tokens)).as("held").isEqualTo("token-1");

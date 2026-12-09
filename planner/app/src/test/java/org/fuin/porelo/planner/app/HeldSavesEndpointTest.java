@@ -380,7 +380,7 @@ class HeldSavesEndpointTest {
         mvc.perform(delete("/projects/alpha/saves/" + WINDOW)).andExpect(status().isNoContent());
         outbox.close();
         final CommandOutbox reopened = outbox();
-        reopened.open(() -> current);
+        reopened.open(ids -> current);
         assertThat(reopened.pending()).as("the dropped group left the file").isEmpty();
     }
 
@@ -388,7 +388,7 @@ class HeldSavesEndpointTest {
      * Opens the outbox with a window's group refused on disk, and serves it through a real runner.
      */
     private CommandRunner keptRefused(final CommandOutbox outbox) {
-        outbox.open(() -> current);
+        outbox.open(ids -> current);
         final Command.Write move =
                 new Command.Write(
                         WINDOW + "/0",
@@ -967,7 +967,7 @@ class HeldSavesEndpointTest {
         // Harm: a halted run's save the outbox keeps is offered to resend and written through the
         // runner behind the run's halt, as if it were a window's.
         final CommandOutbox outbox = outbox();
-        outbox.open(() -> current);
+        outbox.open(ids -> current);
         final Command.Write move =
                 new Command.Write(
                         RUN + "/0",

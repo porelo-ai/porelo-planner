@@ -19,6 +19,21 @@ public interface ChangeProbe {
     boolean unchanged(Snapshot current);
 
     /**
+     * Looks once at what changed since the board held and answers the board to hold after it: the
+     * board given when nothing changed, a board with the answer laid on and its token beside it, or
+     * null when only a whole read can tell.
+     *
+     * @param current the snapshot the store holds
+     * @return the board to hold, the one given when nothing changed, or null for a whole read
+     */
+    default @org.jspecify.annotations.Nullable Snapshot look(final Snapshot current) {
+        if (unchanged(current)) {
+            return current;
+        }
+        return listsChanged(current);
+    }
+
+    /**
      * The board held with only the lists of open issues off it replaced, when the last {@link
      * #unchanged} found the board itself unchanged and only those lists changed; taken once.
      *
@@ -38,6 +53,35 @@ public interface ChangeProbe {
      */
     default void held(final Snapshot held) {
         // A probe that keeps no token has nothing to move on.
+    }
+
+    /**
+     * Answers why the last look failed, while the board held stands as it was.
+     *
+     * @return the failure, or empty after a look that answered and for a probe that keeps none
+     */
+    default java.util.Optional<org.fuin.porelo.planner.store.LookFailure> lookFailure() {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * Answers whether a look that answered confirms the board held, so the time the board was last
+     * confirmed moves with each look; for a probe that answers false only a whole read moves it.
+     *
+     * @return true for a probe whose looks confirm the whole board
+     */
+    default boolean confirmsByLook() {
+        return false;
+    }
+
+    /**
+     * Answers whether the store looks once after its own save, so the change it wrote is taken as
+     * its own; a probe whose tracker lays the store's writes on its copy needs no such look.
+     *
+     * @return true for a probe that looks after a save
+     */
+    default boolean looksAfterSaves() {
+        return true;
     }
 
     /**
@@ -64,6 +108,16 @@ public interface ChangeProbe {
      */
     default void adoptNext() {
         // A probe that keeps nothing has nothing to take.
+    }
+
+    /**
+     * Answers whether a whole read already gives the probe the token of the board it read, so no
+     * look is made right after it to learn where the board stands.
+     *
+     * @return true for a probe that asks from the token of every whole read
+     */
+    default boolean readsGiveTheToken() {
+        return false;
     }
 
     /**
