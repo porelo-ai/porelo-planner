@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.TasksContract;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -447,10 +448,14 @@ class NativeStartIT {
                         new VarlinkServer(
                                 runtime.resolve("porelo/porelod.sock"), TasksContract.INTERFACE)) {
             ProjectsStandIn.on(porelod, "alpha", project.source());
-            porelod.method("Limits", (parameters, replies) -> replies.last(Map.of("line", line)));
+            porelod.method(
+                    "Limits",
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> replies.last(Map.of("line", line)));
             porelod.method(
                     "Watch",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         replies.more(Map.of("tasks", List.of(), "unrecognized", List.of()));
                         try {
                             if (!end.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
@@ -464,7 +469,8 @@ class NativeStartIT {
                     });
             porelod.method(
                     "Records",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         read.countDown();
                         replies.last(Map.of("records", List.of()));
                     });

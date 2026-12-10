@@ -7,6 +7,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.TasksContract;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import tools.jackson.databind.json.JsonMapper;
@@ -87,10 +88,11 @@ final class ProjectsStandIn implements AutoCloseable {
                                                         JSON.readTree(source)
                                                                 .path("repository")
                                                                 .asString())))));
-        on.method("Projects", (parameters, replies) -> replies.last(reply));
+        on.method("Projects", Allowed.OWNER, (caller, parameters, replies) -> replies.last(reply));
         on.method(
                 "WatchProjects",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     replies.more(reply);
                     try {
                         if (!end.await(30, java.util.concurrent.TimeUnit.SECONDS)) {

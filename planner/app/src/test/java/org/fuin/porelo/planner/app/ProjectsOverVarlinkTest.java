@@ -20,6 +20,7 @@ import org.fuin.porelo.planner.core.porelo.ProjectRule;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.TasksContract;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.AfterEach;
@@ -59,10 +60,12 @@ class ProjectsOverVarlinkTest {
                                 row("here", "", true),
                                 row("free", "", false),
                                 row("far", "box", false)));
-        server.method("Projects", (parameters, replies) -> replies.last(reply));
+        server.method(
+                "Projects", Allowed.OWNER, (caller, parameters, replies) -> replies.last(reply));
         server.method(
                 "WatchProjects",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     replies.more(reply);
                     try {
                         Thread.sleep(Duration.ofSeconds(30));

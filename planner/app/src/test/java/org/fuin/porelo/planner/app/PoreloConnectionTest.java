@@ -16,6 +16,7 @@ import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.TasksContract;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
@@ -62,7 +63,8 @@ class PoreloConnectionTest {
         try (VarlinkServer server = serving()) {
             server.method(
                     "Limits",
-                    (parameters, replies) -> replies.last(Map.of("line", "services=2.0")));
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> replies.last(Map.of("line", "services=2.0")));
             start(server);
 
             assertThat(connection().call("Limits", Map.of(), LIMIT))
@@ -86,7 +88,10 @@ class PoreloConnectionTest {
     void aDirectoryOthersMayOpenIsNotTalkedTo() throws IOException {
         // Harm: another account's listener answering in the daemon's place.
         try (VarlinkServer server = serving()) {
-            server.method("Limits", (parameters, replies) -> replies.last(Map.of("line", "")));
+            server.method(
+                    "Limits",
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> replies.last(Map.of("line", "")));
             start(server);
             Files.setPosixFilePermissions(
                     runtime.resolve("porelo"), PosixFilePermissions.fromString("rwxrwxrwx"));
@@ -109,10 +114,13 @@ class PoreloConnectionTest {
         final String at = "2026-11-25T08:00:00Z";
         try (VarlinkServer server = serving()) {
             server.method(
-                    "Records", (parameters, replies) -> replies.last(Map.of("records", List.of())));
+                    "Records",
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> replies.last(Map.of("records", List.of())));
             server.method(
                     "Reports",
-                    (parameters, replies) ->
+                    Allowed.OWNER,
+                    (caller, parameters, replies) ->
                             replies.last(
                                     Map.of(
                                             "reports",
@@ -126,7 +134,8 @@ class PoreloConnectionTest {
                                             false)));
             server.method(
                     "ReviewOpen",
-                    (parameters, replies) ->
+                    Allowed.OWNER,
+                    (caller, parameters, replies) ->
                             replies.last(
                                     Map.of(
                                             "head",
@@ -147,7 +156,8 @@ class PoreloConnectionTest {
                                             "c".repeat(64))));
             server.method(
                     "VerifySignature",
-                    (parameters, replies) ->
+                    Allowed.OWNER,
+                    (caller, parameters, replies) ->
                             replies.last(
                                     Map.of(
                                             "principal",
@@ -181,7 +191,10 @@ class PoreloConnectionTest {
     void aSocketThatIsALinkIsNotTalkedTo() throws IOException {
         // Harm: a link that leads to a listener outside the checked directory.
         try (VarlinkServer server = serving()) {
-            server.method("Limits", (parameters, replies) -> replies.last(Map.of("line", "")));
+            server.method(
+                    "Limits",
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> replies.last(Map.of("line", "")));
             start(server);
             final Path socket = runtime.resolve("porelo/porelod.sock");
             Files.move(socket, runtime.resolve("porelo/other.sock"));
@@ -199,13 +212,15 @@ class PoreloConnectionTest {
         try (VarlinkServer server = serving()) {
             server.method(
                     "ReviewOpen",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         throw new VarlinkException(
                                 TasksContract.INTERFACE + ".NoPullRequest", Map.of());
                     });
             server.method(
                     "Records",
-                    (parameters, replies) -> {
+                    Allowed.OWNER,
+                    (caller, parameters, replies) -> {
                         throw new VarlinkException(
                                 "org.varlink.service.InvalidParameter",
                                 Map.of("parameter", "since"));
@@ -235,7 +250,8 @@ class PoreloConnectionTest {
         final VarlinkServer server = serving();
         server.method(
                 "Watch",
-                (parameters, replies) -> {
+                Allowed.OWNER,
+                (caller, parameters, replies) -> {
                     replies.more(Map.of("tasks", List.of("one")));
                     server.close();
                 });
