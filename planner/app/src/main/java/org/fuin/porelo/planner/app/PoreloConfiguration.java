@@ -410,9 +410,23 @@ public class PoreloConfiguration {
                         "restart-cut-off");
         cutOff.setDaemon(true);
         cutOff.start();
-        final int code = close.getAsInt();
-        // The exit runs the shutdown hooks and does not return; a return ends the cut-off.
-        exit.accept(code);
+        int code = RestartWatch.EXIT_CODE;
+        try {
+            code = close.getAsInt();
+        } catch (final RuntimeException | Error failed) {
+            LOG.error(
+                    "The close for a restart failed; the planner exits with the restart code.",
+                    failed);
+        }
+        try {
+            // The exit runs the shutdown hooks and does not return; a return ends the cut-off.
+            exit.accept(code);
+        } catch (final RuntimeException | Error failed) {
+            LOG.error(
+                    "The exit for a restart failed; the planner is halted with the restart code.",
+                    failed);
+            halt.accept(RestartWatch.EXIT_CODE);
+        }
         cutOff.interrupt();
     }
 }

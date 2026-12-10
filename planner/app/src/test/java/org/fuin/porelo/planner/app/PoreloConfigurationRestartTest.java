@@ -71,6 +71,23 @@ class PoreloConfigurationRestartTest {
         assertThat(halts).as("no halt after the exit").hasValue(0);
     }
 
+    // Harm: a close that throws ends the end before its exit; the process then ends with 0 and
+    // its unit keeps the planner down after an update.
+    @Test
+    void aCloseThatThrowsStillExitsWithTheRestartCode() {
+        final AtomicInteger exited = new AtomicInteger(-1);
+
+        PoreloConfiguration.endForRestart(
+                () -> {
+                    throw new IllegalStateException("a bean's destroy failed");
+                },
+                Duration.ofSeconds(10),
+                c -> {},
+                exited::set);
+
+        assertThat(exited).as("the restart code after a close that threw").hasValue(3);
+    }
+
     // Harm: the close stops the last thread that keeps the process alive; when the restart's end
     // runs on the watch's daemon thread, the process ends with 0 before the exit with the restart
     // code is reached, and its unit keeps the planner down after an update.
