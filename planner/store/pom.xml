@@ -20,6 +20,14 @@
         <module>tracker</module>
         <module>issues</module>
         <module>local</module>
-        <module>board-scale-test</module>
     </modules>
+    <profiles>
+        <!-- The scale rig drives the GitHub adapter's own code, which is not published: built only where it is installed. -->
+        <profile>
+            <id>scale</id>
+            <modules>
+                <module>board-scale-test</module>
+            </modules>
+        </profile>
+    </profiles>
 </project>
