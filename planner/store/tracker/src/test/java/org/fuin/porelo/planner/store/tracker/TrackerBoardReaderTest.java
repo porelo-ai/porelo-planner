@@ -296,4 +296,82 @@ class TrackerBoardReaderTest {
                 .as("the item as the tracker holds it")
                 .isEqualTo("Renamed at the tracker");
     }
+
+    @Test
+    void anIssueOffTheBoardOfTheProjectsOwnerIsSeenByThePlannersId() {
+        // Harm: an issue held off the board named by the tracker's reference, owner and all, so a
+        // user of the issues seen takes that reference for the planner's id of an issue.
+        final IssueRef done = boards.memory.seed("Done long ago", null);
+        boards.memory.asPerson(
+                done,
+                entry -> {
+                    entry.open = false;
+                    entry.closeReason = org.fuin.porelo.issues.api.model.CloseReason.COMPLETED;
+                });
+        boards.memory.asPerson(boards.issue, entry -> entry.blockedBy.add(done));
+        final Snapshot held = reader.read(config);
+        final String id =
+                "example-project#" + done.value().substring(done.value().lastIndexOf('#') + 1);
+
+        final Seen seen = reader.seen(held);
+
+        assertThat(seen.find(id)).as("the issue off the board, by the planner's id").isNotNull();
+        assertThat(seen.idOf(done)).as("the id its reference answers").isEqualTo(id);
+        assertThat(seen.ids()).as("the ids seen").doesNotContain(done.value());
+    }
+
+    @Test
+    void anIssueOfAnotherOwnerHasNoPlannersId() {
+        // Harm: an issue of another owner named as if it were one of the project's repositories.
+        final IssueRef done = boards.memory.seed("Elsewhere", null);
+        final org.fuin.porelo.issues.api.model.Issue own =
+                boards.memory.read(new View.Issues(done)).issue(done).orElseThrow();
+
+        assertThat(TrackerBoardReader.plannerId(config, own))
+                .as("an issue of the project's owner")
+                .isEqualTo(
+                        "example-project#"
+                                + done.value().substring(done.value().lastIndexOf('#') + 1));
+        assertThat(
+                        TrackerBoardReader.plannerId(
+                                config,
+                                scoped(
+                                        own,
+                                        new org.fuin.porelo.issues.api.model.ScopeRef(
+                                                TrackerBoards.FORGE
+                                                        + "/other-org/example-project"))))
+                .as("an issue of another owner")
+                .isNull();
+    }
+
+    /** The issue as it would stand in another scope. */
+    private static org.fuin.porelo.issues.api.model.Issue scoped(
+            final org.fuin.porelo.issues.api.model.Issue issue,
+            final org.fuin.porelo.issues.api.model.ScopeRef scope) {
+        return new org.fuin.porelo.issues.api.model.Issue(
+                issue.ref(),
+                issue.number(),
+                issue.url(),
+                scope,
+                issue.version(),
+                issue.updated(),
+                issue.author(),
+                issue.title(),
+                issue.body(),
+                issue.type(),
+                issue.open(),
+                issue.closed(),
+                issue.closeReason(),
+                issue.assignees(),
+                issue.labels(),
+                issue.parent(),
+                issue.children(),
+                issue.blockedBy(),
+                issue.onBoard(),
+                issue.archived(),
+                issue.column(),
+                issue.movesTo(),
+                issue.fields(),
+                issue.fieldsSet());
+    }
 }

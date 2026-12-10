@@ -196,10 +196,10 @@ final class ReadDependencies implements Dependencies {
         }
         final List<String> blockers = new ArrayList<>();
         for (final IssueRef ref : now.blockedBy()) {
-            // One seen only by the tracker's reference, owner and all, is no issue of the project:
-            // it stays one of the waits the board holds.
+            // A blocker the board holds as an issue; one off it stays one of the waits the board
+            // holds.
             final String id = seen.idOf(ref);
-            if (id != null && Ids.isIssue(id)) {
+            if (id != null && held.issue(id).isPresent()) {
                 blockers.add(id);
             }
         }

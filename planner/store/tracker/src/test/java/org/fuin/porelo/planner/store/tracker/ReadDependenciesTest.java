@@ -78,6 +78,25 @@ class ReadDependenciesTest {
                 .isEqualTo(story.value());
     }
 
+    // Harm: a blocker the board does not hold told as one of its blockers, so a rule judges a link
+    // the board keeps as a wait.
+    @Test
+    void aBlockerOffTheBoardStaysOutOfTheBlockersAndOneOnItStays() {
+        final IssueRef a = rig.tracker.seed("A", "Doing");
+        final IssueRef b = rig.tracker.seed("B", "Doing");
+        final IssueRef out = rig.tracker.seed("Out", null);
+        final Board held = board(List.of(), held(a, "Doing"), held(b, "Doing"));
+        final Seen seen = rig.seen(a, b, out);
+        rig.tracker.asPerson(a, entry -> entry.blockedBy.add(b));
+        rig.tracker.asPerson(a, entry -> entry.blockedBy.add(out));
+
+        final Board shown = read(held, seen, a).board();
+
+        assertThat(shown.issue(a.value()).orElseThrow().blockedBy())
+                .as("only the blocker the board holds")
+                .containsExactly(b.value());
+    }
+
     // Harm: a state judged from the board held lets a rule allow a move out of a state the item
     // left meanwhile.
     @Test

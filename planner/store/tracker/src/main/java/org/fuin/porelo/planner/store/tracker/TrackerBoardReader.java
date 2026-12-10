@@ -372,7 +372,8 @@ public final class TrackerBoardReader implements BoardReader {
 
     /**
      * Answers the issues as last read or answered, which a save's expectations are taken from: each
-     * item of the board by the planner's id for it, every other issue held by its reference.
+     * item of the board, each issue offered off it and every other issue held of the project's
+     * owner by the planner's id for it; an issue of another owner is not among them.
      *
      * @param board the board held, which names each item's issue
      * @return what is held
@@ -399,10 +400,14 @@ public final class TrackerBoardReader implements BoardReader {
                 placed.add(offered.nodeId());
             }
         }
+        // Any other issue held, off the board, by the planner's id too; one of another owner has
+        // none and is not among them.
+        final ProjectConfig config = board.config();
         byRef.forEach(
                 (ref, issue) -> {
-                    if (!placed.contains(ref)) {
-                        seen.putIfAbsent(ref, issue);
+                    final String id = placed.contains(ref) ? null : plannerId(config, issue);
+                    if (id != null) {
+                        seen.putIfAbsent(id, issue);
                     }
                 });
         return new Seen(seen);
@@ -1212,7 +1217,7 @@ public final class TrackerBoardReader implements BoardReader {
             unlisted.add(
                     new Snapshot.Unlisted(
                             issue.ref().value(),
-                            repository.substring(owner.length()),
+                            repository.substring(owner.length()).toLowerCase(Locale.ROOT),
                             (int) (long) number,
                             issue.title(),
                             issue.type(),
@@ -1220,6 +1225,29 @@ public final class TrackerBoardReader implements BoardReader {
                             issue.author() == null ? null : issue.author().standing().name()));
         }
         return unlisted;
+    }
+
+    /**
+     * The planner's id of an issue, {@code <repository>#<number>} with the repository's name
+     * lowercased, as the board names one.
+     *
+     * @param config the project's files, whose owner and forge the issue's scope must lie under
+     * @param issue the issue as the tracker answered it
+     * @return the id, or null for an issue of another owner or forge or without a number
+     */
+    static @Nullable String plannerId(final ProjectConfig config, final Issue issue) {
+        final String owner = config.project().owner().toLowerCase(Locale.ROOT) + "/";
+        final String repository = repository(config, issue.scope()).toLowerCase(Locale.ROOT);
+        final Long number = issue.number();
+        if (number == null
+                || number <= 0
+                || number > Integer.MAX_VALUE
+                || !repository.startsWith(owner)
+                || repository.length() == owner.length()
+                || repository.indexOf('/', owner.length()) >= 0) {
+            return null;
+        }
+        return repository.substring(owner.length()) + "#" + number;
     }
 
     /**
