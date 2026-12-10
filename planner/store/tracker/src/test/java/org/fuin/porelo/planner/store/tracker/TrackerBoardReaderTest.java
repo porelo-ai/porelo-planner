@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.cache.BoardCopy;
 import org.fuin.porelo.planner.store.cache.ChangeCursor;
 import org.fuin.porelo.planner.store.cache.TrackedItem;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -231,9 +232,9 @@ class TrackerBoardReaderTest {
     }
 
     @Test
-    void theBoardsPictureCarriesTheTokenOfItsBoardAndNoVersions() {
+    void theBoardsPictureCarriesTheTokenAndTheVersionsOfItsBoard() {
         // Harm: a picture without the adapter's token makes every start read the whole tracker,
-        // or one with the tracker's versions writes against versions nobody confirmed.
+        // and one without the tracker's versions shows versions every save is refused by.
         final Snapshot held = reader.read(config);
 
         final BoardCopy picture = reader.toCopy(held, ChangeCursor.NONE, List.of());
@@ -247,7 +248,9 @@ class TrackerBoardReaderTest {
                 .as("the items of the picture")
                 .isNotEmpty()
                 .extracting(TrackedItem::version)
-                .containsOnlyNulls();
+                .containsExactlyElementsOf(
+                        held.raw().values().stream().map(BoardModel.ProjectItem::version).toList())
+                .doesNotContainNull();
     }
 
     @Test
@@ -263,20 +266,77 @@ class TrackerBoardReaderTest {
         assertThat(shown.tokens().board())
                 .as("the token after a start")
                 .isEqualTo(picture.boardToken());
+        assertThat(versions(shown))
+                .as("the versions shown after a start")
+                .isEqualTo(versions(reader.read(config)));
     }
 
     @Test
-    void aCopyOfTheOlderFormatWithVersionsReadsAsNoCopy() {
-        // Harm: a copy of the older format hands the tracker's versions to the store, which then
-        // judges a save by versions nobody confirmed.
-        final Snapshot held = reader.read(config);
-        final BoardCopy older =
+    void aPictureWithoutATokenShowsItsItemsWithoutTheTrackersVersions() {
+        // Harm: versions nothing can tell changed since are handed to the store, which then
+        // judges a save by them.
+        final Snapshot held = reader.read(config).withTokens(Snapshot.Tokens.NONE);
+        final BoardCopy tokenless =
                 BoardCopyMapping.toCopy(
                         held, ChangeCursor.NONE, List.of(), Map.of(), Instant.EPOCH);
 
-        assertThat(boards.reader().fromCopy(older, config))
-                .as("the board an older copy shows")
-                .isNull();
+        final Snapshot shown = boards.reader().fromCopy(tokenless, config);
+
+        assertThat(shown).as("the board a picture without a token shows").isNotNull();
+        assertThat(shown.raw().values())
+                .as("the items shown")
+                .isNotEmpty()
+                .extracting(BoardModel.ProjectItem::version)
+                .containsOnlyNulls();
+    }
+
+    @Test
+    void aPictureWithItsTokenButWithoutVersionsShowsNoTokenToAskFrom() {
+        // Harm: after an upgrade every save of an item unchanged since is refused as changed, since
+        // the picture an older build wrote shows versions the tracker never gave.
+        final BoardCopy picture = reader.toCopy(reader.read(config), ChangeCursor.NONE, List.of());
+        final BoardCopy older =
+                new BoardCopy(
+                        picture.project(),
+                        picture.shape(),
+                        picture.repositories(),
+                        picture.takenAt(),
+                        picture.board(),
+                        picture.items().stream().map(TrackerBoardReaderTest::unversioned).toList(),
+                        picture.cursor(),
+                        picture.held(),
+                        picture.waits(),
+                        picture.unlisted(),
+                        picture.boardToken(),
+                        picture.lists());
+
+        final Snapshot shown = boards.reader().fromCopy(older, config);
+
+        assertThat(shown).as("the board the older picture shows").isNotNull();
+        assertThat(shown.tokens().board()).as("the token to ask from").isNull();
+        assertThat(shown.raw().values())
+                .extracting(BoardModel.ProjectItem::version)
+                .containsOnlyNulls();
+    }
+
+    /** The item as a build before the versions were kept wrote it. */
+    private static TrackedItem unversioned(final TrackedItem item) {
+        return new TrackedItem(
+                item.id(),
+                item.archived(),
+                item.issue(),
+                item.values(),
+                item.updatedAt(),
+                item.partial(),
+                item.valueCount(),
+                null);
+    }
+
+    /** The tracker's version of each item a board holds, by the item's id. */
+    private static Map<String, @Nullable String> versions(final Snapshot board) {
+        final Map<String, @Nullable String> versions = new java.util.LinkedHashMap<>();
+        board.raw().forEach((id, item) -> versions.put(id, item.version()));
+        return versions;
     }
 
     @Test

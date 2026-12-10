@@ -1521,6 +1521,46 @@ class CommandRunnerTest {
     }
 
     @Test
+    void aNewIssueUnderAStoryRefusedAsChangedNamesTheStoryNotItsRepository() {
+        // Harm: the window is told the repository is a gone item, and nothing shows the story
+        // whose version the save was judged by.
+        final Fake store = new Fake();
+        store.onWrite = command -> new Written.Conflict(List.of("ITEM"));
+        final org.fuin.porelo.planner.store.NewIssue made =
+                new org.fuin.porelo.planner.store.NewIssue(
+                        "porelo-lib",
+                        "New",
+                        "It works.",
+                        "S",
+                        Worker.MANUAL,
+                        null,
+                        "High",
+                        "ST1",
+                        "Ready",
+                        List.of());
+
+        final CommandOutcome outcome =
+                new CommandRunner(outbox(), store)
+                        .submit(
+                                new CommandGroup(
+                                        "g1",
+                                        List.of(
+                                                new Command.CreateIssue(
+                                                        "c1", made, STORY_V0, Recheck.none()))));
+
+        assertThat(outcome)
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Refused.class,
+                        refused ->
+                                assertThat(refused.cause())
+                                        .isInstanceOfSatisfying(
+                                                StoreException.Changed.class,
+                                                changed ->
+                                                        assertThat(changed.ids())
+                                                                .containsExactly("ST1")));
+    }
+
+    @Test
     void aGroupsMovesAreBegunTogetherWrittenInOneCallAndEndedTogether() {
         // Harm: a large batch of moves written one issue at a time, each with its own check read
         // at GitHub, so the caller's wait runs out before the planner answers.

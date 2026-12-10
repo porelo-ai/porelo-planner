@@ -256,8 +256,10 @@ save left it while the answer shows an earlier version of it. That correction fo
 now, and it carries a risk: when a person sets an item back to the very version the planner's save replaced, the board
 keeps showing the planner's save until a later change of that item reaches it. It goes when `OwnSaves` is removed.
 The one file the planner keeps of a tracked board is a picture, so a start shows the board at once, before the adapter
-is asked: the items as shown, the time they were shown and the adapter's change token of the board shown, no versions
-to judge a change by. A start shows the picture, marked unconfirmed, and asks the adapter what changed since that token,
+is asked: the items as shown with the tracker's versions, the time they were shown and the adapter's change token of
+the board shown. The versions stand for the board the token names, so the window is shown the version a save of an
+item unchanged since is judged by; a picture without a token, under files of another shape or with an item without a
+version, as an older build wrote it, shows its items without versions and no token, so the next look reads whole. A start shows the picture, marked unconfirmed, and asks the adapter what changed since that token,
 never for the whole board: the adapter answers a whole board as a read of the whole tracker, and a token it cannot place
 whole from its own copy. A save asks the adapter by name for each issue the board shows that no answer since the start
 named, so a save right after a start needs no whole read, and one the adapter cannot answer is refused with its failure.

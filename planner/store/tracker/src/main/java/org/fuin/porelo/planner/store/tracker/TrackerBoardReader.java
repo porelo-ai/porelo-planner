@@ -555,9 +555,9 @@ public final class TrackerBoardReader implements BoardReader {
     // ------------------------------------------------------------------ the board's picture
 
     /**
-     * The board's picture: its items as shown, a time and the tracker's token of the board shown,
-     * with no version of the tracker's, so a start shows it and asks the tracker only what changed
-     * since that token, never judging anything by it.
+     * The board's picture: its items as shown with the tracker's versions, a time and the tracker's
+     * token of the board shown, so a start shows it, asks the tracker only what changed since that
+     * token, and judges a save on an item unchanged since by the version the window was shown.
      */
     @Override
     public @Nullable BoardCopy toCopy(
@@ -565,26 +565,12 @@ public final class TrackerBoardReader implements BoardReader {
         if (!board.equals(held.config().projectId())) {
             return null;
         }
-        final Map<String, BoardModel.ProjectItem> shown = new LinkedHashMap<>();
-        held.raw()
-                .forEach(
-                        (id, item) ->
-                                shown.put(
-                                        id,
-                                        new BoardModel.ProjectItem(
-                                                item.id(),
-                                                item.archived(),
-                                                item.issue(),
-                                                item.values(),
-                                                item.valuesPage(),
-                                                item.valueCount(),
-                                                null)));
         final Snapshot picture =
                 new Snapshot(
                         held.board(),
                         held.items(),
                         held.config(),
-                        shown,
+                        held.raw(),
                         held.fieldFaults(),
                         held.fieldNames(),
                         held.restFieldIds(),
@@ -596,9 +582,10 @@ public final class TrackerBoardReader implements BoardReader {
     }
 
     /**
-     * Shows the board's picture with the tracker's token of the board it shows, under files of the
-     * same shape: a copy that carries a tracker's version or lists' tokens is of an older format
-     * and reads as no copy.
+     * Shows the board's picture with the tracker's token and item versions of the board it shows,
+     * under files of the same shape; a picture without a token, or with an item without a version,
+     * shows its items without versions and no token, since nothing then tells the versions changed
+     * since. A copy that carries lists' tokens is of an older format and reads as no copy.
      */
     @Override
     public @Nullable Snapshot fromCopy(final BoardCopy copy, final ProjectConfig config) {
@@ -606,10 +593,17 @@ public final class TrackerBoardReader implements BoardReader {
         if (!copy.project().equals(BoardCopyMapping.project(config))
                 || !board.equals(copied.id())
                 || !Story.PRIORITIES.containsAll(copied.priorities())
-                || !copy.lists().isEmpty()
-                || copy.items().stream().anyMatch(item -> item.version() != null)) {
+                || !copy.lists().isEmpty()) {
             return null;
         }
+        // The token and the versions stand for the board shown only under files of the same shape,
+        // and the token only beside every item's version: a picture written without them shows
+        // versions a save is refused by, so the next look reads whole.
+        final @Nullable String token =
+                copy.shape().equals(config.shape())
+                                && copy.items().stream().allMatch(item -> item.version() != null)
+                        ? copy.boardToken()
+                        : null;
         final ProjectConfig read =
                 new ProjectConfig(
                         config.forge(),
@@ -624,7 +618,19 @@ public final class TrackerBoardReader implements BoardReader {
                         copied.priorities());
         final Map<String, BoardModel.ProjectItem> items = new LinkedHashMap<>();
         for (final TrackedItem item : copy.items()) {
-            items.putIfAbsent(item.id(), BoardCopyMapping.item(item));
+            final BoardModel.ProjectItem shown = BoardCopyMapping.item(item);
+            items.putIfAbsent(
+                    item.id(),
+                    token != null
+                            ? shown
+                            : new BoardModel.ProjectItem(
+                                    shown.id(),
+                                    shown.archived(),
+                                    shown.issue(),
+                                    shown.values(),
+                                    shown.valuesPage(),
+                                    shown.valueCount(),
+                                    null));
         }
         final Map<String, Waited> waits = new LinkedHashMap<>();
         for (final TrackedWait wait : copy.waits()) {
@@ -655,9 +661,6 @@ public final class TrackerBoardReader implements BoardReader {
                         waits,
                         unlisted,
                         states);
-        // The token stands for the board shown only under files of the same shape.
-        final @Nullable String token =
-                copy.shape().equals(config.shape()) ? copy.boardToken() : null;
         return token == null ? shown : shown.withTokens(new Snapshot.Tokens(token, Map.of()));
     }
 

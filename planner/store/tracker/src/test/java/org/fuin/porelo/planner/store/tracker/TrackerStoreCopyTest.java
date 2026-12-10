@@ -190,13 +190,21 @@ class TrackerStoreCopyTest {
     /** Saves one move of the story through the store's one execute. */
     private static org.fuin.porelo.planner.store.GroupWritten save(
             final TrackerStore store, final String state) {
+        return save(store, state, org.fuin.porelo.planner.store.Basis.none());
+    }
+
+    /** Saves one move of the story, judged on the versions given, as the window saw them. */
+    private static org.fuin.porelo.planner.store.GroupWritten save(
+            final TrackerStore store,
+            final String state,
+            final org.fuin.porelo.planner.store.Basis seen) {
         final List<org.fuin.porelo.planner.store.Command> commands =
                 List.of(
                         new org.fuin.porelo.planner.store.Command.Write(
                                 "move",
                                 STORY_ID,
                                 new Writes(Map.of(), Map.of(STORY_ID, state), Map.of(), Map.of()),
-                                org.fuin.porelo.planner.store.Basis.none(),
+                                seen,
                                 org.fuin.porelo.planner.store.Recheck.none()));
         return store.write(
                 store.judgment(new org.fuin.porelo.planner.store.CommandGroup("g1", commands)),
@@ -633,6 +641,24 @@ class TrackerStoreCopyTest {
         assertThat(tracker.counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class))
                 .as("whole reads of the board: the first start's alone")
                 .hasSize(1);
+    }
+
+    @Test
+    void aSaveAfterARestartJudgedOnTheVersionTheWindowWasShownIsWritten() {
+        // Harm: after a restart every save of an item unchanged since is refused as changed,
+        // since the window was shown a version the tracker never gave.
+        final Tracker tracker = new Tracker();
+        store(tracker).refresh();
+        final TrackerStore restarted = store(tracker);
+        final Board shown = restarted.board();
+        restarted.poll();
+
+        assertThat(
+                        save(restarted, "Finished", org.fuin.porelo.planner.store.Basis.of(shown))
+                                .commands())
+                .as("the save judged on the version the window was shown after the restart")
+                .singleElement()
+                .isInstanceOf(org.fuin.porelo.planner.store.CommandWritten.Done.class);
     }
 
     @Test

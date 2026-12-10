@@ -1,2 +1,2 @@
-title: A restart asks the tracker only what changed since the board it shows, a save right after it needs no whole read, and a failed whole read is not repeated on every poll.
+title: A restart asks the tracker only what changed since the board it shows, a save right after it needs no whole read and is judged by the version the board showed, and a failed whole read is not repeated on every poll.
 type: fixed

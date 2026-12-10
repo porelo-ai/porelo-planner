@@ -725,6 +725,20 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
+     * The item a command refused as changed names: for a new issue under a story the story, whose
+     * version it was judged by, never the repository it is made in; else the command's target.
+     */
+    private static String changed(final Run run, final Command command) {
+        if (command instanceof Command.CreateIssue create) {
+            final @Nullable String story = create.issue().story();
+            if (story != null) {
+                return story;
+            }
+        }
+        return run.target(command);
+    }
+
+    /**
      * Writes a group's commands begun on disk with the store's one call for them, and ends each on
      * disk by its own outcome: those that stand done at once, a conflict refused for the owner
      * account, a failure refused or held as the board shows it, one never sent put back to wait. A
@@ -862,7 +876,7 @@ final class CommandRunner implements CommandQueue {
                     case CommandWritten.Conflict conflict -> {
                         outbox.conflict(command.id(), conflict.places());
                         state = CommandOutbox.State.REFUSED;
-                        cause = new StoreException.Changed(List.of(run.target(command)));
+                        cause = new StoreException.Changed(List.of(changed(run, command)));
                     }
                     case CommandWritten.Failed failed -> {
                         state = outbox.refused(command.id(), failed.why(), false, board);
