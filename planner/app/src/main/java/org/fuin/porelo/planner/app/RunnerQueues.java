@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -13,28 +14,93 @@ import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.git.LogText;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * The queues of the projects whose saves are kept in an outbox: each the command runner over the
- * project's outbox, the file beside its work record.
+ * project's outbox, the file beside its work record. A save the tracker limited is sent again by
+ * the project's runner once the tracker's wait has passed, no sooner than a pause after the last
+ * such run.
  */
 final class RunnerQueues implements ProjectQueues {
 
     private static final Logger LOG = LoggerFactory.getLogger(RunnerQueues.class);
 
+    /** The shortest pause between two runs of the saves the tracker held back, at the factor 1. */
+    static final Duration PAUSE = Duration.ofSeconds(5);
+
+    /** Runs a task once a time has passed. */
+    @FunctionalInterface
+    interface Later {
+
+        /**
+         * Runs the task after the delay given, on a thread of its own.
+         *
+         * @param delay how long to wait, never negative
+         * @param task the task
+         * @return cancels the task when it has not begun
+         */
+        Runnable after(Duration delay, Runnable task);
+    }
+
     private final Clock clock;
 
-    /** Makes the queues on the system's clock. */
+    private final LimitFactors limits;
+
+    private final Later later;
+
+    /** Makes the queues on the system's clock at the default factors. */
     RunnerQueues() {
         this(Clock.systemUTC());
     }
 
-    /** Makes the queues on the clock their saves are timed by. */
+    /** Makes the queues on the clock their saves are timed by, at the default factors. */
     RunnerQueues(final Clock clock) {
+        this(clock, LimitFactors.DEFAULT);
+    }
+
+    /** Makes the queues on the clock their saves are timed by, their waits under the factors. */
+    RunnerQueues(final Clock clock, final LimitFactors limits) {
+        this(clock, limits, RunnerQueues::later);
+    }
+
+    /** Makes the queues, a save the tracker held back run again by the later given. */
+    RunnerQueues(final Clock clock, final LimitFactors limits, final Later later) {
         this.clock = clock;
+        this.limits = limits;
+        this.later = later;
+    }
+
+    /** Runs a task after a delay on a daemon thread of its own, which sleeps until then. */
+    static Runnable later(final Duration delay, final Runnable task) {
+        // Claimed once: by the sleeper when it wakes or by the cancel, so a cancel never
+        // interrupts a task that has begun, its tracker call or outbox write among them.
+        final java.util.concurrent.atomic.AtomicBoolean claimed =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        final Thread thread =
+                Thread.ofPlatform()
+                        .name("planner-command-wait")
+                        .daemon(true)
+                        .unstarted(
+                                () -> {
+                                    try {
+                                        Thread.sleep(delay);
+                                    } catch (final InterruptedException cancelled) {
+                                        return;
+                                    }
+                                    if (claimed.compareAndSet(false, true)) {
+                                        task.run();
+                                    }
+                                });
+        thread.start();
+        return () -> {
+            if (claimed.compareAndSet(false, true)) {
+                thread.interrupt();
+            }
+        };
     }
 
     @Override
@@ -48,11 +114,11 @@ final class RunnerQueues implements ProjectQueues {
                         place.branch(),
                         new DurableFile(place.files()),
                         clock);
-        return new Runner(outbox, new CommandRunner(outbox, store), saved);
+        return new Runner(outbox, store, saved);
     }
 
     /** One project's runner and its outbox, as the registry opens, resumes and drains them. */
-    private static final class Runner implements ProjectQueue {
+    private final class Runner implements ProjectQueue {
 
         private final CommandOutbox outbox;
 
@@ -63,10 +129,85 @@ final class RunnerQueues implements ProjectQueues {
         /** The groups waiting when the outbox opened: the only ones the resume runs. */
         private volatile List<String> atOpen = List.of();
 
-        Runner(final CommandOutbox outbox, final CommandRunner runner, final Runnable saved) {
+        /** The project's work, once its resume began; the saves held back run under its lock. */
+        private volatile @Nullable WorkRun work;
+
+        /** When the next run of the saves held back is set for, or null for none. */
+        private @Nullable Instant setFor;
+
+        /** Cancels that run. */
+        private Runnable cancel = () -> {};
+
+        /** When the last run of the saves held back began, or null before the first. */
+        private @Nullable Instant lastRun;
+
+        private boolean drained;
+
+        Runner(final CommandOutbox outbox, final PlanningStore store, final Runnable saved) {
             this.outbox = outbox;
-            this.runner = runner;
+            this.runner =
+                    new CommandRunner(
+                            outbox,
+                            store,
+                            limits.retryPause(CommandRunner.LONGEST_WAIT),
+                            limits.retryPause(CommandRunner.SHORTEST_WAIT),
+                            this::set);
             this.saved = saved;
+        }
+
+        /**
+         * Sets the next run of the saves held back for the tracker at the earliest wait, never
+         * sooner than a pause after the last such run; a run set earlier stays.
+         */
+        private void set() {
+            final WorkRun now = work;
+            if (now == null) {
+                // Before the resume began: it sets the run once the project's work is had.
+                return;
+            }
+            final java.util.Optional<Instant> next = outbox.nextWait();
+            if (next.isEmpty()) {
+                return;
+            }
+            synchronized (this) {
+                Instant at = next.get();
+                final Instant last = lastRun;
+                if (last != null && at.isBefore(last.plus(limits.retryPause(PAUSE)))) {
+                    at = last.plus(limits.retryPause(PAUSE));
+                }
+                final Instant set = setFor;
+                if (drained || set != null && !set.isAfter(at)) {
+                    return;
+                }
+                cancel.run();
+                setFor = at;
+                final Duration delay = Duration.between(clock.instant(), at);
+                cancel = later.after(delay.isNegative() ? Duration.ZERO : delay, () -> due(now));
+            }
+        }
+
+        /** Sends again the saves whose wait passed, tells the windows, and sets the next run. */
+        private void due(final WorkRun now) {
+            synchronized (this) {
+                if (drained) {
+                    return;
+                }
+                setFor = null;
+                lastRun = clock.instant();
+            }
+            boolean ended = false;
+            try {
+                ended = runner.resumeDue(around(now));
+            } catch (final RuntimeException failed) {
+                // Drained meanwhile, or the outbox closed: what waits runs at the next open.
+                LOG.warn(
+                        "The saves the tracker held back were not run: {}",
+                        LogText.of(String.valueOf(failed.getMessage())));
+            }
+            if (ended) {
+                saved.run();
+            }
+            set();
         }
 
         @Override
@@ -128,35 +269,52 @@ final class RunnerQueues implements ProjectQueues {
                     .daemon(true)
                     .start(
                             () -> {
-                                final boolean ended;
+                                this.work = work;
                                 try {
-                                    ended =
-                                            runner.resume(
-                                                    atOpen,
-                                                    (items, write) ->
-                                                            work.gate()
-                                                                    .aloneAfter(
-                                                                            items,
-                                                                            () -> {
-                                                                                write.run();
-                                                                                return true;
-                                                                            }));
-                                } catch (final RuntimeException closed) {
-                                    // Drained before it began, or the outbox closed: the next
-                                    // open runs what waits.
-                                    LOG.warn(
-                                            "The groups waiting at open were not run: {}",
-                                            LogText.of(String.valueOf(closed.getMessage())));
-                                    return;
-                                }
-                                if (ended) {
-                                    saved.run();
+                                    resumed(work);
+                                } finally {
+                                    // Saves the tracker held back, those kept across a restart
+                                    // among them, run once its wait has passed.
+                                    set();
                                 }
                             });
         }
 
+        /** Runs the groups waiting at open, then tells the windows what it wrote. */
+        private void resumed(final WorkRun work) {
+            final boolean ended;
+            try {
+                ended = runner.resume(atOpen, around(work));
+            } catch (final RuntimeException closed) {
+                // Drained before it began, or the outbox closed: the next open runs what waits.
+                LOG.warn(
+                        "The groups waiting at open were not run: {}",
+                        LogText.of(String.valueOf(closed.getMessage())));
+                return;
+            }
+            if (ended) {
+                saved.run();
+            }
+        }
+
+        /** Runs a group's write under the work record's lock after any save on its targets. */
+        private CommandRunner.Around around(final WorkRun work) {
+            return (items, write) ->
+                    work.gate()
+                            .aloneAfter(
+                                    items,
+                                    () -> {
+                                        write.run();
+                                        return true;
+                                    });
+        }
+
         @Override
         public boolean drain(final Duration within) {
+            synchronized (this) {
+                drained = true;
+                cancel.run();
+            }
             return runner.drain(within);
         }
 

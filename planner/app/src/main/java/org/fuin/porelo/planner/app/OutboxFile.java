@@ -129,16 +129,19 @@ final class OutboxFile {
      * Reads a file of an earlier form as this form: a command of form 1, which kept no tries, gets
      * an empty list of them; a try of form 2, which kept no forge's answer, gets none; a command of
      * form 3 or earlier, which kept no caller, is the window's or a run's; a file of form 4 or
-     * earlier, which kept no record due, has none.
+     * earlier, which kept no record due, has none; a command of form 5 or earlier, which kept no
+     * wait for the tracker, may be sent at once.
      *
      * @return false when the file holds what its form did not keep, or is not of its form
      */
     private static boolean upgraded(final JsonNode tree, final int format) {
-        if (!(tree instanceof ObjectNode document) || document.has("recordsDue")) {
+        if (!(tree instanceof ObjectNode document) || document.has("recordsDue") != (format >= 5)) {
             return false;
         }
-        // A form before the marks named each task's save in the run that wrote it.
-        document.putArray("recordsDue");
+        if (format < 5) {
+            // A form before the marks named each task's save in the run that wrote it.
+            document.putArray("recordsDue");
+        }
         final List<JsonNode> lists = new ArrayList<>();
         lists.add(tree.get("entries"));
         final JsonNode kept = tree.get("earlier");
@@ -150,9 +153,11 @@ final class OutboxFile {
                 return false;
             }
             for (final JsonNode entry : list.values()) {
-                if (!(entry instanceof ObjectNode command)) {
+                if (!(entry instanceof ObjectNode command) || command.has("notBefore")) {
                     return false;
                 }
+                // A form before the tracker's wait sent every command waiting at once.
+                command.set("notBefore", WorkRecord.JSON.valueToTree(CommandOutbox.NOW));
                 if (format == 1) {
                     if (command.has("tries")) {
                         return false;
@@ -316,8 +321,13 @@ final class OutboxFile {
                     .to(entry.state(), entry.why())
                     .resumed(entry.resumed())
                     .tried(entry.tries())
+                    .until(entry.notBefore())
                     .equals(entry)) {
                 throw new IllegalArgumentException("changes not of their kind");
+            }
+            if (entry.waits() && (!runs || entry.state() != State.QUEUED)) {
+                // Only a command of this source put back to wait for the tracker waits for it.
+                throw new IllegalArgumentException("a wait out of place");
             }
             final boolean reasoned = entry.state() == State.REFUSED || entry.state() == State.HELD;
             if (reasoned ? !entry.why().sound() : !entry.why().equals(Why.NONE)) {

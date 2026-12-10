@@ -54,9 +54,10 @@ final class CommandOutbox implements AutoCloseable {
     /**
      * The form of the file this planner writes; a file of form 1 reads with no tries, one of form 2
      * with no forge's answer on its tries, one of form 3 or earlier with no caller on its commands,
-     * one of form 4 or earlier with no record due.
+     * one of form 4 or earlier with no record due, one of form 5 or earlier with no command waiting
+     * for the tracker.
      */
-    static final int FORMAT = 5;
+    static final int FORMAT = 6;
 
     /** The most bytes the file holds. */
     static final int MOST = WorkRecord.MOST_RECORD;
@@ -72,6 +73,9 @@ final class CommandOutbox implements AutoCloseable {
 
     /** The most characters a reason's subject holds. */
     static final int MOST_SUBJECT = 256;
+
+    /** The wait of a command that may be sent at once: none, as any time before now. */
+    static final Instant NOW = Instant.EPOCH;
 
     /** The kinds a reason is named by: the store's refusals and a failure that is none of them. */
     static final Set<String> REASONS =
@@ -141,14 +145,17 @@ final class CommandOutbox implements AutoCloseable {
 
         /**
          * Keeps a store's refusal as it can be told again; any other failure, a fault of the
-         * planner's own among them, as NotOffered.
+         * planner's own among them, as NotOffered. A rate limit is kept as the Unreachable it is,
+         * the kind the window knows.
          */
         static Why of(final Throwable cause) {
             final Why why =
                     cause instanceof StoreException refusal
                                     && !(refusal instanceof StoreException.Fault)
                             ? new Why(
-                                    refusal.getClass().getSimpleName(),
+                                    refusal instanceof StoreException.Unreachable
+                                            ? "Unreachable"
+                                            : refusal.getClass().getSimpleName(),
                                     refusal.subject(),
                                     refusal instanceof StoreException.NoForgeAccess access
                                                     && access.right() != null
@@ -384,6 +391,8 @@ final class CommandOutbox implements AutoCloseable {
      * @param caller the task whose call made its group, empty for the window's; a group resumed
      *     after a restart still names it on what it changes
      * @param tries the tries of its group that ended at it, oldest first
+     * @param notBefore when a command waiting for the tracker's wait may be sent again, in UTC;
+     *     {@link #NOW} for one that may be sent at once
      */
     record Entry(
             String group,
@@ -397,7 +406,8 @@ final class CommandOutbox implements AutoCloseable {
             boolean resumed,
             String story,
             String caller,
-            List<Try> tries) {
+            List<Try> tries,
+            Instant notBefore) {
 
         /** Copies the tries, keeping the newest {@link #MOST_TRIES} of a longer list. */
         Entry {
@@ -408,22 +418,54 @@ final class CommandOutbox implements AutoCloseable {
                                     : tries);
         }
 
+        /** An entry that may be sent at once. */
+        Entry(
+                final String group,
+                final String id,
+                final String kind,
+                final String target,
+                final Map<String, String> judged,
+                final Changes changes,
+                final State state,
+                final Why why,
+                final boolean resumed,
+                final String story,
+                final String caller,
+                final List<Try> tries) {
+            this(
+                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    tries, NOW);
+        }
+
+        /** The entry in the state given, its wait for the tracker ended by any change of state. */
         Entry to(final State next, final Why because) {
             return new Entry(
                     group, id, kind, target, judged, changes, next, because, resumed, story, caller,
-                    tries);
+                    tries, NOW);
         }
 
         Entry resumed(final boolean again) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, again, story, caller,
-                    tries);
+                    tries, notBefore);
         }
 
         Entry tried(final List<Try> all) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, resumed, story, caller,
-                    all);
+                    all, notBefore);
+        }
+
+        /** The entry waiting, as it stands, until the time given. */
+        Entry until(final Instant time) {
+            return new Entry(
+                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    tries, time);
+        }
+
+        /** Whether it waits for the tracker, its wait passed or not. */
+        boolean waits() {
+            return !notBefore.equals(NOW);
         }
 
         /** The entry with its state taken as a try's end, the try kept without a forge's answer. */
@@ -790,6 +832,10 @@ final class CommandOutbox implements AutoCloseable {
             if (entry.state() != State.QUEUED) {
                 throw new IllegalStateException("The command " + id + " is not waiting.");
             }
+            if (entry.waits() && entry.notBefore().isAfter(clock.instant())) {
+                throw new IllegalStateException(
+                        "The command " + id + " waits for the tracker until " + entry.notBefore());
+            }
             for (int before = at - 1;
                     before >= 0 && entries.get(before).group().equals(entry.group());
                     before--) {
@@ -1021,6 +1067,67 @@ final class CommandOutbox implements AutoCloseable {
     }
 
     /**
+     * Puts begun commands back to wait for the tracker, in one write of the file, when the tracker
+     * limited its calls and turned them away before writing anything of them: each waits until the
+     * wait given has passed, and is then sent again by the planner itself.
+     *
+     * @param ids the commands' ids, in their group's order
+     * @param wait how long the tracker asked not to be asked again
+     * @return when they may be sent again, in UTC
+     * @throws IllegalStateException for a command not begun; then none is put back
+     */
+    synchronized Instant waitFor(final List<String> ids, final java.time.Duration wait) {
+        running();
+        final Instant until = clock.instant().plus(wait);
+        final Map<Integer, Entry> waiting = new LinkedHashMap<>();
+        for (final String id : ids) {
+            final int at = inFlight(id);
+            waiting.put(at, entries.get(at).to(State.QUEUED, Why.NONE).until(until));
+        }
+        replaceEach(waiting, false);
+        return until;
+    }
+
+    /**
+     * The groups of this source the tracker's wait held back whose wait has passed, in order: the
+     * planner sends them again itself.
+     *
+     * @return their ids
+     */
+    synchronized List<String> due() {
+        final Instant now = clock.instant();
+        return next().stream()
+                .filter(e -> e.waits() && !e.notBefore().isAfter(now))
+                .map(Entry::group)
+                .toList();
+    }
+
+    /**
+     * The earliest time a group of this source waits for the tracker until, passed or not.
+     *
+     * @return the time, or empty when no group waits for the tracker
+     */
+    synchronized java.util.Optional<Instant> nextWait() {
+        return next().stream().filter(Entry::waits).map(Entry::notBefore).min(Instant::compareTo);
+    }
+
+    /** Each group's next command not written, when it waits, in the file's order. */
+    private List<Entry> next() {
+        final List<Entry> next = new ArrayList<>();
+        String group = null;
+        for (final Entry entry : entries) {
+            if (entry.group().equals(group) || entry.state() == State.DONE) {
+                continue;
+            }
+            group = entry.group();
+            if (entry.state() == State.QUEUED) {
+                next.add(entry);
+            }
+        }
+        return next;
+    }
+
+    /**
      * Removes a group none of whose commands was begun, such as one refused at its judgment, which
      * the caller is answered for and which is never run.
      *
@@ -1184,23 +1291,16 @@ final class CommandOutbox implements AutoCloseable {
     }
 
     /**
-     * The groups of this source whose next command waits, in order.
+     * The groups of this source whose next command waits and may be sent now, in order; one waiting
+     * for the tracker is among them only once its wait has passed.
      *
      * @return their ids
      */
     synchronized List<String> waiting() {
-        final List<String> ids = new ArrayList<>();
-        String group = null;
-        for (final Entry entry : entries) {
-            if (entry.group().equals(group) || entry.state() == State.DONE) {
-                continue;
-            }
-            group = entry.group();
-            if (entry.state() == State.QUEUED) {
-                ids.add(group);
-            }
-        }
-        return ids;
+        final List<Entry> next = next();
+        // The clock is read only when a command waits for the tracker.
+        final Instant now = next.stream().anyMatch(Entry::waits) ? clock.instant() : NOW;
+        return next.stream().filter(e -> !e.notBefore().isAfter(now)).map(Entry::group).toList();
     }
 
     /**

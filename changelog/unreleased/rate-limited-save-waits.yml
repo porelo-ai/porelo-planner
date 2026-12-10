@@ -1,0 +1,2 @@
+title: A save the tracker turns away for its rate limit waits in the outbox and is sent again by the planner once the tracker's wait has passed, across a restart too; the window is answered Busy with the time and a Retry-After, shows that time and does not send the save again.
+type: changed

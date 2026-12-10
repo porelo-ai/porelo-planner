@@ -543,6 +543,88 @@ void main() {
     expect(boards.selected, isNotNull);
   });
 
+  // Harm: a save the tracker limited sent again by the window beside the one the planner sends itself, or the person
+  // never told when it is made.
+  testWidgets('a save the tracker limited is not sent again and names when the planner sends it', (tester) async {
+    final (backend, boards) = await _showBoard(tester);
+    final data = backend.boards['checkout']!;
+    data['stories'] = [
+      {'id': 'StoryOne', 'title': 'A story', 'state': 'Building', 'issues': <Map<String, dynamic>>[]},
+    ];
+    backend.push('checkout', data);
+    tester.view.physicalSize = const Size(1280, 2400);
+    await settle(tester);
+    final until = DateTime.now().toUtc().add(const Duration(minutes: 2));
+    final stamp = '${until.toIso8601String().substring(0, 19)}Z';
+    backend.moveFailure = PlanningRefusal('Busy', {
+      'repository': 'porelo-store',
+      'until': stamp,
+    }, 'The tracker limited this save; the planner sends it again after $stamp.');
+
+    await _drop(tester, 'StoryOne', 'Done');
+
+    expect(boards.selected!.waitsOnItsSave('StoryOne'), isTrue, reason: 'the planner still sends it');
+    expect(boards.selected!.moveProblem, isNull, reason: 'nothing went wrong the person must answer');
+    expect(
+      boards.selected!.moveNotice,
+      'The tracker limited the save; the planner moves StoryOne itself after ${planningLocalTime(stamp)}.',
+    );
+    backend.moveFailure = null;
+    await tester.pump(const Duration(minutes: 5));
+    await settle(tester);
+    expect(backend.moveCalls, hasLength(1), reason: 'the window never sends it again');
+    expect(
+      boards.selected!.waitsOnItsSave('StoryOne'),
+      isTrue,
+      reason: 'the card still waits for the planner\'s own send, two minutes off, beyond the usual wait',
+    );
+    await tester.pump(const Duration(minutes: 3));
+    await settle(tester);
+    expect(boards.selected!.waitsOnItsSave('StoryOne'), isFalse, reason: 'given up the usual wait after its time');
+    expect(backend.moveCalls, hasLength(1), reason: 'and still not sent by the window');
+  });
+
+  test('a refusal busy until a time says the time in the person\'s zone and not to send it again', () {
+    const stamp = '2026-12-10T09:31:00Z';
+    expect(
+      planningFailureWords(const PlanningRefusal('Busy', {'repository': 'porelo-store', 'until': stamp})),
+      'The tracker limited the save; the planner sends it itself after ${planningLocalTime(stamp)}. '
+      'Do not send it again.',
+    );
+    expect(planningSentLater(const PlanningRefusal('Busy', {'repository': 'porelo-store'})), isNull);
+  });
+
+  // Harm: the deadline of a save the planner sends later still running once the save landed, so it outlives the
+  // card and the board.
+  testWidgets('a limited save that lands leaves no deadline running', (tester) async {
+    final (backend, boards) = await _showBoard(tester);
+    final data = backend.boards['checkout']!;
+    data['stories'] = [
+      {'id': 'StoryOne', 'title': 'A story', 'state': 'Building', 'issues': <Map<String, dynamic>>[]},
+    ];
+    backend.push('checkout', data);
+    await settle(tester);
+    final until = DateTime.now().toUtc().add(const Duration(minutes: 30));
+    backend.moveFailure = PlanningRefusal('Busy', {
+      'repository': 'porelo-store',
+      'until': '${until.toIso8601String().substring(0, 19)}Z',
+    }, 'limited');
+    await _drop(tester, 'StoryOne', 'Done');
+    expect(boards.selected!.waitsOnItsSave('StoryOne'), isTrue);
+
+    backend.push('checkout', {
+      ...data,
+      'revision': 'landed',
+      'stories': [
+        {'id': 'StoryOne', 'title': 'A story', 'state': 'Done', 'issues': <Map<String, dynamic>>[]},
+      ],
+    });
+    await settle(tester);
+
+    expect(boards.selected!.waitsOnItsSave('StoryOne'), isFalse, reason: 'the planner\'s own send landed');
+    // The test binding fails the test on any timer still pending at its end.
+  });
+
   // Harm: one card's save that went unanswered keeps every column from taking another card, so the board is stuck.
   testWidgets('while one card\'s save is unanswered, another card dropped on a column is moved', (tester) async {
     final (backend, boards) = await _showBoard(tester);

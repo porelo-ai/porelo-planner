@@ -15,6 +15,7 @@ import 'task_runs.dart';
 import 'story_work.dart';
 import 'story_work_order.dart';
 import 'ui/open_work_figures.dart';
+import 'ui/planning_detail_widgets.dart' show planningLocalTime;
 
 part 'board_commands.dart';
 part 'board_view_state.dart';
@@ -115,6 +116,13 @@ class PendingPlanningMove {
 
   /// Whether a save of this move went unanswered in time and may still land.
   bool unanswered = false;
+
+  /// Whether the planner sends this move's save itself later, for a save the tracker limited: such a card is given
+  /// up by its own deadline, past that time, and not by the board's.
+  bool sentLater = false;
+
+  /// The deadline of a card whose save the planner sends later, held so the board can cancel it.
+  Timer? sentLaterDeadline;
 }
 
 /// A write the watch has yet to show: what the watch delivered since it began, and once it is answered, what it
@@ -956,6 +964,9 @@ class PlanningBoard extends ChangeNotifier {
       _endWrite(write);
     }
     _unansweredDeadline?.cancel();
+    for (final move in _pending.values) {
+      move.sentLaterDeadline?.cancel();
+    }
     _fetchWait?.cancel();
     _dropQueue();
     live = false;
@@ -1320,8 +1331,19 @@ String _planningMovedIssues(String issues) => issues
     })
     .join(', ');
 
+/// The time, in the person's own zone, after which the planner sends itself a save the tracker limited, or null when
+/// [error] is no such refusal.
+String? planningSentLater(Object error) {
+  if (error is! PlanningRefusal || error.name != 'Busy') return null;
+  final until = error.parameters['until'];
+  return until is String && DateTime.tryParse(until) != null ? planningLocalTime(until) : null;
+}
+
 String _failureWords(Object error) {
   if (error is PlanningRefusal) {
+    if (planningSentLater(error) case final until?) {
+      return 'The tracker limited the save; the planner sends it itself after $until. Do not send it again.';
+    }
     if (error.name == 'NotYetBuilt') return 'The planner does not offer ${error.parameters['method']} yet.';
     // The labels' refusals name what they need in the screen's words, whatever words the planner sent.
     if (error.name == 'LabelNotAllowed') {

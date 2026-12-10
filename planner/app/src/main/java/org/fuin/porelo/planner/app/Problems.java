@@ -426,6 +426,19 @@ public class Problems {
                     .header(org.springframework.http.HttpHeaders.RETRY_AFTER, RETRY_AFTER)
                     .body(answer.getBody());
         }
+        if (refusal instanceof StoreException.Busy busy && busy.until() != null) {
+            // The whole seconds until the planner sends the save itself, at least one.
+            final java.time.Duration left =
+                    java.time.Duration.between(
+                            java.time.Instant.now(),
+                            java.util.Objects.requireNonNull(busy.until()));
+            final long seconds = Math.max(1, left.getSeconds() + (left.getNano() > 0 ? 1 : 0));
+            return ResponseEntity.status(answer.getStatusCode())
+                    .header(
+                            org.springframework.http.HttpHeaders.RETRY_AFTER,
+                            String.valueOf(seconds))
+                    .body(answer.getBody());
+        }
         if (refusal instanceof StoreException.VaultLocked) {
             // The same seconds as the body's, so a caller reading either is told the same.
             return ResponseEntity.status(answer.getStatusCode())
@@ -606,12 +619,23 @@ public class Problems {
                             HttpStatus.CONFLICT,
                             "The issue belongs to another story; an issue has one story.",
                             Map.of("issue", subject, "story", held.story(), "field", held.field()));
-            case StoreException.Busy any ->
-                    new Described(
-                            "Busy",
-                            HttpStatus.SERVICE_UNAVAILABLE,
-                            "The project is busy with another save; try again.",
-                            Map.of("repository", subject));
+            case StoreException.Busy busy ->
+                    busy.until() == null
+                            ? new Described(
+                                    "Busy",
+                                    HttpStatus.SERVICE_UNAVAILABLE,
+                                    "The project is busy with another save; try again.",
+                                    Map.of("repository", subject))
+                            : new Described(
+                                    "Busy",
+                                    HttpStatus.SERVICE_UNAVAILABLE,
+                                    detail,
+                                    Map.of(
+                                            "repository",
+                                            subject,
+                                            "until",
+                                            java.util.Objects.requireNonNull(busy.until())
+                                                    .toString()));
             case StoreException.Loading loading ->
                     new Described(
                             "BoardLoading",

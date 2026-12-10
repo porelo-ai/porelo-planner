@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.store;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.Instant;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -71,7 +72,8 @@ public abstract sealed class StoreException extends RuntimeException
      * The kinds a store gives before it writes anything of the write refused: a write refused with
      * one of them wrote nothing, every other failure may have written part of it. A store answers
      * Busy only while it waits for the project's lock or a read, or when the board moved under
-     * every attempt and none of them was kept, so a busy store wrote nothing either.
+     * every attempt and none of them was kept, so a busy store wrote nothing either; it answers
+     * RateLimited only for a write the tracker turned away before writing any of it.
      */
     public static final java.util.Set<String> BEFORE_WRITING =
             java.util.Set.of(
@@ -82,7 +84,8 @@ public abstract sealed class StoreException extends RuntimeException
                     "NoForgeAccess",
                     "VaultLocked",
                     "Busy",
-                    "Fault");
+                    "Fault",
+                    "RateLimited");
 
     /**
      * Tells whether a write's failure is a refusal given before anything was written.
@@ -226,8 +229,12 @@ public abstract sealed class StoreException extends RuntimeException
         }
     }
 
-    /** A repository could not be reached in time. */
-    public static final class Unreachable extends StoreException {
+    /**
+     * A repository could not be reached in time. A tracker that limited a write before writing any
+     * of it is told as its subclass {@link RateLimited}, so every caller that knows this kind
+     * answers it as before.
+     */
+    public static sealed class Unreachable extends StoreException permits RateLimited {
         private static final long serialVersionUID = 1L;
 
         /**
@@ -267,6 +274,39 @@ public abstract sealed class StoreException extends RuntimeException
          */
         public java.time.@Nullable Duration retryAfter() {
             return retryAfter;
+        }
+    }
+
+    /**
+     * The tracker limited its calls and turned a write away before it wrote anything of it, asking
+     * not to be asked again for a while; the write may be sent again once that wait has passed.
+     */
+    public static final class RateLimited extends Unreachable {
+        private static final long serialVersionUID = 1L;
+
+        private final java.time.Duration wait;
+
+        /**
+         * Names the repository, the tracker's words and its wait.
+         *
+         * @param repository the name of the repository
+         * @param reason the tracker's words, already free of any secret
+         * @param retryAfter how long the tracker asked not to be asked again
+         */
+        public RateLimited(
+                final String repository, final String reason, final java.time.Duration retryAfter) {
+            super(repository, reason, retryAfter);
+            this.wait = retryAfter;
+        }
+
+        /**
+         * Answers how long the tracker asked not to be asked again.
+         *
+         * @return the wait the tracker named
+         */
+        @Override
+        public java.time.Duration retryAfter() {
+            return wait;
         }
     }
 
@@ -531,7 +571,39 @@ public abstract sealed class StoreException extends RuntimeException
          * @param repository the repository's name
          */
         public Busy(final String repository) {
-            super(repository, "The project is busy with another save or check");
+            this(repository, null);
+        }
+
+        /** When the planner sends the save itself, or null for a project busy with another save. */
+        private final @Nullable Instant until;
+
+        /**
+         * Names the project's own repository and, for a save the tracker turned away for its rate
+         * limit, the time the planner sends it itself.
+         *
+         * @param repository the repository's name
+         * @param until when the planner sends the save again, or null for a project busy with
+         *     another save or check
+         */
+        public Busy(final String repository, final @Nullable Instant until) {
+            super(
+                    repository,
+                    until == null
+                            ? "The project is busy with another save or check"
+                            : "The tracker limited this save; the planner sends it again after "
+                                    + until.truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+                                    + ".");
+            this.until =
+                    until == null ? null : until.truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        }
+
+        /**
+         * Answers when the planner sends the save itself.
+         *
+         * @return the time, in whole seconds, or null for a project busy with another save
+         */
+        public @Nullable Instant until() {
+            return until;
         }
     }
 

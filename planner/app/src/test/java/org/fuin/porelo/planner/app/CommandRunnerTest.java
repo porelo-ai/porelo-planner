@@ -2223,4 +2223,246 @@ class CommandRunnerTest {
                 .containsEntry("AB2", "b1+other")
                 .containsEntry("ST1", "s0");
     }
+
+    /** An outbox whose waits and tries are timed by the clock given. */
+    private CommandOutbox outbox(final java.time.Clock clock) {
+        final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
+        final CommandOutbox outbox =
+                new CommandOutbox(
+                        environment,
+                        directory,
+                        "planning",
+                        "porelo-lib",
+                        "main",
+                        new DurableFile(PrivateFiles.ofSystem()),
+                        clock);
+        outbox.open(ids -> BEFORE);
+        return outbox;
+    }
+
+    /** The tracker's refusal of a write it limited, with its wait, as the store gives it. */
+    private static StoreException limited(final Duration wait) {
+        return new StoreException.RateLimited("porelo-lib", "Too many calls.", wait);
+    }
+
+    /** How often the store was asked to write the command given. */
+    private static long writes(final Fake store, final String id) {
+        return store.calls.stream()
+                .filter(
+                        call ->
+                                call.startsWith("write ")
+                                        && List.of(call.substring(6).split(",")).contains(id))
+                .count();
+    }
+
+    @Test
+    void aCommandTheTrackerLimitedWaitsAndIsSentAgainOnceTheWaitPassed() {
+        // Harm: a save the tracker only asked to wait for refused for good, so the person makes
+        // it again by hand or loses it; or sent again before the tracker's wait ended.
+        final VirtualClock clock = new VirtualClock();
+        final Fake store = new Fake();
+        final List<Integer> calls = new ArrayList<>();
+        store.onGroup =
+                commands -> {
+                    calls.add(commands.size());
+                    return calls.size() == 1
+                            ? List.of(
+                                    new CommandWritten.Failed("c1", limited(Duration.ofMinutes(1))))
+                            : List.of(new CommandWritten.Done("c1", null));
+                };
+        final CommandOutbox outbox = outbox(clock);
+        final List<String> set = new ArrayList<>();
+        final CommandRunner runner =
+                new CommandRunner(
+                        outbox,
+                        store,
+                        CommandRunner.LONGEST_WAIT,
+                        CommandRunner.SHORTEST_WAIT,
+                        () -> set.add("set"));
+
+        final CommandOutcome outcome =
+                runner.submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+
+        assertThat(outcome)
+                .as("told it waits until the tracker's time, not refused")
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Held.class,
+                        held -> {
+                            assertThat(held.why()).contains("2026-01-05T08:01:00Z");
+                            assertThat(held.until())
+                                    .as("the time the planner sends it")
+                                    .isEqualTo(java.time.Instant.parse("2026-01-05T08:01:00Z"));
+                        });
+        assertThat(state(outbox, "g1", "c1")).as("kept as not written").isEqualTo(State.QUEUED);
+        assertThat(set).as("its next run set").isNotEmpty();
+        assertThat(outbox.nextWait()).contains(java.time.Instant.parse("2026-01-05T08:01:00Z"));
+
+        clock.pass(Duration.ofSeconds(59));
+        assertThat(runner.resumeDue(NO_LOCK)).isTrue();
+        assertThat(writes(store, "c1")).as("not sent before the wait passed").isEqualTo(1);
+
+        clock.pass(Duration.ofSeconds(1));
+        assertThat(runner.resumeDue(NO_LOCK)).isTrue();
+        runner.resumeDue(NO_LOCK);
+
+        assertThat(writes(store, "c1")).as("sent again once, after the wait").isEqualTo(2);
+        assertThat(outbox.pending()).as("written").isEmpty();
+    }
+
+    @Test
+    void aGroupPartlyWrittenBeforeTheTrackersLimitIsNeverSentAgainByItself() {
+        // Harm: the window told the save stands in part while the planner sends the rest itself,
+        // so the rest, a made issue among it, stands twice once the person saves it again.
+        final VirtualClock clock = new VirtualClock();
+        final Fake store = new Fake();
+        store.onGroup =
+                commands ->
+                        commands.size() == 2
+                                ? List.of(
+                                        new CommandWritten.Done("c1", null),
+                                        new CommandWritten.Failed(
+                                                "c2", limited(Duration.ofMinutes(1))))
+                                : List.of(new CommandWritten.Done("c2", null));
+        final CommandOutbox outbox = outbox(clock);
+        final CommandRunner runner =
+                new CommandRunner(
+                        outbox,
+                        store,
+                        CommandRunner.LONGEST_WAIT,
+                        CommandRunner.SHORTEST_WAIT,
+                        () -> {});
+
+        final CommandOutcome outcome =
+                runner.submit(
+                        new CommandGroup(
+                                "g1",
+                                List.of(
+                                        move("c1", "AA1", "Building"),
+                                        move("c2", "AA2", "Building"))));
+
+        assertThat(outcome)
+                .as("ended as before, with no time the planner sends it")
+                .satisfies(
+                        ended ->
+                                assertThat(
+                                                ended instanceof CommandOutcome.Held held
+                                                        && held.until() != null)
+                                        .isFalse());
+        assertThat(outbox.nextWait()).as("no wait kept").isEmpty();
+        clock.pass(Duration.ofMinutes(2));
+        runner.resumeDue(NO_LOCK);
+        assertThat(writes(store, "c2")).as("not sent again by the planner").isEqualTo(1);
+    }
+
+    @Test
+    void aBatchTheTrackerLimitedWholeWaitsAndIsSentAgainOnceTheWaitPassed() {
+        // Harm: a save the tracker turned away whole before writing anything held as one that may
+        // stand, so the person has to look at it and send it again by hand.
+        final VirtualClock clock = new VirtualClock();
+        final Fake store = new Fake();
+        store.onGroup =
+                commands -> {
+                    throw limited(Duration.ofMinutes(1));
+                };
+        final CommandOutbox outbox = outbox(clock);
+        final CommandRunner runner = new CommandRunner(outbox, store);
+
+        final CommandOutcome outcome =
+                runner.submit(
+                        new CommandGroup(
+                                "g1",
+                                List.of(
+                                        move("c1", "AA1", "Building"),
+                                        move("c2", "AB2", "Building"))));
+
+        assertThat(outcome)
+                .as("told it waits, not refused")
+                .isInstanceOf(CommandOutcome.Held.class);
+        assertThat(state(outbox, "g1", "c1")).as("kept as not written").isEqualTo(State.QUEUED);
+        assertThat(state(outbox, "g1", "c2")).as("waits behind it").isEqualTo(State.QUEUED);
+        assertThat(HeldSaveLines.stopped(outbox.pending().getFirst()))
+                .as("not offered as held")
+                .isFalse();
+        assertThatThrownBy(() -> runner.resend("g1"))
+                .as("not sent again by the owner account meanwhile")
+                .isInstanceOf(IllegalStateException.class);
+
+        store.onGroup =
+                commands ->
+                        commands.stream()
+                                .map(c -> (CommandWritten) new CommandWritten.Done(c.id(), null))
+                                .toList();
+        clock.pass(Duration.ofMinutes(1));
+        runner.resumeDue(NO_LOCK);
+
+        assertThat(store.calls)
+                .as("judged again on the board as it then stands, and sent in the group's order")
+                .containsSubsequence("judge g1", "write c1,c2", "judge g1", "write c1,c2");
+        assertThat(outbox.pending()).as("written").isEmpty();
+    }
+
+    @Test
+    void aWaitLongerThanTheLongestASaveWaitsRefusesItForTheOwnerAccount() {
+        // Harm: a save waiting unseen for an hour while the person thinks it is written.
+        final VirtualClock clock = new VirtualClock();
+        final Fake store = new Fake();
+        store.onGroup =
+                commands ->
+                        List.of(
+                                new CommandWritten.Failed(
+                                        "c1", limited(CommandRunner.LONGEST_WAIT.plusSeconds(1))));
+        final CommandOutbox outbox = outbox(clock);
+        final CommandRunner runner = new CommandRunner(outbox, store);
+
+        final CommandOutcome outcome =
+                runner.submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+
+        assertThat(outcome)
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Refused.class,
+                        refused -> assertThat(refused.mayHaveWritten()).isFalse());
+        assertThat(state(outbox, "g1", "c1")).isEqualTo(State.REFUSED);
+        assertThat(outbox.told("g1").getFirst().why())
+                .as("named as the kind the window knows")
+                .extracting(org.fuin.porelo.planner.core.work.SaveFailure::name)
+                .isEqualTo("Unreachable");
+        assertThat(outbox.nextWait()).as("nothing waits").isEmpty();
+    }
+
+    @Test
+    void aRestartDuringTheTrackersWaitSendsTheSaveOnceAndOnlyAfterTheWait() {
+        // Harm: a save the tracker held back sent before its wait ended after a restart, sent
+        // twice, or never sent.
+        final VirtualClock clock = new VirtualClock();
+        final Fake store = new Fake();
+        store.onGroup =
+                commands ->
+                        List.of(new CommandWritten.Failed("c1", limited(Duration.ofMinutes(1))));
+        final CommandOutbox first = outbox(clock);
+        new CommandRunner(first, store)
+                .submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        first.close();
+        clock.pass(Duration.ofSeconds(30));
+
+        final CommandOutbox again = outbox(clock);
+        final CommandRunner runner = new CommandRunner(again, store);
+        store.onGroup = commands -> List.of(new CommandWritten.Done("c1", null));
+        runner.resume(again.waiting(), NO_LOCK);
+        runner.resumeDue(NO_LOCK);
+
+        assertThat(writes(store, "c1")).as("not sent before the wait").isEqualTo(1);
+        assertThat(again.nextWait())
+                .as("the wait kept across the restart")
+                .contains(java.time.Instant.parse("2026-01-05T08:01:00Z"));
+
+        clock.pass(Duration.ofSeconds(30));
+        runner.resumeDue(NO_LOCK);
+        runner.resumeDue(NO_LOCK);
+        again.close();
+        final CommandOutbox third = outbox(clock);
+        new CommandRunner(third, store).resume(third.waiting(), NO_LOCK);
+
+        assertThat(writes(store, "c1")).as("sent once after the wait").isEqualTo(2);
+        assertThat(third.pending()).isEmpty();
+    }
 }

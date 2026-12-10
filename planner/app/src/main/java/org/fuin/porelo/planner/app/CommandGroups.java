@@ -115,7 +115,8 @@ final class CommandGroups {
             case CommandOutcome.Held held -> {
                 final Board board = store.board();
                 if (held.done().isEmpty()) {
-                    throw new StoreException.Busy(own(board));
+                    // A save the tracker limited names when the planner sends it itself.
+                    throw new StoreException.Busy(own(board), held.until());
                 }
                 // Part of it stands: never told as a plain wait, so it is not made again.
                 throw partly(

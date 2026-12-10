@@ -425,7 +425,8 @@ final class BoardChangeWrites {
             return new StoreException.Busy(
                     store.board().repositories().isEmpty()
                             ? ""
-                            : store.board().repositories().getFirst().name());
+                            : store.board().repositories().getFirst().name(),
+                    outcome instanceof CommandOutcome.Held held ? held.until() : null);
         }
         final Throwable cause = refused.cause();
         if (cause instanceof TextEdit.Refused text) {

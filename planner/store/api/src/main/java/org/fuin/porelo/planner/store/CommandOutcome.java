@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -102,20 +103,60 @@ public sealed interface CommandOutcome
      *     sent by the outbox: true when a command was written, or when the outbox could not keep
      *     how a command went
      * @param created what each create among those written made, by the create's command id
+     * @param until when the planner sends the unsent commands itself, for a group the tracker
+     *     turned away for its rate limit; null for any other group held
      */
     record Held(
             List<Command> done,
             List<Command> unsent,
             String why,
             boolean mayHaveWritten,
-            Map<String, Created> created)
+            Map<String, Created> created,
+            @Nullable Instant until)
             implements CommandOutcome {
 
-        /** Copies the commands and the creates. */
-        public Held {
-            done = List.copyOf(done);
-            unsent = List.copyOf(unsent);
-            created = Map.copyOf(created);
+        /**
+         * Copies the commands and the creates; written out, since a compact constructor's
+         * parameters lose the time's nullness in the class file other modules compile against.
+         *
+         * @param done the commands written before it was held, in order; empty for none
+         * @param unsent the group's commands not written, in order
+         * @param why one sentence why
+         * @param mayHaveWritten whether anything of the group may stand or may still be sent
+         * @param created what each create among those written made, by the create's command id
+         * @param until when the planner sends the unsent commands itself, or null
+         */
+        public Held(
+                final List<Command> done,
+                final List<Command> unsent,
+                final String why,
+                final boolean mayHaveWritten,
+                final Map<String, Created> created,
+                final @Nullable Instant until) {
+            this.done = List.copyOf(done);
+            this.unsent = List.copyOf(unsent);
+            this.why = why;
+            this.mayHaveWritten = mayHaveWritten;
+            this.created = Map.copyOf(created);
+            this.until = until;
+        }
+
+        /**
+         * A group held for the owner account.
+         *
+         * @param done the commands written before it was held, in order; empty for none
+         * @param unsent the group's commands not written, in order
+         * @param why one sentence why
+         * @param mayHaveWritten whether anything of the group may stand or may still be sent
+         * @param created what each create among those written made, by the create's command id
+         */
+        public Held(
+                final List<Command> done,
+                final List<Command> unsent,
+                final String why,
+                final boolean mayHaveWritten,
+                final Map<String, Created> created) {
+            this(done, unsent, why, mayHaveWritten, created, null);
         }
 
         /**

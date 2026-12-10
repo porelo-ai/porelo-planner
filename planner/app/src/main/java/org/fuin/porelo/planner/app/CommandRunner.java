@@ -41,10 +41,22 @@ final class CommandRunner implements CommandQueue {
     /** How often a command the store was too busy for is tried before it waits for a later run. */
     static final int BUSY_TRIES = 3;
 
+    /**
+     * The longest wait of the tracker a save waits for at the retries factor 1; one the tracker
+     * asks longer is refused for the owner account instead, so no save waits unseen for long.
+     */
+    static final Duration LONGEST_WAIT = Duration.ofMinutes(15);
+
+    /** The shortest wait before a save the tracker limited is sent again, at the factor 1. */
+    static final Duration SHORTEST_WAIT = Duration.ofSeconds(1);
+
     private static final Logger LOG = LoggerFactory.getLogger(CommandRunner.class);
 
     private final CommandOutbox outbox;
     private final PlanningStore store;
+    private final Duration longestWait;
+    private final Duration shortestWait;
+    private final Runnable waited;
     private final Map<String, Claim> claims = new HashMap<>();
     private final Object gate = new Object();
     private final Set<String> running = new HashSet<>();
@@ -67,8 +79,31 @@ final class CommandRunner implements CommandQueue {
      * @param store the project's store
      */
     CommandRunner(final CommandOutbox outbox, final PlanningStore store) {
+        this(outbox, store, LONGEST_WAIT, SHORTEST_WAIT, () -> {});
+    }
+
+    /**
+     * Runs one project's commands, a save the tracker limited sent again once its wait passed.
+     *
+     * @param outbox the project's outbox, open
+     * @param store the project's store
+     * @param longestWait the longest wait of the tracker a save waits for; a longer one refuses it
+     *     for the owner account
+     * @param shortestWait the shortest wait before a save the tracker limited is sent again
+     * @param waited told each time a group is put back to wait for the tracker, so its next run is
+     *     set
+     */
+    CommandRunner(
+            final CommandOutbox outbox,
+            final PlanningStore store,
+            final Duration longestWait,
+            final Duration shortestWait,
+            final Runnable waited) {
         this.outbox = outbox;
         this.store = store;
+        this.longestWait = longestWait;
+        this.shortestWait = shortestWait;
+        this.waited = waited;
     }
 
     @Override
@@ -147,40 +182,59 @@ final class CommandRunner implements CommandQueue {
                         made == null ? Map.of() : Map.of(found.command().id(), made));
                 marked(List.of(found.command()));
             }
-            for (final String group : outbox.waiting()) {
-                if (closing()) {
-                    return false;
-                }
-                if (!atOpen.contains(group)) {
-                    continue;
-                }
-                if (!take(group)) {
-                    // Resent or submitted meanwhile: the thread that took it runs it alone.
-                    continue;
-                }
-                try {
-                    if (!resumed(group, around)) {
-                        return false;
-                    }
-                } catch (final RuntimeException failed) {
-                    if (closing()) {
-                        // The drain ended its wait: it stays waiting for the next open.
-                        return false;
-                    }
-                    // One group's failure never keeps the next from its run.
-                    LOG.warn(
-                            "Recovered group {} could not be run: {}",
-                            LogText.of(group),
-                            cause(failed));
-                } finally {
-                    awoken();
-                    hand(group);
-                }
-            }
-            return true;
+            return aside(outbox.waiting().stream().filter(atOpen::contains).toList(), around);
         } finally {
             leave();
         }
+    }
+
+    /**
+     * Sends again each group the tracker's wait held back whose wait has passed, as {@link #resume}
+     * runs a group: taken first, then run inside {@code around} on the board as it then stands.
+     *
+     * @param around runs each group's write under the lock its items need
+     * @return false when the runner began to drain before every group was run
+     * @throws StoreException.Busy while the runner drains; every group stays waiting
+     */
+    boolean resumeDue(final Around around) {
+        enter();
+        try {
+            return aside(outbox.due(), around);
+        } finally {
+            leave();
+        }
+    }
+
+    /** Runs the groups given one after another, each taken first, as {@link #resume} says. */
+    private boolean aside(final List<String> groups, final Around around) {
+        for (final String group : groups) {
+            if (closing()) {
+                return false;
+            }
+            if (!take(group)) {
+                // Resent or submitted meanwhile: the thread that took it runs it alone.
+                continue;
+            }
+            try {
+                if (!resumed(group, around)) {
+                    return false;
+                }
+            } catch (final RuntimeException failed) {
+                if (closing()) {
+                    // The drain ended its wait: it stays waiting for the next open.
+                    return false;
+                }
+                // One group's failure never keeps the next from its run.
+                LOG.warn(
+                        "Recovered group {} could not be run: {}",
+                        LogText.of(group),
+                        cause(failed));
+            } finally {
+                awoken();
+                hand(group);
+            }
+        }
+        return true;
     }
 
     /**
@@ -537,7 +591,12 @@ final class CommandRunner implements CommandQueue {
                             created);
             case CommandOutcome.Held held ->
                     new CommandOutcome.Held(
-                            held.done(), held.unsent(), held.why(), held.mayHaveWritten(), created);
+                            held.done(),
+                            held.unsent(),
+                            held.why(),
+                            held.mayHaveWritten(),
+                            created,
+                            held.until());
         };
     }
 
@@ -774,6 +833,10 @@ final class CommandRunner implements CommandQueue {
             final @Nullable RuntimeException busyWhy,
             final GroupWritten answer,
             final Set<String> written) {
+        final StoreException.@Nullable RateLimited limited = limited(run, rest, unsent, by);
+        if (limited != null && busyWhy == null) {
+            return waits(run, rest, limited, answer, written);
+        }
         // A command that may have written, or one begun before this run, may stand: the board
         // tells.
         final Set<String> unsure = new LinkedHashSet<>();
@@ -874,6 +937,87 @@ final class CommandRunner implements CommandQueue {
         after(answer, written);
         return new CommandOutcome.Refused(
                 first, Objects.requireNonNull(why), may, run.done(), run.others(first));
+    }
+
+    /**
+     * The tracker's limit that turned away every command of a window's or a task's write, before
+     * writing any of the group, when the group may wait for it: those not sent beside it wait with
+     * it, every command that stands comes before them in the group's order, and the wait is no
+     * longer than the longest a save waits. Null for any other write, which ends as before.
+     */
+    private StoreException.@Nullable RateLimited limited(
+            final Run run,
+            final List<Command> rest,
+            final List<Command> unsent,
+            final Map<String, CommandWritten> by) {
+        if (!outbox.story(run.group()).isEmpty()) {
+            // A run's group is repaired by its run, never sent again behind it.
+            return null;
+        }
+        if (!run.done().isEmpty()) {
+            // Told as partly saved, which the window answers as it does today; sent again here as
+            // well, the rest would stand twice, a made issue among it.
+            return null;
+        }
+        StoreException.@Nullable RateLimited longest = null;
+        for (final Command command : rest) {
+            if (unsent.contains(command)) {
+                continue;
+            }
+            if (!(by.get(command.id()) instanceof CommandWritten.Failed failed)
+                    || !(failed.why() instanceof StoreException.RateLimited limit)) {
+                return null;
+            }
+            if (longest == null || limit.retryAfter().compareTo(longest.retryAfter()) > 0) {
+                longest = limit;
+            }
+        }
+        final List<Command> open = run.others(null);
+        final boolean behind =
+                open.equals(run.left().subList(run.left().size() - open.size(), run.left().size()));
+        return longest != null && behind && longest.retryAfter().compareTo(longestWait) <= 0
+                ? longest
+                : null;
+    }
+
+    /**
+     * Puts every command of a write the tracker limited that does not stand back to wait for the
+     * tracker's wait, and answers the group held until then: nothing of those was written, and the
+     * planner sends them again itself once the wait has passed.
+     */
+    private CommandOutcome waits(
+            final Run run,
+            final List<Command> rest,
+            final StoreException.RateLimited limited,
+            final GroupWritten answer,
+            final Set<String> written) {
+        final Duration wait =
+                limited.retryAfter().compareTo(shortestWait) < 0
+                        ? shortestWait
+                        : limited.retryAfter();
+        final java.time.Instant until;
+        try {
+            until = outbox.waitFor(ids(rest), wait);
+        } catch (final RuntimeException unkept) {
+            return unkept(run.group(), unkept, run.done(), run.others(null), written);
+        }
+        LOG.info(
+                "Group {} of project {} waits for the tracker until {}: {}",
+                LogText.of(run.group()),
+                LogText.of(outbox.project()),
+                until,
+                cause(limited));
+        waited.run();
+        after(answer, written);
+        return new CommandOutcome.Held(
+                run.done(),
+                run.others(null),
+                "The tracker limited its calls; the save waits and is sent again after "
+                        + until.truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+                        + ".",
+                true,
+                run.created(),
+                until);
     }
 
     /**

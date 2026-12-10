@@ -184,7 +184,8 @@ final class BoardChangeCreates {
                         : new StoreException.Busy(
                                 store.board().repositories().isEmpty()
                                         ? ""
-                                        : store.board().repositories().getFirst().name());
+                                        : store.board().repositories().getFirst().name(),
+                                outcome instanceof CommandOutcome.Held held ? held.until() : null);
         final boolean unwritten =
                 outcome instanceof CommandOutcome.Refused refused && !refused.mayHaveWritten();
         if (!unwritten) {

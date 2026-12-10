@@ -737,6 +737,7 @@ public class StoreConfiguration {
      * @param gits opens a project from Git, made only outside the mock mode
      * @param mocks the mock store, made only in the mock mode
      * @param records the project's durable or mock work records
+     * @param limits the factors every time limit follows, a save's wait for the tracker among them
      * @return the registry
      */
     @Bean(destroyMethod = "forgetAll")
@@ -744,7 +745,8 @@ public class StoreConfiguration {
             final ObjectProvider<MockMode> mode,
             final ObjectProvider<GitProjects> gits,
             final ObjectProvider<MockStore> mocks,
-            final WorkRecord records) {
+            final WorkRecord records,
+            final ObjectProvider<LimitFactors> limits) {
         // Decided at run time, not by @Profile: a native image fixes its beans when it is built.
         if (mode.getIfAvailable() != null) {
             final MockStore mock = mocks.getObject();
@@ -761,7 +763,8 @@ public class StoreConfiguration {
             mocked.opensUnknown("https://example.org/porelo/porelo.git", "main");
             return mocked;
         }
-        return fromGit(gits.getObject(), records);
+        return fromGit(
+                gits.getObject(), records, limits.getIfAvailable(() -> LimitFactors.DEFAULT));
     }
 
     /**
@@ -771,10 +774,11 @@ public class StoreConfiguration {
      * @return the registry
      */
     static Projects fromGit(final GitProjects git) {
-        return fromGit(git, new WorkRecord(Map.of(), true));
+        return fromGit(git, new WorkRecord(Map.of(), true), LimitFactors.DEFAULT);
     }
 
-    private static Projects fromGit(final GitProjects git, final WorkRecord records) {
+    private static Projects fromGit(
+            final GitProjects git, final WorkRecord records, final LimitFactors limits) {
         return new Projects(
                 (project, repository, branch) -> {
                     final CloneUrl url = checkedSource(project, repository, branch);
@@ -784,7 +788,8 @@ public class StoreConfiguration {
                         throw notACloneUrl(project, String.valueOf(e.getMessage()));
                     }
                 },
-                records);
+                records,
+                new RunnerQueues(java.time.Clock.systemUTC(), limits));
     }
 
     private static CloneUrl checkedSource(

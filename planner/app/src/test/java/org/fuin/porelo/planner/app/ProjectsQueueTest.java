@@ -1048,6 +1048,60 @@ class ProjectsQueueTest {
                 ProjectRepository.named(List.of("porelo-store")));
     }
 
+    @Test
+    void aSaveTheTrackerLimitedIsSentAgainByTheProjectsQueueOnceItsWaitPassed() throws Exception {
+        // Harm: a save the tracker held back for a minute never sent again until the next start.
+        final VirtualClock clock = new VirtualClock();
+        final List<Duration> delays = Collections.synchronizedList(new ArrayList<>());
+        final List<Runnable> tasks = Collections.synchronizedList(new ArrayList<>());
+        final Projects projects =
+                new Projects(
+                        (project, repository, branch) -> {
+                            final Store store = new Store(tracker);
+                            store.board = opening;
+                            final AtomicInteger tried = new AtomicInteger();
+                            store.onWrite =
+                                    command -> {
+                                        if (tried.getAndIncrement() == 0) {
+                                            throw new StoreException.RateLimited(
+                                                    "porelo-store",
+                                                    "Too many calls.",
+                                                    Duration.ofMinutes(1));
+                                        }
+                                    };
+                            stores.add(store);
+                            return store;
+                        },
+                        durable(),
+                        new RunnerQueues(
+                                clock,
+                                org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                                (delay, task) -> {
+                                    delays.add(delay);
+                                    tasks.add(task);
+                                    return () -> {};
+                                }));
+        projects.put("alpha", A, null);
+
+        final CommandOutcome outcome = windowSave(projects).get(5, TimeUnit.SECONDS);
+
+        assertThat(outcome).as("told it waits").isInstanceOf(CommandOutcome.Held.class);
+        final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (tasks.isEmpty() && System.nanoTime() < end) {
+            Thread.onSpinWait();
+        }
+        assertThat(delays)
+                .as("its run set at the tracker's wait")
+                .containsExactly(Duration.ofMinutes(1));
+        assertThat(stores.getFirst().writes).as("not sent again meanwhile").isEqualTo(1);
+
+        clock.pass(Duration.ofMinutes(1));
+        tasks.getFirst().run();
+
+        assertThat(stores.getFirst().writes).as("sent again once its wait passed").isEqualTo(2);
+        assertThat(delays).as("nothing waits after it").hasSize(1);
+    }
+
     /** A store of one board, of the given tracker. */
     private static final class Store implements PlanningStore {
 

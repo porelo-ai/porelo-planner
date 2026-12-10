@@ -1573,7 +1573,7 @@ public final class TrackerStore implements PlanningStore {
                         .allMatch(
                                 org.fuin.porelo.planner.store.CommandWritten.NotSent.class
                                         ::isInstance)) {
-            throw new StoreException.Unreachable(
+            throw new StoreException.RateLimited(
                     config.own(), "the tracker limited its calls", wait.get());
         }
     }
@@ -1667,7 +1667,7 @@ public final class TrackerStore implements PlanningStore {
             final ProjectConfig config, final org.fuin.porelo.issues.api.Failure failure) {
         return switch (failure) {
             case org.fuin.porelo.issues.api.Failure.RateLimited limited ->
-                    new StoreException.Unreachable(
+                    new StoreException.RateLimited(
                             config.own(), scrubbed(limited.message()), limited.retryAfter());
             case org.fuin.porelo.issues.api.Failure.CredentialRefused ignored ->
                     new StoreException.NoForgeAccess(config.forge().toString(), null);

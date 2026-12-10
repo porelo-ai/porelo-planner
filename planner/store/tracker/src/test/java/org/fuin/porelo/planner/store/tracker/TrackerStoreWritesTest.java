@@ -385,11 +385,15 @@ class TrackerStoreWritesTest {
         assertThatThrownBy(() -> save(move(TrackerBoards.ISSUE_ID, "Backlog")))
                 .as("the save the tracker limited")
                 .isInstanceOfSatisfying(
-                        StoreException.Unreachable.class,
-                        refused ->
-                                assertThat(refused.retryAfter())
-                                        .as("the tracker's wait")
-                                        .isEqualTo(Duration.ofSeconds(30)));
+                        StoreException.RateLimited.class,
+                        refused -> {
+                            assertThat(refused.retryAfter())
+                                    .as("the tracker's wait")
+                                    .isEqualTo(Duration.ofSeconds(30));
+                            assertThat(StoreException.refusedBeforeWriting(refused))
+                                    .as("told as nothing written, so the planner may send it again")
+                                    .isTrue();
+                        });
         assertThat(column(boards.issue)).as("the issue at the tracker").isEqualTo("Idea");
     }
 

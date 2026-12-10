@@ -3743,12 +3743,21 @@ components:
       description: >-
         Another save or a fetch held the project longer than the planner waits (Busy). A task's call may answer
         VerifierBusy instead, as that response says.
+        Busy(repository,until) instead tells a save the tracker turned away for its rate limit before writing any of
+        it: the save waits in the planner's outbox and the planner sends it itself, on the board as it then stands,
+        once `until` has passed, across a restart too; `until` is that time in UTC with seconds, the Retry-After
+        header the whole seconds until then, rounded up and at least 1, and the detail names the time. The caller
+        does not send that save again, and the held saves view does not offer it while it waits. In
+        applyBoardChange's results it is that item's refusal, with the same parameters. Without `until`, Busy asks
+        the caller to try again.
         While the Porelo-Vault the planner takes the forge token from is locked, a call that needs the tracker answers
         VaultLocked(project,retryAfter) instead, with the same seconds in its Retry-After header and in
         `parameters.retryAfter`; a read the board copy can answer is answered from it.
       headers:
         Retry-After:
-          description: The seconds to wait before asking again, sent with VaultLocked.
+          description: >-
+            The seconds to wait before asking again, sent with VaultLocked, and with a Busy that carries `until`, the
+            seconds until then.
           schema:
             type: integer
             minimum: 1
@@ -7744,6 +7753,12 @@ components:
               description: >-
                 The seconds a VaultLocked refusal asks the caller to wait before asking again, the same as its
                 Retry-After header, so a caller reading either is told the same.
+            until:
+              type: string
+              format: date-time
+              description: >-
+                For Busy, the time in UTC after which the planner sends itself a save the tracker turned away for its
+                rate limit; present only for such a save.
             reason:
               type: string
             issues:

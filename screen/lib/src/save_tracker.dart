@@ -160,7 +160,7 @@ extension SaveTracker on PlanningBoard {
   /// Takes back [key]'s refused move and says [words] on its card; a next move queued behind it goes too, said.
   /// Answers the words said.
   String _refuseCard(String key, String words) {
-    _pending.remove(key);
+    _pending.remove(key)?.sentLaterDeadline?.cancel();
     if (question case final asked? when asked.queued && asked.key == key) question = null;
     var said = words;
     final next = _queue.where((queued) => queued.key == key).lastOrNull;
@@ -228,7 +228,7 @@ extension SaveTracker on PlanningBoard {
         continue;
       }
       if (reported == null || reported == entry.value.to) {
-        _pending.remove(entry.key);
+        _pending.remove(entry.key)?.sentLaterDeadline?.cancel();
         if (reported != null) landed.add(entry.value);
       }
     }
@@ -250,8 +250,17 @@ extension SaveTracker on PlanningBoard {
     _unansweredDeadline = null;
     // A save running now arms the deadline again when it ends.
     if (_disposed || saving) return;
-    final late = _pending.entries.where((entry) => entry.value.unanswered).map((entry) => entry.key).toList();
+    // A save the planner sends itself later keeps its own deadline.
+    final late = _pending.entries
+        .where((entry) => entry.value.unanswered && !entry.value.sentLater)
+        .map((entry) => entry.key)
+        .toList();
     if (late.isEmpty) return;
+    _giveUp(late);
+  }
+
+  /// Takes back the cards of [late], whose saves were not seen in time, and lets the queue behind them go on.
+  void _giveUp(List<String> late) {
     final words = planningShown('The save of ${late.join(', ')} was not seen on the planning board. Move it again.');
     moveNotice = null;
     for (final key in late) {
@@ -365,6 +374,25 @@ extension SaveTracker on PlanningBoard {
         // Only the screen stopped waiting; the planner finishes the save, and the streamed board shows when it landed.
         _pending[key]?.unanswered = true;
         _addNotice('Still saving. The move shows as saved once planning shows it.');
+        return;
+      }
+      if (planningSentLater(error) case final until?) {
+        // The tracker limited the save: the planner sends it itself at that time, so it is never sent again here,
+        // and the card waits past that time before it is given up.
+        if (_pending[key] case final waiting?) {
+          waiting
+            ..unanswered = true
+            ..sentLater = true;
+          final at = DateTime.tryParse(error.parameters['until'] as String);
+          final left = at == null ? Duration.zero : at.difference(DateTime.now());
+          waiting.sentLaterDeadline?.cancel();
+          waiting.sentLaterDeadline = Timer((left.isNegative ? Duration.zero : left) + unansweredWait, () {
+            waiting.sentLaterDeadline = null;
+            if (_disposed || !identical(_pending[key], waiting) || !waiting.unanswered) return;
+            _giveUp([key]);
+          });
+        }
+        _addNotice(planningShown('The tracker limited the save; the planner moves ${move.id} itself after $until.'));
         return;
       }
       refused = true;
