@@ -256,9 +256,13 @@ save left it while the answer shows an earlier version of it. That correction fo
 now, and it carries a risk: when a person sets an item back to the very version the planner's save replaced, the board
 keeps showing the planner's save until a later change of that item reaches it. It goes when `OwnSaves` is removed.
 The one file the planner keeps of a tracked board is a picture, so a start shows the board at once, before the adapter
-is asked: the items as shown and the time they were shown, no token and no versions to judge a change by. A start shows
-the picture, marked unconfirmed, and asks the adapter for the whole board without a token, which the adapter answers
-from its copy. The picture lies in the planner's cache, a file the person alone may read and write, checked on every
+is asked: the items as shown, the time they were shown and the adapter's change token of the board shown, no versions
+to judge a change by. A start shows the picture, marked unconfirmed, and asks the adapter what changed since that token,
+never for the whole board: the adapter answers a whole board as a read of the whole tracker, and a token it cannot place
+whole from its own copy. A save asks the adapter by name for each issue the board shows that no answer since the start
+named, so a save right after a start needs no whole read, and one the adapter cannot answer is refused with its failure.
+A poll's whole read of a board held that failed is not tried again before a wait of one minute, doubled with each
+failure in a row up to sixteen; the board stays shown, marked unconfirmed, meanwhile. The picture lies in the planner's cache, a file the person alone may read and write, checked on every
 read, and is never the truth: one the planner cannot read, or one written for another project or board, is dropped and
 the board shown once the adapter answers. A start opens the project from the files its clone here last opened and shows
 the picture before the git remote is asked. The picture holds a digest of what of the project's files shapes the board -

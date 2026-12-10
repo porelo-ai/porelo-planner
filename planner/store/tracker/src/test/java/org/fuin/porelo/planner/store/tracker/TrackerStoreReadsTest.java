@@ -324,10 +324,10 @@ class TrackerStoreReadsTest {
     }
 
     @Test
-    void aStartShowsThePictureUnconfirmedThenAsksTheWholeBoardWithoutAToken(
+    void aStartShowsThePictureUnconfirmedThenAsksWhatChangedSinceItsToken(
             @TempDir final Path directory) throws Exception {
-        // Harm: a start asks from a token kept on disk, which the adapter may no longer place,
-        // or tells the picture's time as though the tracker had confirmed the board.
+        // Harm: a start asks the whole board, which the adapter answers by reading the whole
+        // tracker again, or tells the picture's time as though the tracker had confirmed it.
         final BoardCopies copies = copies(directory);
         boards.store(new AtomicReference<>(), copies).board();
         final BoardCopy.Project project = new BoardCopy.Project("github.com", "example-org", 7);
@@ -354,14 +354,16 @@ class TrackerStoreReadsTest {
         final Board polled = started.poll();
         assertThat(boards.counting.reads(View.ChangedSince.class))
                 .as("change questions after a start")
-                .isEmpty();
+                .hasSize(1);
         assertThat(boards.counting.reads(View.WholeBoard.class))
                 .as("whole reads after a start")
-                .hasSize(1);
+                .isEmpty();
         assertThat(polled.issue(TrackerBoards.ISSUE_ID).map(Issue::title))
                 .as("the issue the tracker answered")
                 .contains("Renamed at the tracker");
         assertThat(started.boardReadAt(polled)).as("the time after the answer").isPresent();
+        // The look's answer changed the board: its picture is written before the folder goes.
+        started.retire();
     }
 
     @Test

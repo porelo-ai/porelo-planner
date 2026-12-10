@@ -111,6 +111,11 @@ public final class TrackerBoardReader implements BoardReader {
     private final Map<String, Issue> held = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
+     * The issues a save asked by name that the tracker did not answer, until the next whole read.
+     */
+    private final Set<String> unanswered = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
      * Makes the reader.
      *
      * @param tracker the board's tracker
@@ -202,6 +207,7 @@ public final class TrackerBoardReader implements BoardReader {
         }
         // A whole read is all there is: an issue it lacks is no longer held.
         held.clear();
+        unanswered.clear();
         final Set<IssueRef> around = new LinkedHashSet<>();
         for (final Issue issue : issues) {
             if (issue.onBoard()) {
@@ -380,6 +386,45 @@ public final class TrackerBoardReader implements BoardReader {
      * @return what is held
      */
     Seen seen(final Snapshot board) {
+        return seenOf(board);
+    }
+
+    /**
+     * Answers the issues held as {@link #seen} does, after reading by name, from the tracker's
+     * cache, each issue the board names that no read of this process gave yet: a board taken from
+     * its picture and only looked at since holds none of the issues the look did not name. A failed
+     * read refuses with the tracker's failure, never as an unknown issue.
+     *
+     * @param board the board held, which names each item's issue
+     * @return what is held
+     */
+    Seen seenRead(final Snapshot board) {
+        final Set<IssueRef> missing = new LinkedHashSet<>();
+        board.items().values().forEach(item -> unheld(item.issueId(), missing));
+        board.unlisted().forEach(offered -> unheld(offered.nodeId(), missing));
+        if (!missing.isEmpty()) {
+            final Map<IssueRef, Issue> answered =
+                    asked(board.config(), new View.Issues(List.copyOf(missing), Set.of())).issues();
+            answered.forEach((ref, issue) -> held.putIfAbsent(ref.value(), issue));
+            // One the tracker does not answer is not asked again on every save; the next look
+            // or whole read tells what became of it.
+            missing.forEach(
+                    ref -> {
+                        if (!answered.containsKey(ref)) {
+                            unanswered.add(ref.value());
+                        }
+                    });
+        }
+        return seenOf(board);
+    }
+
+    private void unheld(final String reference, final Set<IssueRef> missing) {
+        if (!held.containsKey(reference) && !unanswered.contains(reference)) {
+            missing.add(new IssueRef(reference));
+        }
+    }
+
+    private Seen seenOf(final Snapshot board) {
         final Map<String, Issue> byRef = Map.copyOf(held);
         final Map<String, Issue> seen = new LinkedHashMap<>();
         final Set<String> placed = new java.util.HashSet<>();
@@ -510,8 +555,9 @@ public final class TrackerBoardReader implements BoardReader {
     // ------------------------------------------------------------------ the board's picture
 
     /**
-     * The board's picture: its items as shown and a time, with no token and no version of the
-     * tracker's, so a start shows it and asks the whole board, never judging anything by it.
+     * The board's picture: its items as shown, a time and the tracker's token of the board shown,
+     * with no version of the tracker's, so a start shows it and asks the tracker only what changed
+     * since that token, never judging anything by it.
      */
     @Override
     public @Nullable BoardCopy toCopy(
@@ -544,14 +590,15 @@ public final class TrackerBoardReader implements BoardReader {
                         held.restFieldIds(),
                         held.waits(),
                         held.unlisted(),
-                        Snapshot.Tokens.NONE);
+                        new Snapshot.Tokens(held.tokens().board(), Map.of()));
         return BoardCopyMapping.toCopy(
                 picture, ChangeCursor.NONE, heldItems, Map.of(), clock.instant());
     }
 
     /**
-     * Shows the board's picture, without a token: a copy that carries a token or a tracker's
-     * version is of the older format and reads as no copy.
+     * Shows the board's picture with the tracker's token of the board it shows, under files of the
+     * same shape: a copy that carries a tracker's version or lists' tokens is of an older format
+     * and reads as no copy.
      */
     @Override
     public @Nullable Snapshot fromCopy(final BoardCopy copy, final ProjectConfig config) {
@@ -559,7 +606,6 @@ public final class TrackerBoardReader implements BoardReader {
         if (!copy.project().equals(BoardCopyMapping.project(config))
                 || !board.equals(copied.id())
                 || !Story.PRIORITIES.containsAll(copied.priorities())
-                || copy.boardToken() != null
                 || !copy.lists().isEmpty()
                 || copy.items().stream().anyMatch(item -> item.version() != null)) {
             return null;
@@ -599,15 +645,20 @@ public final class TrackerBoardReader implements BoardReader {
                                                 issue.author(),
                                                 issue.authorAssociation()))
                         .toList();
-        return BoardMapping.mappedSnapshot(
-                read,
-                BoardMapping.withStatusOptions(copied.faults(), read),
-                items,
-                copied.fieldNames(),
-                copied.restFieldIds(),
-                waits,
-                unlisted,
-                states);
+        final Snapshot shown =
+                BoardMapping.mappedSnapshot(
+                        read,
+                        BoardMapping.withStatusOptions(copied.faults(), read),
+                        items,
+                        copied.fieldNames(),
+                        copied.restFieldIds(),
+                        waits,
+                        unlisted,
+                        states);
+        // The token stands for the board shown only under files of the same shape.
+        final @Nullable String token =
+                copy.shape().equals(config.shape()) ? copy.boardToken() : null;
+        return token == null ? shown : shown.withTokens(new Snapshot.Tokens(token, Map.of()));
     }
 
     // ------------------------------------------------------------------ an execute's answer

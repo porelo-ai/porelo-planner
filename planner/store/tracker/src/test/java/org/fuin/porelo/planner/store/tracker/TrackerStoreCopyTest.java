@@ -141,6 +141,10 @@ class TrackerStoreCopyTest {
             return !counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class).isEmpty();
         }
 
+        /** Every read asked of the tracker, a refused one among them. */
+        private final java.util.concurrent.atomic.AtomicInteger asked =
+                new java.util.concurrent.atomic.AtomicInteger();
+
         /** Every read of the tracker from now on is refused for this reason, when set. */
         private org.fuin.porelo.issues.api.@Nullable Failure refusing;
 
@@ -158,6 +162,7 @@ class TrackerStoreCopyTest {
                         final org.fuin.porelo.issues.api.view.View<R> view,
                         final org.fuin.porelo.issues.api.Progress progress) {
                     tokens.token(FORGE);
+                    asked.incrementAndGet();
                     final org.fuin.porelo.issues.api.Failure failure = refusing;
                     if (failure != null) {
                         throw new org.fuin.porelo.issues.api.TrackerException(failure);
@@ -316,7 +321,9 @@ class TrackerStoreCopyTest {
         assertThat(open.faults())
                 .as("the first poll after the unlock")
                 .doesNotContain(StoreException.VaultLocked.FAULT);
-        assertThat(tracker.boardRead()).as("the tracker read once the vault is open").isTrue();
+        assertThat(tracker.counting.reads())
+                .as("the tracker asked once the vault is open")
+                .isNotEmpty();
     }
 
     @Test
@@ -358,7 +365,9 @@ class TrackerStoreCopyTest {
         assertThat(open.faults())
                 .as("the first poll after the unlock")
                 .doesNotContain(StoreException.VaultLocked.FAULT);
-        assertThat(tracker.boardRead()).as("the tracker read once the vault is open").isTrue();
+        assertThat(tracker.calls())
+                .as("the tracker asked once the vault is open")
+                .isGreaterThan(calls);
     }
 
     @Test
@@ -586,22 +595,108 @@ class TrackerStoreCopyTest {
     }
 
     @Test
-    void theFirstPollAfterAStartFromTheCopyReadsTheTrackerWhole() {
-        // Harm: a change made on the tracker while the planner was stopped never shown.
-        heldBefore();
+    void theFirstPollAfterARestartAsksWhatChangedSinceThePicturesTokenAndNeverTheWholeBoard() {
+        // Harm: every restart costs a whole read of the board, minutes long on a large project,
+        // which the tracker's adapter answers by reading the whole project from GitHub again.
         final Tracker tracker = new Tracker();
-        tracker.title("One, changed on the tracker");
-        final TrackerStore store = store(tracker);
-        store.board();
+        store(tracker).refresh();
+        tracker.title("One, changed on the tracker while the planner was stopped");
+        final TrackerStore restarted = store(tracker);
+        restarted.board();
 
-        final Board polled = store.poll();
+        final Board polled = restarted.poll();
 
-        assertThat(tracker.boardRead())
-                .as("the first poll's reads of the board, the board's own read among them")
-                .isTrue();
+        assertThat(tracker.counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class))
+                .as("whole reads of the board: the first start's alone")
+                .hasSize(1);
+        assertThat(tracker.counting.reads(org.fuin.porelo.issues.api.view.View.ChangedSince.class))
+                .as("the restart's look at what changed since the picture")
+                .isNotEmpty();
         assertThat(polled.stories().get(0).title())
-                .as("the change made on the tracker")
-                .isEqualTo("One, changed on the tracker");
+                .as("the change made on the tracker while the planner was stopped")
+                .isEqualTo("One, changed on the tracker while the planner was stopped");
+    }
+
+    @Test
+    void aSaveRightAfterARestartOverThePictureIsWrittenWithoutAWholeRead() {
+        // Harm: a save right after a restart refused as an unknown issue, since no read of this
+        // process gave the issue the board shows.
+        final Tracker tracker = new Tracker();
+        store(tracker).refresh();
+        final TrackerStore restarted = store(tracker);
+        restarted.board();
+
+        assertThat(save(restarted, "Finished").commands())
+                .as("the save right after the restart")
+                .singleElement()
+                .isInstanceOf(org.fuin.porelo.planner.store.CommandWritten.Done.class);
+        assertThat(tracker.counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class))
+                .as("whole reads of the board: the first start's alone")
+                .hasSize(1);
+    }
+
+    @Test
+    void aSaveWhileTheTrackerFailsAfterARestartIsRefusedWithTheTrackersFailure() {
+        // Harm: a save the tracker could not take is told as an issue that does not exist, so the
+        // person looks for a deleted issue instead of waiting for the tracker.
+        final Tracker tracker = new Tracker();
+        store(tracker).refresh();
+        final TrackerStore restarted = store(tracker);
+        restarted.board();
+        tracker.refuse(
+                new org.fuin.porelo.issues.api.Failure.Unreachable("the tracker request failed"));
+
+        assertThatThrownBy(() -> save(restarted, "Finished"))
+                .as("the save while the tracker fails")
+                .isInstanceOf(StoreException.Unreachable.class)
+                .isNotInstanceOf(StoreException.NoSuchIssue.class);
+    }
+
+    @Test
+    void aFailedWholeReadOfABoardHeldIsNotRepeatedOnEveryPoll() {
+        // Harm: while the tracker fails, each poll starts another whole read of minutes, which
+        // spends the tracker's rate limit and keeps the failure going.
+        heldBefore();
+        final BoardCopy written = copies().read(PROJECT).orElseThrow();
+        copies().write(
+                        new BoardCopy(
+                                written.project(),
+                                written.shape(),
+                                written.repositories(),
+                                written.takenAt(),
+                                written.board(),
+                                written.items(),
+                                written.cursor(),
+                                written.held(),
+                                written.waits(),
+                                written.unlisted(),
+                                null,
+                                written.lists()));
+        final Tracker tracker = new Tracker();
+        final TrackerStore store = store(tracker);
+        final Board shown = store.board();
+        tracker.refuse(
+                new org.fuin.porelo.issues.api.Failure.Unreachable("the tracker request failed"));
+        assertThatThrownBy(store::poll)
+                .as("the poll whose whole read failed")
+                .isInstanceOf(StoreException.Unreachable.class);
+        final int asked = tracker.asked.get();
+
+        final Board next = store.poll();
+
+        assertThat(tracker.asked.get()).as("the tracker's reads at the next poll").isEqualTo(asked);
+        assertThat(next.stories())
+                .as("the board held, still shown")
+                .usingRecursiveComparison()
+                .isEqualTo(shown.stories());
+
+        now.set(now.get().plusSeconds(61));
+        assertThatThrownBy(store::poll)
+                .as("the poll once the wait passed")
+                .isInstanceOf(StoreException.Unreachable.class);
+        assertThat(tracker.asked.get())
+                .as("the tracker's reads once the wait passed: the whole read again")
+                .isGreaterThan(asked);
     }
 
     @Test

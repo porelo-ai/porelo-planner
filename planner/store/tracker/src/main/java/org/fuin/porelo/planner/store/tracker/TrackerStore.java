@@ -339,6 +339,19 @@ public final class TrackerStore implements PlanningStore {
     private volatile boolean copyLooks;
 
     /**
+     * When the poll may read the board whole again after a whole read of a board held failed, or
+     * null while none failed: the board stays shown, marked unconfirmed, and the tracker is not
+     * asked for it whole on every poll.
+     */
+    private volatile @Nullable Instant wholeAgainAt;
+
+    /** The whole reads of a board held that failed in a row, which the wait grows with. */
+    private volatile int wholeFailures;
+
+    /** Guards the wait after failed whole reads and their count. */
+    private final Object wholeWait = new Object();
+
+    /**
      * What saves wrote that GitHub could not be asked for again after them; the board held keeps
      * every other item and names these unread until the next look or save reads them by id.
      */
@@ -775,12 +788,9 @@ public final class TrackerStore implements PlanningStore {
                 // behind.
                 saves.load(copy.held());
                 snapshot = loaded;
-                final @Nullable Instant copyTaken = copy.takenAt();
-                // A picture without a token is no confirmation by the tracker: it has no time.
-                readAt =
-                        copyTaken == null || loaded.tokens().board() == null
-                                ? null
-                                : new ReadTime(loaded.board().revision(), copyTaken);
+                // A picture is no confirmation by the tracker: it has no time until the tracker
+                // answers.
+                readAt = null;
                 fromCopy = true;
                 // A copy of the same shape with the tracker's token is looked at, not read whole.
                 copyLooks = loaded.tokens().board() != null;
@@ -1403,7 +1413,7 @@ public final class TrackerStore implements PlanningStore {
             final TrackerBoardReader reader, final List<Command> commands) {
         final Snapshot held = current();
         final ProjectConfig now = held.config();
-        final Seen seen = reader.seen(held);
+        final Seen seen = reader.seenRead(held);
         final Map<String, List<String>> planned = new LinkedHashMap<>();
         for (final Command command : commands) {
             if (command instanceof Command.SetBlockers set) {
@@ -1491,7 +1501,7 @@ public final class TrackerStore implements PlanningStore {
                 result.ids().size() == 1
                         ? parts.metrics().stage(result.ids().getFirst(), result).orElse(null)
                         : null;
-        final Seen seen = reader.seen(held);
+        final Seen seen = reader.seenRead(held);
         final ReadDependencies none =
                 new ReadDependencies(
                         held.board(),
@@ -1622,7 +1632,7 @@ public final class TrackerStore implements PlanningStore {
      */
     private void commented(final TrackerBoardReader reader, final String issue, final String text) {
         final org.fuin.porelo.issues.api.model.@Nullable Issue seen =
-                reader.seen(current()).find(issue);
+                reader.seenRead(current()).find(issue);
         final org.fuin.porelo.issues.api.model.IssueRef ref =
                 seen == null ? new org.fuin.porelo.issues.api.model.IssueRef(issue) : seen.ref();
         final org.fuin.porelo.issues.api.command.Batch batch =
@@ -1886,18 +1896,22 @@ public final class TrackerStore implements PlanningStore {
         final boolean same;
         try {
             now = configNow();
-            if (current == null || !current.config().standsUnder(now)) {
-                return wholeBesideSaves(
-                        now, true, current == null ? WholeRead.FIRST : WholeRead.CONFIG);
+            if (current == null) {
+                return wholeBesideSaves(now, true, WholeRead.FIRST);
+            }
+            if (!current.config().standsUnder(now)) {
+                // Changed files are read at once, never held back by a failed read's wait.
+                return wholeBesideSaves(now, true, WholeRead.CONFIG);
             }
             if (fromCopy && listsCutShort(current)) {
                 // The copy holds lists a read before it cut short: no look tells what they lack,
                 // so they are read anew at once, never shown with the fault of a past read.
-                return wholeBesideSaves(now, true, WholeRead.COPY_CUT);
+                return polledWhole(now, true, WholeRead.COPY_CUT, current);
             }
             if (fromCopy && !copyLooks) {
-                // A board taken from the copy is read whole: no look tells what changed since.
-                return wholeBesideSaves(now, true, WholeRead.UNTOLD);
+                // A board taken from a copy without the tracker's token is read whole: no look
+                // tells what changed since.
+                return polledWhole(now, true, WholeRead.UNTOLD, current);
             }
             final long lookBegan = saves.begin();
             final Instant lookAt = parts.reader().now();
@@ -1916,6 +1930,8 @@ public final class TrackerStore implements PlanningStore {
                 final Snapshot held = lists == null ? null : listsHeld(current, lists, lookBegan);
                 if (held != null) {
                     confirmedAt(lookAt, held);
+                    // The look's answer is the tracker's board: polled as any board from now.
+                    fromCopy = false;
                     return held;
                 }
                 final Snapshot newer = snapshot;
@@ -1935,7 +1951,64 @@ public final class TrackerStore implements PlanningStore {
         // The probe saw the change and keeps its tags for the board this read gives.
         return same
                 ? waitsBesideSaves(now, current)
-                : wholeBesideSaves(now, false, WholeRead.PROBED);
+                : polledWhole(now, false, WholeRead.PROBED, current);
+    }
+
+    /** The longest wait before a poll reads a board held whole again after failed whole reads. */
+    private static final Duration WHOLE_AGAIN_MOST = Duration.ofMinutes(16);
+
+    /**
+     * A poll's whole read of a board held: after a failed one, not again before its wait passed,
+     * which doubles from one minute with each failure in a row up to {@link #WHOLE_AGAIN_MOST}.
+     * Inside the wait the board held stays shown, marked unconfirmed by the failure. A refusal that
+     * is not the tracker's, a locked vault among them, waits for nothing.
+     */
+    private Snapshot polledWhole(
+            final ProjectConfig now,
+            final boolean whole,
+            final WholeRead why,
+            final Snapshot current) {
+        final Instant at = parts.reader().now();
+        final Instant again = wholeAgainAt;
+        if (again != null && at.isBefore(again)) {
+            return current;
+        }
+        try {
+            return wholeBesideSaves(now, whole, why);
+        } catch (final StoreException.Unreachable e) {
+            // The tracker could not be read, a rate limit among it: the board held stays.
+            wholeFailed(at);
+            throw e;
+        }
+    }
+
+    /**
+     * Counts a failed whole read that began at the time given, once: polls that joined the same
+     * read find the wait it set already standing after that time.
+     */
+    private void wholeFailed(final Instant began) {
+        final Duration bounded;
+        synchronized (wholeWait) {
+            final Instant again = wholeAgainAt;
+            if (again != null && again.isAfter(began)) {
+                return;
+            }
+            final int failures = Math.min(wholeFailures + 1, 5);
+            wholeFailures = failures;
+            final Duration wait = Duration.ofMinutes(1L << (failures - 1));
+            bounded = wait.compareTo(WHOLE_AGAIN_MOST) > 0 ? WHOLE_AGAIN_MOST : wait;
+            wholeAgainAt = parts.reader().now().plus(bounded);
+        }
+        LOG.info(
+                "The board held stays shown; it is read whole again after {} s at the earliest",
+                bounded.toSeconds());
+    }
+
+    private void clearWholeWait() {
+        synchronized (wholeWait) {
+            wholeAgainAt = null;
+            wholeFailures = 0;
+        }
     }
 
     /**
@@ -3074,6 +3147,8 @@ public final class TrackerStore implements PlanningStore {
             // A look's cursor from before a whole read does not describe its board.
             fromCopy = false;
             cursor = ChangeCursor.NONE;
+            // A whole read held, however it was asked: no failed one waits any longer.
+            clearWholeWait();
         }
         final BoardCopies copies = parts.copies();
         if (copies == null || !whole && previous != null && previous.board() == fresh.board()) {
@@ -3123,6 +3198,7 @@ public final class TrackerStore implements PlanningStore {
             listedAt.clear();
             fromCopy = false;
             cursor = ChangeCursor.NONE;
+            clearWholeWait();
         }
         removeCopy();
     }

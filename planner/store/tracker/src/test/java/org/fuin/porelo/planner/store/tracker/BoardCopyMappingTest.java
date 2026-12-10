@@ -202,8 +202,8 @@ class BoardCopyMappingTest {
         assertThat(back.unlisted()).as("the issues off the board").isEqualTo(read.unlisted());
         assertThat(back.config().projectId()).as("the board read").isEqualTo(BOARD);
         assertThat(back.tokens())
-                .as("a picture carries no change token: the board is read whole behind it")
-                .isEqualTo(Snapshot.Tokens.NONE);
+                .as("a picture carries the token of the board it shows, to ask what changed since")
+                .isEqualTo(new Snapshot.Tokens(read.tokens().board(), Map.of()));
     }
 
     @Test
