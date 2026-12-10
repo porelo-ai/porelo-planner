@@ -348,4 +348,87 @@ public final class WorkRefusal extends RuntimeException {
     public static WorkRefusal invalidSettings(final String detail) {
         return new WorkRefusal("InvalidSettings", detail, Map.of("detail", detail));
     }
+
+    /**
+     * Refuses a read or a change of a plan the project does not have: none ever, or none running.
+     *
+     * @param project the project's name
+     * @param detail the fixed words
+     * @return the refusal
+     */
+    public static WorkRefusal noPlan(final String project, final String detail) {
+        return new WorkRefusal("NoPlan", detail, Map.of("project", project));
+    }
+
+    /**
+     * Refuses a change of a plan whose revision is not the one the person saw.
+     *
+     * @param project the project's name
+     * @return the refusal
+     */
+    public static WorkRefusal planChanged(final String project) {
+        return new WorkRefusal(
+                "PlanChanged",
+                "The plan changed since the revision seen.",
+                Map.of("project", project));
+    }
+
+    /**
+     * Refuses a second running plan beside the one that runs.
+     *
+     * @param project the project's name
+     * @return the refusal
+     */
+    public static WorkRefusal planRunning(final String project) {
+        return new WorkRefusal(
+                "PlanRunning", "A plan already runs in the project.", Map.of("project", project));
+    }
+
+    /**
+     * Refuses a read of plan events from a revision no longer kept.
+     *
+     * @param project the project's name
+     * @param oldest the oldest revision kept
+     * @return the refusal
+     */
+    public static WorkRefusal revisionGone(final String project, final long oldest) {
+        return new WorkRefusal(
+                "RevisionGone",
+                "The revision is no longer kept.",
+                Map.of("project", project, "oldest", oldest));
+    }
+
+    /**
+     * Refuses a write of a deputy or an assistant that names no reason code.
+     *
+     * @param maker the maker's kind
+     * @return the refusal
+     */
+    public static WorkRefusal reasonMissing(final String maker) {
+        return new WorkRefusal(
+                "ReasonMissing",
+                "A deputy's or an assistant's write names its reason code.",
+                Map.of("maker", maker));
+    }
+
+    /**
+     * Refuses a plan's input that names a story the plan does not hold or holds twice, or a bound
+     * beyond the work rules.
+     *
+     * @param project the project's name
+     * @param detail the fixed words
+     * @param story the story named, or null when none is
+     * @return the refusal
+     */
+    public static WorkRefusal invalidInput(
+            final String project,
+            final String detail,
+            final @org.jspecify.annotations.Nullable String story) {
+        return new WorkRefusal(
+                "InvalidInput",
+                detail,
+                story == null
+                        ? Map.of("project", project, "detail", detail)
+                        : Map.of("project", project, "detail", detail, "story", story));
+    }
 }

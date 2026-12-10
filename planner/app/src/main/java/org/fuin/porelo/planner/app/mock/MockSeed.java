@@ -164,7 +164,7 @@ public final class MockSeed {
                 board.workflow(),
                 board.stories(),
                 board.issues(),
-                new Work(rules, board.work().faults(), board.work().roles()),
+                new Work(rules, board.work().faults(), board.work().roles(), board.work().plan()),
                 board.repositories());
     }
 }

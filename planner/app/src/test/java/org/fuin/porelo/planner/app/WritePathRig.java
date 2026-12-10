@@ -407,6 +407,86 @@ final class WritePathRig implements AutoCloseable {
         }
     }
 
+    /**
+     * Takes an offer's issues on the board as the planner does before Porelo's Start, then ends the
+     * offer unstarted: each issue moved to the offer's working state, and the take kept on the
+     * offer, owed back.
+     *
+     * @param story the offer's story
+     * @param offer the offer's id
+     */
+    void takenAndOwed(final String story, final String offer) {
+        final Board board = board();
+        final org.fuin.porelo.planner.core.work.Offer known =
+                Objects.requireNonNull(work().work(story)).offers().stream()
+                        .filter(o -> o.id().equals(offer))
+                        .findFirst()
+                        .orElseThrow();
+        final Map<String, String> from = new java.util.LinkedHashMap<>();
+        final Map<String, String> to = new java.util.LinkedHashMap<>();
+        for (final String id : known.binding().issues()) {
+            from.put(id, board.issue(id).orElseThrow().state());
+            to.put(id, known.binding().state());
+        }
+        // The take's own write is not this path's; the tracker holds it as that write leaves it.
+        to.forEach(tracker::moves);
+        projects.store(PROJECT).refresh();
+        for (final String id : to.keySet()) {
+            if (!board().issue(id).orElseThrow().state().equals(to.get(id))) {
+                throw new AssertionError("The take was not written: " + id);
+            }
+        }
+        final org.fuin.porelo.planner.core.work.Claim owed =
+                new org.fuin.porelo.planner.core.work.Claim(from, true, true);
+        records.open(PROJECT, StandInBoard.CLONE, null)
+                .locked(
+                        session -> {
+                            final org.fuin.porelo.planner.core.work.Snapshot read = session.read();
+                            final org.fuin.porelo.planner.core.work.Run run =
+                                    Objects.requireNonNull(read.runs().get(story));
+                            final Map<String, org.fuin.porelo.planner.core.work.Run> runs =
+                                    new java.util.LinkedHashMap<>(read.runs());
+                            runs.put(
+                                    story,
+                                    new org.fuin.porelo.planner.core.work.Run(
+                                            run.id(),
+                                            run.story(),
+                                            run.to(),
+                                            run.mode(),
+                                            run.comment(),
+                                            run.coordinator(),
+                                            run.readingRounds(),
+                                            run.issueReadingRounds(),
+                                            run.repositories(),
+                                            run.since(),
+                                            run.offers().stream()
+                                                    .map(
+                                                            o ->
+                                                                    o.id().equals(offer)
+                                                                            ? o.withClaim(owed)
+                                                                            : o)
+                                                    .toList(),
+                                            run.issues(),
+                                            run.stopped(),
+                                            run.halted(),
+                                            run.pending(),
+                                            run.places(),
+                                            run.placeOffers(),
+                                            run.heldBack()));
+                            session.write(read.withRuns(read.generation() + 1, runs));
+                            return null;
+                        });
+        final org.fuin.porelo.planner.core.work.Claim kept =
+                Objects.requireNonNull(work().work(story)).offers().stream()
+                        .filter(o -> o.id().equals(offer))
+                        .findFirst()
+                        .orElseThrow()
+                        .claim();
+        if (kept == null || !kept.owedBack()) {
+            throw new AssertionError("The take is not owed on the offer: " + work().work(story));
+        }
+    }
+
     // ---- what is measured ----
 
     /** Forgets what was counted so far, and lets the hold's time run out. */

@@ -53,7 +53,8 @@ Exception planningRefusalOf(BlockRefusal refused) => refused.notOffered
 
 /// The window, as the screen asks it: the block's place, and the window's base functions for the planner on this
 /// computer, whose vault is the only one a planner the block reaches uses.
-class BlockPlanningHost implements PlanningHost, PlanningForgeAccess, PlanningVaultUnlock, PlanningMachineProjects {
+class BlockPlanningHost
+    implements PlanningHost, PlanningForgeAccess, PlanningVaultUnlock, PlanningMachineProjects, PlanningMachinePage {
   /// Asks [window]; [planner] is the provider's name of this computer's planner, null for none.
   BlockPlanningHost(this.window, {required this.planner, this.listed, this.machineId});
 
@@ -134,6 +135,19 @@ class BlockPlanningHost implements PlanningHost, PlanningForgeAccess, PlanningVa
     final unlocking = _here(provider, 'opened no vault', (machine) => window.unlockVault(machine));
     _unlocking = (provider, unlocking);
     return unlocking.whenComplete(() => _unlocking = null);
+  }
+
+  /// Opens the page of the machine named [provider], or this computer's for its own planner, by the window's base
+  /// function.
+  @override
+  bool openMachinePage({required String provider}) {
+    final machines = window.machines.value;
+    final machine =
+        machines.where((each) => each.name == provider).firstOrNull ??
+        (provider == planner ? machines.where((each) => each.isThisComputer).firstOrNull : null);
+    if (machine == null) return false;
+    window.openMachine(machine.id);
+    return true;
   }
 
   /// Hands the person's token on only for this computer's planner; one at a time, so a second ask while the first

@@ -18,6 +18,7 @@ import org.fuin.porelo.issues.api.InstalledIssueTrackers;
 import org.fuin.porelo.issues.api.IssueTrackers;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.mock.MockStore;
+import org.fuin.porelo.planner.core.VelocitySamples;
 import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.TokenHold;
@@ -108,6 +109,25 @@ public class StoreConfiguration {
         final org.springframework.boot.web.servlet.FilterRegistrationBean<SaveHolds> registration =
                 new org.springframework.boot.web.servlet.FilterRegistrationBean<>(
                         new SaveHolds(System::nanoTime));
+        registration.addUrlPatterns("/projects/*");
+        registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 2);
+        return registration;
+    }
+
+    /**
+     * Holds the reads of the tracker back from a project's running plan while a call that can save
+     * writes to it, after the token check.
+     *
+     * @param projects the planned projects
+     * @return its registration
+     */
+    @Bean
+    public org.springframework.boot.web.servlet.FilterRegistrationBean<PlanNoteHolds> planNoteHolds(
+            final Projects projects) {
+        final org.springframework.boot.web.servlet.FilterRegistrationBean<PlanNoteHolds>
+                registration =
+                        new org.springframework.boot.web.servlet.FilterRegistrationBean<>(
+                                new PlanNoteHolds(projects));
         registration.addUrlPatterns("/projects/*");
         registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 2);
         return registration;
@@ -737,7 +757,9 @@ public class StoreConfiguration {
      * @param gits opens a project from Git, made only outside the mock mode
      * @param mocks the mock store, made only in the mock mode
      * @param records the project's durable or mock work records
-     * @param limits the factors every time limit follows, a save's wait for the tracker among them
+     * @param limits the factors every time limit follows, a save's wait for the tracker among them;
+     *     the velocity samples' age follows {@code polling}
+     * @param taskRecords Porelo's records of the projects' tasks, which the plans' velocity reads
      * @return the registry
      */
     @Bean(destroyMethod = "forgetAll")
@@ -746,7 +768,8 @@ public class StoreConfiguration {
             final ObjectProvider<GitProjects> gits,
             final ObjectProvider<MockStore> mocks,
             final WorkRecord records,
-            final ObjectProvider<LimitFactors> limits) {
+            final ObjectProvider<LimitFactors> limits,
+            final QueryRecords taskRecords) {
         // Decided at run time, not by @Profile: a native image fixes its beans when it is built.
         if (mode.getIfAvailable() != null) {
             final MockStore mock = mocks.getObject();
@@ -763,8 +786,12 @@ public class StoreConfiguration {
             mocked.opensUnknown("https://example.org/porelo/porelo.git", "main");
             return mocked;
         }
+        final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         return fromGit(
-                gits.getObject(), records, limits.getIfAvailable(() -> LimitFactors.DEFAULT));
+                gits.getObject(),
+                records,
+                factors,
+                taskRecords.velocities(factors.polling(VelocitySamples.EVERY)));
     }
 
     /**
@@ -774,11 +801,18 @@ public class StoreConfiguration {
      * @return the registry
      */
     static Projects fromGit(final GitProjects git) {
-        return fromGit(git, new WorkRecord(Map.of(), true), LimitFactors.DEFAULT);
+        return fromGit(
+                git,
+                new WorkRecord(Map.of(), true),
+                LimitFactors.DEFAULT,
+                Projects.Velocities.NONE);
     }
 
     private static Projects fromGit(
-            final GitProjects git, final WorkRecord records, final LimitFactors limits) {
+            final GitProjects git,
+            final WorkRecord records,
+            final LimitFactors limits,
+            final Projects.Velocities velocities) {
         return new Projects(
                 (project, repository, branch) -> {
                     final CloneUrl url = checkedSource(project, repository, branch);
@@ -789,7 +823,8 @@ public class StoreConfiguration {
                     }
                 },
                 records,
-                new RunnerQueues(java.time.Clock.systemUTC(), limits));
+                new RunnerQueues(java.time.Clock.systemUTC(), limits),
+                velocities);
     }
 
     private static CloneUrl checkedSource(

@@ -1,0 +1,174 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plan_held_line.dart';
+import 'package:porelo_planning/src/planning.dart';
+
+/// A source the board reads nothing from.
+class _Source extends Fake implements PlanningSource {
+  @override
+  Stream<PlanningSnapshot> watchStories(String project) => StreamController<PlanningSnapshot>().stream;
+}
+
+/// A window that opens a machine's page.
+class _Window extends Fake implements PlanningHost, PlanningMachinePage {
+  final opened = <String>[];
+
+  /// Whether the window lists the machine.
+  bool lists = true;
+
+  @override
+  bool openMachinePage({required String provider}) {
+    if (lists) opened.add(provider);
+    return lists;
+  }
+}
+
+/// A window that opens no machine's page.
+class _PlainWindow extends Fake implements PlanningHost {}
+
+ProjectWorkRead _read(List<Map<String, dynamic>> held, {String? placedAt}) =>
+    ProjectWorkRead.from({'runs': <Object>[], 'needsYou': <Object>[], 'planHeld': held, 'placedAt': ?placedAt});
+
+Map<String, dynamic> _startsHeld(List<Map<String, dynamic>> holds) => {
+  'code': 'STARTS_HELD',
+  'text': 'The account\'s unattended starts are held.',
+  'holds': holds,
+};
+
+const _emergency = {
+  'kind': 'emergency',
+  'id': 'e1',
+  'since': '2026-12-01T08:00:00Z',
+  'by': 'person:cli',
+  'liftable': true,
+};
+
+const _host = {
+  'kind': 'host',
+  'id': 'h1',
+  'by': 'host:porelo-host',
+  'reasons': ['lock', 'down'],
+  'liftable': false,
+};
+
+const _open = Key('plan-held-open-machine');
+
+Future<ValueNotifier<ProjectWorkState>> _show(WidgetTester tester, PlanningHost host, ProjectWorkRead read) async {
+  final board = PlanningBoard(_Source(), 'demo');
+  addTearDown(board.dispose);
+  final work = ValueNotifier<ProjectWorkState>(ProjectWorkKnown(read));
+  addTearDown(work.dispose);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: PlanHeldLine(board: board, host: host, provider: 'workstation', work: work),
+      ),
+    ),
+  );
+  return work;
+}
+
+void main() {
+  // Harm: a plan held by an emergency stop shows nothing, so the person waits for work that never starts.
+  testWidgets('an emergency hold is said with who set it and opens the machine\'s page to lift it', (tester) async {
+    final window = _Window();
+    final work = await _show(
+      tester,
+      window,
+      _read([
+        _startsHeld([_emergency]),
+      ]),
+    );
+
+    expect(find.byKey(const Key('plan-held-STARTS_HELD')), findsOne, reason: 'the reason is said');
+    expect(find.textContaining('emergency since'), findsOne, reason: 'the hold by its kind and since');
+    expect(find.textContaining('by person:cli'), findsOne, reason: 'and who set it');
+    await tester.tap(find.byKey(_open));
+    await tester.pump();
+    expect(window.opened, ['workstation'], reason: 'the machine\'s page is opened, where the hold is lifted');
+
+    work.value = ProjectWorkKnown(_read(const []));
+    await tester.pump();
+    expect(find.byKey(const Key('plan-held-line')), findsNothing, reason: 'after the lift the line is gone');
+  });
+
+  // Harm: a host's hold offered as one the person lifts, so the person is sent to a lift that cannot work.
+  testWidgets('a host hold is said as the host\'s with its reasons and offers no lift', (tester) async {
+    await _show(
+      tester,
+      _Window(),
+      _read([
+        _startsHeld([_host]),
+      ]),
+    );
+
+    expect(find.textContaining('(lock, down)'), findsOne, reason: 'the host\'s reasons');
+    expect(find.textContaining('only the host lifts it'), findsOne, reason: 'said to be the host\'s');
+    expect(find.byKey(_open), findsNothing, reason: 'no way to a lift that cannot work');
+  });
+
+  // Harm: a reason why nothing starts left out, so the person looks for the wrong one.
+  testWidgets('every reason is shown, a locked vault with the time of the placements it rests on', (tester) async {
+    await _show(
+      tester,
+      _PlainWindow(),
+      _read([
+        _startsHeld([_emergency]),
+        {'code': 'VAULT_LOCKED', 'text': 'The Porelo-Vault is locked.', 'holds': <Object>[]},
+        {'code': 'USAGE_REACHED', 'text': 'The agents\' usage limit is reached.', 'holds': <Object>[]},
+        {'code': 'NO_DEPUTY', 'text': 'The deputy is not live.', 'holds': <Object>[]},
+        {'code': 'RECORDS_UNREAD', 'text': 'Porelo\'s task records are not read yet.', 'holds': <Object>[]},
+      ], placedAt: '2026-12-01T08:30:00Z'),
+    );
+
+    for (final code in ['STARTS_HELD', 'VAULT_LOCKED', 'USAGE_REACHED', 'NO_DEPUTY', 'RECORDS_UNREAD']) {
+      expect(find.byKey(Key('plan-held-$code')), findsOne, reason: '$code is shown');
+    }
+    expect(find.byKey(const Key('plan-held-placed-at')), findsOne, reason: 'the placements\' time is said');
+    expect(find.byKey(_open), findsNothing, reason: 'a window without the machine\'s page offers no way there');
+  });
+
+  // Harm: a machine the window no longer lists opened silently as nothing, so the person thinks the hold was lifted.
+  testWidgets('a machine the window does not list is said, not opened', (tester) async {
+    final window = _Window()..lists = false;
+    await _show(
+      tester,
+      window,
+      _read([
+        _startsHeld([_emergency]),
+      ]),
+    );
+
+    await tester.tap(find.byKey(_open));
+    await tester.pump();
+    expect(find.byKey(const Key('plan-held-not-opened')), findsOne, reason: 'said that nothing was opened');
+  });
+
+  // Harm: an answer with a held plan in another form read as no hold.
+  test('a held plan in another form is no answer, and none named is none', () {
+    expect(
+      () => ProjectWorkRead.from({'runs': <Object>[], 'needsYou': <Object>[], 'planHeld': 'held'}),
+      throwsFormatException,
+    );
+    expect(
+      () => ProjectWorkRead.from({
+        'runs': <Object>[],
+        'needsYou': <Object>[],
+        'planHeld': [
+          _startsHeld([
+            {'kind': 'emergency', 'id': 'e1'},
+          ]),
+        ],
+      }),
+      throwsFormatException,
+      reason: 'a hold that does not say whether it can be lifted',
+    );
+    expect(
+      ProjectWorkRead.from({'runs': <Object>[], 'needsYou': <Object>[]}).planHeld,
+      isEmpty,
+      reason: 'an answer that names no held plan',
+    );
+  });
+}

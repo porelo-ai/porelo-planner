@@ -13,13 +13,24 @@
     <description>Private directories, files and project locks shared by local planning stores</description>
     <packaging>jar</packaging>
     <properties>
-        <planner.native.test>PrivateFilesNativeTest</planner.native.test>
+        <planner.native.test>PrivateFilesNativeTest,PlanFilesNativeTest</planner.native.test>
         <planner.native.skip>false</planner.native.skip>
     </properties>
     <dependencies>
         <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-planner-store-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.jspecify</groupId>
             <artifactId>jspecify</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-planner-core</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

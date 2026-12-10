@@ -44,9 +44,20 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.QueryAnswer.class, 7),
                     Map.entry(org.fuin.porelo.planner.app.answers.QueryColumn.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.Problem.class, 5),
-                    Map.entry(org.fuin.porelo.planner.app.answers.ProblemParameters.class, 47),
-                    Map.entry(org.fuin.porelo.planner.app.answers.Board.class, 18),
-                    Map.entry(org.fuin.porelo.planner.app.answers.BoardDelta.class, 25));
+                    Map.entry(org.fuin.porelo.planner.app.answers.ProblemParameters.class, 48),
+                    Map.entry(org.fuin.porelo.planner.app.answers.Board.class, 19),
+                    Map.entry(org.fuin.porelo.planner.app.answers.BoardDelta.class, 26),
+                    Map.entry(org.fuin.porelo.planner.app.answers.Plan.class, 8),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanBounds.class, 4),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanStoryBound.class, 2),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanStory.class, 5),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanBaseline.class, 2),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanReason.class, 2),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanPlacement.class, 8),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanPlacements.class, 2),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanEvents.class, 2),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanEvent.class, 8),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanMaker.class, 3));
 
     @Test
     void aQueryAnswerKeepsEveryKindOfCellThroughTheMapper() {
@@ -287,6 +298,21 @@ class SerializationCheckTest {
                                 .count())
                 .as("one place a run started by hand works at, with its start")
                 .isEqualTo(1);
+    }
+
+    @Test
+    void theWorkRecordReadBackHoldsAPendingPlanEvent() {
+        // Harm: a native image that drops the record's pending plan events, so a restart loses
+        // a committed change of a run.
+        final Object sample = SerializationCheck.sample(WorkRecord.Document.class);
+        final WorkRecord.Document record =
+                WorkRecord.JSON.readValue(
+                        WorkRecord.JSON.writeValueAsString(sample), WorkRecord.Document.class);
+
+        assertThat(record.planEvents())
+                .as("the event the check writes, read back with its revision and line")
+                .extracting(org.fuin.porelo.planner.store.PlanStore.Line::revision)
+                .containsExactly(1L);
     }
 
     @Test

@@ -1,0 +1,608 @@
+package org.fuin.porelo.planner.core.porelo;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.planner.core.WorkOrder;
+import org.fuin.porelo.planner.core.plan.Bounds;
+import org.fuin.porelo.planner.core.plan.Inputs;
+import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanHeld;
+import org.fuin.porelo.planner.core.plan.PlanSchedule;
+import org.fuin.porelo.planner.core.plan.PlanState;
+import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.store.Role;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The offers of a running plan are handed to Start through the plan's own scheduler: a group starts
+ * only while the plan places it to start now, and the plan says why it starts nothing.
+ */
+class PlanStartsTest {
+
+    private static final Instant T0 = Instant.parse("2026-01-01T09:00:00Z");
+
+    private static final Role AUTHOR =
+            new Role(
+                    "author",
+                    Role.End.PUSHES_WORK,
+                    Role.Workspace.OWN,
+                    false,
+                    true,
+                    List.of(Role.Right.PUSH, Role.Right.REPLY));
+
+    private final FakePoreloStarts starts = new FakePoreloStarts();
+    private final FakeStartsHolds holds = new FakeStartsHolds();
+    private final List<Report> refused = new ArrayList<>();
+
+    /** The codes of the reasons written to the plan after each pass, in order. */
+    private final List<List<PlanHeld.Code>> written = new ArrayList<>();
+
+    /** The lines about writes that failed. */
+    private final List<String> told = new ArrayList<>();
+
+    /** Whether the write of the reasons fails, and whether one ran while a pass held its lock. */
+    private boolean writeFails;
+
+    private boolean writtenInsidePass;
+    private final Clock clock = Clock.fixed(T0, ZoneOffset.UTC);
+
+    /** Each issue of the plan as the scheduler sees it, by its id, set by the test. */
+    private final Map<String, PlanSchedule.Item> items = new LinkedHashMap<>();
+
+    private List<String> order = new ArrayList<>(List.of("S1", "S2"));
+    private boolean running = true;
+    private PlanStarts.Conditions conditions = PlanStarts.Conditions.FREE;
+
+    private final PlanStarts planStarts =
+            new PlanStarts(
+                    new PlanGroups(this::plan, run -> run.substring(1)),
+                    () -> conditions,
+                    reasons -> {
+                        writtenInsidePass |= Thread.holdsLock(this.rule());
+                        if (writeFails) {
+                            throw new IllegalStateException("echo marker");
+                        }
+                        written.add(reasons.stream().map(PlanHeld::code).toList());
+                    },
+                    clock);
+
+    private final OfferStarts rule =
+            new OfferStarts(
+                    starts,
+                    new FakeTaskLookup(),
+                    refused::add,
+                    "box",
+                    new StockEnds(new FakeKeyStocks()),
+                    holds,
+                    new OfferStarts.KeyAsk(Duration.ofMinutes(3), clock, (project, offer) -> {}),
+                    planStarts);
+
+    private OfferStarts rule() {
+        return rule;
+    }
+
+    /** One pass as the starter makes it: the offers, then the reasons written after it. */
+    private OfferStarts.Next pass(final OfferStarts.Candidate... candidates) {
+        final OfferStarts.Next next = rule.pass("p", List.of(candidates));
+        planStarts.write(told::add);
+        return next;
+    }
+
+    /** The running plan, its groups placed by the real scheduler over the items as they stand. */
+    private @Nullable Plan plan() {
+        final Map<String, List<String>> stories = new LinkedHashMap<>();
+        items.values()
+                .forEach(
+                        item ->
+                                stories.computeIfAbsent(item.story(), key -> new ArrayList<>())
+                                        .add(item.issue()));
+        final Plan bare =
+                new Plan(
+                        "plan-1",
+                        running ? PlanState.RUNNING : PlanState.ENDED,
+                        1,
+                        T0,
+                        new Scope(stories),
+                        Bounds.of(T0.plus(Duration.ofHours(12)), 1),
+                        new Inputs(
+                                List.copyOf(order), Map.of(), Map.of(), Map.of(), null, Map.of()),
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        List.of(),
+                        null);
+        final List<org.fuin.porelo.planner.core.plan.Placement> placements =
+                PlanSchedule.schedule(
+                                bare,
+                                new PlanSchedule.Facts(List.copyOf(items.values()), Map.of()),
+                                T0)
+                        .placements();
+        return new Plan(
+                bare.id(),
+                bare.state(),
+                bare.revision(),
+                bare.started(),
+                bare.scope(),
+                bare.bounds(),
+                bare.inputs(),
+                placements,
+                Map.of(),
+                Map.of(),
+                List.of(),
+                null);
+    }
+
+    private void issue(final String issue, final String story, final PlanSchedule.State state) {
+        items.put(
+                issue,
+                new PlanSchedule.Item(
+                        issue,
+                        story,
+                        "alpha",
+                        60.0,
+                        false,
+                        null,
+                        List.of(),
+                        state,
+                        state == PlanSchedule.State.RUNNING ? T0 : null,
+                        false));
+    }
+
+    /** The offer of a story's run, its run named {@code r<story>}. */
+    private static OfferStarts.Candidate offer(final String offer, final String story) {
+        return new OfferStarts.Candidate(
+                new Offered(
+                        offer,
+                        new WorkOrder.Task(
+                                "alpha",
+                                List.of(offer.toUpperCase(java.util.Locale.ROOT)),
+                                AUTHOR,
+                                "claude",
+                                "opus",
+                                null,
+                                "UNATTENDED",
+                                "go")),
+                null,
+                "r" + story,
+                false);
+    }
+
+    private List<String> started() {
+        return starts.script().calls().stream().map(PoreloStarts.Offer::callerKey).toList();
+    }
+
+    private PlacedOffers.Decision placed() {
+        final PlacedOffers.Decision decision = rule.placed("p");
+        assertThat(decision).as("the running plan decided the pass").isNotNull();
+        return java.util.Objects.requireNonNull(decision);
+    }
+
+    private static StartsHolds.Held standing(final StartsHolds.Hold... holds) {
+        return new StartsHolds.Held.Standing(List.of(holds));
+    }
+
+    private static StartsHolds.Hold emergency() {
+        return new StartsHolds.Hold("emergency", "e1", T0, "person:cli");
+    }
+
+    private static StartsHolds.Hold restart() {
+        return new StartsHolds.Hold("restart", "r1", T0, null);
+    }
+
+    @Test
+    void
+            the_second_story_on_one_repository_ordered_while_the_first_runs_waits_and_starts_once_it_ended() {
+        // Harm: two tasks work one repository at once, and the plan's lane means nothing.
+        issue("O1", "S1", PlanSchedule.State.RUNNING);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+
+        pass(offer("o2", "S2"));
+
+        assertThat(started()).as("no Start while the first story's task works the lane").isEmpty();
+        assertThat(placed().held())
+                .as("the second story's group waits with its placement's reason")
+                .extracting(PlacedOffers.HeldGroup::offer, PlacedOffers.HeldGroup::reasonCode)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("o2", "LANE_BUSY"));
+
+        issue("O1", "S1", PlanSchedule.State.DONE);
+        starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
+        pass(offer("o2", "S2"));
+
+        assertThat(started()).as("offered by itself once the first ended").containsExactly("o2");
+        assertThat(placed().held()).as("nothing waits any more").isEmpty();
+    }
+
+    @Test
+    void one_story_with_free_lanes_starts_at_once_and_the_plan_is_never_held() {
+        // Harm: a plan of one story waits for nothing, and the person's order seems lost.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+
+        pass(offer("o1", "S1"));
+
+        assertThat(started()).as("its group is offered at once").containsExactly("o1");
+        assertThat(written).as("and the plan is never held").containsExactly(List.of());
+    }
+
+    @Test
+    void without_a_running_plan_every_offer_starts_as_it_waits() {
+        // Harm: an ended plan's placements keep the offers of later orders back for good.
+        issue("O1", "S1", PlanSchedule.State.RUNNING);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+        running = false;
+
+        pass(offer("o2", "S2"));
+
+        assertThat(started()).as("started as without a plan").containsExactly("o2");
+        assertThat(rule.placed("p")).as("and no plan decided").isNull();
+    }
+
+    @Test
+    void a_changed_input_takes_back_an_offer_not_started_and_never_a_started_task() {
+        // Harm: a changed order stops a task at work, or starts the group it moved back.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+        holds.script().then(new StartsHolds.Held.None(), standing(emergency()));
+
+        pass(offer("o1", "S1"), offer("o2", "S2"));
+
+        assertThat(started()).as("the hold read before the start keeps it back").isEmpty();
+        assertThat(placed().held())
+                .as("the second story waits behind the first")
+                .extracting(PlacedOffers.HeldGroup::offer)
+                .containsExactly("o2");
+
+        order = new ArrayList<>(List.of("S2", "S1"));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
+        pass(offer("o1", "S1"), offer("o2", "S2"));
+
+        assertThat(placed().takenBack())
+                .as("the first story's offer, not started, is taken back")
+                .containsExactly("o1");
+        assertThat(started()).as("the group placed now starts").containsExactly("o2");
+
+        issue("O2", "S2", PlanSchedule.State.RUNNING);
+        order = new ArrayList<>(List.of("S1", "S2"));
+        pass(offer("o1", "S1"), offer("o2", "S2"));
+
+        assertThat(started())
+                .as("the started task is no candidate again, and nothing else starts in its lane")
+                .containsExactly("o2");
+        assertThat(rule.result("p", "o2"))
+                .as("the started task stays started")
+                .isInstanceOf(StartResult.Started.class);
+    }
+
+    @Test
+    void an_offer_whose_start_is_in_flight_is_never_taken_back() {
+        // Harm: an offer whose task Porelo may be making is held back and started twice later.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+        pass(offer("o1", "S1"), offer("o2", "S2"));
+        assertThat(rule.result("p", "o1"))
+                .as("Start did not answer")
+                .isInstanceOf(StartResult.Starting.class);
+
+        order = new ArrayList<>(List.of("S2", "S1"));
+        pass(offer("o1", "S1"), offer("o2", "S2"));
+
+        assertThat(placed().takenBack()).as("the offer in flight is not taken back").isEmpty();
+        assertThat(placed().offered())
+                .extracting(each -> each.offered().offer())
+                .as("it stays handed beside the group placed now")
+                .contains("o1");
+    }
+
+    @Test
+    void with_a_hold_the_plan_starts_nothing_shows_it_and_goes_on_after_the_lift() {
+        // Harm: a hold set by the person is ignored, or the plan stays held after its lift.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        holds.script().then(standing(emergency()));
+
+        assertThat(pass(offer("o1", "S1")))
+                .as("the pass comes back while held")
+                .isEqualTo(OfferStarts.Next.AGAIN);
+
+        assertThat(started()).as("nothing starts under the hold").isEmpty();
+        assertThat(placed().plan().shown())
+                .extracting(PlanHeld::code)
+                .as("the hold is the plan's reason")
+                .containsExactly(PlanHeld.Code.STARTS_HELD);
+        assertThat(rule.result("p", "o1"))
+                .as("the offer is kept and waits for the hold")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.STARTS_HELD));
+
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        pass(offer("o1", "S1"));
+
+        assertThat(started()).as("after the lift the kept offer starts").containsExactly("o1");
+        assertThat(written)
+                .as("the plan was held and went on")
+                .containsExactly(List.of(PlanHeld.Code.STARTS_HELD), List.of());
+        assertThat(refused).as("an offer refused for a hold asks nobody").isEmpty();
+    }
+
+    @Test
+    void with_a_locked_vault_the_plan_starts_nothing_and_goes_on_after_the_unlock() {
+        // Harm: a locked vault is reported as a failure of each start rather than the plan's.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        conditions = new PlanStarts.Conditions(true, false, true, true);
+
+        pass(offer("o1", "S1"));
+
+        assertThat(started()).as("nothing starts while locked").isEmpty();
+        assertThat(placed().plan().shown())
+                .extracting(PlanHeld::code)
+                .as("the vault is the reason")
+                .containsExactly(PlanHeld.Code.VAULT_LOCKED);
+        assertThat(rule.result("p", "o1"))
+                .as("the offer waits for the vault")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.VAULT_LOCKED));
+
+        conditions = PlanStarts.Conditions.FREE;
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        pass(offer("o1", "S1"));
+
+        assertThat(started()).as("after the unlock it starts").containsExactly("o1");
+    }
+
+    @Test
+    void every_reason_why_nothing_starts_is_shown() {
+        // Harm: the plan stands still and the person cannot tell why.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        holds.script().then(standing(emergency()));
+        conditions = new PlanStarts.Conditions(true, true, false, false);
+
+        pass(offer("o1", "S1"));
+
+        assertThat(placed().plan().shown())
+                .extracting(PlanHeld::code)
+                .as("each reason in its order")
+                .containsExactly(
+                        PlanHeld.Code.STARTS_HELD,
+                        PlanHeld.Code.VAULT_LOCKED,
+                        PlanHeld.Code.USAGE_REACHED,
+                        PlanHeld.Code.NO_DEPUTY,
+                        PlanHeld.Code.RECORDS_UNREAD);
+        assertThat(started()).as("and nothing starts").isEmpty();
+    }
+
+    @Test
+    void a_restart_hold_alone_starts_nothing_names_no_hold_and_starts_after_its_lift() {
+        // Harm: the host's restart hold is shown as the plan's, or a start runs through it.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        holds.script().then(standing(restart()));
+
+        pass(offer("o1", "S1"));
+
+        assertThat(started()).as("nothing starts under the restart hold").isEmpty();
+        assertThat(placed().plan().shown()).as("no reason of the plan is named").isEmpty();
+        assertThat(placed().held())
+                .as("the group placed to start is kept without a reason")
+                .extracting(PlacedOffers.HeldGroup::reasonCode)
+                .containsOnlyNulls();
+        assertThat(written).as("and no reason names it").containsExactly(List.of());
+
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        pass(offer("o1", "S1"));
+
+        assertThat(started()).as("after its lift the group starts").containsExactly("o1");
+    }
+
+    @Test
+    void beside_an_emergency_hold_only_that_one_is_shown() {
+        // Harm: the restart hold appears beside the person's own as one the person must lift.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        holds.script().then(standing(restart(), emergency()));
+
+        pass(offer("o1", "S1"));
+
+        assertThat(placed().plan().shown().getFirst().holds())
+                .extracting(PlanHeld.Hold::kind)
+                .as("the emergency hold alone")
+                .containsExactly("emergency");
+    }
+
+    @Test
+    void a_lane_whose_task_the_restart_took_stays_taken_until_its_task_ended() {
+        // Harm: a second task starts in a repository whose task Go on brings back.
+        issue("O1", "S1", PlanSchedule.State.RUNNING);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+
+        pass(offer("o2", "S2"));
+        pass(offer("o2", "S2"));
+
+        assertThat(started())
+                .as("the taken task's offer stays started over Go on, so its lane stays taken")
+                .isEmpty();
+        assertThat(placed().held())
+                .extracting(PlacedOffers.HeldGroup::reasonCode)
+                .as("the group behind it waits for the lane")
+                .containsExactly("LANE_BUSY");
+
+        // Porelo said the task cannot come back: its offer ended, so its group is no longer at
+        // work.
+        issue("O1", "S1", PlanSchedule.State.ELSEWHERE);
+        starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
+        pass(offer("o2", "S2"));
+
+        assertThat(started()).as("the lane is free again").containsExactly("o2");
+    }
+
+    /** An offer the person pressed for, as an order with the person makes it. */
+    private static OfferStarts.Candidate pressed(final String offer, final String story) {
+        final OfferStarts.Candidate plain = offer(offer, story);
+        return new OfferStarts.Candidate(plain.offered(), null, plain.run(), true);
+    }
+
+    /** An offer of work in a repository the plan places no group of, as a reading at a gate. */
+    private static OfferStarts.Candidate ungrouped(final String offer, final String story) {
+        return new OfferStarts.Candidate(
+                new Offered(
+                        offer,
+                        new WorkOrder.Task(
+                                "beta",
+                                List.of(offer.toUpperCase(java.util.Locale.ROOT)),
+                                AUTHOR,
+                                "claude",
+                                "opus",
+                                null,
+                                "UNATTENDED",
+                                "go")),
+                null,
+                "r" + story,
+                false);
+    }
+
+    @Test
+    void a_pass_whose_only_open_offers_wait_for_their_lane_comes_back_by_itself() {
+        // Harm: a held group is never offered again when no other change wakes the starter.
+        issue("O1", "S1", PlanSchedule.State.RUNNING);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+
+        assertThat(pass(offer("o2", "S2")))
+                .as("the pass comes back while the group waits for its lane")
+                .isEqualTo(OfferStarts.Next.AGAIN);
+    }
+
+    @Test
+    void a_plan_whose_records_are_not_read_starts_no_group_and_says_so_until_they_are() {
+        // Harm: a plan starts a task before the planner knows what Porelo runs for it.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        conditions = new PlanStarts.Conditions(false, false, true, false);
+
+        pass(offer("o1", "S1"));
+
+        assertThat(started()).as("nothing of the plan starts").isEmpty();
+        assertThat(written)
+                .as("the records unread are the plan's reason")
+                .containsExactly(List.of(PlanHeld.Code.RECORDS_UNREAD));
+
+        conditions = PlanStarts.Conditions.FREE;
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        pass(offer("o1", "S1"));
+
+        assertThat(started()).as("once read it starts").containsExactly("o1");
+    }
+
+    @Test
+    void the_records_unread_hold_no_offer_the_person_pressed_for_and_none_of_no_group() {
+        // Harm: the person's own start, or a reading at a gate, waits for a reason of the plan
+        // that is not about them.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+        conditions = new PlanStarts.Conditions(false, false, true, false);
+
+        pass(offer("o1", "S1"), pressed("p2", "S2"), ungrouped("g1", "S1"));
+
+        assertThat(started())
+                .as("the pressed offer and the one of no group start; the plan's group waits")
+                .containsExactlyInAnyOrder("p2", "g1");
+    }
+
+    @Test
+    void a_locked_vault_holds_the_pressed_offer_too() {
+        // Harm: a start the vault refuses anyway is made, and fails.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        conditions = new PlanStarts.Conditions(true, false, true, true);
+
+        pass(pressed("p1", "S1"), ungrouped("g1", "S1"));
+
+        assertThat(started()).as("nothing starts while locked").isEmpty();
+        assertThat(rule.result("p", "p1"))
+                .as("the pressed offer waits for the vault")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.VAULT_LOCKED));
+    }
+
+    @Test
+    void the_reasons_are_written_after_each_pass_outside_its_lock_and_a_failed_write_starts_on() {
+        // Harm: a write of the plan's log under the pass's locks stalls every start, or one that
+        // fails ends the pass before any offer.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        writeFails = true;
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+
+        pass(offer("o1", "S1"));
+
+        assertThat(started()).as("the offer starts though the write failed").containsExactly("o1");
+        assertThat(told).as("the failed write is told").hasSize(1);
+        assertThat(told.getFirst()).as("with its cause").contains("echo marker");
+
+        writeFails = false;
+        pass();
+        pass();
+        assertThat(written)
+                .as("written at each pass with a running plan, unchanged reasons too")
+                .containsExactly(List.of(), List.of());
+        assertThat(writtenInsidePass).as("never inside the pass's lock").isFalse();
+    }
+
+    @Test
+    void a_start_in_flight_keeps_its_own_answer_under_a_hold() {
+        // Harm: an offer whose task Porelo may be making reads as waiting for a hold.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        pass(offer("o1", "S1"));
+        assertThat(rule.result("p", "o1"))
+                .as("Start did not answer")
+                .isInstanceOf(StartResult.Starting.class);
+
+        holds.script().then(standing(emergency()));
+        pass(offer("o1", "S1"));
+
+        assertThat(rule.result("p", "o1"))
+                .as("still starting, never waiting")
+                .isInstanceOf(StartResult.Starting.class);
+    }
+
+    @Test
+    void an_offer_whose_blocker_in_its_repository_is_done_belongs_to_its_later_group() {
+        // Harm: work behind a done blocker is placed as a later group, matches no group by its
+        // story and repository alone, and starts beside a running task in its lane.
+        items.put(
+                "O1",
+                new PlanSchedule.Item(
+                        "O1",
+                        "S1",
+                        "alpha",
+                        60.0,
+                        false,
+                        null,
+                        List.of(),
+                        PlanSchedule.State.DONE,
+                        null,
+                        false));
+        items.put(
+                "O2",
+                new PlanSchedule.Item(
+                        "O2",
+                        "S1",
+                        "alpha",
+                        60.0,
+                        false,
+                        null,
+                        List.of("O1"),
+                        PlanSchedule.State.OPEN,
+                        null,
+                        false));
+        issue("O3", "S2", PlanSchedule.State.RUNNING);
+
+        pass(offer("o2", "S1"));
+
+        assertThat(started()).as("no Start while the lane works").isEmpty();
+        assertThat(placed().held())
+                .as("the offer waits as its later group")
+                .extracting(PlacedOffers.HeldGroup::offer, PlacedOffers.HeldGroup::reasonCode)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("o2", "LANE_BUSY"));
+    }
+}

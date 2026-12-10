@@ -619,7 +619,8 @@ public class BoardController {
             final org.fuin.porelo.planner.store.Tracker tracker,
             final WorkViews.Freshness freshness,
             final List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves) {
-        return WorkViews.boardOf(held, board, snapshot, reasons, tracker, freshness, heldSaves);
+        return WorkViews.boardOf(
+                held, board, snapshot, reasons, tracker, freshness, heldSaves, null, List.of());
     }
 
     /**

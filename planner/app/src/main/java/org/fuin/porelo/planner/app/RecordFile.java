@@ -98,6 +98,12 @@ final class RecordFile {
                 /* The stable lock name survives record replacement. */
             }
             privateFile(path);
+            // A directory made here survives a crash only once its parent is forced too.
+            forced(dir);
+            final Path parent = dir.getParent();
+            if (parent != null) {
+                forced(parent);
+            }
             final FileChannel before = lockChannel;
             if (before != null) {
                 // A channel whose lock went is closed, not left open until the process exits.
@@ -127,6 +133,13 @@ final class RecordFile {
                 | IllegalArgumentException
                 | UnsupportedOperationException failed) {
             throw owner.unavailable(project, "The work record's lock cannot be taken", failed);
+        }
+    }
+
+    private static void forced(final Path directory) throws IOException {
+        try (FileChannel channel =
+                FileChannel.open(directory, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+            channel.force(true);
         }
     }
 

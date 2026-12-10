@@ -172,6 +172,57 @@ class PlaceWatchTest {
     }
 
     @Test
+    void eachReadGivesBackWhatEndedOffersTookAndAFailureThereIsLoggedAndReadAsAChange() {
+        // Harm: an issue an ended offer took stays in its working state because no read asks
+        // for the give-back, or a give-back that failed, which may have halted a run, leaves the
+        // windows showing the run as it was and is never seen in the log.
+        final Fake idle = new Fake(WorkRun.PlaceOutcome.UNCHANGED);
+        idle.waits.clear();
+        idle.given = java.util.Set.of("ST1");
+        final PlaceWatch watch =
+                new PlaceWatch(
+                        p -> idle,
+                        (project, from) -> List.of(),
+                        (project, place, task) -> answer(),
+                        saved::add,
+                        helds,
+                        scheduler,
+                        Duration.ofMinutes(1));
+
+        watch.readAll("project");
+        assertThat(idle.giveBacks).as("given back at the read").isEqualTo(1);
+        assertThat(saved).as("the windows are told").containsExactly("project");
+
+        saved.clear();
+        watch.readAll("project");
+        assertThat(idle.giveBacks).as("asked again at the next read").isEqualTo(2);
+        assertThat(saved).as("nothing given back, nobody told").isEmpty();
+
+        final Logger logger = (Logger) LoggerFactory.getLogger(PlaceWatch.class);
+        final ListAppender<ILoggingEvent> lines = new ListAppender<>();
+        lines.start();
+        logger.addAppender(lines);
+        idle.giveBackFails = new IllegalStateException("broken");
+        try {
+            watch.readAll("logged-project");
+        } finally {
+            logger.detachAppender(lines);
+        }
+        assertThat(saved).as("a failure read as a change").containsExactly("logged-project");
+        assertThat(idle.steps).as("the rest of the read still ran").contains("freed");
+        assertThat(lines.list)
+                .as("the failure logged")
+                .anySatisfy(
+                        line -> {
+                            assertThat(line.getLevel()).as("as a warning").isEqualTo(Level.WARN);
+                            assertThat(line.getFormattedMessage())
+                                    .as("its project and cause")
+                                    .contains("logged-project")
+                                    .contains("broken");
+                        });
+    }
+
+    @Test
     void theFreedIssuesAreOfferedEveryReadEvenWithNothingWaitingAndAfterThePlacesRead() {
         // Harm: an issue held back by a blocker never starts while no place of the project is
         // kept, or waits a minute more because it is offered before its blocker's place is read.
@@ -881,6 +932,28 @@ class PlaceWatchTest {
 
         /** The stories whose runs the next call offers freed work in. */
         java.util.Set<String> freed = java.util.Set.of();
+
+        /** The stories whose runs the next give-back changes. */
+        java.util.Set<String> given = java.util.Set.of();
+
+        /** How often the give-back was asked for. */
+        int giveBacks;
+
+        /** Thrown by the next give-back alone, if set. */
+        @Nullable RuntimeException giveBackFails;
+
+        @Override
+        public java.util.Set<String> giveBack() {
+            giveBacks++;
+            final RuntimeException thrown = giveBackFails;
+            if (thrown != null) {
+                giveBackFails = null;
+                throw thrown;
+            }
+            final java.util.Set<String> changed = given;
+            given = java.util.Set.of();
+            return changed;
+        }
 
         /** What was done, in order: each place read by its issue, and "freed". */
         final List<String> steps = new CopyOnWriteArrayList<>();

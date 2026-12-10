@@ -28,6 +28,54 @@ import org.junit.jupiter.api.Test;
 
 class WorkAnswersTest {
 
+    // Harm: an order whose first pass ran past its bound answers an offer the plan has not placed
+    // yet as a task that starts now, and the window shows it as started.
+    @Test
+    void anOfferThePlansLastPassHasNotPlacedYetIsAnsweredAsWaitingNotAsATask() {
+        final org.fuin.porelo.planner.core.WorkOrder.Task task =
+                new org.fuin.porelo.planner.core.WorkOrder.Task(
+                        "alpha",
+                        List.of("AA1"),
+                        Roles.AUTHOR,
+                        "codex",
+                        "model",
+                        null,
+                        "UNATTENDED",
+                        "Build.");
+        final org.fuin.porelo.planner.core.porelo.PlacedOffers.Decision earlier =
+                new org.fuin.porelo.planner.core.porelo.PlacedOffers.Decision(
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        new org.fuin.porelo.planner.core.porelo.PlanHolds.Reasons(List.of(), false),
+                        null,
+                        false,
+                        java.util.Set.of());
+
+        final org.fuin.porelo.planner.app.answers.StoryWorkOrder answer =
+                WorkAnswers.order(
+                        "ST1",
+                        new org.fuin.porelo.planner.core.work.Order(
+                                "r1", List.of(new Offered("o-1", task))),
+                        java.util.Map.of(),
+                        earlier);
+
+        assertThat(answer.tasks()).as("no task starts now").isEmpty();
+        assertThat(answer.starts()).as("so no start is told").isEmpty();
+        assertThat(answer.held())
+                .as("the offer waits until the plan places it")
+                .singleElement()
+                .satisfies(
+                        group -> {
+                            assertThat(group.group()).as("its group").isEqualTo("ST1:alpha");
+                            assertThat(group.reason())
+                                    .as("not placed yet")
+                                    .isEqualTo(
+                                            org.fuin.porelo.planner.core.porelo.PlacedOffers
+                                                    .NOT_PLACED);
+                        });
+    }
+
     // Harm: the window starts a tracked project's stage without the tracker's issues and phase, so
     // Porelo's Start records the task for no issue, or for one of the several it owns.
     @Test

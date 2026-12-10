@@ -4,12 +4,15 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.WorkRun.Session;
+import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.MoveSaved;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
@@ -230,7 +233,8 @@ final class MoveSaves {
     /**
      * Clears the attention of issues a person moved by hand, since the move is their answer to it
      * and nothing else would ever clear it; a halted run whose issue a person moved is no longer
-     * halted, since the refused save it held is moot once the person's own save stands.
+     * halted, since the refused save it held is moot once the person's own save stands. An owed
+     * take lets go of each issue the person moved, in the same write.
      */
     private static void settled(
             final Session session, final Snapshot snapshot, final Set<String> moved) {
@@ -272,6 +276,15 @@ final class MoveSaves {
                     changed = true;
                 }
             }
+            for (final Offer offer : List.copyOf(draft.offers)) {
+                final Claim taken = offer.claim();
+                if (taken != null && taken.owedBack() && moved.stream().anyMatch(taken::holds)) {
+                    // The person's move answers for the issue, so the give-back neither moves it
+                    // nor asks about it again.
+                    draft.set(offer.withClaim(without(taken, moved)));
+                    changed = true;
+                }
+            }
             if (changed) {
                 next = RunSaves.replace(next, draft.freeze());
             }
@@ -279,6 +292,13 @@ final class MoveSaves {
         if (next != snapshot) {
             session.write(next);
         }
+    }
+
+    /** An owed take without the issues a person moved, or null when none of it is left. */
+    private static @Nullable Claim without(final Claim taken, final Set<String> moved) {
+        final Map<String, String> left = new LinkedHashMap<>(taken.from());
+        left.keySet().removeAll(moved);
+        return left.isEmpty() ? null : new Claim(left, taken.startSent(), true);
     }
 
     /** Whether an issue asks the person because a Start of its work was refused. */
@@ -308,6 +328,7 @@ final class MoveSaves {
                 offer.reviewAnyway(),
                 offer.reworkComment(),
                 offer.rework(),
-                null);
+                null,
+                offer.claim());
     }
 }

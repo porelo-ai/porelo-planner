@@ -195,7 +195,9 @@ final class ReadingChoices {
                                                             reading.refusal(),
                                                             true,
                                                             comment,
-                                                            null));
+                                                            null,
+                                                            null,
+                                                            reading.claim()));
                                         } else {
                                             writes =
                                                     NextStep.writes(
@@ -220,7 +222,9 @@ final class ReadingChoices {
                                                         reading.refusal(),
                                                         false,
                                                         comment,
-                                                        settings));
+                                                        settings,
+                                                        null,
+                                                        reading.claim()));
                                     } else {
                                         final WorkRule rule =
                                                 WorkRules.check(board.workflow(), board.work())

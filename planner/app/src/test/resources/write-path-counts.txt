@@ -118,6 +118,10 @@ resendSave, of a run
   four: saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
 
 taskEvent STARTED
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+
+taskEvent STARTED, of a task started by hand
   one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
   four: saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
 
@@ -154,6 +158,22 @@ stopStoryWork
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
 
 the ask for a missing key
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+
+the take of an offer's issues before its Start
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
+
+the Start of a taken offer kept as sent
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+
+the Start of a taken offer kept as having made no task
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+
+the take of an offer owed back
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
 
@@ -220,6 +240,10 @@ the place watch, a place left
 the place watch, an issue freed
   one:  saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | 1050 ms | looks -
   four: saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | 1050 ms | looks -
+
+the place watch, a take given back
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
 
 the report reader, an idea
   one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -

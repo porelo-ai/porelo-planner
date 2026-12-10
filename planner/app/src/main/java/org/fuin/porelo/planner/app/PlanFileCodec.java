@@ -1,0 +1,401 @@
+package org.fuin.porelo.planner.app;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.planner.core.plan.Baseline;
+import org.fuin.porelo.planner.core.plan.Bounds;
+import org.fuin.porelo.planner.core.plan.EventKind;
+import org.fuin.porelo.planner.core.plan.Forecast;
+import org.fuin.porelo.planner.core.plan.Inputs;
+import org.fuin.porelo.planner.core.plan.Maker;
+import org.fuin.porelo.planner.core.plan.Placement;
+import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanCodec;
+import org.fuin.porelo.planner.core.plan.PlanEvent;
+import org.fuin.porelo.planner.core.plan.PlanFile;
+import org.fuin.porelo.planner.core.plan.PlanFold;
+import org.fuin.porelo.planner.core.plan.PlanJournal;
+import org.fuin.porelo.planner.core.plan.PlanState;
+import org.fuin.porelo.planner.core.plan.Reason;
+import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.store.PlanStore;
+import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * The plan's events and its file as JSON: an event is one line that starts with its revision and
+ * writes no member as null; the file is {@code {"version":1,"taken":N,"oldest":M,"plan":{...}}}. It
+ * applies a log to the file with the core's one fold, so the file and every read agree.
+ */
+final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
+
+    /** Strict, as the work record is: a duplicate member or trailing text is refused. */
+    private static final JsonMapper JSON =
+            JsonMapper.builder()
+                    .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                    .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .build();
+
+    /** Makes the codec; it holds nothing. */
+    public PlanFileCodec() {
+        // Nothing to hold: every call reads and writes its own bytes.
+    }
+
+    @Override
+    public String line(final PlanEvent event) {
+        final ObjectNode node = JSON.createObjectNode();
+        node.put("revision", event.revision());
+        node.put("at", event.at().toString());
+        node.put("kind", event.kind().name());
+        final ObjectNode maker = node.putObject("maker");
+        maker.put("kind", event.maker().kind().name());
+        putIf(maker, "role", event.maker().role());
+        putIf(maker, "task", event.maker().task());
+        reason(node.putObject("reason"), event.reason());
+        putIf(node, "rule", event.rule());
+        node.put("subject", event.subject());
+        final ObjectNode change = node.putObject("change");
+        event.change().forEach(change::put);
+        final String line = JSON.writeValueAsString(node);
+        if (line.getBytes(StandardCharsets.UTF_8).length > PlanStore.MOST_EVENT) {
+            throw new IllegalArgumentException(
+                    "A plan's event is over " + PlanStore.MOST_EVENT + " bytes");
+        }
+        return line;
+    }
+
+    @Override
+    public PlanEvent event(final String line) {
+        try {
+            final JsonNode node = JSON.readTree(line);
+            final JsonNode maker = node.required("maker");
+            final Map<String, String> change = new LinkedHashMap<>();
+            node.required("change")
+                    .properties()
+                    .forEach(e -> change.put(e.getKey(), text(e.getValue())));
+            return new PlanEvent(
+                    node.required("revision").longValue(),
+                    Instant.parse(text(node.required("at"))),
+                    EventKind.valueOf(text(node.required("kind"))),
+                    new Maker(
+                            Maker.Kind.valueOf(text(maker.required("kind"))),
+                            optional(maker, "role"),
+                            optional(maker, "task")),
+                    reason(node.required("reason")),
+                    optional(node, "rule"),
+                    text(node.required("subject")),
+                    change);
+        } catch (final JacksonException
+                | java.time.DateTimeException
+                | IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                    "A plan's event cannot be read: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public byte[] file(final PlanFile file) {
+        final ObjectNode node = JSON.createObjectNode();
+        node.put("version", PlanFile.VERSION);
+        node.put("taken", file.taken());
+        node.put("oldest", file.oldest());
+        plan(node.putObject("plan"), file.plan());
+        return JSON.writeValueAsBytes(node);
+    }
+
+    @Override
+    public PlanFile file(final byte[] bytes) {
+        try {
+            final JsonNode node = JSON.readTree(bytes);
+            if (node.required("version").intValue() != PlanFile.VERSION) {
+                throw new IllegalArgumentException("The plan's file is of another version");
+            }
+            return new PlanFile(
+                    node.required("taken").longValue(),
+                    node.required("oldest").longValue(),
+                    plan(node.required("plan")));
+        } catch (final JacksonException | java.time.DateTimeException e) {
+            throw new IllegalArgumentException(
+                    "The plan's file cannot be read: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public long taken(final byte @Nullable [] plan) {
+        return PlanFold.taken(this, plan);
+    }
+
+    @Override
+    public byte[] apply(
+            final byte @Nullable [] plan, final List<PlanStore.Line> events, final long oldest) {
+        return PlanFold.file(this, plan, events, oldest);
+    }
+
+    private static void plan(final ObjectNode node, final Plan plan) {
+        node.put("id", plan.id());
+        node.put("state", plan.state().name());
+        node.put("revision", plan.revision());
+        node.put("started", plan.started().toString());
+        final ObjectNode scope = node.putObject("scope");
+        plan.scope().stories().forEach((story, issues) -> strings(scope.putArray(story), issues));
+        final ObjectNode bounds = node.putObject("bounds");
+        bounds.put("end", plan.bounds().end().toString());
+        bounds.put("tokens", plan.bounds().tokens());
+        final ObjectNode perModel = bounds.putObject("perModel");
+        plan.bounds().perModel().forEach(perModel::put);
+        final ObjectNode storyBounds = bounds.putObject("storyBounds");
+        plan.bounds()
+                .storyBounds()
+                .forEach(
+                        (story, bound) ->
+                                storyBounds
+                                        .putObject(story)
+                                        .put("issues", bound.issues())
+                                        .put("minutes", bound.minutes()));
+        inputs(node.putObject("inputs"), plan.inputs());
+        final ArrayNode placements = node.putArray("placements");
+        for (final Placement placement : plan.placements()) {
+            final ObjectNode placed = placements.addObject();
+            placed.put("group", placement.group());
+            placed.put("lane", placement.lane());
+            placed.put("kind", placement.kind());
+            placed.put("order", placement.order());
+            reason(placed.putObject("reason"), placement.reason());
+            placed.put("startsNow", placement.startsNow());
+            final @Nullable Instant start = placement.start();
+            final @Nullable Instant end = placement.end();
+            if (start != null) {
+                placed.put("start", start.toString());
+            }
+            if (end != null) {
+                placed.put("end", end.toString());
+            }
+        }
+        final ObjectNode baselines = node.putObject("baselines");
+        plan.baselines()
+                .forEach(
+                        (story, baseline) ->
+                                baselines
+                                        .putObject(story)
+                                        .put("at", baseline.at().toString())
+                                        .put("end", baseline.end().toString()));
+        final ObjectNode forecasts = node.putObject("forecasts");
+        plan.forecasts()
+                .forEach(
+                        (story, forecast) -> {
+                            final ObjectNode one = forecasts.putObject(story);
+                            one.put("endByEstimates", forecast.endByEstimates().toString());
+                            final Instant p80 = forecast.endWithEveryIssueAtP80();
+                            if (p80 != null) {
+                                one.put("endWithEveryIssueAtP80", p80.toString());
+                            }
+                            strings(one.putArray("milestones"), forecast.milestones());
+                        });
+        final ArrayNode held = node.putArray("held");
+        plan.held().forEach(reason -> reason(held.addObject(), reason));
+        final Reason ended = plan.ended();
+        if (ended != null) {
+            reason(node.putObject("ended"), ended);
+        }
+    }
+
+    private static void inputs(final ObjectNode node, final Inputs inputs) {
+        strings(node.putArray("order"), inputs.order());
+        final ObjectNode estimates = node.putObject("estimates");
+        inputs.estimates()
+                .forEach(
+                        (issue, estimate) -> {
+                            final ObjectNode one = estimates.putObject(issue);
+                            final Integer minutes = estimate.estimate();
+                            if (minutes != null) {
+                                one.put("estimate", minutes.intValue());
+                            }
+                            final Integer remaining = estimate.remaining();
+                            if (remaining != null) {
+                                one.put("remaining", remaining.intValue());
+                            }
+                            one.put("source", estimate.source());
+                        });
+        final ObjectNode blockers = node.putObject("blockers");
+        inputs.blockers().forEach((issue, by) -> strings(blockers.putArray(issue), by));
+        final ObjectNode subAgents = node.putObject("subAgents");
+        inputs.subAgents().forEach(subAgents::put);
+        final Integer wip = inputs.wip();
+        if (wip != null) {
+            node.put("wip", wip.intValue());
+        }
+        final ObjectNode waits = node.putObject("waits");
+        inputs.waits().forEach(waits::put);
+    }
+
+    private static Plan plan(final JsonNode node) {
+        final Map<String, List<String>> scope = new LinkedHashMap<>();
+        node.required("scope")
+                .properties()
+                .forEach(e -> scope.put(e.getKey(), strings(e.getValue())));
+        final JsonNode bounds = node.required("bounds");
+        final Map<String, Long> perModel = new LinkedHashMap<>();
+        bounds.required("perModel")
+                .properties()
+                .forEach(e -> perModel.put(e.getKey(), e.getValue().longValue()));
+        final Map<String, Bounds.StoryBound> storyBounds = new LinkedHashMap<>();
+        bounds.required("storyBounds")
+                .properties()
+                .forEach(
+                        e ->
+                                storyBounds.put(
+                                        e.getKey(),
+                                        new Bounds.StoryBound(
+                                                e.getValue().required("issues").intValue(),
+                                                e.getValue().required("minutes").intValue())));
+        final List<Placement> placements = new ArrayList<>();
+        for (final JsonNode placed : node.required("placements")) {
+            placements.add(
+                    new Placement(
+                            text(placed.required("group")),
+                            text(placed.required("lane")),
+                            text(placed.required("kind")),
+                            placed.required("order").intValue(),
+                            reason(placed.required("reason")),
+                            placed.path("startsNow").asBoolean(false),
+                            placed.has("start")
+                                    ? Instant.parse(text(placed.required("start")))
+                                    : null,
+                            placed.has("end")
+                                    ? Instant.parse(text(placed.required("end")))
+                                    : null));
+        }
+        final Map<String, Baseline> baselines = new LinkedHashMap<>();
+        node.required("baselines")
+                .properties()
+                .forEach(
+                        e ->
+                                baselines.put(
+                                        e.getKey(),
+                                        new Baseline(
+                                                Instant.parse(text(e.getValue().required("at"))),
+                                                Instant.parse(
+                                                        text(e.getValue().required("end"))))));
+        final Map<String, Forecast> forecasts = new LinkedHashMap<>();
+        node.required("forecasts")
+                .properties()
+                .forEach(
+                        e -> {
+                            final String p80 = optional(e.getValue(), "endWithEveryIssueAtP80");
+                            forecasts.put(
+                                    e.getKey(),
+                                    new Forecast(
+                                            Instant.parse(
+                                                    text(e.getValue().required("endByEstimates"))),
+                                            p80 == null ? null : Instant.parse(p80),
+                                            strings(e.getValue().required("milestones"))));
+                        });
+        final List<Reason> held = new ArrayList<>();
+        node.required("held").forEach(reason -> held.add(reason(reason)));
+        final JsonNode ended = node.get("ended");
+        return new Plan(
+                text(node.required("id")),
+                PlanState.valueOf(text(node.required("state"))),
+                node.required("revision").longValue(),
+                Instant.parse(text(node.required("started"))),
+                new Scope(scope),
+                new Bounds(
+                        Instant.parse(text(bounds.required("end"))),
+                        bounds.required("tokens").longValue(),
+                        perModel,
+                        storyBounds),
+                inputs(node.required("inputs")),
+                placements,
+                baselines,
+                forecasts,
+                held,
+                ended == null ? null : reason(ended));
+    }
+
+    private static Inputs inputs(final JsonNode node) {
+        final Map<String, Inputs.Estimate> estimates = new LinkedHashMap<>();
+        node.required("estimates")
+                .properties()
+                .forEach(
+                        e -> {
+                            final JsonNode one = e.getValue();
+                            final JsonNode minutes = one.get("estimate");
+                            final JsonNode remaining = one.get("remaining");
+                            estimates.put(
+                                    e.getKey(),
+                                    new Inputs.Estimate(
+                                            minutes == null ? null : minutes.intValue(),
+                                            remaining == null ? null : remaining.intValue(),
+                                            text(one.required("source"))));
+                        });
+        final Map<String, List<String>> blockers = new LinkedHashMap<>();
+        node.required("blockers")
+                .properties()
+                .forEach(e -> blockers.put(e.getKey(), strings(e.getValue())));
+        final Map<String, Integer> subAgents = new LinkedHashMap<>();
+        node.required("subAgents")
+                .properties()
+                .forEach(e -> subAgents.put(e.getKey(), e.getValue().intValue()));
+        final Map<String, String> waits = new LinkedHashMap<>();
+        node.required("waits").properties().forEach(e -> waits.put(e.getKey(), text(e.getValue())));
+        final JsonNode wip = node.get("wip");
+        return new Inputs(
+                strings(node.required("order")),
+                estimates,
+                blockers,
+                subAgents,
+                wip == null ? null : wip.intValue(),
+                waits);
+    }
+
+    private static void reason(final ObjectNode node, final Reason reason) {
+        node.put("code", reason.code());
+        node.put("text", reason.text());
+    }
+
+    private static Reason reason(final JsonNode node) {
+        return new Reason(text(node.required("code")), text(node.required("text")));
+    }
+
+    private static void strings(final ArrayNode array, final List<String> values) {
+        values.forEach(array::add);
+    }
+
+    private static List<String> strings(final JsonNode array) {
+        if (!array.isArray()) {
+            throw new IllegalArgumentException("A list of strings is expected");
+        }
+        final List<String> values = new ArrayList<>();
+        array.forEach(value -> values.add(text(value)));
+        return values;
+    }
+
+    private static void putIf(
+            final ObjectNode node, final String name, final @Nullable String value) {
+        if (value != null) {
+            node.put(name, value);
+        }
+    }
+
+    private static @Nullable String optional(final JsonNode node, final String name) {
+        final JsonNode value = node.get(name);
+        return value == null ? null : text(value);
+    }
+
+    private static String text(final JsonNode node) {
+        if (!node.isString()) {
+            throw new IllegalArgumentException("A string is expected");
+        }
+        return node.stringValue();
+    }
+}

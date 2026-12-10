@@ -1,0 +1,564 @@
+package org.fuin.porelo.planner.core.plan;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.planner.core.NextStep;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The plan's events of one write of the work record, read from what the write changes: a Start that
+ * makes or joins a plan, each start, end, stop, gate wait, landing, attention and save of a run of
+ * the plan's scope, the groups placed anew, and the plan's end by its time or because its work is
+ * built. Every event is numbered 0; the record numbers it as it writes. Ids of runs, offers,
+ * stories, issues and saves only; a task's container, machine or label is never copied.
+ */
+public final class PlanWrites {
+
+    private static final String STARTED = "STARTED";
+    private static final String ENDED = "ENDED";
+    private static final String STOPPED = "STOPPED";
+    private static final String OFFERED = "OFFERED";
+    private static final String VOID = "VOID";
+
+    private final PlanSetup setup;
+
+    /**
+     * Writes events as the setup says.
+     *
+     * @param setup the plan's setup
+     */
+    public PlanWrites(final PlanSetup setup) {
+        this.setup = setup;
+    }
+
+    /**
+     * The events a write makes.
+     *
+     * @param plan the plan as it stands before the write, or null for none
+     * @param before the record before the write
+     * @param after the record the write puts in its place
+     * @param maker who makes the write
+     * @param now the time
+     * @return the events, in order, each numbered 0
+     */
+    public List<PlanEvent> events(
+            final @Nullable Plan plan,
+            final Snapshot before,
+            final Snapshot after,
+            final Maker maker,
+            final Instant now) {
+        return events(plan, before, after, maker, now, false);
+    }
+
+    /**
+     * The events of one write, as {@link #events(Plan, Snapshot, Snapshot, Maker, Instant)} says,
+     * where {@code saved} tells that the write records a save the store wrote.
+     *
+     * @param plan the plan before the write, or null for none
+     * @param before the record before the write
+     * @param after the record the write puts in place
+     * @param maker who made the write
+     * @param now the time
+     * @param saved whether the write records a save the store wrote; only such a save moved items
+     * @return the events, in order, each numbered 0
+     */
+    public List<PlanEvent> events(
+            final @Nullable Plan plan,
+            final Snapshot before,
+            final Snapshot after,
+            final Maker maker,
+            final Instant now,
+            final boolean saved) {
+        final Events out = new Events(plan, now, saved);
+        if (out.running() && !now.isBefore(out.plan().bounds().end())) {
+            out.add(
+                    EventKind.PLAN_ENDED,
+                    Maker.PLANNER,
+                    PlanReasons.ENDED_TIME,
+                    null,
+                    out.id(),
+                    Map.of());
+        }
+        for (final Run run : after.runs().values()) {
+            final Run was = before.runs().get(run.story());
+            if (was != null && was.id().equals(run.id())) {
+                continue;
+            }
+            started(out, run, maker);
+        }
+        final @Nullable Plan current = out.plan;
+        if (current == null) {
+            return out.events;
+        }
+        // An ended plan's tasks run on, so their ends, stops, landings and saves are its events
+        // too.
+        for (final String story : current.scope().stories().keySet()) {
+            final Run run = after.runs().get(story);
+            if (run == null) {
+                continue;
+            }
+            final Run was = before.runs().get(story);
+            changed(out, was != null && was.id().equals(run.id()) ? was : null, run, maker);
+        }
+        if (!out.running()) {
+            return out.events;
+        }
+        placed(out, after);
+        if (built(out.plan(), after)) {
+            out.add(
+                    EventKind.PLAN_ENDED,
+                    Maker.PLANNER,
+                    PlanReasons.ENDED_BUILT,
+                    null,
+                    out.id(),
+                    Map.of());
+        }
+        return out.events;
+    }
+
+    /**
+     * The event that ends a plan whose end time passed, for a read that finds it so.
+     *
+     * @param plan the plan
+     * @param now the time
+     * @return the event, or null when the plan does not run or its end has not passed
+     */
+    public static @Nullable PlanEvent expired(final @Nullable Plan plan, final Instant now) {
+        if (plan == null || !plan.running() || now.isBefore(plan.bounds().end())) {
+            return null;
+        }
+        return new PlanEvent(
+                0,
+                now,
+                EventKind.PLAN_ENDED,
+                Maker.PLANNER,
+                PlanReasons.ENDED_TIME,
+                null,
+                plan.id(),
+                Map.of());
+    }
+
+    /** A new run: a plan of its story while none runs, else the story joins the running one. */
+    private void started(final Events out, final Run run, final Maker maker) {
+        final List<String> issues = issues(run);
+        if (!out.running()) {
+            final PlanRules rules = setup.rules().get();
+            final Map<String, String> change = new LinkedHashMap<>();
+            change.put("end", out.now.plus(rules.duration()).toString());
+            change.put("tokens", Long.toString(rules.tokens()));
+            change.put("story", run.story());
+            change.put("issues", String.join(",", issues));
+            change.put("run", run.id());
+            out.add(
+                    EventKind.PLAN_STARTED,
+                    maker,
+                    PlanReasons.STARTED_WORK,
+                    null,
+                    setup.ids().get(),
+                    change);
+        } else if (!out.plan().scope().holds(run.story())) {
+            out.add(
+                    EventKind.SCOPE_CHANGED,
+                    maker,
+                    PlanReasons.STORY_JOINED,
+                    null,
+                    run.story(),
+                    Map.of("issues", String.join(",", issues), "run", run.id()));
+        }
+    }
+
+    /** What changed in a run of the scope: its offers, places, attentions and save. */
+    private static void changed(
+            final Events out, final @Nullable Run was, final Run run, final Maker maker) {
+        final Map<String, Offer> before = new HashMap<>();
+        if (was != null) {
+            was.offers().forEach(offer -> before.put(offer.id(), offer));
+        }
+        for (final Offer offer : run.offers()) {
+            final Offer prior = before.get(offer.id());
+            final String status = prior == null ? "" : prior.status();
+            final Map<String, String> change = new LinkedHashMap<>();
+            change.put("run", run.id());
+            change.put("offer", offer.id());
+            change.put("story", run.story());
+            change.put("role", offer.binding().role().name());
+            if (!status.equals(offer.status())) {
+                switch (offer.status()) {
+                    case STARTED ->
+                            out.add(
+                                    EventKind.TASK_STARTED,
+                                    maker,
+                                    PlanReasons.TASK_STARTED,
+                                    null,
+                                    offer.id(),
+                                    change);
+                    case ENDED -> {
+                        final org.fuin.porelo.planner.core.work.@Nullable Ended ended =
+                                offer.ended();
+                        change.put("finished", Boolean.toString(ended != null && ended.finished()));
+                        if (built(run)) {
+                            change.put("built", "true");
+                        }
+                        out.add(
+                                EventKind.TASK_ENDED,
+                                maker,
+                                PlanReasons.TASK_ENDED,
+                                null,
+                                offer.id(),
+                                change);
+                        if (ended != null && !ended.landed().isEmpty()) {
+                            out.add(
+                                    EventKind.WORK_LANDED,
+                                    maker,
+                                    PlanReasons.WORK_LANDED,
+                                    null,
+                                    offer.id(),
+                                    landed(change));
+                        }
+                    }
+                    case STOPPED ->
+                            out.add(
+                                    EventKind.TASK_STOPPED,
+                                    maker,
+                                    PlanReasons.TASK_STOPPED,
+                                    null,
+                                    offer.id(),
+                                    change);
+                    default -> {
+                        // An offer made or voided is the plan's placement, not a task's event.
+                    }
+                }
+            } else if (ENDED.equals(offer.status()) && prior != null && landedNow(prior, offer)) {
+                out.add(
+                        EventKind.WORK_LANDED,
+                        maker,
+                        PlanReasons.WORK_LANDED,
+                        null,
+                        offer.id(),
+                        landed(change));
+            }
+        }
+        for (final String issue : run.places().keySet()) {
+            if (was == null || !was.places().containsKey(issue)) {
+                out.add(
+                        EventKind.WORK_AT_GATE,
+                        maker,
+                        PlanReasons.WORK_AT_GATE,
+                        null,
+                        issue,
+                        Map.of("run", run.id(), "story", run.story()));
+            }
+        }
+        for (final Map.Entry<String, NextStep.Progress> issue : run.issues().entrySet()) {
+            final NextStep.Progress now = issue.getValue();
+            final NextStep.@Nullable Progress then =
+                    was == null ? null : was.issues().get(issue.getKey());
+            final Map<String, String> change = Map.of("run", run.id(), "story", run.story());
+            if (now.needsYou()
+                    && (then == null || !then.needsYou() || !then.reason().equals(now.reason()))) {
+                out.add(
+                        EventKind.ATTENTION_RAISED,
+                        maker,
+                        PlanReasons.attention(now.reason()),
+                        null,
+                        issue.getKey(),
+                        change);
+            } else if (!now.needsYou() && then != null && then.needsYou()) {
+                final boolean answered = maker.kind() == Maker.Kind.PERSON;
+                out.add(
+                        answered ? EventKind.ATTENTION_ANSWERED : EventKind.ATTENTION_LEFT,
+                        maker,
+                        answered ? PlanReasons.ANSWERED : PlanReasons.LEFT,
+                        null,
+                        issue.getKey(),
+                        Map.of("run", run.id(), "story", run.story(), "was", then.reason()));
+            }
+        }
+        final @Nullable PendingSave pending = was == null ? null : was.pending();
+        if (out.saved
+                && pending != null
+                && run.pending() == null
+                && !run.halted()
+                && !pending.id().isEmpty()) {
+            out.add(
+                    EventKind.ISSUE_MOVED,
+                    maker,
+                    PlanReasons.SAVED,
+                    null,
+                    pending.id(),
+                    Map.of(
+                            "run",
+                            run.id(),
+                            "story",
+                            run.story(),
+                            "items",
+                            Integer.toString(pending.items().size())));
+        }
+    }
+
+    /**
+     * A PLACED event for each group placed anew, moved or no longer placed, and one per story whose
+     * ends moved, naming the event of this write that moved them.
+     */
+    private void placed(final Events out, final Snapshot after) {
+        final long movedBy = movedBy(out.events, out.base);
+        final Plan plan = out.plan();
+        for (final PlanEvent event :
+                placements(
+                        plan, setup.placements().place(plan, after, out.now), movedBy, out.now)) {
+            out.add(event);
+        }
+    }
+
+    /**
+     * The revision the record gives the last event of a write that is not a placement, as it
+     * numbers a write's events in order after the plan's last one; 0 when the write has none, so no
+     * older event is named as the cause.
+     *
+     * @param events the write's events so far, in order
+     * @param base the plan's revision before the write
+     * @return the revision, or 0 for none
+     */
+    static long movedBy(final List<PlanEvent> events, final long base) {
+        long movedBy = 0;
+        for (int at = 0; at < events.size(); at++) {
+            if (events.get(at).kind() != EventKind.PLACED) {
+                movedBy = base + at + 1;
+            }
+        }
+        return movedBy;
+    }
+
+    /**
+     * The PLACED events a schedule makes against the plan as it stands: one per group placed anew,
+     * moved or no longer placed, then, when any was, one per story whose forecast ends moved by a
+     * minute or more, each naming the baseline and the event that moved it. Time passing alone
+     * moves nothing: a group not started shifts with the time and keeps its place, order, reason
+     * and length, so it is not placed again; a group at work past its estimate grows and is.
+     *
+     * @param plan the plan as it stands
+     * @param schedule the schedule computed now
+     * @param movedBy the revision of the event that caused the recompute, 0 for none
+     * @param now the time
+     * @return the events, each numbered 0
+     */
+    public static List<PlanEvent> placements(
+            final Plan plan,
+            final PlanPlacements.Schedule schedule,
+            final long movedBy,
+            final Instant now) {
+        final List<PlanEvent> events = new ArrayList<>();
+        final Map<String, Placement> then = new LinkedHashMap<>();
+        plan.placements().forEach(placement -> then.put(placement.group(), placement));
+        for (final Placement placement : schedule.placements()) {
+            if (moved(then.remove(placement.group()), placement)) {
+                final Map<String, String> change = new LinkedHashMap<>();
+                change.put("lane", placement.lane());
+                change.put("kind", placement.kind());
+                change.put("order", Integer.toString(placement.order()));
+                change.put("startsNow", Boolean.toString(placement.startsNow()));
+                final @Nullable Instant start = placement.start();
+                final @Nullable Instant end = placement.end();
+                if (start != null) {
+                    change.put("start", start.toString());
+                }
+                if (end != null) {
+                    change.put("end", end.toString());
+                }
+                events.add(placed(now, placement.reason(), placement.group(), change));
+            }
+        }
+        for (final Placement gone : then.values()) {
+            events.add(placed(now, gone.reason(), gone.group(), Map.of(PlanFold.REMOVED, "true")));
+        }
+        if (events.isEmpty()) {
+            return events;
+        }
+        for (final Map.Entry<String, PlanPlacements.Ends> ends : schedule.ends().entrySet()) {
+            final String story = ends.getKey();
+            final @Nullable Forecast forecast = plan.forecasts().get(story);
+            final PlanPlacements.Ends computed = ends.getValue();
+            if (forecast == null) {
+                continue;
+            }
+            // Before the velocity was read, an absent p80 end says nothing: the stored one stays.
+            final @Nullable Instant p80 =
+                    schedule.velocityRead()
+                            ? computed.withEveryIssueAtP80()
+                            : forecast.endWithEveryIssueAtP80();
+            if (sameMinute(forecast.endByEstimates(), computed.byEstimates())
+                    && sameMinute(forecast.endWithEveryIssueAtP80(), p80)) {
+                continue;
+            }
+            final Map<String, String> change = new LinkedHashMap<>();
+            change.put(PlanFold.END_BY_ESTIMATES, computed.byEstimates().toString());
+            if (p80 != null) {
+                change.put(PlanFold.END_AT_P80, p80.toString());
+            }
+            final @Nullable Baseline baseline = plan.baselines().get(story);
+            if (baseline != null) {
+                change.put("baseline", baseline.end().toString());
+                change.put(
+                        "againstBaseline",
+                        Long.toString(
+                                java.time.Duration.between(baseline.end(), computed.byEstimates())
+                                        .toMinutes()));
+            }
+            if (movedBy > 0) {
+                change.put("movedBy", Long.toString(movedBy));
+            }
+            events.add(placed(now, PlanReasons.ENDS_MOVED, story, change));
+        }
+        return events;
+    }
+
+    /** Whether a placement changed beyond shifting with the time, by the minute. */
+    private static boolean moved(final @Nullable Placement then, final Placement now) {
+        if (then == null
+                || !then.lane().equals(now.lane())
+                || !then.kind().equals(now.kind())
+                || then.order() != now.order()
+                || !then.reason().equals(now.reason())
+                || then.startsNow() != now.startsNow()) {
+            return true;
+        }
+        final @Nullable Instant start = now.start();
+        final @Nullable Instant end = now.end();
+        final @Nullable Instant thenStart = then.start();
+        final @Nullable Instant thenEnd = then.end();
+        if (start == null || end == null || thenStart == null || thenEnd == null) {
+            return (start == null) != (thenStart == null) || (end == null) != (thenEnd == null);
+        }
+        final boolean sameLength =
+                java.time.Duration.between(start, end).toMinutes()
+                        == java.time.Duration.between(thenStart, thenEnd).toMinutes();
+        return !sameLength && !(sameMinute(thenStart, start) && sameMinute(thenEnd, end));
+    }
+
+    private static boolean sameMinute(final @Nullable Instant one, final @Nullable Instant other) {
+        if (one == null || other == null) {
+            return one == other;
+        }
+        return java.time.Duration.between(one, other).abs().toMinutes() < 1;
+    }
+
+    private static PlanEvent placed(
+            final Instant now,
+            final Reason reason,
+            final String subject,
+            final Map<String, String> change) {
+        return new PlanEvent(
+                0, now, EventKind.PLACED, Maker.PLANNER, reason, null, subject, change);
+    }
+
+    /**
+     * Whether every group of a running plan's scope is built: each story's run holds no offer
+     * offered or at work, every other ended done, none voided alone, nothing asks, nothing is held
+     * back, no save is in flight and no work waits at a place.
+     */
+    private static boolean built(final Plan plan, final Snapshot after) {
+        if (!plan.running() || plan.scope().stories().isEmpty()) {
+            return false;
+        }
+        for (final String story : plan.scope().stories().keySet()) {
+            final Run run = after.runs().get(story);
+            if (run == null || !built(run)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean built(final Run run) {
+        if (run.stopped()
+                || run.halted()
+                || run.pending() != null
+                || !run.heldBack().isEmpty()
+                || !run.places().isEmpty()
+                || !run.placeOffers().isEmpty()) {
+            return false;
+        }
+        boolean ended = false;
+        for (final Offer offer : run.offers()) {
+            final org.fuin.porelo.planner.core.work.@Nullable Ended end = offer.ended();
+            if (ENDED.equals(offer.status()) && end != null && end.finished()) {
+                ended = true;
+            } else if (!VOID.equals(offer.status())) {
+                return false;
+            }
+        }
+        return ended && run.issues().values().stream().noneMatch(NextStep.Progress::needsYou);
+    }
+
+    private static boolean landedNow(final Offer prior, final Offer offer) {
+        final org.fuin.porelo.planner.core.work.@Nullable Ended was = prior.ended();
+        final org.fuin.porelo.planner.core.work.@Nullable Ended now = offer.ended();
+        return (was == null || was.landed().isEmpty()) && now != null && !now.landed().isEmpty();
+    }
+
+    private static Map<String, String> landed(final Map<String, String> change) {
+        final Map<String, String> landed = new LinkedHashMap<>(change);
+        landed.remove("finished");
+        landed.remove("built");
+        return landed;
+    }
+
+    private static List<String> issues(final Run run) {
+        final List<String> issues = new ArrayList<>(run.issues().keySet());
+        java.util.Collections.sort(issues);
+        return issues;
+    }
+
+    /** The events so far, with the plan as they leave it. */
+    private static final class Events {
+        private final List<PlanEvent> events = new ArrayList<>();
+        private final Instant now;
+        private final long base;
+        private @Nullable Plan plan;
+
+        /** Whether the write records a save the store wrote. */
+        private final boolean saved;
+
+        Events(final @Nullable Plan plan, final Instant now, final boolean saved) {
+            this.plan = plan;
+            this.now = now;
+            this.saved = saved;
+            this.base = plan == null ? 0 : plan.revision();
+        }
+
+        void add(final PlanEvent event) {
+            events.add(event);
+            plan = PlanFold.apply(plan, event);
+        }
+
+        boolean running() {
+            return plan != null && plan.running();
+        }
+
+        Plan plan() {
+            return java.util.Objects.requireNonNull(plan, "plan");
+        }
+
+        String id() {
+            return plan().id();
+        }
+
+        void add(
+                final EventKind kind,
+                final Maker maker,
+                final Reason reason,
+                final @Nullable String rule,
+                final String subject,
+                final Map<String, String> change) {
+            add(new PlanEvent(0, now, kind, maker, reason, rule, subject, change));
+        }
+    }
+}

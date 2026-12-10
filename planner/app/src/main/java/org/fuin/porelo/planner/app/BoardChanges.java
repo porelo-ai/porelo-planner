@@ -69,7 +69,8 @@ final class BoardChanges {
      */
     private static boolean freshnessLost(final Board before, final Board board) {
         return (before.lookFailure() != null && board.lookFailure() == null)
-                || (before.confirmedAt() != null && board.confirmedAt() == null);
+                || (before.confirmedAt() != null && board.confirmedAt() == null)
+                || (before.plan() != null && board.plan() == null);
     }
 
     /**
@@ -110,7 +111,8 @@ final class BoardChanges {
                 changed(before.heldSaves(), board.heldSaves()),
                 changed(before.tracker(), board.tracker()),
                 changed(before.confirmedAt(), board.confirmedAt()),
-                changed(before.lookFailure(), board.lookFailure()));
+                changed(before.lookFailure(), board.lookFailure()),
+                changed(before.plan(), board.plan()));
     }
 
     /** Equality is over whole groups because warned ids can occur more than once. */

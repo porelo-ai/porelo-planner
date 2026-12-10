@@ -195,7 +195,8 @@ final class SerializationCheck {
                 filled.heldSaves(),
                 filled.tracker(),
                 filled.confirmedAt(),
-                filled.lookFailure());
+                filled.lookFailure(),
+                filled.plan());
     }
 
     /**
@@ -287,7 +288,11 @@ final class SerializationCheck {
                 filled.ideas(),
                 filled.results(),
                 filled.followed(),
-                filled.reports());
+                filled.reports(),
+                // A sample line of the generic fill is not an event the record could carry.
+                List.of(
+                        new org.fuin.porelo.planner.store.PlanStore.Line(
+                                1, "{\"revision\":1,\"kind\":\"PLAN_STARTED\"}")));
     }
 
     /** The id of the author's rework a read of its kept push offered. */
@@ -436,7 +441,12 @@ final class SerializationCheck {
                 false,
                 "",
                 rework,
-                refusal);
+                refusal,
+                new org.fuin.porelo.planner.core.work.Claim(
+                        Map.of("AA1", state),
+                        true,
+                        true,
+                        Map.of("AA1", "since 2026-01-05T08:00:00Z")));
     }
 
     /**

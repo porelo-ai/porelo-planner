@@ -536,6 +536,68 @@ void main() {
     expect(() => from(StoryWorkProposal.from(changed).repositories), throwsFormatException);
   });
 
+  // Harm: a held group stands in for a task the person never ordered, or a task is dropped by naming it nowhere.
+  test('held groups and tasks together name every requested task once, and the order counts those placed', () {
+    final proposal = StoryWorkOrder.readProposal(servedProposal());
+    final answer = servedOrder();
+    final tasks = (answer['tasks'] as List).cast<Map<String, dynamic>>();
+    Map<String, dynamic> held(Map<String, dynamic> task) => {
+      'group': 'ST1/repo',
+      'lane': 'repo',
+      'task': task,
+      'reason': 'LANE_BUSY',
+      'reasonText': 'Another group works in the lane.',
+    };
+    final order = StoryWorkOrder.from(
+      {
+        'revision': 'r1',
+        'tasks': [tasks.first],
+        'starts': [servedStarted(servedOffer(1))],
+        'held': [held(tasks.last)],
+      },
+      request: servedRequest(),
+      proposal: proposal,
+    );
+    expect(order.placed, 1, reason: 'one task is placed to start now');
+    expect(order.held.single.reason, 'LANE_BUSY', reason: 'the other waits with its reason');
+    expect(order.held.single.task.offer, servedOffer(2), reason: 'as the very offer ordered');
+    for (final (name, changed) in [
+      (
+        'a held group that repeats a task',
+        {
+          'revision': 'r1',
+          'tasks': tasks,
+          'starts': [servedStarted(servedOffer(1)), servedStarted(servedOffer(2))],
+          'held': [held(tasks.last)],
+        },
+      ),
+      (
+        'a task named nowhere',
+        {
+          'revision': 'r1',
+          'tasks': [tasks.first],
+          'starts': [servedStarted(servedOffer(1))],
+          'held': const <Map<String, dynamic>>[],
+        },
+      ),
+      (
+        'a reason without its words',
+        {
+          'revision': 'r1',
+          'tasks': [tasks.first],
+          'starts': [servedStarted(servedOffer(1))],
+          'held': [held(tasks.last)..remove('reasonText')],
+        },
+      ),
+    ]) {
+      expect(
+        () => StoryWorkOrder.from(changed, request: servedRequest(), proposal: proposal),
+        throwsFormatException,
+        reason: name,
+      );
+    }
+  });
+
   // Harm: a story's work order smuggles a discussion or a result file into a story's Start.
   test('a story order refuses a task that carries a result', () {
     final answer = servedOrder();

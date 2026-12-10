@@ -449,6 +449,17 @@ final class StandInTracker implements IssueTracker {
                 });
     }
 
+    /**
+     * Another writer moves an issue to a state at the tracker, as a planner's take of it before its
+     * Start writes it.
+     *
+     * @param id the planner's id of the issue
+     * @param state the state, a column of the board
+     */
+    void moves(final String id, final String state) {
+        person(held(id).reference(), entry -> entry.column = state);
+    }
+
     /** Whether the part a person changed stands as they left it. */
     synchronized boolean personKept(final String id, final String what, final String parentTo) {
         final Entry entry = entry(new IssueRef(held(id).reference()));

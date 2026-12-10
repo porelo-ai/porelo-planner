@@ -1,0 +1,184 @@
+package org.fuin.porelo.planner.core.plan;
+
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/** The plan's fixed reasons, each a code with its text; an attention reason keeps its code. */
+public final class PlanReasons {
+
+    /** Start work on a story while no plan ran made a plan of it. */
+    public static final Reason STARTED_WORK =
+            new Reason("STARTED_WORK", "Work started on a story while no plan ran.");
+
+    /** Start work on a story while a plan ran made it join that plan. */
+    public static final Reason STORY_JOINED =
+            new Reason("STORY_JOINED", "Work started on a story, which joined the running plan.");
+
+    /** The person ended the plan. */
+    public static final Reason ENDED_BY_PERSON =
+            new Reason("ENDED_BY_PERSON", "The person ended the plan.");
+
+    /** Every group of the scope is built and none is offered, running or asking. */
+    public static final Reason ENDED_BUILT =
+            new Reason(
+                    "ENDED_BUILT",
+                    "Every group of the plan is built; none is offered, running or asking.");
+
+    /** The plan's end time passed. */
+    public static final Reason ENDED_TIME = new Reason("ENDED_TIME", "The plan's end time passed.");
+
+    /** A task started. */
+    public static final Reason TASK_STARTED =
+            new Reason("TASK_STARTED", "The task of an offer started.");
+
+    /** A task ended. */
+    public static final Reason TASK_ENDED = new Reason("TASK_ENDED", "The task of an offer ended.");
+
+    /** A task was stopped. */
+    public static final Reason TASK_STOPPED =
+            new Reason("TASK_STOPPED", "The task of an offer was stopped.");
+
+    /** An issue's work waits at the gate. */
+    public static final Reason WORK_AT_GATE =
+            new Reason("WORK_AT_GATE", "An issue's work waits at its place.");
+
+    /** An offer's work landed. */
+    public static final Reason WORK_LANDED = new Reason("WORK_LANDED", "An offer's work landed.");
+
+    /** A run's save moved its items. */
+    public static final Reason SAVED = new Reason("SAVED", "A run's save moved its items.");
+
+    /** A save of the person or a task moved an item of the plan. */
+    public static final Reason MOVED =
+            new Reason("MOVED", "An item of the plan moved to another state.");
+
+    /** A read of the tracker found an item moved that no save of the planner moved. */
+    public static final Reason MOVED_OUTSIDE =
+            new Reason(
+                    "MOVED_OUTSIDE",
+                    "The tracker shows an item of the plan moved by no save of the planner.");
+
+    /** The person answered an issue's question. */
+    public static final Reason ANSWERED =
+            new Reason("ANSWERED", "The person answered what the issue asked.");
+
+    /** An issue no longer asks, without the person's answer. */
+    public static final Reason LEFT = new Reason("LEFT", "The issue no longer asks the person.");
+
+    /** The person set the plan's inputs. */
+    public static final Reason INPUTS_SET =
+            new Reason("INPUTS_SET", "The person set the plan's inputs.");
+
+    /** A story's forecast ends moved. */
+    public static final Reason ENDS_MOVED =
+            new Reason("ENDS_MOVED", "The story's forecast ends moved against its baseline.");
+
+    /** A group decided by the plan's order of the stories. */
+    public static final Reason STORY_ORDER =
+            new Reason("STORY_ORDER", "Placed by its story's place in the plan's order.");
+
+    /** A group decided by its story's priority on the board. */
+    public static final Reason PRIORITY =
+            new Reason("PRIORITY", "Placed by its story's priority on the board.");
+
+    /** A group decided by the longest chain of work that waits for it. */
+    public static final Reason CRITICAL_PATH =
+            new Reason("CRITICAL_PATH", "Placed by the longest chain of work that waits for it.");
+
+    /** A group that starts now as nothing else of its lane could. */
+    public static final Reason LANE_FREE =
+            new Reason("LANE_FREE", "Its lane is free and no other group of it can start now.");
+
+    /** A group placed against another of its lane by the lower issue id alone. */
+    public static final Reason ISSUE_ID =
+            new Reason(
+                    "ISSUE_ID",
+                    "Order, priority and critical path are equal; the lower issue id goes first.");
+
+    /** A group whose task is at work. */
+    public static final Reason AT_WORK = new Reason("AT_WORK", "Its task is at work.");
+
+    /** A group whose lane works another group. */
+    public static final Reason LANE_BUSY =
+            new Reason("LANE_BUSY", "Waits for its repository's lane, which works another group.");
+
+    /** A group held back by a blocker or a wait. */
+    public static final Reason BLOCKED_BY =
+            new Reason("BLOCKED_BY", "Waits until its blocker or wait is done.");
+
+    /** A group held back by the most groups at work at once. */
+    public static final Reason WIP_LIMIT =
+            new Reason("WIP_LIMIT", "Waits as the most groups at work at once are at work.");
+
+    /** A group whose issues have no estimate. */
+    public static final Reason UNESTIMATED =
+            new Reason("UNESTIMATED", "Its issues have no estimate, so it counts zero minutes.");
+
+    /** A group whose work waits at its gate. */
+    public static final Reason WAITS_AT_GATE =
+            new Reason("WAITS_AT_GATE", "Its work waits at its gate, for no known time.");
+
+    /** A group no run of this planner works. */
+    public static final Reason ELSEWHERE =
+            new Reason("ELSEWHERE", "No run of this planner works it now.");
+
+    /** The words of the attention reasons the runs give, by their codes. */
+    private static final Map<String, String> ATTENTION =
+            Map.ofEntries(
+                    Map.entry("NEXT_STEP_UNAVAILABLE", "The issue's next step cannot be taken."),
+                    Map.entry("SAVE_REFUSED", "The store refused the run's save."),
+                    Map.entry("STOPPED", "The run was stopped."),
+                    Map.entry("FAILED", "The task failed."),
+                    Map.entry("BLOCKED", "The task said it cannot go on."),
+                    Map.entry("PLACE_CHANGED", "What was read names another task or place."),
+                    Map.entry(
+                            "REJECTED_WITHOUT_POINTS",
+                            "The push was rejected with nothing open to rework."),
+                    Map.entry("PLACE_CLOSED", "The pull request was closed unmerged."),
+                    Map.entry("MERGED_OTHER_HEAD", "The place merged another head than read."),
+                    Map.entry("REVIEW_ROUNDS_USED", "The author's rounds at the place are used."),
+                    Map.entry("PLACE_UNREADABLE", "What is open at the place cannot be read."),
+                    Map.entry("START_REFUSED", "Porelo refused the start of the offer's task."),
+                    Map.entry("STOP_HELD", "Porelo would not stop the task, as it holds work."),
+                    Map.entry("NO_CERTIFIED_KEY", "The offer found no certified key."),
+                    Map.entry("RESULT_WAITS", "The stage's result waits for access to the forge."));
+
+    private PlanReasons() {}
+
+    /**
+     * The reason a write is made for: the one its maker gave, else the fixed one; a deputy or an
+     * assistant names its own, since only the person and the planner's own flow need none.
+     *
+     * @param maker who makes the write
+     * @param given the reason the maker gave, or null for none
+     * @param fixed the reason the write has when its maker needs to give none
+     * @return the reason
+     * @throws org.fuin.porelo.planner.core.WorkRefusal {@code ReasonMissing} when a deputy or an
+     *     assistant gave none
+     */
+    public static Reason given(
+            final Maker maker, final @Nullable Reason given, final Reason fixed) {
+        if (given != null) {
+            return given;
+        }
+        if (maker.needsReason()) {
+            throw org.fuin.porelo.planner.core.WorkRefusal.reasonMissing(maker.kind().name());
+        }
+        return fixed;
+    }
+
+    /**
+     * The reason an issue asks the person, under the code its run gives it.
+     *
+     * @param code the run's reason
+     * @return the reason with its words
+     */
+    public static Reason attention(final String code) {
+        final String text = ATTENTION.get(code);
+        try {
+            return new Reason(code, text == null ? "The issue asks the person." : text);
+        } catch (final IllegalArgumentException notACode) {
+            return new Reason("ASKS", "The issue asks the person.");
+        }
+    }
+}

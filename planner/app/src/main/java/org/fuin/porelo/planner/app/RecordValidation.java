@@ -177,6 +177,28 @@ final class RecordValidation {
                                                 "an offer fails its check", invalid);
                                     }
                                 }
+                                final org.fuin.porelo.planner.core.work.Claim claim = offer.claim();
+                                if (claim != null
+                                        && claim.marks().values().stream()
+                                                .anyMatch(
+                                                        kept ->
+                                                                kept.isBlank()
+                                                                        || kept.length() > 200)) {
+                                    throw new IllegalArgumentException("an offer fails its check");
+                                }
+                                if (claim != null
+                                        && claim.from().entrySet().stream()
+                                                .anyMatch(
+                                                        taken ->
+                                                                taken.getKey().isBlank()
+                                                                        || taken.getKey().length()
+                                                                                > 200
+                                                                        || taken.getValue()
+                                                                                .isBlank()
+                                                                        || taken.getValue().length()
+                                                                                > 200)) {
+                                    throw new IllegalArgumentException("an offer fails its check");
+                                }
                                 final NextStep.Settings rework = offer.rework();
                                 if (rework != null) {
                                     present(rework.mode(), rework.agent(), rework.model());

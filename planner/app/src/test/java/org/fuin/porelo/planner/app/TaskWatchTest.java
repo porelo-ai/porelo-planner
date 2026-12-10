@@ -133,6 +133,52 @@ class TaskWatchTest {
     }
 
     @Test
+    void theRecordsAreReadOncePorelodFirstAnsweredAndStayReadWhenItGoesAway() throws Exception {
+        // Harm: a plan starts tasks before the planner read what Porelo runs, or stops for good
+        // when porelod is restarted.
+        assertThat(watch.answeredOnce()).as("nothing read before the watch").isFalse();
+        watch.start();
+        assertThat(watch.answeredOnce()).as("nothing read before porelod answers").isFalse();
+
+        replies.add(list(row("a", "one", "reports", 0)));
+        until("read after the first answer", watch::answeredOnce);
+        replies.add(BROKEN);
+        until("porelod is no longer followed", () -> !watch.answers());
+
+        assertThat(watch.answeredOnce()).as("still read once porelod went away").isTrue();
+    }
+
+    @Test
+    void aHoldSetOrLiftedOnTheWatchIsAChangeOfEveryProject() throws Exception {
+        // Harm: offers kept under a hold that wait for another change to be tried after its lift.
+        final Map<String, Object> emergency =
+                Map.of("kind", "emergency", "id", "e1", "since", "", "by", "person:cli");
+        watch.start();
+        replies.add(
+                Map.of("tasks", List.of(row("a", "one", "reports", 0)), "startsHeld", List.of()));
+        assertThat(Set.of(next(), next())).as("the first list").containsOnly("followed", "one");
+
+        replies.add(
+                Map.of(
+                        "tasks",
+                        List.of(row("a", "one", "reports", 0)),
+                        "startsHeld",
+                        List.of(emergency)));
+        assertThat(Set.of(next(), next())).as("a hold set").containsOnly("followed", "one");
+
+        replies.add(
+                Map.of("tasks", List.of(row("a", "one", "reports", 0)), "startsHeld", List.of()));
+        assertThat(Set.of(next(), next())).as("a hold lifted").containsOnly("followed", "one");
+
+        replies.add(
+                Map.of("tasks", List.of(row("a", "one", "reports", 0)), "startsHeld", List.of()));
+        replies.add(
+                Map.of("tasks", List.of(row("a", "one", "reports", 1)), "startsHeld", List.of()));
+        assertThat(next()).as("holds that stay are no change").isEqualTo("one");
+        assertThat(told).as("nothing else told").isEmpty();
+    }
+
+    @Test
     void aBrokenOrEndedStreamIsFollowedAnewAndTakenAsAChangeOfEverything() throws Exception {
         // Harm: a planner that stops seeing its tasks once porelod was restarted, or shows porelod
         // as answering while it does not.

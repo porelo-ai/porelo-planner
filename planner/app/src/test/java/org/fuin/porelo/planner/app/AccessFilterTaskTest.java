@@ -203,6 +203,20 @@ class AccessFilterTaskTest {
     }
 
     @Test
+    void aTasksCallToSetThePlansInputsIsRefusedAsNotForAgents() throws Exception {
+        // Harm: a task sets the order or the sub-agents of the plan that places its own work.
+        final MockHttpServletResponse response = new MockHttpServletResponse();
+        final Chain chain = new Chain();
+        filter.doFilter(request("PATCH", "/projects/walk357/plan/inputs"), response, chain);
+        assertThat(response.getStatus()).as("the status").isEqualTo(403);
+        assertThat(problem(response).get("type").asString())
+                .as("the refusal")
+                .isEqualTo("urn:porelo-planner:NotForAgents");
+        assertThat(chain.bodies).as("nothing handed on").isEmpty();
+        assertThat(asked).as("Porelo never asked").isEmpty();
+    }
+
+    @Test
     void aCertificateOfAnotherProjectThanThePathsIsNotCertifiedWithoutAskingPorelo()
             throws Exception {
         // Harm: a task of one project would write the board of another.

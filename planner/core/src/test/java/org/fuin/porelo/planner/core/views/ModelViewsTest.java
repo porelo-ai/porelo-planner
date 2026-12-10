@@ -60,7 +60,7 @@ class ModelViewsTest {
 
     // A change of a column must fail a test, since an agent's saved question reads it by name.
     @Test
-    void theNineViewsListTheirColumnsAndTypes() {
+    void theTwelveViewsListTheirColumnsAndTypes() {
         final Answer views = Query.answer("SHOW VIEWS", catalog());
 
         assertThat(views.rows())
@@ -74,7 +74,10 @@ class ModelViewsTest {
                         "runIssues",
                         "durations",
                         "openWork",
-                        "offers");
+                        "offers",
+                        "plan",
+                        "placements",
+                        "planEvents");
         final List<String> described = new ArrayList<>();
         for (final View view : catalog().views()) {
             view.columns().stream()
@@ -618,6 +621,27 @@ class ModelViewsTest {
                         "offers.fromPlace:BOOLEAN:null",
                         "offers.task:STRING:null",
                         "offers.container:STRING:null",
-                        "offers.machine:STRING:null");
+                        "offers.machine:STRING:null",
+                        "plan.id:STRING:required",
+                        "plan.state:STRING:required",
+                        "plan.revision:INTEGER:required",
+                        "plan.end:TIME:required",
+                        "plan.tokens:INTEGER:required",
+                        "placements.groupId:STRING:required",
+                        "placements.lane:STRING:required",
+                        "placements.kind:STRING:required",
+                        "placements.position:INTEGER:required",
+                        "placements.reasonCode:STRING:required",
+                        "placements.reasonText:STRING:required",
+                        "planEvents.revision:INTEGER:required",
+                        "planEvents.at:TIME:required",
+                        "planEvents.kind:STRING:required",
+                        "planEvents.makerKind:STRING:required",
+                        "planEvents.makerRole:STRING:null",
+                        "planEvents.makerTask:STRING:null",
+                        "planEvents.reasonCode:STRING:required",
+                        "planEvents.reasonText:STRING:required",
+                        "planEvents.rule:STRING:null",
+                        "planEvents.subject:STRING:required");
     }
 }

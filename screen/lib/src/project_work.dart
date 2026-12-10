@@ -61,10 +61,58 @@ class ProjectWorkNeed {
   final String reason;
 }
 
+/// One hold of the account's unattended starts, as the plan shows it.
+@immutable
+class PlanStartsHold {
+  /// Takes the hold as the read names it.
+  const PlanStartsHold({
+    required this.kind,
+    required this.id,
+    required this.liftable,
+    this.since,
+    this.by,
+    this.reasons = const [],
+  });
+
+  /// Its kind by Porelo's word: emergency, host, or one not known, shown as it is.
+  final String kind;
+
+  /// Names the hold, which its lift names.
+  final String id;
+
+  /// Whether the person lifts it on the machine's page; a host's hold only the host lifts.
+  final bool liftable;
+
+  /// When it began; null where Porelo gave no readable time.
+  final DateTime? since;
+
+  /// Who set it, as `<kind>:<id>`; null where Porelo names nobody.
+  final String? by;
+
+  /// Why the host holds, lock and down, for kind host.
+  final List<String> reasons;
+}
+
+/// One reason why a project's plan starts nothing now.
+@immutable
+class PlanHeldReason {
+  /// Takes the reason as the read names it.
+  const PlanHeldReason({required this.code, required this.text, this.holds = const []});
+
+  /// Its code: STARTS_HELD, VAULT_LOCKED, USAGE_REACHED, NO_DEPUTY, RECORDS_UNREAD, or one not known.
+  final String code;
+
+  /// The reason in words.
+  final String text;
+
+  /// For STARTS_HELD, each hold of the account's starts.
+  final List<PlanStartsHold> holds;
+}
+
 /// A project's running work as one read of the planner answered it (`getProjectWork`).
 @immutable
 class ProjectWorkRead {
-  const ProjectWorkRead._(this.tasks, this.needsYou, this.keys);
+  const ProjectWorkRead._(this.tasks, this.needsYou, this.keys, [this.planHeld = const [], this.placedAt]);
 
   /// Reads [answer]; an answer without its lists, or a task or item missing a field it must have, is no answer.
   factory ProjectWorkRead.from(Map<String, dynamic> answer) {
@@ -111,8 +159,60 @@ class ProjectWorkRead {
         else
           throw const FormatException('an item of the running work is no record'),
     ];
-    return ProjectWorkRead._(List.unmodifiable(tasks), List.unmodifiable(needsYou), planRunKeysOf(answer));
+    return ProjectWorkRead._(
+      List.unmodifiable(tasks),
+      List.unmodifiable(needsYou),
+      planRunKeysOf(answer),
+      List.unmodifiable(_planHeld(answer['planHeld'])),
+      switch (answer['placedAt']) {
+        null => null,
+        final String at when DateTime.tryParse(at) != null => DateTime.parse(at),
+        _ => throw const FormatException('the running work names its placements\' time in another form'),
+      },
+    );
   }
+
+  /// The reasons why the plan starts nothing; none where the answer names none.
+  static List<PlanHeldReason> _planHeld(Object? listed) {
+    if (listed == null) return const [];
+    if (listed is! List) throw const FormatException('the running work names its held plan in another form');
+    String text(Object? value, String what) => switch (value) {
+      final String word when word.trim().isNotEmpty => word,
+      _ => throw FormatException('a reason of the held plan names no $what'),
+    };
+    return [
+      for (final reason in listed)
+        if (reason is Map)
+          PlanHeldReason(
+            code: text(reason['code'], 'code'),
+            text: text(reason['text'], 'text'),
+            holds: List.unmodifiable([
+              for (final hold in (reason['holds'] as List?) ?? const [])
+                if (hold is Map && hold['liftable'] is bool)
+                  PlanStartsHold(
+                    kind: text(hold['kind'], 'kind'),
+                    id: text(hold['id'], 'id'),
+                    liftable: hold['liftable'] as bool,
+                    since: hold['since'] is String ? DateTime.tryParse(hold['since'] as String) : null,
+                    by: hold['by'] is String ? hold['by'] as String : null,
+                    reasons: List.unmodifiable([
+                      for (final word in (hold['reasons'] as List?) ?? const []) text(word, 'reason'),
+                    ]),
+                  )
+                else
+                  throw const FormatException('a hold of the held plan is no hold'),
+            ]),
+          )
+        else
+          throw const FormatException('a reason of the held plan is no record'),
+    ];
+  }
+
+  /// Each reason why the project's plan starts nothing now; empty where none stands.
+  final List<PlanHeldReason> planHeld;
+
+  /// When the plan's placements were read; with VAULT_LOCKED they rest on this earlier read.
+  final DateTime? placedAt;
 
   /// Every task the read names, of every run.
   final List<ProjectWorkTask> tasks;

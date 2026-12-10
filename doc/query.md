@@ -40,6 +40,9 @@ SHOW COLUMNS FROM issues
 | `offers` | offer of a visible run, ended ones too, with its role, agent and status |
 | `durations` | repository and size, and the project per size: samples, median and 80th percentile of the minutes finished issues took, and their source |
 | `openWork` | repository and state of the issues left to build, with their minutes |
+| `plan` | the project's plan: its id, state, revision, end and token bound, as `getPlan` answers it |
+| `placements` | placement of a group of the plan, with its lane, kind, position and reason, in order |
+| `planEvents` | event the plan's log keeps, with its maker and reason; a task's offer only on a run you own |
 
 `stateSince` is the time the issue entered its state, as its store knows it: the GitHub store reads it from the project's Status value, and a store that cannot tell, such as the Git and local stores, answers null, so `WHERE stateSince < '2026-11-01T00:00:00Z'` never matches such an issue.
 

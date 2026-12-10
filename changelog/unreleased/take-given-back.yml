@@ -1,0 +1,2 @@
+title: An issue the planner moved to its working state for a Start goes back to the state it came from when that Start is refused, the run stops, halts or is replaced, its story is gone or its wait for a key runs out, and a person who moved it meanwhile is asked instead.
+type: added

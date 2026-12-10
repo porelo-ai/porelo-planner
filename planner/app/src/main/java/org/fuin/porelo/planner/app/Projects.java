@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.PendingSave;
@@ -43,6 +44,25 @@ public final class Projects {
          * @throws Refusal if the URL or the branch is refused
          */
         PlanningStore open(String project, String repository, @Nullable String branch);
+    }
+
+    /** Makes the velocity samples a project's plan reads, read outside the work record's lock. */
+    @FunctionalInterface
+    interface Velocities {
+
+        /** No samples, so every 80th percentile end stays absent. */
+        Velocities NONE = (project, store) -> Map::of;
+
+        /**
+         * The samples of a project as it is opened.
+         *
+         * @param project the project's name
+         * @param store its store
+         * @return answers the samples by repository, then size, without waiting; null while none
+         *     was read yet
+         */
+        Supplier<@Nullable Map<String, Map<String, List<Double>>>> of(
+                String project, PlanningStore store);
     }
 
     private record Source(String repository, @Nullable String branch) {}
@@ -83,6 +103,8 @@ public final class Projects {
 
     private final WorkRecord records;
 
+    private final Velocities velocities;
+
     private volatile @Nullable Source opensUnknown;
 
     /**
@@ -108,9 +130,26 @@ public final class Projects {
      * @param queues makes the queue of a project whose saves are kept in an outbox
      */
     Projects(final Opener opener, final WorkRecord records, final ProjectQueues queues) {
+        this(opener, records, queues, Velocities.NONE);
+    }
+
+    /**
+     * Creates a registry whose plans read the velocity samples given.
+     *
+     * @param opener opens a project's store
+     * @param records the durable or mock work records
+     * @param queues makes the queue of a project whose saves are kept in an outbox
+     * @param velocities makes the velocity samples each project's plan reads
+     */
+    Projects(
+            final Opener opener,
+            final WorkRecord records,
+            final ProjectQueues queues,
+            final Velocities velocities) {
         this.opener = opener;
         this.records = records;
         this.queues = queues;
+        this.velocities = velocities;
     }
 
     /**
@@ -298,7 +337,8 @@ public final class Projects {
                                             LogText.of(project),
                                             LogText.of(why)),
                             // Its corrections are a call's saves, which name a task's call.
-                            new CallerQueue(project, queue));
+                            new CallerQueue(project, queue),
+                            planSetup(project, store, velocities.of(project, store)));
             // Readers no longer repair, so a save that died midway is settled here, once.
             work.repair();
             entry = new Entry(source, store, work, queue, kept);
@@ -331,6 +371,28 @@ public final class Projects {
         if (kept != null) {
             kept.resumeAside(entry.work());
         }
+    }
+
+    /**
+     * The plan's setup of a project's runs: its events as JSON, its groups placed by the scheduler
+     * over the board as last read, the maker by the call, the bounds from the work rules as the
+     * board holds them, else the built-in ones. The velocity samples are those last read outside
+     * the record's lock; until a read ended, the forecasts keep their stored 80th percentile ends.
+     */
+    private static org.fuin.porelo.planner.core.plan.PlanSetup planSetup(
+            final String project,
+            final PlanningStore store,
+            final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples) {
+        return org.fuin.porelo.planner.core.plan.PlanSetup.of(
+                new PlanFileCodec(),
+                new org.fuin.porelo.planner.core.plan.PlanSchedule(store::board, samples),
+                new CallerMakers(),
+                () -> org.fuin.porelo.planner.core.plan.PlanRules.of(store.board().work().plan()),
+                why ->
+                        LOG.warn(
+                                "The plan of project {} is not written: {}",
+                                LogText.of(project),
+                                LogText.of(why)));
     }
 
     /**

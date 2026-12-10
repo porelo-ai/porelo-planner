@@ -1,0 +1,745 @@
+package org.fuin.porelo.planner.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.OfferStarts;
+import org.fuin.porelo.planner.core.porelo.OfferTakes;
+import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.StartsHolds;
+import org.fuin.porelo.planner.core.porelo.StockEnds;
+import org.fuin.porelo.planner.core.porelo.TaskLookup;
+import org.fuin.porelo.planner.core.work.Claim;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.StoreException;
+import org.junit.jupiter.api.Test;
+
+/** A planner takes an offer's issues on the board before it hands the offer to Porelo's Start. */
+class ClaimBeforeStartTest extends WorkRunSupport {
+
+    /** A planner over a work record: its run, its starter and what Porelo was asked. */
+    private static final class Planner {
+        final Memory record;
+        final List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final WorkRun run;
+        final List<PoreloStarts.Offer> calls = new ArrayList<>();
+        final List<Report> refusals = new ArrayList<>();
+        PoreloStarts.Outcome answer = new PoreloStarts.Outcome.Started("box-1");
+        TaskLookup.Found found = new TaskLookup.Found.NotFound();
+        java.time.Instant now = java.time.Instant.parse("2026-01-01T00:00:00Z");
+        int keys = 1;
+        final OfferStarts starts;
+
+        Planner(final Fixture f, final Memory record) {
+            this(f, record, new WorkRun(f.store, record, f.clock, new ArrayList<String>()::add));
+        }
+
+        Planner(final Fixture f, final Memory record, final WorkRun run) {
+            this.record = record;
+            this.run = run;
+            final KeyStocks stocks =
+                    new KeyStocks() {
+                        @Override
+                        public StockLeft left(final String project, final String purpose) {
+                            return new StockLeft.Count(keys);
+                        }
+
+                        @Override
+                        public EndStock end(final String project, final String purpose) {
+                            return new EndStock.Done();
+                        }
+                    };
+            starts =
+                    new OfferStarts(
+                            offer -> {
+                                calls.add(offer);
+                                return answer;
+                            },
+                            (project, key) -> found,
+                            refused -> {
+                                refusals.add(refused);
+                                this.run.report(refused.offer(), refused);
+                            },
+                            "box",
+                            new StockEnds(stocks),
+                            StartsHolds.Held.None::new,
+                            new OfferStarts.KeyAsk(
+                                    Duration.ofMinutes(3),
+                                    new java.time.Clock() {
+                                        @Override
+                                        public java.time.ZoneId getZone() {
+                                            return java.time.ZoneOffset.UTC;
+                                        }
+
+                                        @Override
+                                        public java.time.Clock withZone(
+                                                final java.time.ZoneId zone) {
+                                            return this;
+                                        }
+
+                                        @Override
+                                        public java.time.Instant instant() {
+                                            return now;
+                                        }
+                                    },
+                                    (p, o) -> {}),
+                            null,
+                            takes(run));
+        }
+
+        Offered order(final Fixture f) {
+            return run.order(
+                            "ST1",
+                            "Building",
+                            new WorkOrder.Decision(
+                                    "AGENT", Basis.of(f.store.board()), null, "", 1, null),
+                            org.fuin.porelo.planner.core.work.Start.NONE)
+                    .tasks()
+                    .getFirst();
+        }
+
+        OfferStarts.Next pass(final Offered offered) {
+            final Run standing = Objects.requireNonNull(run.work("ST1"));
+            return starts.pass(
+                    "alpha",
+                    List.of(new OfferStarts.Candidate(offered, null, standing.id(), true)));
+        }
+
+        Offer offer(final Offered offered) {
+            return offerOf(Objects.requireNonNull(run.work("ST1")), offered.offer());
+        }
+    }
+
+    private static String state(final Fixture f) {
+        return f.store.board().issue("AA1").orElseThrow().state();
+    }
+
+    @Test
+    void theSecondPlannersTakeIsRefusedByTheFirstsVersionAndItStartsNothing() {
+        // Harm: two persons' planners both start a task on one issue, as both read it free.
+        final Fixture f = new Fixture();
+        final Planner first = new Planner(f, f.record, f.run);
+        final Planner second = new Planner(f, new Memory());
+        final Offered mine = first.order(f);
+        final Offered theirs = second.order(f);
+        // The first planner's take lands right after the second read the issue's version.
+        f.store.onSave =
+                () -> {
+                    f.store.onSave = null;
+                    assertThat(first.run.take(mine.offer()))
+                            .as("the first planner's take stands")
+                            .isEqualTo(new OfferTakes.Take.Taken(false, true));
+                };
+
+        final int saves = f.store.saves;
+
+        second.pass(theirs);
+
+        assertThat(f.store.onSave).as("the second planner's take reached the store").isNull();
+        assertThat(f.store.saves)
+                .as("only the first planner's take is written")
+                .isEqualTo(saves + 1);
+        assertThat(second.calls).as("the second planner starts nothing").isEmpty();
+        assertThat(second.offer(theirs).status())
+                .as("its offer is void, as its issues are the first planner's")
+                .isEqualTo("VOID");
+        assertThat(second.offer(theirs).claim()).as("it took nothing").isNull();
+        assertThat(Objects.requireNonNull(second.run.work("ST1")).issues().get("AA1").needsYou())
+                .as("the loss asks nobody")
+                .isFalse();
+        assertThat(Objects.requireNonNull(second.run.work("ST1")).halted())
+                .as("the loss halts nothing")
+                .isFalse();
+
+        first.pass(mine);
+
+        assertThat(first.calls).as("the first planner starts its offer once").hasSize(1);
+        assertThat(first.offer(mine).claim())
+                .as("its take stands with its Start sent")
+                .isEqualTo(Claim.taken(Map.of("AA1", "Backlog")).sent());
+        assertThat(state(f)).as("the issue stands in the working state").isEqualTo("Building");
+    }
+
+    @Test
+    void theLosingPlannersPlanPlacesTheGroupElsewhere() {
+        // Harm: the plan of the planner that lost the take shows the group as its own work to
+        // start, so the person waits for a start that never comes.
+        final Fixture f = new Fixture();
+        final Planner first = new Planner(f, f.record, f.run);
+        final Planner second = new Planner(f, new Memory());
+        final Offered mine = first.order(f);
+        final Offered theirs = second.order(f);
+        assertThat(reason(f, second))
+                .as("before the take the group is the second planner's to start")
+                .isNotEqualTo("ELSEWHERE");
+        first.pass(mine);
+
+        second.pass(theirs);
+
+        assertThat(reason(f, second))
+                .as("the group reads elsewhere from the board and the record")
+                .isEqualTo("ELSEWHERE");
+    }
+
+    /** The reason the planner's plan places the group holding AA1 by. */
+    private static String reason(final Fixture f, final Planner planner) {
+        final java.time.Instant now = java.time.Instant.parse("2026-01-01T00:00:00Z");
+        final org.fuin.porelo.planner.core.plan.Plan plan =
+                new org.fuin.porelo.planner.core.plan.Plan(
+                        "plan-1",
+                        org.fuin.porelo.planner.core.plan.PlanState.RUNNING,
+                        1,
+                        now,
+                        new org.fuin.porelo.planner.core.plan.Scope(Map.of("ST1", List.of("AA1"))),
+                        org.fuin.porelo.planner.core.plan.Bounds.of(now.plusSeconds(43_200), 1),
+                        new org.fuin.porelo.planner.core.plan.Inputs(
+                                List.of("ST1"), Map.of(), Map.of(), Map.of(), null, Map.of()),
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        List.of(),
+                        null);
+        return new org.fuin.porelo.planner.core.plan.PlanSchedule(f.store::board, Map::of)
+                .place(plan, planner.record.latest(), now).placements().stream()
+                        .findFirst()
+                        .orElseThrow()
+                        .reason()
+                        .code();
+    }
+
+    @Test
+    void aTakeThatWritesNothingStartsNothing() {
+        // Harm: a planner starts a task on an issue another planner moved to its working state.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        f.store.current = moved(f.store.current, "AA1", "Building");
+        final int saves = f.store.saves;
+
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("nothing is started").isEmpty();
+        assertThat(f.store.saves).as("nothing is written").isEqualTo(saves);
+        assertThat(planner.offer(offered).status())
+                .as("the offer is void, quietly")
+                .isEqualTo("VOID");
+        assertThat(Objects.requireNonNull(f.run.work("ST1")).issues().get("AA1").needsYou())
+                .as("the loss asks nobody")
+                .isFalse();
+    }
+
+    @Test
+    void theTakeIsWrittenBeforeTheStartIsSent() {
+        // Harm: the Start goes out before the board shows the issue taken, so another planner
+        // reads it free and starts it too.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        final List<String> seen = new ArrayList<>();
+        final PoreloStarts.Outcome started = planner.answer;
+        planner.answer = new PoreloStarts.Outcome.NoAnswer();
+        final OfferStarts watched =
+                new OfferStarts(
+                        offer -> {
+                            seen.add(state(f));
+                            final Claim claim = planner.offer(offered).claim();
+                            seen.add(claim == null ? "no claim" : "sent " + claim.startSent());
+                            return started;
+                        },
+                        (project, key) -> new TaskLookup.Found.NotFound(),
+                        report -> {},
+                        "box",
+                        new StockEnds(
+                                new KeyStocks() {
+                                    @Override
+                                    public StockLeft left(final String p, final String purpose) {
+                                        return new StockLeft.Count(1);
+                                    }
+
+                                    @Override
+                                    public EndStock end(final String p, final String purpose) {
+                                        return new EndStock.Done();
+                                    }
+                                }),
+                        StartsHolds.Held.None::new,
+                        new OfferStarts.KeyAsk(Duration.ofMinutes(3), f.clock, (p, o) -> {}),
+                        null,
+                        takes(f.run));
+
+        watched.pass(
+                "alpha",
+                List.of(
+                        new OfferStarts.Candidate(
+                                offered,
+                                null,
+                                Objects.requireNonNull(f.run.work("ST1")).id(),
+                                true)));
+
+        assertThat(seen)
+                .as("at the Start the issue stands taken and the record keeps the Start sent")
+                .containsExactly("Building", "sent true");
+    }
+
+    @Test
+    void aRecordReopenedBetweenTakeAndStartStartsOnce() {
+        // Harm: a planner that stopped after its take never starts the task, or starts it twice.
+        final Fixture f = new Fixture();
+        final Planner before = new Planner(f, f.record, f.run);
+        final Offered offered = before.order(f);
+        assertThat(f.run.take(offered.offer()))
+                .as("the take stands before the planner stops")
+                .isEqualTo(new OfferTakes.Take.Taken(false, true));
+        final int saves = f.store.saves;
+
+        final Planner after = new Planner(f, f.record);
+        after.pass(offered);
+        after.pass(offered);
+
+        assertThat(after.calls).as("the reopened planner starts the offer once").hasSize(1);
+        assertThat(f.store.saves).as("the take is not written again").isEqualTo(saves);
+        assertThat(after.offer(offered).claim())
+                .as("the take stands with its Start sent")
+                .isEqualTo(Claim.taken(Map.of("AA1", "Backlog")).sent());
+    }
+
+    @Test
+    void aStartSentBeforeTheRestartThatPoreloDoesNotKnowAsksThePersonAndStartsNothing() {
+        // Harm: a Start whose fate a restart lost is sent again and runs the work twice, or the
+        // issue waits in its working state with nobody asked.
+        final Fixture f = new Fixture();
+        final Planner before = new Planner(f, f.record, f.run);
+        final Offered offered = before.order(f);
+        f.run.take(offered.offer());
+        assertThat(f.run.startSent(offered.offer())).as("the Start is kept as sent").isTrue();
+
+        final Planner after = new Planner(f, f.record);
+        after.found = new TaskLookup.Found.NotFound();
+        after.pass(offered);
+
+        assertThat(after.calls).as("nothing is started").isEmpty();
+        assertThat(Objects.requireNonNull(f.run.work("ST1")).issues().get("AA1").needsYou())
+                .as("the issue asks the person")
+                .isTrue();
+        assertThat(after.offer(offered).claim())
+                .as("the take stands for the person to judge, not owed back")
+                .isEqualTo(Claim.taken(Map.of("AA1", "Backlog")).sent());
+    }
+
+    @Test
+    void aStartSentBeforeTheRestartThatPoreloFindsGoesOnWithoutAnotherStart() {
+        // Harm: a task that runs is started again after a restart.
+        final Fixture f = new Fixture();
+        final Planner before = new Planner(f, f.record, f.run);
+        final Offered offered = before.order(f);
+        f.run.take(offered.offer());
+        f.run.startSent(offered.offer());
+
+        final Planner after = new Planner(f, f.record);
+        after.found = new TaskLookup.Found.Task("box-9", TaskLookup.State.RUNNING);
+        after.pass(offered);
+
+        assertThat(after.calls).as("nothing is started again").isEmpty();
+        assertThat(after.starts.result("alpha", offered.offer()))
+                .as("the offer stands started by the task found")
+                .isEqualTo(
+                        new org.fuin.porelo.planner.core.porelo.StartResult.Started(
+                                "box-9", "box"));
+    }
+
+    @Test
+    void aStartSentBeforeTheRestartWaitsWhilePorelosAnswerIsUnreadable() {
+        // Harm: a lookup that could not be read is taken for a lost Start, so the person is asked
+        // or the task started twice.
+        final Fixture f = new Fixture();
+        final Planner before = new Planner(f, f.record, f.run);
+        final Offered offered = before.order(f);
+        f.run.take(offered.offer());
+        f.run.startSent(offered.offer());
+
+        final Planner after = new Planner(f, f.record);
+        after.found = new TaskLookup.Found.NotReadable();
+
+        assertThat(after.pass(offered)).as("the pass comes back").isEqualTo(OfferStarts.Next.AGAIN);
+        assertThat(after.calls).as("nothing is started").isEmpty();
+        assertThat(Objects.requireNonNull(f.run.work("ST1")).issues().get("AA1").needsYou())
+                .as("nobody is asked yet")
+                .isFalse();
+    }
+
+    @Test
+    void aRefusedStartOwesTheTakeBack() {
+        // Harm: a Start Porelo refused leaves its issues in the working state for good, so no
+        // planner ever takes them again.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(
+                        new PoreloStarts.Refusal.Other("NoSuchAgent", List.of(), "no"));
+
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("the Start was sent once").hasSize(1);
+        final Offer refused = planner.offer(offered);
+        assertThat(refused.startRefusal()).as("the refusal stands on the offer").isNotNull();
+        assertThat(refused.claim())
+                .as("the take is owed back in the same write")
+                .isEqualTo(Claim.taken(Map.of("AA1", "Backlog")).sent().owed());
+    }
+
+    @Test
+    void aTakenOfferThatPoreloHoldsKeepsItsTakeForOnePeriodAndThenOwesItBackOnce() {
+        // Harm: a Start Porelo keeps waiting holds its issues in the working state for good, or
+        // gives them back at the first short hold.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.StartsHeld(List.of()));
+
+        planner.pass(offered);
+
+        assertThat(planner.offer(offered).claim())
+                .as("a short hold keeps the take, its Start kept as having made no task")
+                .isEqualTo(Claim.taken(Map.of("AA1", "Backlog")));
+
+        planner.now = planner.now.plus(Duration.ofMinutes(3));
+        planner.pass(offered);
+        planner.pass(offered);
+
+        assertThat(planner.offer(offered).claim())
+                .as("after one period the take is owed back")
+                .isEqualTo(Claim.taken(Map.of("AA1", "Backlog")).owed());
+        assertThat(planner.calls)
+                .as("an offer whose take is owed back is not sent again")
+                .hasSize(2);
+    }
+
+    @Test
+    void anOfferThatFoundNoKeyTakesNothingAgainUntilItsStockHoldsOne() {
+        // Harm: an offer without a key takes its issues, owes them back and takes them again at
+        // each pass, so they move back and forth on the board.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(
+                        new PoreloStarts.Refusal.NoCertifiedKey("alpha", "planner"));
+        planner.keys = 0;
+        planner.pass(offered);
+        // The give-back writes the issue back and clears the take, as for a key timeout.
+        f.store.current = moved(f.store.current, "AA1", "Backlog");
+        final Run given = Objects.requireNonNull(f.run.work("ST1"));
+        f.record.value =
+                withRun(
+                        f.record.value,
+                        withOffers(
+                                given,
+                                given.offers().stream().map(o -> o.withClaim(null)).toList()));
+        final int saves = f.store.saves;
+
+        planner.pass(offered);
+
+        assertThat(f.store.saves).as("no take is written while no key is there").isEqualTo(saves);
+        assertThat(planner.calls).as("nor is the Start sent again").hasSize(1);
+
+        planner.keys = 1;
+        planner.answer = new PoreloStarts.Outcome.Started("box-1");
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("with a key in the stock it is taken and started").hasSize(2);
+        assertThat(state(f)).as("the issue is taken again").isEqualTo("Building");
+    }
+
+    @Test
+    void anOfferOnAnIssueATakeOwedBackStillHoldsWaitsForTheGiveBack() {
+        // Harm: the run's own issue, waiting to be given back, is read as another planner's, so
+        // the run's next offer is voided and the group shows elsewhere.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        f.run.take(offered.offer());
+        f.run.oweTake(offered.offer());
+        final Run run = Objects.requireNonNull(f.run.work("ST1"));
+        final Offer owing = offerOf(run, offered.offer());
+        final String next = "0b6c6f1e-1111-4111-8111-111111111111";
+        final List<Offer> offers = new ArrayList<>();
+        offers.add(RunSaves.withStatus(owing, "VOID"));
+        offers.add(
+                new Offer(
+                        next,
+                        owing.arguments(),
+                        owing.binding(),
+                        "OFFERED",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        "",
+                        List.of(),
+                        List.of(),
+                        null));
+        f.record.value = withRun(f.record.value, withOffers(run, offers));
+
+        assertThat(f.run.take(next))
+                .as("the offer waits for the give-back")
+                .isInstanceOf(OfferTakes.Take.Later.class);
+        assertThat(offerOf(Objects.requireNonNull(f.run.work("ST1")), next).status())
+                .as("it is not voided")
+                .isEqualTo("OFFERED");
+    }
+
+    /** When the first move the fake store writes entered its state, each later one a minute on. */
+    private static final java.time.Instant STAMPS = java.time.Instant.parse("2026-01-02T00:00:00Z");
+
+    /** A person's move of AA1 to a state, at a time of its own. */
+    private static void personMoves(final Fixture f, final String state, final int minute) {
+        f.store.current =
+                changed(
+                        f.store.current,
+                        "AA1",
+                        i ->
+                                moved(f.store.current, "AA1", state)
+                                        .issue("AA1")
+                                        .orElseThrow()
+                                        .withStateSince(STAMPS.plusSeconds(3600 + 60L * minute)));
+    }
+
+    @Test
+    void aGiveBackAfterAPersonMovedTheIssueBackAndAnotherPlannerTookItMovesNothing() {
+        // Harm: the first planner's give-back moves the second planner's newer take of the issue
+        // back, under the task the second planner starts on it.
+        final Fixture f = new Fixture();
+        f.store.stamps = STAMPS;
+        final Planner first = new Planner(f, f.record, f.run);
+        final Planner second = new Planner(f, new Memory());
+        final Offered mine = first.order(f);
+        final Offered theirs = second.order(f);
+        first.run.take(mine.offer());
+        first.run.oweTake(mine.offer());
+        personMoves(f, "Backlog", 1);
+        assertThat(second.run.take(theirs.offer()))
+                .as("the second planner takes the issue anew")
+                .isEqualTo(new OfferTakes.Take.Taken(false, true));
+        final int saves = f.store.saves;
+
+        first.run.giveBack();
+
+        assertThat(state(f)).as("the issue stays with the second planner").isEqualTo("Building");
+        assertThat(f.store.saves).as("nothing is given back").isEqualTo(saves);
+        assertThat(Objects.requireNonNull(first.run.work("ST1")).issues().get("AA1").needsYou())
+                .as("the first planner asks the person")
+                .isTrue();
+    }
+
+    @Test
+    void aTakeWhoseIssueWasMovedBackAndTakenByAnotherPlannerStartsNothing() {
+        // Harm: both planners run a task on one issue, the first by its older take, which a
+        // person's move back and the second planner's take have overtaken.
+        final Fixture f = new Fixture();
+        f.store.stamps = STAMPS;
+        final Planner first = new Planner(f, f.record, f.run);
+        final Planner second = new Planner(f, new Memory());
+        final Offered mine = first.order(f);
+        final Offered theirs = second.order(f);
+        first.run.take(mine.offer());
+        personMoves(f, "Backlog", 1);
+        second.pass(theirs);
+
+        first.pass(mine);
+
+        assertThat(second.calls).as("the second planner starts its task").hasSize(1);
+        assertThat(first.calls).as("the first planner starts nothing").isEmpty();
+        assertThat(first.offer(mine).status()).as("its offer is void, quietly").isEqualTo("VOID");
+    }
+
+    @Test
+    void aStartThatMadeNoTaskBeforeARestartStartsAfterIt() {
+        // Harm: a Start Porelo kept waiting reads after a restart as one whose fate is lost, so the
+        // person is asked for good and the work never starts.
+        final Fixture f = new Fixture();
+        final Planner before = new Planner(f, f.record, f.run);
+        final Offered offered = before.order(f);
+        before.answer =
+                new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.StartsHeld(List.of()));
+        before.pass(offered);
+
+        final Planner after = new Planner(f, f.record);
+        after.found = new TaskLookup.Found.NotFound();
+        after.pass(offered);
+
+        assertThat(after.calls).as("the restarted planner starts it").hasSize(1);
+        assertThat(Objects.requireNonNull(f.run.work("ST1")).issues().get("AA1").needsYou())
+                .as("nobody is asked")
+                .isFalse();
+    }
+
+    @Test
+    void aRetakenOfferWhoseStartWaitsAgainOwesItsTakeBackAgain() {
+        // Harm: after its first take was given back, an offer taken again whose Start waits holds
+        // its issues for good in the same life of the planner.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.StartsHeld(List.of()));
+        planner.pass(offered);
+        planner.now = planner.now.plus(Duration.ofMinutes(3));
+        planner.pass(offered);
+        f.run.giveBack();
+        assertThat(state(f)).as("the first take is given back").isEqualTo("Backlog");
+
+        planner.pass(offered);
+        planner.now = planner.now.plus(Duration.ofMinutes(3));
+        planner.pass(offered);
+
+        assertThat(planner.offer(offered).claim())
+                .as("the second take is owed back too")
+                .isEqualTo(Claim.taken(Map.of("AA1", "Backlog")).owed());
+    }
+
+    /** The fixture's board without AA1, read with a fault. */
+    private static org.fuin.porelo.planner.store.Board unread(
+            final org.fuin.porelo.planner.store.Board board) {
+        return new org.fuin.porelo.planner.store.Board(
+                board.revision(),
+                board.workflow(),
+                board.stories(),
+                board.issues().stream().filter(i -> !i.id().equals("AA1")).toList(),
+                board.work(),
+                board.repositories(),
+                List.of("Unreadable"));
+    }
+
+    @Test
+    void aGiveBackOnABoardReadWithFaultsThatLacksTheIssueStaysOwed() {
+        // Harm: an issue a faulty read left out is taken for moved, so its take is dropped and the
+        // issue stays in the working state for good.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        f.run.take(offered.offer());
+        f.run.oweTake(offered.offer());
+        final org.fuin.porelo.planner.store.Board whole = f.store.current;
+        f.store.current = unread(whole);
+
+        f.run.giveBack();
+
+        assertThat(planner.offer(offered).claim())
+                .as("the take stays owed")
+                .isEqualTo(Claim.taken(Map.of("AA1", "Backlog")).owed());
+        assertThat(Objects.requireNonNull(f.run.work("ST1")).issues().get("AA1").needsYou())
+                .as("nobody is asked")
+                .isFalse();
+    }
+
+    @Test
+    void aTakeOnABoardReadWithFaultsThatLacksTheIssueWaitsAndStartsNothing() {
+        // Harm: an issue a faulty read left out is started on without its take.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        f.store.current = unread(f.store.current);
+
+        assertThat(planner.pass(offered))
+                .as("the pass comes back")
+                .isEqualTo(OfferStarts.Next.AGAIN);
+        assertThat(planner.calls).as("nothing is started").isEmpty();
+        assertThat(planner.offer(offered).status()).as("the offer waits").isEqualTo("OFFERED");
+    }
+
+    @Test
+    void aVoidOfferIsNeverStarted() {
+        // Harm: an offer voided while its pass ran is handed to Start without its take.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        final Run run = Objects.requireNonNull(f.run.work("ST1"));
+        f.record.value =
+                withRun(
+                        f.record.value,
+                        withOffers(
+                                run,
+                                run.offers().stream()
+                                        .map(o -> RunSaves.withStatus(o, "VOID"))
+                                        .toList()));
+
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("nothing is started").isEmpty();
+    }
+
+    @Test
+    void aBusyStoreKeepsTheOfferWaitingAndTheTakeIsTriedAgain() {
+        // Harm: a store refusal before writing voids or halts an offer nobody else took, or the
+        // Start goes out without its take.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        f.store.failure = new StoreException.Busy("alpha");
+        f.store.failsOnce = true;
+
+        assertThat(planner.pass(offered))
+                .as("the pass comes back")
+                .isEqualTo(OfferStarts.Next.AGAIN);
+        assertThat(planner.calls).as("nothing is started while the store is busy").isEmpty();
+        assertThat(planner.offer(offered).status())
+                .as("the offer still waits")
+                .isEqualTo("OFFERED");
+
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("the next pass takes and starts it").hasSize(1);
+        assertThat(state(f)).as("the issue is taken").isEqualTo("Building");
+    }
+
+    @Test
+    void aTakeThatMayHaveWrittenHaltsTheRunAndStartsNothing() {
+        // Harm: a take whose write is unknown starts a task on issues the board may not show as
+        // taken, or is sent again over itself.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        f.store.failure = new StoreException.Unreachable("alpha", "timed out");
+        f.store.failsOnce = true;
+
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("nothing is started").isEmpty();
+        assertThat(Objects.requireNonNull(f.run.work("ST1")).halted()).as("the run halts").isTrue();
+    }
+
+    private static OfferTakes takes(final WorkRun run) {
+        return new OfferTakes() {
+            @Override
+            public Take take(final String project, final String offer) {
+                return run.take(offer);
+            }
+
+            @Override
+            public boolean sent(final String project, final String offer) {
+                return run.startSent(offer);
+            }
+
+            @Override
+            public void unsent(final String project, final String offer) {
+                run.startUnsent(offer);
+            }
+
+            @Override
+            public void owe(final String project, final String offer) {
+                run.oweTake(offer);
+            }
+        };
+    }
+}

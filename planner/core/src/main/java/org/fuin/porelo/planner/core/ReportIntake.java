@@ -13,6 +13,7 @@ import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.WorkRun.Session;
 import org.fuin.porelo.planner.core.work.Answer;
+import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -167,8 +168,18 @@ final class ReportIntake {
                 // An offer whose issues were moved away by hand, or whose issues all ask the
                 // person already, keeps nothing of the refusal: the report is answered as a
                 // resend, so nothing is raised that no Start of it could clear or that hides the
-                // refusal which made the issue ask.
-                return new Answered(parts.saves.answer(run, known.following()));
+                // refusal which made the issue ask. What it took still goes back.
+                final Claim taken = known.claim();
+                if (taken == null || taken.owedBack()) {
+                    return new Answered(parts.saves.answer(run, known.following()));
+                }
+                final Draft owing = new Draft(run);
+                owing.set(known.withClaim(taken.owed()));
+                final Run owed = owing.freeze();
+                final Snapshot next = RunSaves.replace(snapshot, owed);
+                session.preflight(next);
+                session.write(next);
+                return new Answered(parts.saves.answer(owed, known.following()));
             }
             final Judged judged = judge(snapshot, run, known, task, report, board);
             return step(
@@ -493,7 +504,8 @@ final class ReportIntake {
                 o.reviewAnyway(),
                 o.reworkComment(),
                 o.rework(),
-                o.startRefusal());
+                o.startRefusal(),
+                o.claim());
     }
 
     /**
@@ -578,7 +590,8 @@ final class ReportIntake {
                         known.reviewAnyway(),
                         known.reworkComment(),
                         known.rework(),
-                        known.startRefusal());
+                        known.startRefusal(),
+                        known.claim());
         final Draft draft = new Draft(run);
         draft.set(before);
         known.binding()
@@ -654,6 +667,10 @@ final class ReportIntake {
                 throw RunSaves.conflict(task, report.event(), "The task is already bound.");
             }
             writes = NextStep.started(board, known.binding());
+            // Issues already in the working state that no take of the run holds are another
+            // planner's: the task is not refused, but nothing moves them and the person is asked.
+            final Map<String, String> anothers = Takes.anothers(board, run.offers(), known);
+            final Claim claim = taken(board, known, writes);
             if (known.arguments().atAnothersWork()) {
                 reviewing(draft, known);
             }
@@ -684,37 +701,45 @@ final class ReportIntake {
                                                                     "NONE",
                                                                     p.answer())
                                                             : p));
+            anothers.forEach((id, why) -> draft.unavailable(id, draft.progress(id), why));
             accepted =
                     new Offer(
-                            known.id(),
-                            known.arguments(),
-                            known.binding(),
-                            "STARTED",
-                            task,
-                            report.container(),
-                            report.machine(),
-                            clock.instant().toString(),
-                            null,
-                            "",
-                            List.of(),
-                            List.of(),
-                            null);
+                                    known.id(),
+                                    known.arguments(),
+                                    known.binding(),
+                                    "STARTED",
+                                    task,
+                                    report.container(),
+                                    report.machine(),
+                                    clock.instant().toString(),
+                                    null,
+                                    "",
+                                    List.of(),
+                                    List.of(),
+                                    null)
+                            .withClaim(
+                                    claim == null
+                                            ? null
+                                            : new Claim(claim.from(), claim.startSent(), false));
+            // A task at work holds what the offer took, so nothing of it is owed back any more.
+
         } else {
             accepted =
                     new Offer(
-                            known.id(),
-                            known.arguments(),
-                            known.binding(),
-                            report.event().name(),
-                            task,
-                            report.container(),
-                            report.machine(),
-                            known.since(),
-                            report.ended(),
-                            RunSaves.fingerprint(report),
-                            List.of(),
-                            List.of(),
-                            null);
+                                    known.id(),
+                                    known.arguments(),
+                                    known.binding(),
+                                    report.event().name(),
+                                    task,
+                                    report.container(),
+                                    report.machine(),
+                                    known.since(),
+                                    report.ended(),
+                                    RunSaves.fingerprint(report),
+                                    List.of(),
+                                    List.of(),
+                                    null)
+                            .withClaim(known.claim());
             draft.set(accepted);
             if (run.stopped() || run.halted() || report.event() == Event.STOPPED) {
                 known.binding()
@@ -778,10 +803,16 @@ final class ReportIntake {
                     // landed or not.
                     final Map<String, String> elsewhere =
                             authored ? elsewhere(draft, known, task) : Map.of();
+                    // Only what the run took moves on; an issue another planner took stays.
+                    final Map<String, String> anothers =
+                            new LinkedHashMap<>(Takes.anothers(board, run.offers(), known));
+                    anothers.keySet().removeAll(elsewhere.keySet());
+                    final Set<String> left = new HashSet<>(elsewhere.keySet());
+                    left.addAll(anothers.keySet());
                     final NextStep.Result next =
                             parts.saves.next(
                                     board,
-                                    RunSaves.without(known.binding(), elsewhere.keySet()),
+                                    RunSaves.without(known.binding(), left),
                                     judgment,
                                     draft.progress,
                                     draft.comment,
@@ -796,6 +827,7 @@ final class ReportIntake {
                                         id, draft.progress(id).attention(WorkRun.PLACE_CHANGED));
                                 draft.unavailable.put(id, why);
                             });
+                    anothers.forEach((id, why) -> draft.unavailable(id, draft.progress(id), why));
                     if (atGate) {
                         keepPlaces(
                                 draft,
@@ -803,16 +835,16 @@ final class ReportIntake {
                                 IssuePlace.atGate(task, known.id()),
                                 writes,
                                 deferred,
-                                elsewhere.keySet());
+                                left);
                     } else if (atOwn) {
                         // A task offered for the landed work reads it where it landed, and an
                         // issue whose next step is unavailable asks the person: no place waits.
-                        final Set<String> read = new HashSet<>(elsewhere.keySet());
+                        final Set<String> read = new HashSet<>(left);
                         next.tasks().forEach(p -> read.addAll(p.task().issues()));
                         read.addAll(next.unavailable().keySet());
                         known.binding().issues().stream()
                                 .filter(read::contains)
-                                .filter(id -> !elsewhere.containsKey(id))
+                                .filter(id -> !left.contains(id))
                                 .forEach(draft.places::remove);
                         keepPlaces(
                                 draft,
@@ -824,7 +856,7 @@ final class ReportIntake {
                     } else if (authored) {
                         // Its work landed: no place of its issues waits for it any more.
                         known.binding().issues().stream()
-                                .filter(id -> !elsewhere.containsKey(id))
+                                .filter(id -> !left.contains(id))
                                 .forEach(draft.places::remove);
                     }
                     for (final NextStep.Planned planned : next.tasks()) {
@@ -835,19 +867,20 @@ final class ReportIntake {
                 }
                 accepted =
                         new Offer(
-                                accepted.id(),
-                                accepted.arguments(),
-                                accepted.binding(),
-                                accepted.status(),
-                                accepted.task(),
-                                accepted.containerId(),
-                                accepted.machine(),
-                                accepted.since(),
-                                accepted.ended(),
-                                accepted.fingerprint(),
-                                following,
-                                deferred,
-                                null);
+                                        accepted.id(),
+                                        accepted.arguments(),
+                                        accepted.binding(),
+                                        accepted.status(),
+                                        accepted.task(),
+                                        accepted.containerId(),
+                                        accepted.machine(),
+                                        accepted.since(),
+                                        accepted.ended(),
+                                        accepted.fingerprint(),
+                                        following,
+                                        deferred,
+                                        null)
+                                .withClaim(accepted.claim());
             }
         }
         draft.set(accepted);
@@ -858,10 +891,36 @@ final class ReportIntake {
     }
 
     /**
+     * The offer's take after its Start was reported: its claim as it stands, with each issue the
+     * start's writes move added with the state it came from; a start that moves an issue of an
+     * offer that took none records that move as its take, its Start sent.
+     */
+    private static @Nullable Claim taken(
+            final Board board, final Offer known, final Writes writes) {
+        final Map<String, String> from = new LinkedHashMap<>();
+        for (final String id : known.binding().issues()) {
+            if (writes.issues().containsKey(id)) {
+                from.put(id, board.issue(id).orElseThrow().state());
+            }
+        }
+        final Claim claim = known.claim();
+        if (from.isEmpty()) {
+            return claim;
+        }
+        if (claim == null) {
+            return Claim.taken(from).sent();
+        }
+        final Map<String, String> merged = new LinkedHashMap<>(claim.from());
+        from.forEach(merged::putIfAbsent);
+        return new Claim(merged, claim.startSent(), claim.owedBack());
+    }
+
+    /**
      * Judges Porelo's refusal of a Start: it stands on the offer, which stays offered, and each of
      * its issues asks the person under {@link WorkRun#START_REFUSED}; a rework at its kept place
-     * refused as the task's push not being the place's says the place changed instead. Nothing is
-     * written to the store.
+     * refused as the task's push not being the place's says the place changed instead. The offer's
+     * take is owed back, but for a Start whose fate a restart lost. Nothing is written to the
+     * store.
      */
     private Judged refused(
             final Snapshot snapshot,
@@ -871,6 +930,7 @@ final class ReportIntake {
             final StartRefusal refusal,
             final Run run) {
         final boolean place = refusal.name().equals("NotTheTasksPush") && atKeptPlace(run, known);
+        final Claim claim = known.claim();
         draft.set(
                 new Offer(
                         known.id(),
@@ -889,7 +949,15 @@ final class ReportIntake {
                         known.reviewAnyway(),
                         known.reworkComment(),
                         known.rework(),
-                        refusal));
+                        refusal,
+                        // Where the Start's fate is unknown the person judges it; else nothing
+                        // was made and the take is owed back in this write.
+                        refusal.name()
+                                        .equals(
+                                                org.fuin.porelo.planner.core.porelo.OfferStarts
+                                                        .START_UNKNOWN)
+                                ? known.claim()
+                                : owedBack(known)));
         for (final String id : known.binding().issues()) {
             final NextStep.Progress before = draft.progress.get(id);
             if (before == null
@@ -909,6 +977,15 @@ final class ReportIntake {
                             + (place ? ", so its place changed" : ""));
         }
         return new Judged(snapshot, draft, RunGuards.NOTHING, known.id(), known.following());
+    }
+
+    /**
+     * The take of an offer whose Start Porelo refused, owed back to where its issues came from: no
+     * task holds them, so they go back with the refusal in the same write.
+     */
+    private static @Nullable Claim owedBack(final Offer known) {
+        final Claim taken = known.claim();
+        return taken == null ? null : taken.owed();
     }
 
     /**

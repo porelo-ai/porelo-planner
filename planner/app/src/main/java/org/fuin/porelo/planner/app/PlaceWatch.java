@@ -104,6 +104,15 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
         java.util.Set<String> freed();
 
         /**
+         * Gives back what each offer that ended without its task starting took on the board.
+         *
+         * @return the stories whose runs changed
+         */
+        default java.util.Set<String> giveBack() {
+            return java.util.Set.of();
+        }
+
+        /**
          * A project's work as the watch reads it.
          *
          * @param work the work
@@ -135,6 +144,11 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
                 @Override
                 public java.util.Set<String> freed() {
                     return work.freed();
+                }
+
+                @Override
+                public java.util.Set<String> giveBack() {
+                    return work.giveBack();
                 }
             };
         }
@@ -331,7 +345,8 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
      * the project's runs that is still at work or whose count was never read, whether or not a
      * place waits. After them, even with no place waiting, the building work of each issue a Start
      * held back whose blockers are done is offered, so a blocker that reached review in this read
-     * frees its issue in the same one.
+     * frees its issue in the same one. Before all, what each offer that ended unstarted took on the
+     * board is given back.
      *
      * @param project the project's checked name
      * @return each issue's outcome, by story and issue
@@ -355,6 +370,9 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
                     LogText.of(project),
                     logged(e));
         }
+        // What an offer took that ended unstarted goes back first, at every read, so a give-back
+        // the store refused before writing is tried again at the next.
+        left |= givenBack(project, work);
         final List<Waits> waiting = work.waiting();
         final List<Started> counted =
                 work.started().stream().filter(t -> helds.due(project, t)).toList();
@@ -438,6 +456,25 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
         }
         measured(project, waiting.size(), waitingNanos, began);
         return outcomes;
+    }
+
+    /**
+     * Gives back what the project's offers that ended unstarted took on the board; a failure is
+     * logged and leaves the windows told of a change, since a save that failed may have changed a
+     * run.
+     *
+     * @return whether a run may have changed
+     */
+    private static boolean givenBack(final String project, final Places work) {
+        try {
+            return !work.giveBack().isEmpty();
+        } catch (final RuntimeException e) {
+            LOG.warn(
+                    "Giving back what the offers of project {} took failed: {}",
+                    LogText.of(project),
+                    logged(e));
+            return true;
+        }
     }
 
     /**

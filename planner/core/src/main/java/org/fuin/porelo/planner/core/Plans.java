@@ -1,0 +1,665 @@
+package org.fuin.porelo.planner.core;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
+import org.fuin.porelo.planner.core.plan.BoardMoves;
+import org.fuin.porelo.planner.core.plan.Bounds;
+import org.fuin.porelo.planner.core.plan.EventKind;
+import org.fuin.porelo.planner.core.plan.InputsChange;
+import org.fuin.porelo.planner.core.plan.Maker;
+import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanEvent;
+import org.fuin.porelo.planner.core.plan.PlanFile;
+import org.fuin.porelo.planner.core.plan.PlanFold;
+import org.fuin.porelo.planner.core.plan.PlanHeld;
+import org.fuin.porelo.planner.core.plan.PlanMakers;
+import org.fuin.porelo.planner.core.plan.PlanReasons;
+import org.fuin.porelo.planner.core.plan.PlanSchedule;
+import org.fuin.porelo.planner.core.plan.PlanSetup;
+import org.fuin.porelo.planner.core.plan.PlanWrites;
+import org.fuin.porelo.planner.core.plan.Reason;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.PlanStore;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A project's plan as the runs write it: read as last computed, without waiting, and ended by the
+ * person. A plan whose end time passed reads as ended; its end is written by the next write.
+ */
+public final class Plans {
+
+    private final WorkRun.Record record;
+    private final PlanSetup setup;
+    private final Clock clock;
+
+    /** The most bytes of the log's lines one read of it takes. */
+    private static final int READ = 256 * 1024;
+
+    /** Guards the board noted last. */
+    private final Object noting = new Object();
+
+    /** The board noted last, by a save of the planner or a read of the tracker. */
+    private @Nullable Board noted;
+
+    /** The writes of calls that may save, open now. */
+    private int writes;
+
+    /** Whether a read ended while a save was under way and waits to be told. */
+    private boolean deferred;
+
+    /** Whether a plan runs, as the plan's writes and the last look found it. */
+    private final java.util.concurrent.atomic.AtomicInteger running =
+            new java.util.concurrent.atomic.AtomicInteger(UNKNOWN);
+
+    private static final int UNKNOWN = 0;
+    private static final int RUNS = 1;
+    private static final int NONE = 2;
+
+    /** Reads the board the store holds. */
+    private final Supplier<Board> board;
+
+    /**
+     * The plan of a record.
+     *
+     * @param record the work record, whose journal keeps the plan
+     * @param setup the plan's setup
+     * @param clock the time source
+     * @param board reads the board the store holds
+     */
+    Plans(
+            final WorkRun.Record record,
+            final PlanSetup setup,
+            final Clock clock,
+            final Supplier<Board> board) {
+        this.record = record;
+        this.board = board;
+        this.setup = setup;
+        this.clock = clock;
+    }
+
+    /**
+     * The plan as last computed, never waiting for a writer: the plan's file with the events the
+     * work record carries that the file has not taken yet; one whose end passed reads as ended.
+     *
+     * @return the plan, or null when the project never had one
+     * @throws PlanStore.Unavailable when the plan's files cannot be read
+     */
+    public @Nullable Plan plan() {
+        final @Nullable Plan plan = current(record.latest());
+        final @Nullable PlanEvent expired = PlanWrites.expired(plan, clock.instant());
+        if (plan == null || expired == null) {
+            return plan;
+        }
+        return PlanFold.apply(plan, expired.withRevision(plan.revision()));
+    }
+
+    /**
+     * Ends the running plan the person saw.
+     *
+     * @param seen the plan's revision the person saw
+     * @param project the project's name, for a refusal
+     * @return the plan as ended
+     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when its revision
+     *     is not the one seen
+     */
+    public Plan end(final long seen, final String project) {
+        final Plan[] ended = new Plan[1];
+        record.commitPlan(
+                revision -> {
+                    final Plan plan = current(record.latest());
+                    if (plan == null || !plan.running()) {
+                        throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+                    }
+                    if (plan.revision() != seen) {
+                        throw WorkRefusal.planChanged(project);
+                    }
+                    final PlanEvent event =
+                            new PlanEvent(
+                                    revision,
+                                    clock.instant(),
+                                    EventKind.PLAN_ENDED,
+                                    Maker.PERSON,
+                                    PlanReasons.ENDED_BY_PERSON,
+                                    null,
+                                    plan.id(),
+                                    java.util.Map.of());
+                    ended[0] = PlanFold.apply(plan, event);
+                    return setup.codec().line(event);
+                });
+        running.set(NONE);
+        return java.util.Objects.requireNonNull(ended[0], "ended");
+    }
+
+    /**
+     * Sets the running plan's inputs the person saw, as one event, then places its groups anew; the
+     * board is not written.
+     *
+     * @param seen the plan's revision the person saw
+     * @param change the inputs to set
+     * @param project the project's name, for a refusal
+     * @return the plan with its new placements
+     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when its revision
+     *     is not the one seen, {@code InvalidInput} for a story the plan does not hold or one named
+     *     twice, or sub-agents above {@link PlanSchedule#MOST_SUB_AGENTS}
+     */
+    public Plan setInputs(final long seen, final InputsChange change, final String project) {
+        final Plan[] set = new Plan[1];
+        final PlanStore.Line committed =
+                record.commitPlan(
+                        revision -> {
+                            final Plan plan = current(record.latest());
+                            if (plan == null || !plan.running()) {
+                                throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+                            }
+                            if (plan.revision() != seen) {
+                                throw WorkRefusal.planChanged(project);
+                            }
+                            checked(plan, change, project);
+                            final PlanEvent event =
+                                    new PlanEvent(
+                                            revision,
+                                            clock.instant(),
+                                            EventKind.INPUT_CHANGED,
+                                            Maker.PERSON,
+                                            PlanReasons.INPUTS_SET,
+                                            null,
+                                            plan.id(),
+                                            change.change());
+                            set[0] = PlanFold.apply(plan, event);
+                            return setup.codec().line(event);
+                        });
+        Plan plan = java.util.Objects.requireNonNull(set[0], "set");
+        final Instant now = clock.instant();
+        final List<PlanEvent> placed =
+                PlanWrites.placements(
+                        plan,
+                        setup.placements().place(plan, record.latest(), now),
+                        committed.revision(),
+                        now);
+        for (final PlanEvent event : placed) {
+            final long expected = plan.revision();
+            final Plan[] after = new Plan[1];
+            try {
+                record.commitPlan(
+                        revision -> {
+                            final Plan current = current(record.latest());
+                            if (current == null || current.revision() != expected) {
+                                throw new Superseded();
+                            }
+                            final PlanEvent numbered = event.withRevision(revision);
+                            after[0] = PlanFold.apply(current, numbered);
+                            return setup.codec().line(numbered);
+                        });
+            } catch (final Superseded superseded) {
+                // A write of a run placed the groups since, under the inputs just set.
+                final Plan current = current(record.latest());
+                return current == null ? plan : current;
+            }
+            plan = java.util.Objects.requireNonNull(after[0], "after");
+        }
+        return plan;
+    }
+
+    /**
+     * Writes why the running plan starts nothing as the planner's events: {@code PLAN_HELD} for
+     * each reason that begins or changes its words, {@code PLAN_RESUMED} for each that no longer
+     * stands, each through its own line against the plan as it stands then, so two writers never
+     * write one twice. Nothing is written while no plan runs, and the record's lock is taken only
+     * where the plan holds other reasons.
+     *
+     * @param standing the reasons that stand now
+     */
+    public void held(final List<PlanHeld> standing) {
+        final List<Reason> now = new ArrayList<>();
+        standing.forEach(each -> now.add(new Reason(each.code().name(), each.text())));
+        final @Nullable Plan read = plan();
+        // Read first without the record's lock, which a pass that changes nothing never takes.
+        if (read == null || !read.running() || heldEvent(read, now, 1) == null) {
+            return;
+        }
+        // Each pass writes at most one event per reason begun and one per reason ended.
+        for (int left = now.size() + PlanHeld.Code.values().length; left > 0; left--) {
+            try {
+                record.commitPlan(
+                        revision -> {
+                            final @Nullable Plan plan = current(record.latest());
+                            final @Nullable PlanEvent event =
+                                    plan == null || !plan.running()
+                                            ? null
+                                            : heldEvent(plan, now, revision);
+                            if (event == null) {
+                                throw new Superseded();
+                            }
+                            return setup.codec().line(event);
+                        });
+            } catch (final Superseded settled) {
+                return;
+            }
+        }
+    }
+
+    /** The next event that brings the plan's held reasons to those standing, or null for none. */
+    private @Nullable PlanEvent heldEvent(
+            final Plan plan, final List<Reason> now, final long revision) {
+        for (final Reason was : plan.held()) {
+            if (now.stream().noneMatch(reason -> reason.code().equals(was.code()))) {
+                return new PlanEvent(
+                        revision,
+                        clock.instant(),
+                        EventKind.PLAN_RESUMED,
+                        Maker.PLANNER,
+                        was,
+                        null,
+                        plan.id(),
+                        java.util.Map.of("held", was.code()));
+            }
+        }
+        for (final Reason reason : now) {
+            if (!plan.held().contains(reason)) {
+                return new PlanEvent(
+                        revision,
+                        clock.instant(),
+                        EventKind.PLAN_HELD,
+                        Maker.PLANNER,
+                        reason,
+                        null,
+                        plan.id(),
+                        java.util.Map.of("held", reason.code()));
+            }
+        }
+        return null;
+    }
+
+    /** Refuses a story the plan does not hold or one named twice, and too many sub-agents. */
+    private static void checked(final Plan plan, final InputsChange change, final String project) {
+        final List<String> order = change.storyOrder();
+        if (order != null) {
+            final java.util.Set<String> named = new java.util.HashSet<>();
+            for (final String story : order) {
+                if (!plan.scope().holds(story)) {
+                    throw WorkRefusal.invalidInput(project, "The plan holds no such story.", story);
+                }
+                if (!named.add(story)) {
+                    throw WorkRefusal.invalidInput(
+                            project, "The story is named twice in the order.", story);
+                }
+            }
+        }
+        final java.util.Map<String, Bounds.StoryBound> bounds = change.storyBounds();
+        if (bounds != null) {
+            for (final String story : bounds.keySet()) {
+                if (!plan.scope().holds(story)) {
+                    throw WorkRefusal.invalidInput(project, "The plan holds no such story.", story);
+                }
+            }
+        }
+        final java.util.Map<String, Integer> subAgents = change.subAgents();
+        if (subAgents != null
+                && subAgents.values().stream().anyMatch(n -> n > PlanSchedule.MOST_SUB_AGENTS)) {
+            throw WorkRefusal.invalidInput(
+                    project,
+                    "A lane has more sub-agents than the most of "
+                            + PlanSchedule.MOST_SUB_AGENTS
+                            + ".",
+                    null);
+        }
+    }
+
+    /** The plan changed between the inputs' event and a placement's. */
+    private static final class Superseded extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        Superseded() {
+            super(null, null, false, false);
+        }
+    }
+
+    /**
+     * Notes the board a save of the planner left, read from the store: each item of the running
+     * plan it shows moved against the board noted before is an event of the save's maker, named by
+     * the story the item belongs to, under the reason the maker gave, else {@code MOVED}. A save of
+     * the planner's own flow only notes the board, as its run tells it. A failure is told and the
+     * save stands as it is.
+     */
+    public void saved() {
+        try {
+            final @Nullable Plan plan = runningPlan();
+            if (plan == null) {
+                return;
+            }
+            final Snapshot work = record.latest();
+            final @Nullable Reason given = setup.makers().reason(work);
+            note(
+                    plan,
+                    board.get(),
+                    story -> {
+                        Maker maker;
+                        try {
+                            maker = setup.makers().maker(work, story);
+                        } catch (final PlanMakers.Unattributed notInItsRun) {
+                            // A task may move an issue of a story whose run holds no offer of it.
+                            maker = setup.makers().maker(work, null);
+                        }
+                        return maker.kind() == Maker.Kind.PLANNER ? null : maker;
+                    },
+                    given == null ? PlanReasons.MOVED : given);
+        } catch (final RuntimeException failed) {
+            told("a save", failed);
+        } finally {
+            flush();
+        }
+    }
+
+    /**
+     * Notes the board the store holds after a run's save it wrote, whose moves the run's write
+     * tells; no event is made.
+     */
+    void ownSave() {
+        try {
+            final @Nullable Plan plan = runningPlan();
+            if (plan != null) {
+                note(plan, board.get(), story -> null, PlanReasons.SAVED);
+            }
+        } catch (final RuntimeException failed) {
+            told("a run's save", failed);
+        } finally {
+            flush();
+        }
+    }
+
+    /** Notes the board as the plan's start found it, so the first move after the start is told. */
+    void started() {
+        running.set(RUNS);
+        try {
+            final Board board = this.board.get();
+            synchronized (noting) {
+                noted = board;
+                deferred = false;
+            }
+        } catch (final RuntimeException failed) {
+            told("the plan's start", failed);
+        }
+    }
+
+    /**
+     * Notes that a write in the plan's record ended or started a plan, so no save or read looks at
+     * the plan while none runs.
+     *
+     * @param runs whether a plan runs after the write
+     */
+    void running(final boolean runs) {
+        running.set(runs ? RUNS : NONE);
+    }
+
+    /**
+     * Opens a write of a call that may save: a read of the tracker that ends while one is open is
+     * told only once it closes, so a save whose note comes after the read is never taken for the
+     * tracker's own.
+     *
+     * @return closes the write; called once
+     */
+    public Runnable writing() {
+        synchronized (noting) {
+            writes++;
+        }
+        final boolean[] closed = new boolean[1];
+        return () -> {
+            synchronized (noting) {
+                if (closed[0]) {
+                    return;
+                }
+                closed[0] = true;
+                writes--;
+            }
+            flush();
+        };
+    }
+
+    /**
+     * Notes the board a read of the tracker found: the items of the running plan it shows moved
+     * against the board noted before were moved by no save of the planner and are events of the
+     * maker {@code OUTSIDE}. A board the store no longer holds is older than the one a save left
+     * and is not noted; a read while a save of the planner is under way waits for the save's note.
+     * A failure is told.
+     *
+     * @param found the board the read found
+     */
+    public void polled(final Board found) {
+        try {
+            final @Nullable Plan plan = runningPlan();
+            if (plan == null) {
+                return;
+            }
+            synchronized (noting) {
+                if (writes > 0 || saving()) {
+                    deferred = true;
+                    return;
+                }
+            }
+            if (!found.revision().equals(board.get().revision())) {
+                // A save replaced it since it was read; that save notes its own board.
+                return;
+            }
+            note(plan, found, story -> Maker.OUTSIDE, PlanReasons.MOVED_OUTSIDE);
+        } catch (final RuntimeException failed) {
+            told("a read", failed);
+        }
+    }
+
+    /** Tells a read that waited for a save, once no save of the planner is under way. */
+    private void flush() {
+        synchronized (noting) {
+            if (!deferred || writes > 0 || saving()) {
+                return;
+            }
+            deferred = false;
+        }
+        try {
+            polled(board.get());
+        } catch (final RuntimeException failed) {
+            told("a read", failed);
+        }
+    }
+
+    /** Whether a run's save is marked and not yet ended. */
+    private boolean saving() {
+        return record.latest().runs().values().stream()
+                .anyMatch(run -> run.pending() != null && !run.halted());
+    }
+
+    /**
+     * The plan while one runs, else null; nothing is read once a write or a look found none
+     * running, until a write starts one.
+     */
+    private @Nullable Plan runningPlan() {
+        final int known = running.get();
+        if (known == NONE) {
+            synchronized (noting) {
+                noted = null;
+                deferred = false;
+            }
+            return null;
+        }
+        final @Nullable Plan plan = plan();
+        final boolean runs = plan != null && plan.running();
+        // A start written meanwhile set the flag after this read; it is not overwritten.
+        running.compareAndSet(known, runs ? RUNS : NONE);
+        return runs ? plan : null;
+    }
+
+    /**
+     * Commits the moves a board shows against the one noted before as changes of the plan alone,
+     * each through its own line and made by the maker of its story; the board is noted first, under
+     * the note's lock, so a later note never tells the same move again. Without a board noted
+     * before, the board is noted alone.
+     */
+    private void note(
+            final Plan plan, final Board board, final MakerOf makers, final Reason reason) {
+        final @Nullable Board before;
+        synchronized (noting) {
+            before = noted;
+            noted = board;
+        }
+        if (before == null || before == board) {
+            return;
+        }
+        final java.util.Map<String, @Nullable Maker> byStory = new java.util.HashMap<>();
+        for (final PlanEvent event :
+                BoardMoves.events(plan, before, board, Maker.PLANNER, reason, clock.instant())) {
+            final String story = java.util.Objects.requireNonNull(event.change().get("story"));
+            final @Nullable Maker maker;
+            try {
+                maker = byStory.containsKey(story) ? byStory.get(story) : makers.of(story);
+            } catch (final PlanMakers.Unattributed unattributed) {
+                byStory.put(story, null);
+                told("a save of story " + story, unattributed);
+                continue;
+            }
+            byStory.put(story, maker);
+            if (maker == null) {
+                continue;
+            }
+            final PlanEvent made =
+                    new PlanEvent(
+                            0,
+                            event.at(),
+                            event.kind(),
+                            maker,
+                            event.reason(),
+                            event.rule(),
+                            event.subject(),
+                            event.change());
+            record.commitPlan(revision -> setup.codec().line(made.withRevision(revision)));
+        }
+    }
+
+    /** Names the maker of the moves of a story, or null when they are the run's own. */
+    @FunctionalInterface
+    private interface MakerOf {
+        @Nullable Maker of(String story);
+    }
+
+    private void told(final String what, final RuntimeException failed) {
+        if (failed instanceof UnsupportedOperationException) {
+            // A record that keeps no plan has no moves to tell.
+            return;
+        }
+        setup.told()
+                .accept(
+                        "The plan's moves of "
+                                + what
+                                + " were not kept: "
+                                + failed.getClass().getSimpleName()
+                                + ": "
+                                + failed.getMessage());
+    }
+
+    /**
+     * One page of the plan's events from a revision on, in revision order with none skipped: whole
+     * events while their sizes and one separator between each two stay within the most, at least
+     * one; {@code next} names the first event left out.
+     *
+     * @param since the first revision wanted
+     * @param most the most the page's events may measure together
+     * @param size measures one event as its answer writes it
+     * @return the page
+     * @throws PlanStore.Gone when {@code since}, or the start of a later read of the log, lies
+     *     below the oldest revision kept
+     * @throws PlanStore.Unavailable when the plan's log cannot be read
+     */
+    public EventPage page(final long since, final int most, final ToIntFunction<PlanEvent> size) {
+        final List<PlanEvent> events = new ArrayList<>();
+        long from = since;
+        long taken = 0;
+        while (true) {
+            final PlanStore.Page page = record.plan().read(from, READ);
+            for (final PlanStore.Line line : page.lines()) {
+                if (line.revision() != from) {
+                    throw new PlanStore.Unavailable(
+                            "The plan's log skips from revision "
+                                    + from
+                                    + " to "
+                                    + line.revision());
+                }
+                final PlanEvent event = setup.codec().event(line.line());
+                final long measured = size.applyAsInt(event) + (events.isEmpty() ? 0 : 1);
+                if (!events.isEmpty() && taken + measured > most) {
+                    return new EventPage(events, from);
+                }
+                events.add(event);
+                taken += measured;
+                from++;
+            }
+            final @Nullable Long next = page.next();
+            if (next == null || page.lines().isEmpty()) {
+                return new EventPage(events, null);
+            }
+            from = next;
+        }
+    }
+
+    /**
+     * Every event the plan's log keeps, from the oldest on.
+     *
+     * @return the events, in revision order
+     * @throws PlanStore.Unavailable when the plan's log cannot be read
+     */
+    public List<PlanEvent> kept() {
+        long since = 1;
+        while (true) {
+            try {
+                final List<PlanEvent> events = new ArrayList<>();
+                EventPage page = page(since, Integer.MAX_VALUE, event -> 0);
+                events.addAll(page.events());
+                while (page.next() != null) {
+                    page = page(page.next(), Integer.MAX_VALUE, event -> 0);
+                    events.addAll(page.events());
+                }
+                return events;
+            } catch (final PlanStore.Gone gone) {
+                // Dropped while it was read: read again from what is kept now.
+                if (gone.oldest() <= since) {
+                    throw new PlanStore.Unavailable("The plan's log keeps no revision it names");
+                }
+                since = gone.oldest();
+            }
+        }
+    }
+
+    /**
+     * One page of the plan's events.
+     *
+     * @param events the events, in revision order, none skipped
+     * @param next the revision to read from for the next page, or null on the last
+     */
+    public record EventPage(List<PlanEvent> events, @Nullable Long next) {
+
+        /** Keeps the events as they are. */
+        public EventPage {
+            events = List.copyOf(events);
+        }
+    }
+
+    /**
+     * The plan as the work record leaves it: the file's plan with the record's events the file has
+     * not taken, in the order the record holds them.
+     *
+     * @param work the work record
+     * @return the plan, or null for none
+     */
+    @Nullable Plan current(final Snapshot work) {
+        final byte[] bytes = record.plan().plan();
+        final PlanFile file = bytes == null ? null : setup.codec().file(bytes);
+        final long taken = file == null ? 0 : file.taken();
+        final List<PlanStore.Line> carried =
+                work.planEvents().stream()
+                        .filter(line -> line.revision() == 0 || line.revision() > taken)
+                        .toList();
+        return PlanFold.apply(setup.codec(), file == null ? null : file.plan(), carried);
+    }
+}

@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -256,6 +257,20 @@ class OfferStarterTest {
     @Test
     void aLockedVaultAndAMissingKeyAreWaitingAndAskedAgainToo() throws Exception {
         // Harm: a locked vault is a refusal for good, or a spent stock is asked in a tight loop.
+        // A key wait longer than the test, so the offer's take is not owed back meanwhile.
+        starter.close();
+        starter =
+                new OfferStarter(
+                        projects,
+                        service,
+                        starts,
+                        lookup,
+                        service.stockEnds(),
+                        StartsHolds.Held.None::new,
+                        Duration.ofMinutes(1),
+                        SHORT,
+                        PAUSE);
+        service.handingOver(starter);
         starts.then(
                 new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.VaultLocked()),
                 new PoreloStarts.Outcome.Refused(
@@ -276,10 +291,10 @@ class OfferStarterTest {
     }
 
     @Test
-    void anOfferWithoutAKeyAsksThePersonAfterThePeriodStaysOfferedAndIsTriedAgain()
+    void anOfferWithoutAKeyAsksThePersonAfterThePeriodStaysOfferedAndOwesItsTakeBack()
             throws Exception {
-        // Harm: a start without a certified key waits and is asked again for ever, and the person
-        // is never told to certify more.
+        // Harm: a start without a certified key waits for ever, the person is never told to
+        // certify more, and its issues stay taken in their working state meanwhile.
         final List<PoreloStarts.Outcome> missing = new ArrayList<>();
         for (int at = 0; at < 60; at++) {
             missing.add(
@@ -301,12 +316,18 @@ class OfferStarterTest {
                                 .stream()
                                 .anyMatch(p -> p.reason().equals(WorkRun.NO_CERTIFIED_KEY)));
 
-        final int askedWhenAsking = starts.asked().size();
-        eventually(() -> starts.asked().size() > askedWhenAsking);
-
-        assertThat(starts.asked().size())
-                .as("Porelo is asked again after the person was asked")
-                .isGreaterThan(askedWhenAsking);
+        eventually(
+                () -> {
+                    final var claim =
+                            projects.work("project")
+                                    .snapshot()
+                                    .runs()
+                                    .get("ST1")
+                                    .offers()
+                                    .getFirst()
+                                    .claim();
+                    return claim != null && claim.owedBack();
+                });
         assertThat(
                         projects.work("project")
                                 .snapshot()
@@ -588,6 +609,10 @@ class OfferStarterTest {
                             final Map<String, Object> parameters,
                             final Duration limit) {
                         methods.add(method);
+                        // The watch asks for Porelo's limits before it follows the tasks.
+                        if (method.equals("Limits")) {
+                            return Map.of();
+                        }
                         if (method.equals("List")) {
                             return Map.of(
                                     "tasks",
@@ -614,10 +639,27 @@ class OfferStarterTest {
                             final Map<String, Object> parameters,
                             final java.util.function.Predicate<Map<String, Object>> reply) {
                         methods.add(method);
+                        // One answer, so the planner has read the account's task records.
+                        reply.test(Map.of("tasks", List.of(), "startsHeld", List.of()));
                         throw new org.fuin.porelo.planner.core.TaskRecords.Unanswered(
                                 "echo marker");
                     }
                 };
+        final org.springframework.beans.factory.support.DefaultListableBeanFactory beans =
+                new org.springframework.beans.factory.support.DefaultListableBeanFactory();
+        final TaskWatch watch =
+                new TaskWatch(
+                        calls,
+                        (project, since) -> List.of(),
+                        Set::of,
+                        project -> true,
+                        project -> {},
+                        line -> {},
+                        Duration.ofMillis(5),
+                        Duration.ofMillis(20));
+        beans.registerSingleton("taskWatch", watch);
+        watch.start();
+        eventually(watch::answeredOnce);
         final OfferStarter wired =
                 new PoreloConfiguration()
                         .offerStarter(
@@ -626,9 +668,10 @@ class OfferStarterTest {
                                 service,
                                 changes,
                                 Duration.ofMinutes(3),
-                                new org.springframework.beans.factory.support
-                                                .DefaultListableBeanFactory()
-                                        .getBeanProvider(org.fuin.porelo.wire.LimitFactors.class));
+                                beans.getBeanProvider(org.fuin.porelo.wire.LimitFactors.class),
+                                beans.getBeanProvider(TaskWatch.class),
+                                beans.getBeanProvider(
+                                        org.fuin.porelo.planner.app.mock.MockMode.class));
         try {
             order(service, "UNATTENDED");
             eventually(() -> methods.contains("List"));
@@ -641,6 +684,7 @@ class OfferStarterTest {
             eventually(() -> methods.contains("Start"));
         } finally {
             wired.close();
+            watch.close();
         }
     }
 

@@ -3,8 +3,10 @@ package org.fuin.porelo.planner.app;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.porelo.PlacedOffers;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.work.Offered;
+import org.jspecify.annotations.Nullable;
 
 /** Hands the offers a person ordered to the planner's own start, and tells what became of each. */
 interface OfferHandover {
@@ -58,4 +60,15 @@ interface OfferHandover {
      * @param project the project's name
      */
     void changed(String project);
+
+    /**
+     * What the project's running plan decided at its last pass: the groups it holds back and why it
+     * starts nothing.
+     *
+     * @param project the project's name
+     * @return the decision, or null where no plan ran at that pass or none was made
+     */
+    default PlacedOffers.@Nullable Decision placed(final String project) {
+        return null;
+    }
 }

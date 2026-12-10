@@ -14,15 +14,62 @@ public interface StartsHolds {
      */
     Held read();
 
+    /** The kind of the hold Porelo sets for its own restart, which is no reason of the plan. */
+    String RESTART = "restart";
+
+    /** The kind of the hold the person's emergency stop sets. */
+    String EMERGENCY = "emergency";
+
+    /** The kind the planner names a hold by that Porelo gave in a form it cannot read. */
+    String UNREADABLE = "unreadable";
+
+    /** The kind of the hold the host sets, which the person cannot lift. */
+    String HOST = "host";
+
     /**
-     * One hold.
+     * One hold. A kind the planner does not know is kept by its word and still holds.
      *
-     * @param kind its kind; today restart
+     * @param kind its kind: restart, emergency, host, or one not known yet
      * @param id names this hold
      * @param since when it began, or null when Porelo gave no readable time
-     * @param by who set it, or null for a restart
+     * @param by who set it as {@code <kind>:<id>}, or null for a restart
+     * @param reasons why the host holds, lock and down, for kind host; empty for the others
      */
-    record Hold(String kind, String id, @Nullable Instant since, @Nullable String by) {}
+    record Hold(
+            String kind,
+            String id,
+            @Nullable Instant since,
+            @Nullable String by,
+            List<String> reasons) {
+        /** Keeps the reasons. */
+        public Hold {
+            reasons = List.copyOf(reasons);
+        }
+
+        /** A hold that names no reasons. */
+        public Hold(
+                final String kind,
+                final String id,
+                final @Nullable Instant since,
+                final @Nullable String by) {
+            this(kind, id, since, by, List.of());
+        }
+
+        /**
+         * @return whether it is Porelo's own restart hold, which keeps the starts back but is no
+         *     reason the plan shows
+         */
+        public boolean restart() {
+            return RESTART.equals(kind);
+        }
+
+        /**
+         * @return whether the person can lift it; a host's hold only the host lifts
+         */
+        public boolean liftable() {
+            return !HOST.equals(kind);
+        }
+    }
 
     /** What Porelo said of the holds. */
     sealed interface Held {

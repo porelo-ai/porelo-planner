@@ -129,7 +129,55 @@ public final class WorkReader {
                                 faults.add(FILE + ": " + entry.getKey() + ": " + e.getMessage());
                             }
                         });
-        return new Work(rules, faults, roles);
+        return new Work(rules, faults, roles, plan(root.get("plan"), faults));
+    }
+
+    /** The built-in hours of a plan, when the rules name tokens alone. */
+    private static final int PLAN_HOURS = 12;
+
+    /** The built-in tokens of a plan, when the rules name hours alone. */
+    private static final long PLAN_TOKENS = 600_000_000L;
+
+    /**
+     * The bounds of a new plan: {@code plan: {hours, tokens}}, either of them optional; a wrong one
+     * is a fault and the plan takes the built-in bounds.
+     */
+    private static Work.@Nullable PlanBounds plan(
+            final @Nullable JsonNode plan, final List<String> faults) {
+        if (plan == null || plan.isNull()) {
+            return null;
+        }
+        if (!plan.isObject()) {
+            faults.add(FILE + ": plan is no mapping of hours and tokens");
+            return null;
+        }
+        for (final var names = plan.fieldNames(); names.hasNext(); ) {
+            final String key = names.next();
+            if (!Set.of("hours", "tokens").contains(key)) {
+                faults.add(FILE + ": plan: unknown key '" + key + "'");
+                return null;
+            }
+        }
+        final JsonNode hours = plan.get("hours");
+        final JsonNode tokens = plan.get("tokens");
+        if (hours != null
+                && (!hours.isIntegralNumber()
+                        || !hours.canConvertToInt()
+                        || hours.asInt() < 1
+                        || hours.asInt() > 168)) {
+            faults.add(FILE + ": plan: hours is a whole number from 1 to 168");
+            return null;
+        }
+        if (tokens != null
+                && (!tokens.isIntegralNumber()
+                        || !tokens.canConvertToLong()
+                        || tokens.asLong() < 1)) {
+            faults.add(FILE + ": plan: tokens is a whole number above 0");
+            return null;
+        }
+        return new Work.PlanBounds(
+                hours == null ? PLAN_HOURS : hours.asInt(),
+                tokens == null ? PLAN_TOKENS : tokens.asLong());
     }
 
     /**

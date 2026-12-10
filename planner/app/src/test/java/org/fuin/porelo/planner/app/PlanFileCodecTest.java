@@ -1,0 +1,206 @@
+package org.fuin.porelo.planner.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.planner.core.plan.EventKind;
+import org.fuin.porelo.planner.core.plan.Maker;
+import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanEvent;
+import org.fuin.porelo.planner.core.plan.PlanFile;
+import org.fuin.porelo.planner.core.plan.PlanFold;
+import org.fuin.porelo.planner.core.plan.PlanReasons;
+import org.fuin.porelo.planner.store.PlanStore;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** The plan's events and file as JSON, read back as they were written. */
+class PlanFileCodecTest {
+
+    private static final Instant AT = Instant.parse("2026-12-10T08:00:00Z");
+    private final PlanFileCodec codec = new PlanFileCodec();
+
+    private static PlanEvent started(final long revision) {
+        return new PlanEvent(
+                revision,
+                AT,
+                EventKind.PLAN_STARTED,
+                Maker.PERSON,
+                PlanReasons.STARTED_WORK,
+                null,
+                "plan-1",
+                Map.of(
+                        "end", AT.plusSeconds(3600).toString(),
+                        "tokens", "600000000",
+                        "story", "ST1",
+                        "issues", "AA1,AA2"));
+    }
+
+    @Test
+    void anEventsLineStartsWithItsRevisionWritesNoNullAndReadsBackAsItWas() throws Exception {
+        // Harm: the store refuses the line, or a reader meets null members it does not expect.
+        final PlanEvent task =
+                new PlanEvent(
+                        7,
+                        AT,
+                        EventKind.TASK_STARTED,
+                        Maker.task("author", "0b9f8e2e-0000-4000-8000-000000000001"),
+                        PlanReasons.TASK_STARTED,
+                        null,
+                        "0b9f8e2e-0000-4000-8000-000000000001",
+                        Map.of("story", "ST1", "run", "r"));
+
+        final String line = codec.line(task);
+
+        assertThat(line).as("the line").startsWith("{\"revision\":7,").doesNotContain("null");
+        assertThat(new PlanStore.Line(7, line).line()).as("the store's form").isEqualTo(line);
+        assertThat(codec.event(line)).as("read back").isEqualTo(task);
+        final JsonNode node = JsonMapper.builder().build().readTree(line);
+        assertThat(node.propertyNames())
+                .as("the members, in order")
+                .containsExactly("revision", "at", "kind", "maker", "reason", "subject", "change");
+        assertThat(codec.line(started(0))).as("an unnumbered event").startsWith("{\"revision\":0,");
+    }
+
+    @Test
+    void anEventOverFourKibibytesIsRefused() {
+        // Harm: a line the store cannot append stops every later write of the record.
+        final PlanEvent large =
+                new PlanEvent(
+                        1,
+                        AT,
+                        EventKind.ISSUE_MOVED,
+                        Maker.PLANNER,
+                        PlanReasons.SAVED,
+                        null,
+                        "save",
+                        Map.of("items", "x".repeat(PlanStore.MOST_EVENT)));
+
+        assertThatThrownBy(() -> codec.line(large))
+                .as("a line over the store's bound")
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void thePlansFileTakesTheLogAndReadsBackAsItWasWritten() {
+        // Harm: a restart reads another plan than the one written, or none.
+        final List<PlanStore.Line> lines = List.of(new PlanStore.Line(1, codec.line(started(1))));
+
+        final byte[] bytes = codec.apply(null, lines, 1);
+        final PlanFile file = codec.file(bytes);
+
+        assertThat(file.taken()).as("taken").isEqualTo(1);
+        assertThat(file.oldest()).as("oldest").isEqualTo(1);
+        final Plan plan = file.plan();
+        assertThat(plan).as("the plan").isEqualTo(PlanFold.apply(null, started(1)));
+        assertThat(codec.taken(bytes)).as("taken as the journal reads it").isEqualTo(1);
+        assertThat(codec.file(codec.file(file))).as("written again").isEqualTo(file);
+        assertThat(new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
+                .as("the file's head")
+                .startsWith("{\"version\":1,\"taken\":1,\"oldest\":1,\"plan\":{");
+    }
+
+    @Test
+    void aPlacementsTimesAndWhetherItStartsNowAndTheInputsSetReadBackAsWritten() {
+        // Harm: a restart forgets which group starts now, its times, or the person's inputs.
+        final PlanEvent inputs =
+                new PlanEvent(
+                        2,
+                        AT,
+                        EventKind.INPUT_CHANGED,
+                        Maker.PERSON,
+                        PlanReasons.INPUTS_SET,
+                        null,
+                        "plan-1",
+                        new org.fuin.porelo.planner.core.plan.InputsChange(
+                                        List.of("ST1"),
+                                        Map.of("alpha", 2),
+                                        3,
+                                        null,
+                                        null,
+                                        Map.of("model-a", 500L),
+                                        Map.of(
+                                                "ST1",
+                                                new org.fuin.porelo.planner.core.plan.Bounds
+                                                        .StoryBound(2, 90)))
+                                .change());
+        final PlanEvent timed =
+                new PlanEvent(
+                        3,
+                        AT,
+                        EventKind.PLACED,
+                        Maker.PLANNER,
+                        PlanReasons.STORY_ORDER,
+                        null,
+                        "ST1:alpha",
+                        Map.of(
+                                "lane", "alpha",
+                                "kind", "GROUP",
+                                "order", "1",
+                                "startsNow", "true",
+                                "start", AT.toString(),
+                                "end", AT.plusSeconds(600).toString()));
+        final PlanEvent atGate =
+                new PlanEvent(
+                        4,
+                        AT,
+                        EventKind.PLACED,
+                        Maker.PLANNER,
+                        PlanReasons.WAITS_AT_GATE,
+                        null,
+                        "ST1:beta",
+                        Map.of(
+                                "lane",
+                                "beta",
+                                "kind",
+                                "GROUP",
+                                "order",
+                                "2",
+                                "startsNow",
+                                "false"));
+        final List<PlanStore.Line> lines = new java.util.ArrayList<>();
+        for (final PlanEvent event : List.of(started(1), inputs, timed, atGate)) {
+            lines.add(new PlanStore.Line(event.revision(), codec.line(event)));
+        }
+
+        final Plan plan = codec.file(codec.apply(null, lines, 1)).plan();
+
+        assertThat(plan.placements())
+                .as("the placements")
+                .containsExactly(
+                        new org.fuin.porelo.planner.core.plan.Placement(
+                                "ST1:alpha",
+                                "alpha",
+                                "GROUP",
+                                1,
+                                PlanReasons.STORY_ORDER,
+                                true,
+                                AT,
+                                AT.plusSeconds(600)),
+                        new org.fuin.porelo.planner.core.plan.Placement(
+                                "ST1:beta",
+                                "beta",
+                                "GROUP",
+                                2,
+                                PlanReasons.WAITS_AT_GATE,
+                                false,
+                                null,
+                                null));
+        assertThat(plan.inputs().order()).as("the order").containsExactly("ST1");
+        assertThat(plan.inputs().subAgents()).as("the sub-agents").containsEntry("alpha", 2);
+        assertThat(plan.inputs().wip()).as("the WIP limit").isEqualTo(3);
+        assertThat(plan.bounds().perModel()).as("per model").containsEntry("model-a", 500L);
+        assertThat(plan.bounds().storyBounds().get("ST1"))
+                .as("the story's bound")
+                .isEqualTo(new org.fuin.porelo.planner.core.plan.Bounds.StoryBound(2, 90));
+        Plan expected = null;
+        for (final PlanEvent event : List.of(started(1), inputs, timed, atGate)) {
+            expected = PlanFold.apply(expected, event);
+        }
+        assertThat(plan).as("the plan as folded").isEqualTo(expected);
+    }
+}

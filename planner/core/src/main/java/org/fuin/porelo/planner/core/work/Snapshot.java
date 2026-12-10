@@ -1,10 +1,12 @@
 package org.fuin.porelo.planner.core.work;
 
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.core.HandedIdeas;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.store.PlanStore;
 
 /**
  * The current runs, the ideas taken from reports by task and number, the stage offers whose results
@@ -17,6 +19,8 @@ import org.fuin.porelo.planner.core.WorkRefusal;
  * @param results the stages' results, by offer
  * @param followed the offers whose tasks' reports are read, by offer
  * @param reports the last report taken, by the task's container name
+ * @param planEvents the plan's events this generation commits and the plan's log may not hold yet,
+ *     in revision order; the replacement of the record is their commit
  */
 public record Snapshot(
         long generation,
@@ -24,7 +28,8 @@ public record Snapshot(
         Map<String, HandedIdeas.Handed> ideas,
         Map<String, HandedResults.Handed> results,
         Map<String, ReportTaking.Followed> followed,
-        Map<String, ReportTaking.Mark> reports) {
+        Map<String, ReportTaking.Mark> reports,
+        List<PlanStore.Line> planEvents) {
     /** Prevents actions from mutating an already published generation. */
     public Snapshot {
         if (generation < 0) {
@@ -35,6 +40,29 @@ public record Snapshot(
         results = Map.copyOf(results);
         followed = Map.copyOf(followed);
         reports = Map.copyOf(reports);
+        planEvents = List.copyOf(planEvents);
+    }
+
+    /** A snapshot that commits no event of the plan. */
+    public Snapshot(
+            final long generation,
+            final Map<String, Run> runs,
+            final Map<String, HandedIdeas.Handed> ideas,
+            final Map<String, HandedResults.Handed> results,
+            final Map<String, ReportTaking.Followed> followed,
+            final Map<String, ReportTaking.Mark> reports) {
+        this(generation, runs, ideas, results, followed, reports, List.of());
+    }
+
+    /**
+     * This record with other pending events of the plan, all else kept; the generation is the
+     * caller's to raise as for every write.
+     *
+     * @param planEvents the plan's events this generation commits
+     * @return the record
+     */
+    public Snapshot withPlanEvents(final List<PlanStore.Line> planEvents) {
+        return new Snapshot(generation, runs, ideas, results, followed, reports, planEvents);
     }
 
     /** A snapshot that follows no offer's reports and has taken none. */
@@ -54,7 +82,7 @@ public record Snapshot(
      * @return the record
      */
     public Snapshot withRuns(final long generation, final Map<String, Run> runs) {
-        return new Snapshot(generation, runs, ideas, results, followed, reports);
+        return new Snapshot(generation, runs, ideas, results, followed, reports, planEvents);
     }
 
     /**
@@ -65,7 +93,7 @@ public record Snapshot(
      * @return the record
      */
     public Snapshot withIdeas(final long generation, final Map<String, HandedIdeas.Handed> ideas) {
-        return new Snapshot(generation, runs, ideas, results, followed, reports);
+        return new Snapshot(generation, runs, ideas, results, followed, reports, planEvents);
     }
 
     /**
@@ -77,7 +105,7 @@ public record Snapshot(
      */
     public Snapshot withResults(
             final long generation, final Map<String, HandedResults.Handed> results) {
-        return new Snapshot(generation, runs, ideas, results, followed, reports);
+        return new Snapshot(generation, runs, ideas, results, followed, reports, planEvents);
     }
 
     /**
@@ -92,7 +120,7 @@ public record Snapshot(
             final long generation,
             final Map<String, ReportTaking.Followed> followed,
             final Map<String, ReportTaking.Mark> reports) {
-        return new Snapshot(generation, runs, ideas, results, followed, reports);
+        return new Snapshot(generation, runs, ideas, results, followed, reports, planEvents);
     }
 
     /**
@@ -102,7 +130,7 @@ public record Snapshot(
      * @return the record
      */
     public Snapshot withGeneration(final long generation) {
-        return new Snapshot(generation, runs, ideas, results, followed, reports);
+        return new Snapshot(generation, runs, ideas, results, followed, reports, planEvents);
     }
 
     /** A snapshot of runs and handed-in ideas without a handed-in result. */

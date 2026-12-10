@@ -68,6 +68,59 @@ class StartsHoldsOverCallsTest {
                                 "maintenance", Instant.parse("2026-12-01T08:00:00Z")));
     }
 
+    // Harm: a host's hold read without its reasons or its setter, so the person is shown a lift
+    // that cannot work, or an emergency stop's hold is not named.
+    @Test
+    void anEmergencyAndAHostHoldAreReadWithWhoSetThemAndTheHostsReasons() {
+        final StartsHolds.Held held =
+                StartsHoldsOverCalls.held(
+                        List.of(
+                                Map.of(
+                                        "kind",
+                                        "emergency",
+                                        "id",
+                                        "e-1",
+                                        "since",
+                                        "2026-12-01T08:00:00Z",
+                                        "by",
+                                        "person:cli"),
+                                Map.of(
+                                        "kind",
+                                        "host",
+                                        "id",
+                                        "h-1",
+                                        "since",
+                                        "",
+                                        "by",
+                                        "host:porelo-host",
+                                        "reasons",
+                                        List.of("lock", "down"))));
+
+        assertThat(((StartsHolds.Held.Standing) held).holds())
+                .as("each hold as Porelo listed it")
+                .containsExactly(
+                        new StartsHolds.Hold(
+                                "emergency",
+                                "e-1",
+                                Instant.parse("2026-12-01T08:00:00Z"),
+                                "person:cli",
+                                List.of()),
+                        new StartsHolds.Hold(
+                                "host", "h-1", null, "host:porelo-host", List.of("lock", "down")));
+    }
+
+    // Harm: reasons in another form read as none, so a host's hold is shown as one the person
+    // lifts.
+    @Test
+    void aHoldWhoseReasonsAreNoListOfWordsIsNotReadable() {
+        final Map<String, Object> host =
+                Map.of("kind", "host", "id", "h-1", "since", "", "reasons", "lock");
+
+        assertThat(StartsHoldsOverCalls.held(List.of(host)))
+                .as("it holds, and the starter asks again")
+                .isInstanceOf(StartsHolds.Held.NotReadable.class);
+    }
+
     @Test
     void aListWithAnEntryThatIsNoHoldIsNotReadable() {
         assertThat(read(Map.of("tasks", List.of(), "startsHeld", List.of("restart"))))

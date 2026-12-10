@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
@@ -78,7 +79,8 @@ final class Draft {
                                         o.reviewAnyway(),
                                         o.reworkComment(),
                                         o.rework(),
-                                        o.startRefusal()));
+                                        o.startRefusal(),
+                                        o.claim()));
     }
 
     /** Drops what an ended offer no longer needs; current names the offer just judged, if any. */
@@ -149,7 +151,8 @@ final class Draft {
                             o.reviewAnyway(),
                             o.reworkComment(),
                             o.rework(),
-                            o.startRefusal());
+                            o.startRefusal(),
+                            o.claim());
                 });
     }
 
@@ -175,7 +178,21 @@ final class Draft {
                                         o.reviewAnyway(),
                                         o.reworkComment(),
                                         o.rework(),
-                                        o.startRefusal()));
+                                        o.startRefusal(),
+                                        unstartedEnd(o)));
+    }
+
+    /**
+     * The take an offer not started keeps once it ends: owed back where its Start was never sent,
+     * since no task can hold its issues then; one whose Start was sent stays as it is, since its
+     * task may still run on them and only a person moves them back.
+     *
+     * @param offer the offer that ends unstarted
+     * @return the take it keeps, or null for none
+     */
+    static @Nullable Claim unstartedEnd(final Offer offer) {
+        final Claim claim = offer.claim();
+        return claim == null || claim.startSent() ? claim : claim.owed();
     }
 
     Run freeze() {

@@ -51,6 +51,24 @@ class ApiMatchesDescriptionTest {
     private static final Map<String, Class<?>> SCHEMAS =
             Map.ofEntries(
                     Map.entry("Health", org.fuin.porelo.planner.app.answers.Health.class),
+                    Map.entry("Plan", org.fuin.porelo.planner.app.answers.Plan.class),
+                    Map.entry("PlanBounds", org.fuin.porelo.planner.app.answers.PlanBounds.class),
+                    Map.entry(
+                            "PlanStoryBound",
+                            org.fuin.porelo.planner.app.answers.PlanStoryBound.class),
+                    Map.entry("PlanStory", org.fuin.porelo.planner.app.answers.PlanStory.class),
+                    Map.entry(
+                            "PlanBaseline", org.fuin.porelo.planner.app.answers.PlanBaseline.class),
+                    Map.entry("PlanReason", org.fuin.porelo.planner.app.answers.PlanReason.class),
+                    Map.entry(
+                            "PlanPlacement",
+                            org.fuin.porelo.planner.app.answers.PlanPlacement.class),
+                    Map.entry(
+                            "PlanPlacements",
+                            org.fuin.porelo.planner.app.answers.PlanPlacements.class),
+                    Map.entry("PlanEvents", org.fuin.porelo.planner.app.answers.PlanEvents.class),
+                    Map.entry("PlanEvent", org.fuin.porelo.planner.app.answers.PlanEvent.class),
+                    Map.entry("PlanMaker", org.fuin.porelo.planner.app.answers.PlanMaker.class),
                     Map.entry("Workflow", org.fuin.porelo.planner.app.answers.Workflow.class),
                     Map.entry("Tracker", org.fuin.porelo.planner.app.answers.Tracker.class),
                     Map.entry("LookFailure", org.fuin.porelo.planner.app.answers.LookFailure.class),
@@ -143,6 +161,14 @@ class ApiMatchesDescriptionTest {
                             "StoryWorkOrder",
                             org.fuin.porelo.planner.app.answers.StoryWorkOrder.class),
                     Map.entry("StartedTask", org.fuin.porelo.planner.app.answers.StartedTask.class),
+                    Map.entry("HeldGroup", org.fuin.porelo.planner.app.answers.HeldGroup.class),
+                    Map.entry(
+                            "PlanHeldReason",
+                            org.fuin.porelo.planner.app.answers.PlanHeldReason.class),
+                    Map.entry("StartsHold", org.fuin.porelo.planner.app.answers.StartsHold.class),
+                    Map.entry(
+                            "PlanWorkGroup",
+                            org.fuin.porelo.planner.app.answers.PlanWorkGroup.class),
                     Map.entry(
                             "IdeaDiscussionStarted",
                             org.fuin.porelo.planner.app.answers.IdeaDiscussionStarted.class),

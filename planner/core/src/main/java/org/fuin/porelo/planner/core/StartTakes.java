@@ -1,0 +1,509 @@
+package org.fuin.porelo.planner.core;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.fuin.porelo.planner.core.WorkRun.Mark;
+import org.fuin.porelo.planner.core.WorkRun.Record;
+import org.fuin.porelo.planner.core.porelo.OfferTakes.Take;
+import org.fuin.porelo.planner.core.work.Claim;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.SaveFailure;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.CommandQueue;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Writes;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The take of an offer's issues right before its Start: those standing in a state its rule takes
+ * from move to its working state by one write checked against the versions read just before, marked
+ * on the record as a run's save is and written holding no lock, and the take is kept on the offer.
+ * An issue already in the working state that no take of the run holds is another planner's, so the
+ * offer is voided quietly and never started.
+ */
+final class StartTakes {
+
+    /** How often a take refused for a change is judged again on the items read anew. */
+    private static final int RETRIES = 1;
+
+    private final PlanningStore store;
+    private final Record record;
+    private final CommandQueue queue;
+
+    StartTakes(final PlanningStore store, final Record record, final CommandQueue queue) {
+        this.store = store;
+        this.record = record;
+        this.queue = queue;
+    }
+
+    /** The judgment of a take on the board as read. */
+    private sealed interface Judged {
+        /** Nothing is the take's: the offer starts as it waits. */
+        record Free() implements Judged {}
+
+        /** The board was read with faults and lacks an issue: the take waits for a whole read. */
+        record Unread(String issue) implements Judged {}
+
+        /** A take of the run owed back still holds an issue: the offer waits for the give-back. */
+        record Owed(String issue) implements Judged {}
+
+        /** Another planner holds the issues named. */
+        record Anothers(List<String> issues) implements Judged {}
+
+        /** The issues to move, each with the state it stands in, and the writes that move them. */
+        record Move(Map<String, String> from, Writes writes) implements Judged {}
+    }
+
+    /** An offer as the record holds it, with its run. */
+    private record Found(Run run, Offer offer) {}
+
+    Take take(final String offer) {
+        for (int round = 0; ; round++) {
+            final Found found = find(record.latest(), offer);
+            if (found == null) {
+                return new Take.Lost("its offer is no longer in the record");
+            }
+            if (!found.offer().status().equals("OFFERED")) {
+                return new Take.Lost("its offer is " + found.offer().status());
+            }
+            final Run run = found.run();
+            if (run.stopped() || run.halted()) {
+                return new Take.Lost("its run is " + (run.stopped() ? "stopped" : "halted"));
+            }
+            final Claim claim = found.offer().claim();
+            if (claim != null) {
+                // A take owed back waits until it is given back, and is then taken anew.
+                if (claim.owedBack()) {
+                    return new Take.Later("its take is owed back");
+                }
+                if (!claim.startSent()) {
+                    final Board now = store.board();
+                    final List<String> moved =
+                            claim.from().keySet().stream()
+                                    .filter(id -> !Takes.stands(claim, now, id))
+                                    .toList();
+                    if (!moved.isEmpty()) {
+                        // Moved again since the take, by a person or another planner: what is
+                        // left of the take is owed back, and the offer never starts.
+                        voidOwing(offer, claim);
+                        return new Take.Lost(
+                                String.join(", ", moved) + " was moved since the take");
+                    }
+                }
+                return new Take.Taken(claim.startSent(), false);
+            }
+            if (run.pending() != null) {
+                return new Take.Later("a save of its run is in flight");
+            }
+            final Board board = store.board();
+            final Judged judged = judge(board, run, found.offer());
+            switch (judged) {
+                case Judged.Free free -> {
+                    return new Take.Free();
+                }
+                case Judged.Unread unread -> {
+                    return new Take.Later(
+                            unread.issue() + " is missing from a board read with faults");
+                }
+                case Judged.Owed owed -> {
+                    return new Take.Later(owed.issue() + " waits to be given back");
+                }
+                case Judged.Anothers anothers -> {
+                    lose(offer, null);
+                    return new Take.Lost(lost(anothers.issues()));
+                }
+                case Judged.Move move -> {
+                    final Take take = write(run.story(), offer, board, move);
+                    if (take != null) {
+                        return take;
+                    }
+                    if (round >= RETRIES) {
+                        return new Take.Later("its issues changed under each take");
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Judges which of the offer's issues the take moves: each in a state its rule takes from; one
+     * in its working state that a take of the run holds stays as it is, one a take owed back holds
+     * waits for its give-back, one no take holds is another planner's. An issue in any other state,
+     * or a binding of no issue, is left to the judgment of the start's report, as before any take.
+     */
+    private static Judged judge(final Board board, final Run run, final Offer offer) {
+        final NextStep.Binding binding = offer.binding();
+        if (binding.issues().isEmpty()) {
+            return new Judged.Free();
+        }
+        final Map<String, String> from = new LinkedHashMap<>();
+        final List<String> anothers = new java.util.ArrayList<>();
+        for (final String id : binding.issues()) {
+            final Issue issue = board.issue(id).orElse(null);
+            if (issue == null) {
+                return board.faults().isEmpty() ? new Judged.Free() : new Judged.Unread(id);
+            }
+            if (binding.rule().from().contains(issue.state())) {
+                from.put(id, issue.state());
+            } else if (issue.state().equals(binding.state())) {
+                if (Takes.owed(board, run.offers(), id)) {
+                    return new Judged.Owed(id);
+                }
+                if (!Takes.held(board, run.offers(), id)) {
+                    anothers.add(id);
+                }
+            } else {
+                return new Judged.Free();
+            }
+        }
+        if (!anothers.isEmpty()) {
+            return new Judged.Anothers(anothers);
+        }
+        if (from.isEmpty()) {
+            return new Judged.Free();
+        }
+        try {
+            return new Judged.Move(from, NextStep.started(board, binding));
+        } catch (final WorkRefusal refused) {
+            // The start's report judges such an offer as it did before any take.
+            return new Judged.Free();
+        }
+    }
+
+    /**
+     * Writes a take: marked on the record, written holding no lock, settled in a short step.
+     * Answers null where a change refused it before writing, to be judged again on a fresh read.
+     */
+    private @Nullable Take write(
+            final String story, final String offer, final Board board, final Judged.Move move) {
+        final String id = UUID.randomUUID().toString();
+        final CommandGroup group =
+                RunCommands.group(
+                        id,
+                        story,
+                        move.writes().landed(board),
+                        Basis.of(board),
+                        Recheck.none(),
+                        board);
+        final PendingSave pending = PendingSave.of(id, move.writes());
+        final Mark mark;
+        try {
+            mark = record.mark(id, now -> marked(now, story, offer, pending));
+        } catch (final WorkRefusal changed) {
+            return new Take.Later(String.valueOf(changed.getMessage()));
+        }
+        final CommandOutcome outcome;
+        try {
+            outcome = queue.submit(group);
+        } catch (final RuntimeException | Error thrown) {
+            throw RunSaves.settledAfter(thrown, () -> halt(mark, story, offer, thrown));
+        }
+        switch (outcome) {
+            case CommandOutcome.Done done -> {
+                final Board after = done.board() != null ? done.board() : store.board();
+                final Map<String, String> marks = new LinkedHashMap<>();
+                for (final String moved : move.from().keySet()) {
+                    after.issue(moved).map(Takes::mark).ifPresent(taken -> marks.put(moved, taken));
+                }
+                final Claim claim = Claim.taken(move.from()).marked(marks);
+                record.saved(mark, now -> settled(now, story, pending, offer, claim, null));
+                return new Take.Taken(false, true);
+            }
+            case CommandOutcome.Refused refused -> {
+                final Throwable cause = refused.cause();
+                if (refused.mayHaveWritten() || !(cause instanceof StoreException unwritten)) {
+                    throw RunSaves.settledAfter(cause, () -> halt(mark, story, offer, cause));
+                }
+                final boolean changed =
+                        unwritten instanceof StoreException.Changed
+                                || unwritten instanceof StoreException.StaleRevision;
+                if (!refused.done().isEmpty()) {
+                    // Taken in part: the items written are this take's, owed back at once, and
+                    // the offer is never started; an item refused for another's change is lost.
+                    final Map<String, String> part = new LinkedHashMap<>();
+                    for (final Command command : refused.done()) {
+                        final String target = target(command);
+                        final String came = move.from().get(target);
+                        if (came != null) {
+                            part.put(target, came);
+                        }
+                    }
+                    final Board after = store.board();
+                    final Map<String, String> marks = new LinkedHashMap<>();
+                    part.keySet()
+                            .forEach(
+                                    moved ->
+                                            after.issue(moved)
+                                                    .map(Takes::mark)
+                                                    .ifPresent(taken -> marks.put(moved, taken)));
+                    record.saved(
+                            mark,
+                            now ->
+                                    settled(
+                                            now,
+                                            story,
+                                            pending,
+                                            offer,
+                                            part.isEmpty()
+                                                    ? null
+                                                    : Claim.taken(part).marked(marks).owed(),
+                                            "VOID"));
+                    return new Take.Lost(
+                            changed
+                                    ? lost(List.of(target(refused.refused())))
+                                    : "its take was written in part: " + unwritten.getMessage());
+                }
+                record.outcome(mark, now -> settled(now, story, pending, offer, null, null));
+                return changed ? null : new Take.Later(String.valueOf(unwritten.getMessage()));
+            }
+            case CommandOutcome.Held held -> {
+                if (held.mayHaveWritten()) {
+                    final StoreException partly = RunSaves.heldInPart(held);
+                    throw RunSaves.settledAfter(partly, () -> halt(mark, story, offer, partly));
+                }
+                record.outcome(mark, now -> settled(now, story, pending, offer, null, null));
+                return new Take.Later(held.why());
+            }
+        }
+    }
+
+    private static String target(final Command command) {
+        return command instanceof Command.Write write ? write.target() : "";
+    }
+
+    /** The record with the take marked on its run; refused where the offer no longer waits. */
+    private static Snapshot marked(
+            final Snapshot now, final String story, final String offer, final PendingSave pending) {
+        final Found found = find(now, offer);
+        if (found == null
+                || !found.run().story().equals(story)
+                || found.run().pending() != null
+                || found.run().stopped()
+                || found.run().halted()
+                || !found.offer().status().equals("OFFERED")
+                || found.offer().claim() != null) {
+            throw WorkRefusal.runChanged(story, "The offer no longer waits for its take.");
+        }
+        final Draft draft = new Draft(found.run());
+        draft.pending = pending;
+        return RunSaves.replace(now, draft.freeze());
+    }
+
+    /**
+     * The record with the take's mark settled: the offer keeps the claim given and, where a status
+     * is given, takes it.
+     */
+    private static Snapshot settled(
+            final Snapshot now,
+            final String story,
+            final PendingSave pending,
+            final String offer,
+            final @Nullable Claim claim,
+            final @Nullable String status) {
+        final Run standing = now.runs().get(story);
+        if (standing == null || !pending.equals(standing.pending())) {
+            throw new IllegalStateException("The run's mark is not this take's");
+        }
+        final Draft draft = new Draft(standing);
+        draft.pending = null;
+        for (final Offer each : List.copyOf(draft.offers)) {
+            if (each.id().equals(offer)) {
+                final Offer kept = status == null ? each : RunSaves.withStatus(each, status);
+                draft.set(claim == null ? kept : kept.withClaim(claim));
+            }
+        }
+        return RunSaves.restated(now, draft.freeze());
+    }
+
+    /**
+     * Halts the run after a take that may have written: its issues ask the person, as after a save
+     * that may have written, and the store's refusal stands on the offer.
+     */
+    private void halt(
+            final Mark mark, final String story, final String offer, final Throwable why) {
+        record.outcome(
+                mark,
+                now -> {
+                    final Run standing = now.runs().get(story);
+                    if (standing == null) {
+                        throw new IllegalStateException("The run's mark is not this take's");
+                    }
+                    final Draft draft = new Draft(standing);
+                    draft.pending = null;
+                    draft.halted = true;
+                    draft.voidOffers();
+                    draft.progress.replaceAll((id, p) -> p.attention("SAVE_REFUSED"));
+                    for (final Offer each : List.copyOf(draft.offers)) {
+                        if (each.id().equals(offer) && why instanceof RuntimeException refused) {
+                            draft.set(failed(each, SaveFailure.of(refused)));
+                        }
+                    }
+                    return RunSaves.restated(now, draft.freeze());
+                });
+    }
+
+    private static Offer failed(final Offer o, final SaveFailure failure) {
+        return new Offer(
+                o.id(),
+                o.arguments(),
+                o.binding(),
+                o.status(),
+                o.task(),
+                o.containerId(),
+                o.machine(),
+                o.since(),
+                o.ended(),
+                o.fingerprint(),
+                List.of(),
+                List.of(),
+                failure,
+                o.reviewAnyway(),
+                o.reworkComment(),
+                o.rework(),
+                o.startRefusal(),
+                o.claim());
+    }
+
+    /** Voids an offer another planner's take beat, quietly: nothing asks the person. */
+    private void lose(final String offer, final @Nullable Claim part) {
+        record.locked(
+                session -> {
+                    final Snapshot snapshot = session.read();
+                    final Found found = find(snapshot, offer);
+                    if (found == null
+                            || found.run().pending() != null
+                            || !found.offer().status().equals("OFFERED")
+                            || found.offer().claim() != null) {
+                        return false;
+                    }
+                    final Draft draft = new Draft(found.run());
+                    final Offer voided = RunSaves.withStatus(found.offer(), "VOID");
+                    draft.set(part == null ? voided : voided.withClaim(part));
+                    session.write(RunSaves.replace(snapshot, draft.freeze()));
+                    return true;
+                });
+    }
+
+    /**
+     * Keeps that the offer's Start is sent now; false where its take is not standing or its run's
+     * save is in flight, so the Start waits.
+     */
+    boolean sent(final String offer) {
+        return Boolean.TRUE.equals(
+                record.locked(
+                        session -> {
+                            final Snapshot snapshot = session.read();
+                            final Found found = find(snapshot, offer);
+                            if (found == null) {
+                                // An offer no run holds took nothing; its Start goes on.
+                                return true;
+                            }
+                            final Claim claim = found.offer().claim();
+                            if (claim == null || claim.startSent()) {
+                                return true;
+                            }
+                            if (claim.owedBack()
+                                    || found.run().pending() != null
+                                    || !found.offer().status().equals("OFFERED")) {
+                                return false;
+                            }
+                            final Draft draft = new Draft(found.run());
+                            draft.set(found.offer().withClaim(claim.sent()));
+                            session.write(RunSaves.replace(snapshot, draft.freeze()));
+                            return true;
+                        }));
+    }
+
+    /**
+     * Keeps that the offer's Start made no task, so a restart starts it again instead of asking;
+     * nothing where its take is not sent.
+     */
+    void unsent(final String offer) {
+        record.locked(
+                session -> {
+                    final Snapshot snapshot = session.read();
+                    final Found found = find(snapshot, offer);
+                    final Claim claim = found == null ? null : found.offer().claim();
+                    if (found == null
+                            || claim == null
+                            || !claim.startSent()
+                            || found.run().pending() != null) {
+                        return false;
+                    }
+                    final Draft draft = new Draft(found.run());
+                    draft.set(found.offer().withClaim(claim.unsent()));
+                    session.write(RunSaves.replace(snapshot, draft.freeze()));
+                    return true;
+                });
+    }
+
+    /**
+     * Voids an offer whose take was moved again since, quietly, and owes back what is left of it;
+     * nothing where the offer or its take changed meanwhile.
+     */
+    private void voidOwing(final String offer, final Claim claim) {
+        record.locked(
+                session -> {
+                    final Snapshot snapshot = session.read();
+                    final Found found = find(snapshot, offer);
+                    if (found == null
+                            || found.run().pending() != null
+                            || !found.offer().status().equals("OFFERED")
+                            || !claim.equals(found.offer().claim())) {
+                        return false;
+                    }
+                    final Draft draft = new Draft(found.run());
+                    draft.set(RunSaves.withStatus(found.offer(), "VOID").withClaim(claim.owed()));
+                    session.write(RunSaves.replace(snapshot, draft.freeze()));
+                    return true;
+                });
+    }
+
+    /** Keeps that the offer's take is owed back; nothing where it took nothing or owes already. */
+    void owe(final String offer) {
+        record.locked(
+                session -> {
+                    final Snapshot snapshot = session.read();
+                    final Found found = find(snapshot, offer);
+                    final Claim claim = found == null ? null : found.offer().claim();
+                    if (found == null
+                            || claim == null
+                            || claim.owedBack()
+                            || found.run().pending() != null) {
+                        return false;
+                    }
+                    final Draft draft = new Draft(found.run());
+                    draft.set(found.offer().withClaim(claim.owed()));
+                    session.write(RunSaves.replace(snapshot, draft.freeze()));
+                    return true;
+                });
+    }
+
+    private static @Nullable Found find(final Snapshot snapshot, final String offer) {
+        for (final Run run : snapshot.runs().values()) {
+            for (final Offer each : run.offers()) {
+                if (each.id().equals(offer)) {
+                    return new Found(run, each);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Why an offer lost its issues to another planner. */
+    private static String lost(final List<String> issues) {
+        return "another planner took " + String.join(", ", issues) + " first";
+    }
+}

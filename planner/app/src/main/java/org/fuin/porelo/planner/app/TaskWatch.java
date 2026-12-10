@@ -11,8 +11,10 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import org.fuin.porelo.planner.app.porelo.StartsHoldsOverCalls;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -63,6 +65,8 @@ final class TaskWatch implements AutoCloseable {
     private final Duration longest;
 
     private volatile boolean answers;
+
+    private volatile boolean answeredOnce;
 
     private volatile boolean closed;
 
@@ -118,6 +122,16 @@ final class TaskWatch implements AutoCloseable {
         return answers;
     }
 
+    /**
+     * Whether porelod has answered the read of the account's task records since the planner began,
+     * so what Porelo runs is known.
+     *
+     * @return true from the first answer on, also while porelod is not followed later
+     */
+    boolean answeredOnce() {
+        return answeredOnce;
+    }
+
     private void run() {
         Duration pause = first;
         boolean said = false;
@@ -169,9 +183,10 @@ final class TaskWatch implements AutoCloseable {
                     if (!reached[0]) {
                         reached[0] = true;
                         answers = true;
+                        answeredOnce = true;
                         LOG.info("porelod's tasks are followed");
                     }
-                    rows.take(now);
+                    rows.take(now, StartsHoldsOverCalls.held(reply.get("startsHeld")));
                     return !closed;
                 });
     }
@@ -202,14 +217,20 @@ final class TaskWatch implements AutoCloseable {
 
         private @Nullable Map<String, Map<String, Object>> last;
 
-        void take(final Map<String, Map<String, Object>> now) {
+        private StartsHolds.@Nullable Held lastHeld;
+
+        void take(final Map<String, Map<String, Object>> now, final StartsHolds.Held held) {
             final Map<String, Map<String, Object>> before = last;
+            final StartsHolds.@Nullable Held heldBefore = lastHeld;
             last = now;
+            lastHeld = held;
             final Set<String> projects = new LinkedHashSet<>();
-            if (before == null) {
+            // A hold set or lifted changes what every plan may start, so each one looks again.
+            if (before == null || !held.equals(heldBefore)) {
                 projects.addAll(followed.get());
                 now.values().forEach(row -> projects.add(project(row)));
-            } else {
+            }
+            if (before != null) {
                 now.forEach(
                         (name, row) -> {
                             if (!row.equals(before.get(name))) {

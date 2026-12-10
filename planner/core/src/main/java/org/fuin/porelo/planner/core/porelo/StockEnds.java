@@ -26,6 +26,18 @@ public final class StockEnds {
     }
 
     /**
+     * Whether Porelo says a stock holds no certified key now.
+     *
+     * @param project the project's name
+     * @param purpose the stock's purpose
+     * @return true only where Porelo counts none left; an answer it did not give is no proof
+     */
+    public boolean empty(final String project, final String purpose) {
+        return stocks.left(project, purpose) instanceof KeyStocks.StockLeft.Count count
+                && count.keys() == 0;
+    }
+
+    /**
      * Tells that a stock's plan or press is over; the next pass ends it unless that was done or
      * asked before.
      *

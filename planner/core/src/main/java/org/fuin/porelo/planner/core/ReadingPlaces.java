@@ -461,9 +461,16 @@ final class ReadingPlaces {
         boolean changed = false;
         for (final Offer waiting : freedWaiting(run)) {
             final String id = waiting.binding().issues().getFirst();
-            if (!freeable(board, run, id)) {
-                // Taken back, so no later Start waits on it and its id starts nothing.
-                draft.offers.removeIf(o -> o.id().equals(waiting.id()));
+            // The offer's own take moved its issue out of where the rule takes from; it is judged
+            // as it stood before.
+            if (!freeable(GiveBacks.beforeTake(board, waiting), run, id)) {
+                if (waiting.claim() == null) {
+                    // Taken back, so no later Start waits on it and its id starts nothing.
+                    draft.offers.removeIf(o -> o.id().equals(waiting.id()));
+                } else {
+                    // Void, so its id starts nothing, and kept while what it took is owed back.
+                    draft.set(RunSaves.withStatus(waiting, "VOID"));
+                }
                 draft.placeOffers.remove(waiting.id());
                 if (!draft.heldBack.contains(id)) {
                     draft.heldBack.add(id);
@@ -1143,6 +1150,8 @@ final class ReadingPlaces {
             why = "it no longer belongs to story " + run.story();
         } else if (issue.worker() == Worker.MANUAL) {
             why = "a person works it";
+        } else if (!Takes.held(board, run.offers(), issueId)) {
+            why = Takes.said(issue.state());
         } else if (target == null || rule == null) {
             why =
                     "the rule "
@@ -1284,6 +1293,9 @@ final class ReadingPlaces {
         }
         if (issue.worker() == Worker.MANUAL) {
             return "a person works it";
+        }
+        if (!Takes.held(board, run.offers(), issue.id())) {
+            return Takes.said(issue.state());
         }
         return null;
     }
@@ -1638,6 +1650,12 @@ final class ReadingPlaces {
                     }
                     final Draft draft = new Draft(run);
                     final Board board = store.board();
+                    // A reader is offered only for an issue the run took; one it holds no take of
+                    // is another planner's.
+                    final List<String> anothers =
+                            known.binding().issues().stream()
+                                    .filter(id -> !Takes.held(board, run.offers(), id))
+                                    .toList();
                     final NextStep.Result next =
                             landedNext(
                                     board,
@@ -1647,13 +1665,28 @@ final class ReadingPlaces {
                                                     .filter(
                                                             id ->
                                                                     ReportIntake.placeChanged(
-                                                                            draft.progress.get(id)))
+                                                                                    draft.progress
+                                                                                            .get(
+                                                                                                    id))
+                                                                            || anothers.contains(
+                                                                                    id))
                                                     .collect(java.util.stream.Collectors.toSet())),
                                     draft.progress,
                                     draft.comment,
                                     new NextStep.Build(task, landed));
                     draft.progress.putAll(next.progress());
                     draft.unavailable.putAll(next.unavailable());
+                    anothers.stream()
+                            .filter(draft.progress::containsKey)
+                            .forEach(
+                                    id ->
+                                            draft.unavailable(
+                                                    id,
+                                                    draft.progress(id),
+                                                    Takes.said(
+                                                            board.issue(id)
+                                                                    .map(Issue::state)
+                                                                    .orElse("no state"))));
                     final List<String> readers = new ArrayList<>();
                     for (final NextStep.Planned planned : next.tasks()) {
                         final Offer offer = RunSaves.offer(planned, run.story());
@@ -1687,7 +1720,8 @@ final class ReadingPlaces {
                                     known.reviewAnyway(),
                                     known.reworkComment(),
                                     known.rework(),
-                                    known.startRefusal()));
+                                    known.startRefusal(),
+                                    known.claim()));
                     draft.compact(known.id());
                     final Run saved =
                             RunSaves.written(

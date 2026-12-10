@@ -491,6 +491,15 @@ final class WritePaths {
                         "taskEvent",
                         "ReportIntake.report",
                         (rig, n) -> {
+                            final String offer = taken(rig, n);
+                            return () -> report(rig, "build", event(offer, "STARTED", ""));
+                        }));
+        all.add(
+                path(
+                        "taskEvent STARTED, of a task started by hand",
+                        "taskEvent",
+                        "ReportIntake.report",
+                        (rig, n) -> {
                             final String offer = ordered(rig, "Building", n);
                             return () -> report(rig, "build", event(offer, "STARTED", ""));
                         }));
@@ -637,6 +646,59 @@ final class WritePaths {
                             return () ->
                                     rig.work().keyMissing(WritePathRig.story(storyOf(n)), offer);
                         }));
+        all.add(
+                path(
+                        "the take of an offer's issues before its Start",
+                        "",
+                        "",
+                        (rig, n) -> {
+                            final String offer = ordered(rig, "Building", n);
+                            return () -> rig.work().take(offer);
+                        }));
+        all.add(
+                path(
+                        "the Start of a taken offer kept as sent",
+                        "",
+                        "StartTakes.sent",
+                        (rig, n) -> {
+                            final String offer = ordered(rig, "Building", n);
+                            rig.work().take(offer);
+                            return () -> rig.work().startSent(offer);
+                        }));
+        all.add(
+                path(
+                        "the Start of a taken offer kept as having made no task",
+                        "",
+                        "StartTakes.unsent",
+                        (rig, n) -> {
+                            final String offer = taken(rig, n);
+                            return () -> rig.work().startUnsent(offer);
+                        }));
+        all.add(
+                new Entry(
+                        "the void of an offer whose take was moved since",
+                        Set.of(),
+                        Set.of("StartTakes.voidOwing"),
+                        null,
+                        "It writes the work record alone, after the board read the take makes"
+                                + " anyway, which the take's own row counts."));
+        all.add(
+                path(
+                        "the take of an offer owed back",
+                        "",
+                        "StartTakes.owe",
+                        (rig, n) -> {
+                            final String offer = taken(rig, n);
+                            return () -> rig.work().oweTake(offer);
+                        }));
+        all.add(
+                new Entry(
+                        "the void of an offer whose issues another planner took",
+                        Set.of(),
+                        Set.of("StartTakes.lose"),
+                        null,
+                        "It writes the work record alone, after the board read the take makes"
+                                + " anyway, which the take's own row counts."));
         all.add(
                 path(
                         "the settling of an offer whose work never lands",
@@ -838,6 +900,27 @@ final class WritePaths {
                         }));
         all.add(
                 path(
+                        "the place watch, a take given back",
+                        "",
+                        "GiveBacks.giveBack",
+                        (rig, n) -> {
+                            final String offer = ordered(rig, "Building", n);
+                            rig.takenAndOwed(WritePathRig.story(storyOf(n)), offer);
+                            return () -> {
+                                rig.work().giveBack();
+                                for (final String id : rig.issuesOf(storyOf(n))) {
+                                    if (rig.board()
+                                            .issue(id)
+                                            .orElseThrow()
+                                            .state()
+                                            .equals("Building")) {
+                                        throw new AssertionError(id + " was not given back");
+                                    }
+                                }
+                            };
+                        }));
+        all.add(
+                path(
                         "the report reader, an idea",
                         "",
                         "ReportTaking.take ReportTaking.drain",
@@ -890,6 +973,16 @@ final class WritePaths {
                         "Only a project whose items lie in a directory on this computer"
                                 + " has one; a GitHub project's is refused before anything is opened."));
         all.add(undriven("putLogLevel", "It sets a logger of the running planner."));
+        all.add(
+                undriven(
+                        "endPlan",
+                        "It writes the plan's log alone, under the record's lock, and asks no"
+                                + " store or tracker."));
+        all.add(
+                undriven(
+                        "setPlanInputs",
+                        "It writes the plan's log alone, under the record's lock, reads the board"
+                                + " as last read and asks no store or tracker."));
         all.add(
                 undriven(
                         "resetMock",
@@ -1157,8 +1250,7 @@ final class WritePaths {
                 + "}";
     }
 
-    private static String ordered(final WritePathRig rig, final String to, final int n)
-            throws Exception {
+    static String ordered(final WritePathRig rig, final String to, final int n) throws Exception {
         return ordered(rig, to, n, true);
     }
 
@@ -1175,6 +1267,14 @@ final class WritePaths {
             throw new AssertionError("One task holds every issue, but: " + answer);
         }
         return answer.at("/tasks/0/offer").asString("");
+    }
+
+    /** An offer to Building whose take stands with its Start kept as sent. */
+    private static String taken(final WritePathRig rig, final int n) throws Exception {
+        final String offer = ordered(rig, "Building", n);
+        rig.work().take(offer);
+        rig.work().startSent(offer);
+        return offer;
     }
 
     private static String started(final WritePathRig rig, final String to, final int n)

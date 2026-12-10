@@ -13,7 +13,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
+import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
+import org.fuin.porelo.planner.core.porelo.OfferTakes;
+import org.fuin.porelo.planner.core.porelo.PlacedOffers;
+import org.fuin.porelo.planner.core.porelo.PlanGroups;
+import org.fuin.porelo.planner.core.porelo.PlanStarts;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
@@ -24,6 +30,7 @@ import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -60,6 +67,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
 
     private final Map<String, OfferStarts> rules = new HashMap<>();
 
+    /** How each project's running plan decides its starts, beside its rule. */
+    private final Map<String, PlanStarts> placings = new HashMap<>();
+
     private final Set<String> running = new HashSet<>();
 
     /** The ids of the runs each project's last pass saw, to find those that left the record. */
@@ -90,6 +100,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
 
     private boolean closed;
 
+    private final BooleanSupplier recordsRead;
+
     /**
      * A starter of the planner's offers.
      *
@@ -101,6 +113,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
      * @param holds what Porelo says keeps the starts back
      * @param keyWait how long an offer waits for a certified key before its issues ask the person,
      *     one polling period
+     * @param recordsRead whether the planner has had porelod's first answer to its read of the
+     *     account's task records; a running plan starts nothing before
      */
     OfferStarter(
             final Projects projects,
@@ -109,8 +123,19 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             final TaskLookup lookup,
             final StockEnds stockEnds,
             final StartsHolds holds,
-            final Duration keyWait) {
-        this(projects, service, starts, lookup, stockEnds, holds, keyWait, FIRST_PASS, RETRY);
+            final Duration keyWait,
+            final BooleanSupplier recordsRead) {
+        this(
+                projects,
+                service,
+                starts,
+                lookup,
+                stockEnds,
+                holds,
+                keyWait,
+                FIRST_PASS,
+                RETRY,
+                recordsRead);
     }
 
     /**
@@ -136,6 +161,47 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             final Duration keyWait,
             final Duration firstPass,
             final Duration retry) {
+        // A starter given no read of the records takes them as read, as one beside no porelod.
+        this(
+                projects,
+                service,
+                starts,
+                lookup,
+                stockEnds,
+                holds,
+                keyWait,
+                firstPass,
+                retry,
+                () -> true);
+    }
+
+    /**
+     * A starter with its own waits and its own read of the task records.
+     *
+     * @param projects the projects the planner plans
+     * @param service takes the report of a refused start
+     * @param starts Porelo's Start
+     * @param lookup finds a task by the key of its offer
+     * @param stockEnds ends the stocks of runs that are over
+     * @param holds what Porelo says keeps the starts back
+     * @param keyWait how long an offer waits for a certified key before its issues ask the person
+     * @param firstPass how long an order's answer waits for the first pass over its offers
+     * @param retry how long an offer Porelo holds back waits before it is asked again
+     * @param recordsRead whether the planner has had porelod's first answer to its read of the
+     *     account's task records; a running plan starts nothing before
+     */
+    OfferStarter(
+            final Projects projects,
+            final WorkService service,
+            final PoreloStarts starts,
+            final TaskLookup lookup,
+            final StockEnds stockEnds,
+            final StartsHolds holds,
+            final Duration keyWait,
+            final Duration firstPass,
+            final Duration retry,
+            final BooleanSupplier recordsRead) {
+        this.recordsRead = recordsRead;
         this.holds = holds;
         this.keyWait = keyWait;
         this.firstPass = firstPass;
@@ -340,6 +406,19 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                         new OfferStarts.Candidate(talk, null, talk.offer(), true)));
         final OfferStarts.Next next =
                 rule.pass(project, candidates, candidate -> wanted(project, candidate));
+        // Written once the pass let go of its locks, so a slow or failed write holds no start.
+        final @Nullable PlanStarts plan;
+        synchronized (this) {
+            plan = placings.get(project);
+        }
+        if (plan != null) {
+            plan.write(
+                    line ->
+                            LOG.warn(
+                                    "The plan of project {}: {}",
+                                    LogText.of(project),
+                                    LogText.of(line)));
+        }
         rule.problems()
                 .forEach(
                         line ->
@@ -399,6 +478,11 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         return candidate.offered().offer();
     }
 
+    @Override
+    public PlacedOffers.@Nullable Decision placed(final String project) {
+        return rule(project).placed(project);
+    }
+
     private OfferStarts rule(final String project) {
         synchronized (this) {
             return rules.computeIfAbsent(
@@ -412,8 +496,72 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                     stockEnds,
                                     holds,
                                     new OfferStarts.KeyAsk(
-                                            keyWait, Clock.systemUTC(), service::asksForKey)));
+                                            keyWait, Clock.systemUTC(), service::asksForKey),
+                                    placings.computeIfAbsent(name, this::placing),
+                                    takes(name)));
         }
+    }
+
+    /** Takes each offer's issues on the project's board through its work run, before its Start. */
+    private OfferTakes takes(final String project) {
+        return new OfferTakes() {
+            @Override
+            public Take take(final String name, final String offer) {
+                synchronized (OfferStarter.this) {
+                    // A discussion's offer stands in no run, so it takes nothing on the board.
+                    if (discussions.getOrDefault(project, Map.of()).containsKey(offer)) {
+                        return new Take.Free();
+                    }
+                }
+                return projects.work(project).take(offer);
+            }
+
+            @Override
+            public boolean sent(final String name, final String offer) {
+                return projects.work(project).startSent(offer);
+            }
+
+            @Override
+            public void unsent(final String name, final String offer) {
+                projects.work(project).startUnsent(offer);
+            }
+
+            @Override
+            public void owe(final String name, final String offer) {
+                projects.work(project).oweTake(offer);
+            }
+        };
+    }
+
+    /**
+     * How the project's running plan decides which offers start: its placements and the plan's
+     * reasons, which are written to the plan's log by the planner after each pass.
+     */
+    private PlanStarts placing(final String project) {
+        return new PlanStarts(
+                new PlanGroups(
+                        () -> {
+                            final @Nullable Plans plans = projects.work(project).plans();
+                            return plans == null ? null : plans.plan();
+                        },
+                        run -> PlanGroups.storyOf(projects.work(project).snapshot(), run)),
+                () ->
+                        new PlanStarts.Conditions(
+                                projects.store(project)
+                                        .board()
+                                        .faults()
+                                        .contains(StoreException.VaultLocked.FAULT),
+                                // The planner reads no usage limit or deputy state yet.
+                                false,
+                                true,
+                                recordsRead.getAsBoolean()),
+                reasons -> {
+                    final @Nullable Plans plans = projects.work(project).plans();
+                    if (plans != null) {
+                        plans.held(reasons);
+                    }
+                },
+                Clock.systemUTC());
     }
 
     private void refused(final String project, final Report report) {

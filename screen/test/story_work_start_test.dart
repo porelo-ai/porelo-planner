@@ -35,6 +35,9 @@ class _Source extends MockPlanningSource {
   /// The mode its tasks are ordered in.
   String orderMode = 'AGENT';
 
+  /// Whether the plan holds back every group of the order, so it answers no task.
+  bool allWait = false;
+
   @override
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) async =>
       StoryWorkOrder.readProposal(servedProposal());
@@ -48,6 +51,24 @@ class _Source extends MockPlanningSource {
     final tasks = (order['tasks'] as List).cast<Map<String, dynamic>>();
     for (final task in tasks) {
       task['mode'] = orderMode;
+    }
+    if (allWait) {
+      final held = {
+        'revision': order['revision'],
+        'tasks': const <Map<String, dynamic>>[],
+        'starts': const <Map<String, dynamic>>[],
+        'held': [
+          for (final task in tasks)
+            {
+              'group': 'ST1/repo',
+              'lane': 'repo',
+              'task': task,
+              'reason': 'LANE_BUSY',
+              'reasonText': 'Another group works in the lane.',
+            },
+        ],
+      };
+      return StoryWorkOrder.from(held, request: request, proposal: StoryWorkOrder.readProposal(servedProposal()));
     }
     final served = answers.isEmpty
         ? servedStarts(order, states: states)
@@ -268,6 +289,16 @@ void main() {
     expect(work.tasks.first.problem, isNull);
     expect(work.tasks.last.started, isNull);
     expect(work.tasks.last.problem, isNull, reason: 'a start waiting for a key is no failure');
+  });
+
+  // Harm: an order whose groups all wait is read as a failure, so the wizard stays open and the person orders twice.
+  test('an order whose groups all wait answers no task, is taken and closes as started', () async {
+    source.allWait = true;
+    final work = await form();
+
+    expect(await work.start(), isTrue, reason: 'no task is no refusal: the planner took the order');
+    expect(work.problem, isNull, reason: 'nothing failed');
+    expect(work.tasks, isEmpty, reason: 'no task is placed to start now');
   });
 
   // Harm: a start Porelo refused reads as started, or its refusal hides the task the planner did start.

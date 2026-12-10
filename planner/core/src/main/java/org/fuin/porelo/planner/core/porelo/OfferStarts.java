@@ -34,6 +34,12 @@ public final class OfferStarts {
     public static final String NOT_STARTED = "NotStartedByPlanner";
 
     /**
+     * The name of the planner's own refusal of an offer whose Start it sent before it stopped and
+     * whose task Porelo does not know: the person judges it, and its take is not owed back.
+     */
+    public static final String START_UNKNOWN = "StartUnknown";
+
+    /**
      * An offer that waits to be started.
      *
      * @param offered the offer
@@ -206,6 +212,24 @@ public final class OfferStarts {
         return agents;
     }
 
+    /**
+     * How the running plan decides which offers start now, read and decided in one step at each
+     * pass.
+     */
+    @FunctionalInterface
+    public interface Placing {
+        /**
+         * Decides which offers are handed to Start.
+         *
+         * @param candidates the offers nobody pressed for that wait to be started, in order
+         * @param inFlight the ids of the offers whose Start was called and not answered
+         * @param starts what Porelo said of the account's starts holds at this pass
+         * @return the decision, or null where no plan runs, so every offer goes on as without one
+         */
+        PlacedOffers.@Nullable Decision decide(
+                List<Candidate> candidates, Set<String> inFlight, StartsHolds.Held starts);
+    }
+
     /** Why the planner starts no task of an offer, and whether that is told on the offer. */
     private record Not(String detail, boolean told) {}
 
@@ -236,6 +260,21 @@ public final class OfferStarts {
     private final Map<List<String>, Report> unreported = new LinkedHashMap<>();
     private final Set<List<String>> pressing = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final List<String> problems = new ArrayList<>();
+    private final @Nullable Placing placing;
+    private final OfferTakes takes;
+    // Read by the board's answer while a pass decides anew.
+    private final Map<String, PlacedOffers.Decision> placed =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final Set<List<String>> inFlight = new HashSet<>();
+    // The offers whose Start this life of the planner sent after their take.
+    private final Set<List<String>> sentHere = new HashSet<>();
+    // Since when a taken offer's Start waits on Porelo, and those owed back after that wait.
+    private final Map<List<String>, Instant> takenWaits = new HashMap<>();
+    // The offers whose last Start found no certified key.
+    private final Set<List<String>> noKey = new HashSet<>();
+    // Not a monitor: a pass lets it go while its take writes to the store.
+    private final java.util.concurrent.locks.ReentrantLock monitor =
+            new java.util.concurrent.locks.ReentrantLock();
 
     /**
      * @param starts Porelo's Start
@@ -254,6 +293,60 @@ public final class OfferStarts {
             final StockEnds stockEnds,
             final StartsHolds holds,
             final KeyAsk keyAsk) {
+        this(starts, lookup, refusals, machine, stockEnds, holds, keyAsk, null);
+    }
+
+    /**
+     * A starter whose offers the running plan places.
+     *
+     * @param starts Porelo's Start
+     * @param lookup finds a task by the key of its offer
+     * @param refusals takes the report of each refused start
+     * @param machine the machine the planner and its tasks run on
+     * @param stockEnds ends the stock of a press once its start was answered
+     * @param holds what Porelo says keeps the starts back, read at each pass
+     * @param keyAsk how an offer that finds no certified key asks the person
+     * @param placing decides from the running plan's placements which offers start now, or null
+     *     where every offer starts as it waits
+     */
+    public OfferStarts(
+            final PoreloStarts starts,
+            final TaskLookup lookup,
+            final Consumer<Report> refusals,
+            final String machine,
+            final StockEnds stockEnds,
+            final StartsHolds holds,
+            final KeyAsk keyAsk,
+            final @Nullable Placing placing) {
+        this(starts, lookup, refusals, machine, stockEnds, holds, keyAsk, placing, OfferTakes.NONE);
+    }
+
+    /**
+     * A starter that takes each offer's issues on the board right before its Start.
+     *
+     * @param starts Porelo's Start
+     * @param lookup finds a task by the key of its offer
+     * @param refusals takes the report of each refused start
+     * @param machine the machine the planner and its tasks run on
+     * @param stockEnds ends the stock of a press once its start was answered
+     * @param holds what Porelo says keeps the starts back, read at each pass
+     * @param keyAsk how an offer that finds no certified key asks the person
+     * @param placing decides from the running plan's placements which offers start now, or null
+     *     where every offer starts as it waits
+     * @param takes takes an offer's issues on the board and keeps its Start sent in the record
+     */
+    public OfferStarts(
+            final PoreloStarts starts,
+            final TaskLookup lookup,
+            final Consumer<Report> refusals,
+            final String machine,
+            final StockEnds stockEnds,
+            final StartsHolds holds,
+            final KeyAsk keyAsk,
+            final @Nullable Placing placing,
+            final OfferTakes takes) {
+        this.takes = takes;
+        this.placing = placing;
         this.keyAsk = keyAsk;
         this.holds = holds;
         this.stockEnds = stockEnds;
@@ -270,31 +363,49 @@ public final class OfferStarts {
      * @param project the project's name
      * @param runs the planner's ids of the runs that ended
      */
-    public synchronized void runsEnded(
-            final String project, final java.util.Collection<String> runs) {
-        for (final String run : runs) {
-            stockEnds.ended(project, StockPurposes.plan(run));
+    public void runsEnded(final String project, final java.util.Collection<String> runs) {
+        monitor.lock();
+        try {
+            for (final String run : runs) {
+                stockEnds.ended(project, StockPurposes.plan(run));
+            }
+            final Set<List<String>> gone = new HashSet<>();
+            runOf.forEach(
+                    (key, run) -> {
+                        if (key.get(0).equals(project) && runs.contains(run)) {
+                            gone.add(key);
+                        }
+                    });
+            gone.forEach(
+                    key -> {
+                        // A press of an offer whose run is over has no work left to draw for.
+                        if (pressing.contains(key)) {
+                            stockEnds.ended(project, StockPurposes.press(key.get(1)));
+                        }
+                        runOf.remove(key);
+                        settled.remove(key);
+                        results.remove(key);
+                        unreported.remove(key);
+                        pressing.remove(key);
+                        keyless.remove(key);
+                        inFlight.remove(key);
+                        sentHere.remove(key);
+                        takenWaits.remove(key);
+                        noKey.remove(key);
+                    });
+        } finally {
+            monitor.unlock();
         }
-        final Set<List<String>> gone = new HashSet<>();
-        runOf.forEach(
-                (key, run) -> {
-                    if (key.get(0).equals(project) && runs.contains(run)) {
-                        gone.add(key);
-                    }
-                });
-        gone.forEach(
-                key -> {
-                    // A press of an offer whose run is over has no work left to draw for.
-                    if (pressing.contains(key)) {
-                        stockEnds.ended(project, StockPurposes.press(key.get(1)));
-                    }
-                    runOf.remove(key);
-                    settled.remove(key);
-                    results.remove(key);
-                    unreported.remove(key);
-                    pressing.remove(key);
-                    keyless.remove(key);
-                });
+    }
+
+    /**
+     * What the running plan decided at the project's last pass.
+     *
+     * @param project the project's name
+     * @return the decision, or null where no plan ran at that pass or no pass decided yet
+     */
+    public PlacedOffers.@Nullable Decision placed(final String project) {
+        return placed.get(project);
     }
 
     /**
@@ -303,13 +414,17 @@ public final class OfferStarts {
      * @param project the project's name
      * @param offers the offers' ids
      */
-    public synchronized void offersVoid(
-            final String project, final java.util.Collection<String> offers) {
-        for (final String offer : offers) {
-            final List<String> key = List.of(project, offer);
-            if (pressing.remove(key)) {
-                stockEnds.ended(project, StockPurposes.press(offer));
+    public void offersVoid(final String project, final java.util.Collection<String> offers) {
+        monitor.lock();
+        try {
+            for (final String offer : offers) {
+                final List<String> key = List.of(project, offer);
+                if (pressing.remove(key)) {
+                    stockEnds.ended(project, StockPurposes.press(offer));
+                }
             }
+        } finally {
+            monitor.unlock();
         }
     }
 
@@ -320,10 +435,15 @@ public final class OfferStarts {
      * @param project the project's name
      * @param offer the offer's id
      */
-    public synchronized void forget(final String project, final String offer) {
-        final List<String> key = List.of(project, offer);
-        if (!settled.contains(key)) {
-            results.remove(key);
+    public void forget(final String project, final String offer) {
+        monitor.lock();
+        try {
+            final List<String> key = List.of(project, offer);
+            if (!settled.contains(key)) {
+                results.remove(key);
+            }
+        } finally {
+            monitor.unlock();
         }
     }
 
@@ -349,10 +469,15 @@ public final class OfferStarts {
      *
      * @return the lines, emptied by the call
      */
-    public synchronized List<String> problems() {
-        final List<String> taken = List.copyOf(problems);
-        problems.clear();
-        return taken;
+    public List<String> problems() {
+        monitor.lock();
+        try {
+            final List<String> taken = List.copyOf(problems);
+            problems.clear();
+            return taken;
+        } finally {
+            monitor.unlock();
+        }
     }
 
     /**
@@ -364,35 +489,108 @@ public final class OfferStarts {
      * @param wanted whether an offer still waits when its turn comes, read afresh by the caller
      * @return whether to come back
      */
-    public synchronized Next pass(
+    public Next pass(
             final String project,
             final List<Candidate> candidates,
             final Predicate<Candidate> wanted) {
-        Next next = Next.DONE;
-        for (final Map.Entry<List<String>, Report> again : List.copyOf(unreported.entrySet())) {
-            if (again.getKey().get(0).equals(project)
-                    && !report(again.getKey(), again.getValue())) {
-                next = Next.AGAIN;
-            }
-        }
-        final boolean held = holds.read().blocksStarts();
-        for (final Candidate candidate : candidates) {
-            final List<String> key = List.of(project, key(candidate));
-            if (settled.contains(key)) {
-                continue;
-            }
-            try {
-                if (!handle(project, candidate, held, wanted)) {
+        monitor.lock();
+        try {
+            Next next = Next.DONE;
+            for (final Map.Entry<List<String>, Report> again : List.copyOf(unreported.entrySet())) {
+                if (again.getKey().get(0).equals(project)
+                        && !report(again.getKey(), again.getValue())) {
                     next = Next.AGAIN;
                 }
-            } catch (final RuntimeException failed) {
-                problems.add("offer " + key(candidate) + ": " + failed);
-                next = Next.AGAIN;
+            }
+            final StartsHolds.Held read = holds.read();
+            final Set<String> back = new HashSet<>();
+            final PlacedOffers.@Nullable Decision decision = place(project, candidates, read);
+            boolean planWide = false;
+            boolean vault = false;
+            if (decision != null) {
+                // A group kept by the plan's own reasons alone waits as every offer does for a
+                // hold.
+                decision.held().stream()
+                        .filter(group -> group.reasonCode() != null)
+                        .forEach(group -> back.add(group.offer()));
+                for (final String offer : back) {
+                    // Held back, the offer was never handed to Start: it waits as ordered.
+                    final List<String> key = List.of(project, offer);
+                    results.remove(key);
+                    keyless.remove(key);
+                }
+                planWide = decision.plan().startsNothing();
+                vault = decision.plan().vaultLocked();
+                // A held group is looked at again by itself, as a write that places it anew may
+                // come before the placements it reads.
+                if (planWide || !decision.held().isEmpty() || !decision.takenBack().isEmpty()) {
+                    next = Next.AGAIN;
+                }
+            }
+            final StartResult.WaitsOn on =
+                    !read.blocksStarts() && vault
+                            ? StartResult.WaitsOn.VAULT_LOCKED
+                            : StartResult.WaitsOn.STARTS_HELD;
+            for (final Candidate candidate : candidates) {
+                final List<String> key = List.of(project, key(candidate));
+                if (settled.contains(key) || back.contains(key(candidate))) {
+                    continue;
+                }
+                final boolean grouped =
+                        decision != null && decision.grouped().contains(key(candidate));
+                // A pressed offer or one of no group waits only for what Porelo refuses anyway.
+                final boolean held = read.blocksStarts() || (grouped ? planWide : vault);
+                try {
+                    if (!handle(project, candidate, held, on, wanted)) {
+                        next = Next.AGAIN;
+                    }
+                } catch (final RuntimeException failed) {
+                    problems.add("offer " + key(candidate) + ": " + failed);
+                    next = Next.AGAIN;
+                }
+            }
+            // Here, so a press's end follows its answer at once and a failed end is tried again.
+            stockEnds.pass();
+            return stockEnds.pending() > 0 ? Next.AGAIN : next;
+        } finally {
+            monitor.unlock();
+        }
+    }
+
+    /**
+     * Asks the running plan which offers start now; a pressed one is the person's own start and is
+     * never held back by a placement, nor is one the planner does not start. Null where no plan
+     * runs.
+     */
+    private PlacedOffers.@Nullable Decision place(
+            final String project, final List<Candidate> candidates, final StartsHolds.Held read) {
+        final @Nullable Placing plan = placing;
+        if (plan == null) {
+            return null;
+        }
+        final List<Candidate> open = new ArrayList<>();
+        for (final Candidate candidate : candidates) {
+            // Only an offer the planner starts is placed; the others are settled as before.
+            if (!candidate.pressed()
+                    && notOurs(candidate) == null
+                    && !settled.contains(List.of(project, key(candidate)))) {
+                open.add(candidate);
             }
         }
-        // Here, so a press's end follows its answer at once and a failed end is tried again.
-        stockEnds.pass();
-        return stockEnds.pending() > 0 ? Next.AGAIN : next;
+        final Set<String> flying = new HashSet<>();
+        inFlight.forEach(
+                key -> {
+                    if (key.get(0).equals(project)) {
+                        flying.add(key.get(1));
+                    }
+                });
+        final PlacedOffers.@Nullable Decision decision = plan.decide(open, flying, read);
+        if (decision == null) {
+            placed.remove(project);
+        } else {
+            placed.put(project, decision);
+        }
+        return decision;
     }
 
     /** One candidate; whether it is settled, false where it must be asked again. */
@@ -400,6 +598,7 @@ public final class OfferStarts {
             final String project,
             final Candidate candidate,
             final boolean held,
+            final StartResult.WaitsOn on,
             final Predicate<Candidate> wanted) {
         final List<String> key = List.of(project, key(candidate));
         runOf.put(key, candidate.run());
@@ -430,12 +629,118 @@ public final class OfferStarts {
         }
         // Read again before each start, so a hold that arrived during the pass keeps this start.
         if (held || holds.read().blocksStarts()) {
-            // A hold keeps every offer, a pressed one too: nothing is moved, asked or shown.
-            results.put(key, new StartResult.Waiting(StartResult.WaitsOn.STARTS_HELD));
+            // A hold keeps every offer, a pressed one too: nothing is moved, asked or shown. A
+            // Start in flight keeps its own answer, which may still be a task.
+            if (!inFlight.contains(key)) {
+                results.put(key, new StartResult.Waiting(on));
+            }
             keyless.remove(key);
             return false;
         }
-        return startOne(project, candidate);
+        // An offer that found no key takes nothing while Porelo counts its stock empty, so its
+        // issues do
+        // not move back and forth while the take owed back for the missing key is given back.
+        if (takes != OfferTakes.NONE
+                && noKey.contains(key)
+                && stockEnds.empty(project, purpose(candidate))) {
+            final StartResult waits = new StartResult.Waiting(StartResult.WaitsOn.NO_CERTIFIED_KEY);
+            results.put(key, waits);
+            waitForKey(project, candidate, waits);
+            return false;
+        }
+        // Right before Start: the take writes to the store, so the pass lets the monitor go.
+        final OfferTakes.Take take = outside(() -> takes.take(project, key(candidate)));
+        return switch (take) {
+            case OfferTakes.Take.Free free -> startOne(project, candidate, false);
+            case OfferTakes.Take.Lost lost -> lost(project, candidate, lost.why());
+            case OfferTakes.Take.Later later -> false;
+            case OfferTakes.Take.Taken taken -> {
+                if (taken.written()) {
+                    // A new take waits its own period before it is owed back.
+                    takenWaits.remove(key);
+                }
+                if (taken.sent() && !sentHere.contains(key)) {
+                    yield restarted(project, candidate);
+                }
+                if (!taken.sent() && !outside(() -> takes.sent(project, key(candidate)))) {
+                    yield false;
+                }
+                sentHere.add(key);
+                yield startOne(project, candidate, true);
+            }
+        };
+    }
+
+    /** Runs a call holding no monitor of the starter, and takes the monitor back after it. */
+    private <T> T outside(final java.util.function.Supplier<T> call) {
+        final int holds = monitor.getHoldCount();
+        for (int at = 0; at < holds; at++) {
+            monitor.unlock();
+        }
+        try {
+            return call.get();
+        } finally {
+            for (int at = 0; at < holds; at++) {
+                monitor.lock();
+            }
+        }
+    }
+
+    /**
+     * Settles an offer whose issues another planner took, quietly: never started and not reported,
+     * as its run voided it.
+     */
+    private boolean lost(final String project, final Candidate candidate, final String why) {
+        final List<String> key = List.of(project, key(candidate));
+        results.put(
+                key,
+                new StartResult.Refused(
+                        new StartRefusal(
+                                NOT_STARTED, Map.of(), "The planner starts none: " + why)));
+        settled.add(key);
+        inFlight.remove(key);
+        if (pressing.remove(key)) {
+            stockEnds.ended(project, StockPurposes.press(key(candidate)));
+        }
+        return true;
+    }
+
+    /**
+     * An offer whose Start was sent before the planner stopped: found by its key, it goes on; not
+     * found, the person is asked and nothing is started; unreadable, it waits.
+     */
+    private boolean restarted(final String project, final Candidate candidate) {
+        final List<String> key = List.of(project, key(candidate));
+        return switch (lookup.byCallerKey(project, key(candidate))) {
+            case TaskLookup.Found.Task found -> {
+                results.put(key, new StartResult.Started(found.container(), machine));
+                settled.add(key);
+                inFlight.remove(key);
+                if (pressing.remove(key)) {
+                    stockEnds.ended(project, StockPurposes.press(key(candidate)));
+                }
+                yield true;
+            }
+            case TaskLookup.Found.NotFound none -> {
+                final boolean told =
+                        settleRefused(
+                                project,
+                                candidate,
+                                new StartRefusal(
+                                        START_UNKNOWN,
+                                        Map.of(),
+                                        "The planner sent this Start before it stopped, and Porelo"
+                                                + " knows no task by its key."));
+                if (candidate.pressed()) {
+                    stockEnds.ended(project, StockPurposes.press(key(candidate)));
+                }
+                yield told;
+            }
+            case TaskLookup.Found.NotReadable unread -> {
+                results.put(key, new StartResult.Starting());
+                yield false;
+            }
+        };
     }
 
     /** Keeps a refusal as the offer's result, settled, and reports it; false where that failed. */
@@ -445,6 +750,7 @@ public final class OfferStarts {
         results.put(key, new StartResult.Refused(refusal));
         settled.add(key);
         pressing.remove(key);
+        inFlight.remove(key);
         return report(key, Report.refused(key(candidate), machine, refusal));
     }
 
@@ -463,6 +769,13 @@ public final class OfferStarts {
 
     private static String key(final Candidate candidate) {
         return candidate.offered().offer();
+    }
+
+    /** The purpose of the stock a start of the candidate draws its key from. */
+    private static String purpose(final Candidate candidate) {
+        return candidate.pressed()
+                ? StockPurposes.press(key(candidate))
+                : StockPurposes.plan(candidate.run());
     }
 
     /**
@@ -492,12 +805,12 @@ public final class OfferStarts {
         return unpressed == null ? null : new Not(unpressed, false);
     }
 
-    /** Starts one offer; answers whether it is settled, false where it must be asked again. */
-    private boolean startOne(final String project, final Candidate candidate) {
-        final String purpose =
-                candidate.pressed()
-                        ? StockPurposes.press(key(candidate))
-                        : StockPurposes.plan(candidate.run());
+    /**
+     * Starts one offer; answers whether it is settled, false where it must be asked again. A taken
+     * offer that Porelo keeps waiting longer than one polling period owes its take back, once.
+     */
+    private boolean startOne(final String project, final Candidate candidate, final boolean taken) {
+        final String purpose = purpose(candidate);
         final PoreloStarts.Outcome outcome =
                 starts.start(
                         new PoreloStarts.Offer(
@@ -524,6 +837,37 @@ public final class OfferStarts {
         }
         final StartResult result = resultOf(project, candidate, outcome);
         results.put(key, result);
+        if (result instanceof StartResult.Waiting waiting
+                && waiting.on() == StartResult.WaitsOn.NO_CERTIFIED_KEY) {
+            noKey.add(key);
+        } else {
+            noKey.remove(key);
+        }
+        if (taken && result instanceof StartResult.Waiting) {
+            // Porelo made no task, so a restart starts it again instead of asking the person.
+            outside(
+                    () -> {
+                        takes.unsent(project, key(candidate));
+                        return true;
+                    });
+            final Instant since = takenWaits.computeIfAbsent(key, k -> keyAsk.clock().instant());
+            if (!keyAsk.clock().instant().isBefore(since.plus(keyAsk.after()))) {
+                takenWaits.remove(key);
+                outside(
+                        () -> {
+                            takes.owe(project, key(candidate));
+                            return true;
+                        });
+            }
+        } else {
+            takenWaits.remove(key);
+        }
+        // Unanswered, the Start may still make its task, so no placement takes the offer back.
+        if (result instanceof StartResult.Starting) {
+            inFlight.add(key);
+        } else {
+            inFlight.remove(key);
+        }
         final boolean settledNow = result instanceof StartResult.Started;
         waitForKey(project, candidate, result);
         if (settledNow) {

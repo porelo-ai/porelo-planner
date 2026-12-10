@@ -30,6 +30,7 @@ import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.work.Answer;
@@ -229,7 +230,9 @@ public class WorkService {
                 LogText.of(story),
                 LogText.of(project),
                 LogText.of(request.to()));
-        return WorkAnswers.order(order, handover.order(project, order.tasks()));
+        final OfferHandover starter = handover;
+        final Map<String, StartResult> started = starter.order(project, order.tasks());
+        return WorkAnswers.order(story, order, started, starter.placed(project));
     }
 
     /** The stories and their board for HTTP pagination against the same revision. */
@@ -278,6 +281,7 @@ public class WorkService {
 
     /** Reads the selected stories from one board and run snapshot. */
     public Stories stories(final String project, final AgentReads.Filters filters) {
+        final List<org.fuin.porelo.planner.core.plan.Placement> placed = placements(project);
         return projects.work(project)
                 .view(
                         (board, snapshot) -> {
@@ -291,6 +295,7 @@ public class WorkService {
                                                     story ->
                                                             WorkViews.story(
                                                                     helds.in(project),
+                                                                    placed,
                                                                     board,
                                                                     story,
                                                                     snapshot,
@@ -305,11 +310,12 @@ public class WorkService {
     public StoryReply story(final String project, final String story) {
         final Projects.Given given = projects.given(project);
         final String format = given.store().textFormat().name();
+        final List<org.fuin.porelo.planner.core.plan.Placement> placed = placements(project);
         return given.work()
                 .view(
                         (board, snapshot) ->
                                 WorkViews.storyDetail(
-                                        helds.in(project), board, snapshot, story, format));
+                                        helds.in(project), placed, board, snapshot, story, format));
     }
 
     /** Reads exactly the issues of one story. */
@@ -359,6 +365,7 @@ public class WorkService {
     public ItemRefreshed refreshed(final String project, final String item) {
         final Projects.Given given = projects.given(project);
         final String format = given.store().textFormat().name();
+        final List<org.fuin.porelo.planner.core.plan.Placement> placed = placements(project);
         return given.work()
                 .view(
                         (board, snapshot) -> {
@@ -367,6 +374,7 @@ public class WorkService {
                                         board.revision().value(),
                                         WorkViews.storyDetail(
                                                         helds.in(project),
+                                                        placed,
                                                         board,
                                                         snapshot,
                                                         item,
@@ -595,17 +603,43 @@ public class WorkService {
         return false;
     }
 
+    /**
+     * The running plan's placements, which name the groups of each story's work; none where no plan
+     * runs. A plan that cannot be read names no groups, and says so in the log.
+     */
+    private List<org.fuin.porelo.planner.core.plan.Placement> placements(final String project) {
+        final org.fuin.porelo.planner.core.@Nullable Plans plans = projects.work(project).plans();
+        if (plans == null) {
+            return List.of();
+        }
+        try {
+            final org.fuin.porelo.planner.core.plan.@Nullable Plan plan = plans.plan();
+            return plan == null || !plan.running() ? List.of() : plan.placements();
+        } catch (final UnsupportedOperationException none) {
+            return List.of();
+        } catch (final RuntimeException unreadable) {
+            // The story's work never fails on its plan; only its groups are missing.
+            LOG.warn(
+                    "The plan of project {} was not read for its groups: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(unreadable)));
+            return List.of();
+        }
+    }
+
     /** Reads the current run, or null when no local record exists. */
     public StoryWorkReply getStoryWork(final String project, final String checked) {
+        final List<org.fuin.porelo.planner.core.plan.Placement> placed = placements(project);
         return projects.work(project)
                 .view(
                         (board, snapshot) -> {
                             final Story found = WorkViews.found(board, checked);
+                            final @Nullable Run run = snapshot.runs().get(found.id());
                             return new StoryWorkReply(
-                                    WorkAnswers.work(
-                                            board,
-                                            snapshot.runs().get(found.id()),
-                                            helds.in(project)));
+                                    WorkAnswers.grouped(
+                                            WorkAnswers.work(board, run, helds.in(project)),
+                                            run,
+                                            placed));
                         });
     }
 
@@ -618,7 +652,12 @@ public class WorkService {
                 .view(
                         (board, snapshot) ->
                                 ProjectWorks.of(
-                                        board, snapshot, helds.in(project), stocks, project));
+                                        board,
+                                        snapshot,
+                                        helds.in(project),
+                                        stocks,
+                                        project,
+                                        handover.placed(project)));
     }
 
     /**
@@ -634,7 +673,8 @@ public class WorkService {
                                                 snapshot,
                                                 helds.in(project),
                                                 KeyStocks.unavailable(),
-                                                project)
+                                                project,
+                                                null)
                                         .needsYou()
                                         .size());
     }
@@ -666,7 +706,10 @@ public class WorkService {
                     LogText.of(checked),
                     LogText.of(project));
             return new StoryWorkReply(
-                    WorkAnswers.work(given.store().board(), stopped, helds.in(project)));
+                    WorkAnswers.grouped(
+                            WorkAnswers.work(given.store().board(), stopped, helds.in(project)),
+                            stopped,
+                            placements(project)));
         } finally {
             changes.saved(project);
         }
@@ -884,6 +927,23 @@ public class WorkService {
         }
     }
 
+    /**
+     * The id of the project's running plan, read without waiting; none when no plan runs or it
+     * cannot be read, so the board answers as it did.
+     */
+    private @Nullable String runningPlan(final String project) {
+        try {
+            final org.fuin.porelo.planner.core.@Nullable Plans plans =
+                    projects.work(project).plans();
+            final org.fuin.porelo.planner.core.plan.@Nullable Plan plan =
+                    plans == null ? null : plans.plan();
+            return plan != null && plan.running() ? plan.id() : null;
+        } catch (final RuntimeException unread) {
+            // The board never waits for or fails on its plan; the plan's own read says why.
+            return null;
+        }
+    }
+
     /** Makes a service for a stream adapter from its existing dependencies. */
     WorkService(final ChangesRegistry changes, final TaskHelds helds) {
         this(changes.projects(), changes, ReportReading.idle(), helds);
@@ -936,7 +996,9 @@ public class WorkService {
                     WorkViews.Freshness.of(store, frame.board()),
                     frame.held().stream()
                             .map(org.fuin.porelo.planner.app.answers.HeldSave.class::cast)
-                            .toList());
+                            .toList(),
+                    runningPlan(project),
+                    placements(project));
         }
     }
 }

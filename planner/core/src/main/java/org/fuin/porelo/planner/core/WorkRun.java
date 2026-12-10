@@ -36,6 +36,9 @@ public final class WorkRun implements RefusedEventResave {
     private final MoveSaves moveSaves;
     private final StageResults results;
     private final ReadingChoices choices;
+    private final GiveBacks giveBacks;
+    private final @Nullable Plans plans;
+    private final StartTakes takes;
 
     /** Supplies the store, durable record and time source without depending on Spring. */
     public WorkRun(final PlanningStore store, final Record record, final Clock clock) {
@@ -75,6 +78,32 @@ public final class WorkRun implements RefusedEventResave {
             final Clock clock,
             final java.util.function.Consumer<String> told,
             final CommandQueue queue) {
+        this(store, record, clock, told, queue, null);
+    }
+
+    /**
+     * Supplies everything above and the plan's setup, by which each write of the record carries the
+     * plan's events of what it changes.
+     *
+     * @param store the planning store
+     * @param given the durable work record
+     * @param clock the time source
+     * @param told takes one line per issue whose next step is unavailable, and one per save whose
+     *     outcome could not be recorded
+     * @param queue the project's command queue
+     * @param plan the plan's setup, or null for runs that write no plan
+     */
+    public WorkRun(
+            final PlanningStore store,
+            final Record given,
+            final Clock clock,
+            final java.util.function.Consumer<String> told,
+            final CommandQueue queue,
+            final org.fuin.porelo.planner.core.plan.@Nullable PlanSetup plan) {
+        final PlanRecording recording =
+                plan == null ? null : new PlanRecording(given, plan, clock, store::board);
+        final Record record = recording == null ? given : recording;
+        this.plans = recording == null ? null : recording.plans();
         // The stories a resent report waits on, at most one waiter each.
         final Set<String> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
         this.parts =
@@ -88,6 +117,8 @@ public final class WorkRun implements RefusedEventResave {
         this.choices = new ReadingChoices(store, record, parts.saves);
         this.gate = new WorkRecordGate(parts.saves, moveSaves, store, record);
         this.ideas = new IdeaReports(store, record, clock, queue);
+        this.giveBacks = new GiveBacks(parts, store, record, told);
+        this.takes = new StartTakes(store, record, queue);
     }
 
     /**
@@ -98,6 +129,15 @@ public final class WorkRun implements RefusedEventResave {
      */
     public WorkRecordGate gate() {
         return gate;
+    }
+
+    /**
+     * The project's plan as the runs write it.
+     *
+     * @return the plan, or null for runs that write none
+     */
+    public @Nullable Plans plans() {
+        return plans;
     }
 
     /** The queue the run's commands are written through, for the tests of what wires it. */
@@ -153,6 +193,19 @@ public final class WorkRun implements RefusedEventResave {
         Snapshot outcome(Mark mark, java.util.function.UnaryOperator<Snapshot> change);
 
         /**
+         * Records the outcome of a save the store wrote, as {@link #outcome} does; a record that
+         * keeps the plan's events tells it apart, since only such a save moved items.
+         *
+         * @param mark the save's mark
+         * @param change what the outcome changes
+         * @return the record as it now stands
+         */
+        default Snapshot saved(
+                final Mark mark, final java.util.function.UnaryOperator<Snapshot> change) {
+            return outcome(mark, change);
+        }
+
+        /**
          * Ends a mark with nothing written; the record keeps what the mark wrote, for the repair at
          * the next open.
          *
@@ -167,6 +220,30 @@ public final class WorkRun implements RefusedEventResave {
          * @return whether no such mark stands any more
          */
         boolean awaitEnded(String id);
+
+        /**
+         * The journal of the project's plan, opened with the record: events a write of the record
+         * carries as pending are committed by that write and appended to the plan's log by it.
+         *
+         * @return the journal
+         * @throws UnsupportedOperationException for a record that keeps no plan
+         */
+        default org.fuin.porelo.planner.core.plan.PlanJournal plan() {
+            throw new UnsupportedOperationException("This work record keeps no plan");
+        }
+
+        /**
+         * Commits a change of the plan alone under the record's lock: gives the next revision, asks
+         * for the event's line with it, appends and forces it before it answers.
+         *
+         * @param line builds the event's line with its revision; it may throw to refuse the change
+         * @return the line committed
+         * @throws UnsupportedOperationException for a record that keeps no plan
+         */
+        default org.fuin.porelo.planner.store.PlanStore.Line commitPlan(
+                final java.util.function.LongFunction<String> line) {
+            throw new UnsupportedOperationException("This work record keeps no plan");
+        }
     }
 
     /** A save's mark on the record, between the step that marks and the one that settles it. */
@@ -512,6 +589,24 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * Gives back what each offer took on the board that ended without its task starting - refused,
+     * stopped, replaced, voided, halted, dropped, its story gone or its wait for a key run out:
+     * each issue its own take moved to the working state goes back to the state it came from, in
+     * one write per offer checked against the versions read just before, outside the record's lock;
+     * the take is cleared once written. A write the store refused before writing, as busy or
+     * rate-limited, stays owed for the next pass. Where an issue of the take is no longer in the
+     * working state, nothing of it is given back, the take is cleared and each of its issues asks
+     * the person under {@code NEXT_STEP_UNAVAILABLE}; an issue another offer took or works on since
+     * is left to it. A write that may have written in part halts the run, as a run's save does. No
+     * issue an offer of this planner did not take is ever moved.
+     *
+     * @return the stories whose runs changed, none when nothing did
+     */
+    public Set<String> giveBack() {
+        return giveBacks.pass();
+    }
+
+    /**
      * Takes what was read of an issue's kept place from Porelo, never waiting for a save in flight.
      * A read naming another task or place than the one kept changes nothing kept and moves nothing:
      * the issue asks the person, under {@link #PLACE_CHANGED}, with one line naming both. A
@@ -607,6 +702,51 @@ public final class WorkRun implements RefusedEventResave {
      */
     public @Nullable Run neverLands(final String story, final String offer, final String why) {
         return parts.saves.neverLands(story, offer, why);
+    }
+
+    /**
+     * Takes the offer's issues on the board right before Porelo's Start: those in a state its rule
+     * takes from move to its working state by one write checked against the versions read just
+     * before, holding no lock of the record, and the take is kept on the offer. An offer whose
+     * issues another planner took is voided quietly; a take that may have written in part halts its
+     * run.
+     *
+     * @param offer the offer's id
+     * @return what became of the take
+     */
+    public org.fuin.porelo.planner.core.porelo.OfferTakes.Take take(final String offer) {
+        return takes.take(offer);
+    }
+
+    /**
+     * Keeps on the offer's take that its Start is sent now, before it is sent, so a restart finds
+     * it by the offer's key instead of starting it twice.
+     *
+     * @param offer the offer's id
+     * @return whether the Start may be sent: false where its take does not stand or its run's save
+     *     is in flight
+     */
+    public boolean startSent(final String offer) {
+        return takes.sent(offer);
+    }
+
+    /**
+     * Keeps on the offer's take that its Start made no task, as when Porelo answered that it waits,
+     * so a restart starts it again instead of asking the person.
+     *
+     * @param offer the offer's id
+     */
+    public void startUnsent(final String offer) {
+        takes.unsent(offer);
+    }
+
+    /**
+     * Keeps that the offer's take is owed back to the states its issues came from.
+     *
+     * @param offer the offer's id
+     */
+    public void oweTake(final String offer) {
+        takes.owe(offer);
     }
 
     /**

@@ -1,0 +1,199 @@
+package org.fuin.porelo.planner.core.plan;
+
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.fuin.porelo.planner.core.Takes;
+import org.fuin.porelo.planner.core.Velocity;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Wait;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Reads what the scheduler needs from the board, the work record, the velocity and the plan's own
+ * inputs: per issue of the scope its repository, estimate, 80th percentile, blockers and where its
+ * work stands, and per story its priority.
+ */
+final class PlanFacts {
+
+    private static final String STARTED = "STARTED";
+    private static final String ENDED = "ENDED";
+    private static final String VOID = "VOID";
+
+    private PlanFacts() {}
+
+    /**
+     * The facts of a plan.
+     *
+     * @param plan the plan
+     * @param work the work record
+     * @param board the board as last read
+     * @param samples the velocity samples by repository, then size
+     * @return the facts; an issue the board does not hold is left out
+     */
+    static PlanSchedule.Facts facts(
+            final Plan plan,
+            final Snapshot work,
+            final Board board,
+            final Map<String, Map<String, List<Double>>> samples) {
+        final Set<String> inPlan = new LinkedHashSet<>();
+        plan.scope().stories().values().forEach(inPlan::addAll);
+        final List<PlanSchedule.Item> items = new ArrayList<>();
+        final Map<String, String> priorities = new LinkedHashMap<>();
+        for (final Map.Entry<String, List<String>> story : plan.scope().stories().entrySet()) {
+            board.story(story.getKey())
+                    .map(Story::priority)
+                    .ifPresent(priority -> priorities.put(story.getKey(), priority));
+            final @Nullable Run run = work.runs().get(story.getKey());
+            for (final String id : story.getValue()) {
+                final Optional<Issue> found = board.issue(id);
+                if (found.isPresent()) {
+                    items.add(item(plan, story.getKey(), found.get(), run, board, inPlan, samples));
+                }
+            }
+        }
+        return new PlanSchedule.Facts(items, priorities);
+    }
+
+    private static PlanSchedule.Item item(
+            final Plan plan,
+            final String story,
+            final Issue issue,
+            final @Nullable Run run,
+            final Board board,
+            final Set<String> inPlan,
+            final Map<String, Map<String, List<Double>>> samples) {
+        final String id = issue.id();
+        final @Nullable Double minutes = minutes(plan.inputs(), issue);
+        final List<String> blockers = new ArrayList<>();
+        boolean held = plan.inputs().waits().containsKey(id);
+        final Set<String> named = new LinkedHashSet<>(issue.blockedBy());
+        named.addAll(plan.inputs().blockers().getOrDefault(id, List.of()));
+        for (final String blocker : named) {
+            if (inPlan.contains(blocker)) {
+                blockers.add(blocker);
+            } else if (board.issue(blocker).map(b -> !closed(board, b)).orElse(false)) {
+                held = true;
+            }
+        }
+        for (final Wait wait : issue.waitsOn()) {
+            held |= !Boolean.TRUE.equals(wait.done());
+        }
+        final Instant[] since = new Instant[1];
+        final PlanSchedule.State state = state(board, issue, run, since);
+        return new PlanSchedule.Item(
+                id,
+                story,
+                issue.repository(),
+                minutes,
+                remaining(plan.inputs(), issue),
+                p80(samples, issue, minutes),
+                blockers,
+                state,
+                since[0],
+                held);
+    }
+
+    /** Whether the minutes are what the person set as left, not a whole estimate. */
+    private static boolean remaining(final Inputs inputs, final Issue issue) {
+        final Inputs.@Nullable Estimate set = inputs.estimates().get(issue.id());
+        return set != null && set.remaining() != null;
+    }
+
+    /** The person's estimate, what is left of it first, else the board's. */
+    private static @Nullable Double minutes(final Inputs inputs, final Issue issue) {
+        final Inputs.@Nullable Estimate set = inputs.estimates().get(issue.id());
+        if (set != null) {
+            final @Nullable Integer left =
+                    set.remaining() != null ? set.remaining() : set.estimate();
+            if (left != null) {
+                return left.doubleValue();
+            }
+        }
+        return issue.estimate();
+    }
+
+    /** The estimate times the 80th percentile over the median of its size, where measured. */
+    private static @Nullable Double p80(
+            final Map<String, Map<String, List<Double>>> samples,
+            final Issue issue,
+            final @Nullable Double minutes) {
+        final @Nullable String size = issue.size();
+        if (minutes == null || size == null) {
+            return null;
+        }
+        final Velocity.Figures figures = Velocity.figures(samples, issue.repository(), size);
+        final @Nullable Double median = figures.median();
+        final @Nullable Double p80 = figures.p80();
+        if (median == null || p80 == null || median <= 0) {
+            return null;
+        }
+        return minutes * p80 / median;
+    }
+
+    private static PlanSchedule.State state(
+            final Board board, final Issue issue, final @Nullable Run run, final Instant[] since) {
+        if (closed(board, issue)) {
+            return PlanSchedule.State.DONE;
+        }
+        if (run == null || run.stopped() || run.halted()) {
+            return PlanSchedule.State.ELSEWHERE;
+        }
+        if (run.places().containsKey(issue.id())) {
+            return PlanSchedule.State.AT_GATE;
+        }
+        for (final Offer offer : run.offers()) {
+            if (!offer.binding().issues().contains(issue.id())) {
+                continue;
+            }
+            if (STARTED.equals(offer.status())) {
+                since[0] = instant(offer.since());
+                return PlanSchedule.State.RUNNING;
+            }
+            final @Nullable Ended ended = offer.ended();
+            if (ENDED.equals(offer.status()) && ended != null && ended.finished()) {
+                return PlanSchedule.State.DONE;
+            }
+        }
+        for (final Offer offer : run.offers()) {
+            // Another planner's take beat the run's offer: the issue stands in that offer's working
+            // state, and no take of the run holds it.
+            if (VOID.equals(offer.status())
+                    && offer.binding().issues().contains(issue.id())
+                    && issue.state().equals(offer.binding().state())
+                    && !Takes.held(board, run.offers(), issue.id())
+                    && !Takes.owed(board, run.offers(), issue.id())) {
+                return PlanSchedule.State.ELSEWHERE;
+            }
+        }
+        return PlanSchedule.State.OPEN;
+    }
+
+    private static boolean closed(final Board board, final Issue issue) {
+        return board.workflow().closed().contains(issue.state());
+    }
+
+    private static @Nullable Instant instant(final @Nullable String text) {
+        if (text == null) {
+            return null;
+        }
+        try {
+            return Instant.parse(text);
+        } catch (final DateTimeParseException unreadable) {
+            // A start the record cannot name counts from now.
+            return null;
+        }
+    }
+}

@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.core.WorkRun.Mark;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.WorkRun.Session;
 import org.fuin.porelo.planner.core.work.Answer;
+import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -322,7 +323,8 @@ final class RunSaves {
                                             known.reviewAnyway(),
                                             known.reworkComment(),
                                             known.rework(),
-                                            held));
+                                            held,
+                                            known.claim()));
                             known.binding()
                                     .issues()
                                     .forEach(
@@ -345,7 +347,8 @@ final class RunSaves {
     /**
      * Records that an offer found no certified key for one polling period: each issue of the offer
      * that asks nobody yet asks the person under {@link WorkRun#NO_CERTIFIED_KEY}, and the offer
-     * stays offered with no refusal, so it is started once a start draws a key.
+     * stays offered with no refusal, so it is started once a start draws a key. What the offer took
+     * on the board is owed back in the same write.
      *
      * @param story the story
      * @param offer the id of the offer without a key
@@ -388,6 +391,11 @@ final class RunSaves {
                                                                             : p.attention(
                                                                                     WorkRun
                                                                                             .NO_CERTIFIED_KEY)));
+                            // The wait for a key ran out: what the offer took goes back meanwhile.
+                            final Claim taken = known.claim();
+                            if (taken != null && !taken.owedBack()) {
+                                draft.set(known.withClaim(taken.owed()));
+                            }
                             final Run frozen = draft.freeze();
                             if (frozen.equals(run)) {
                                 return java.util.Optional.<Run>empty();
@@ -447,7 +455,8 @@ final class RunSaves {
                                             known.reviewAnyway(),
                                             known.reworkComment(),
                                             known.rework(),
-                                            known.startRefusal()));
+                                            known.startRefusal(),
+                                            known.claim()));
                             final Run frozen = draft.freeze();
                             session.write(replace(snapshot, frozen));
                             return java.util.Optional.of(frozen);
@@ -690,7 +699,7 @@ final class RunSaves {
         switch (outcome) {
             case CommandOutcome.Done done -> {
                 final Run saved = flight.draft().freeze();
-                settle(flight, saved);
+                settle(flight, saved, results -> results, true);
                 tell(flight.draft());
                 return saved;
             }
@@ -840,7 +849,8 @@ final class RunSaves {
                                         o.reviewAnyway(),
                                         o.reworkComment(),
                                         o.rework(),
-                                        o.startRefusal()));
+                                        o.startRefusal(),
+                                        o.claim()));
         return draft.freeze();
     }
 
@@ -868,9 +878,22 @@ final class RunSaves {
             final Flight flight,
             final @Nullable Run run,
             final java.util.function.UnaryOperator<Map<String, HandedResults.Handed>> results) {
+        settle(flight, run, results, false);
+    }
+
+    /** As the other settle, where {@code written} tells that the store wrote the save. */
+    private void settle(
+            final Flight flight,
+            final @Nullable Run run,
+            final java.util.function.UnaryOperator<Map<String, HandedResults.Handed>> results,
+            final boolean written) {
         try {
             try {
-                record.outcome(flight.mark(), now -> settled(now, flight, run, results));
+                if (written) {
+                    record.saved(flight.mark(), now -> settled(now, flight, run, results));
+                } else {
+                    record.outcome(flight.mark(), now -> settled(now, flight, run, results));
+                }
             } catch (final WorkRefusal refusal) {
                 if (run == null || !full(refusal)) {
                     throw refusal;
@@ -878,7 +901,11 @@ final class RunSaves {
                 final Draft smaller = new Draft(run);
                 keepNoNextStep(smaller, flight.eventOffer());
                 final Run fits = smaller.freeze();
-                record.outcome(flight.mark(), now -> settled(now, flight, fits, results));
+                if (written) {
+                    record.saved(flight.mark(), now -> settled(now, flight, fits, results));
+                } else {
+                    record.outcome(flight.mark(), now -> settled(now, flight, fits, results));
+                }
             }
         } catch (final RuntimeException | Error unsettled) {
             abandon(flight.mark(), unsettled);
@@ -996,7 +1023,8 @@ final class RunSaves {
                         accepted.reviewAnyway(),
                         accepted.reworkComment(),
                         accepted.rework(),
-                        accepted.startRefusal()));
+                        accepted.startRefusal(),
+                        accepted.claim()));
         accepted.binding()
                 .issues()
                 .forEach(
@@ -1124,7 +1152,8 @@ final class RunSaves {
                             old.reviewAnyway(),
                             old.reworkComment(),
                             old.rework(),
-                            old.startRefusal()));
+                            old.startRefusal(),
+                            old.claim()));
         }
         if (targets.equals(first.issues())) {
             return first;
@@ -1247,6 +1276,10 @@ final class RunSaves {
         return changed ? draft.freeze() : run;
     }
 
+    /**
+     * The offer in another status; an offer not started that goes void owes back the issues it
+     * took, as {@link Draft#unstartedEnd} says.
+     */
     static Offer withStatus(final Offer o, final String status) {
         return new Offer(
                 o.id(),
@@ -1265,7 +1298,10 @@ final class RunSaves {
                 o.reviewAnyway(),
                 o.reworkComment(),
                 o.rework(),
-                o.startRefusal());
+                o.startRefusal(),
+                status.equals("VOID") && o.status().equals("OFFERED")
+                        ? Draft.unstartedEnd(o)
+                        : o.claim());
     }
 
     private static Offer withArguments(final Offer o, final WorkOrder.Task arguments) {
@@ -1286,13 +1322,15 @@ final class RunSaves {
                 o.reviewAnyway(),
                 o.reworkComment(),
                 o.rework(),
-                o.startRefusal());
+                o.startRefusal(),
+                o.claim());
     }
 
     /**
      * Drops every run whose story is no longer on the board and that has no task at work, so a
      * story saved later under that ID starts without it; a run with a task still at work is refused
-     * instead, since dropping it would leave the task unstoppable.
+     * instead, since dropping it would leave the task unstoppable. A run whose offers not started
+     * took issues on the board stays, stopped, until they are given back.
      *
      * @param snapshot the record
      * @param board the board as read now
@@ -1318,11 +1356,32 @@ final class RunSaves {
             if (!working.isEmpty()) {
                 throw WorkRefusal.workRunning(run.story(), working);
             }
-            runs.remove(run.story());
+            final Run owing = owingBack(run);
+            if (owing == null) {
+                runs.remove(run.story());
+            } else if (!owing.equals(run)) {
+                runs.put(run.story(), owing);
+            }
         }
-        return runs.size() == snapshot.runs().size()
+        return runs.equals(snapshot.runs())
                 ? snapshot
                 : snapshot.withRuns(snapshot.generation(), runs);
+    }
+
+    /**
+     * A gone story's run as it stays while it owes back what its offers took: stopped, its offers
+     * not started void and owing; null for a run that owes nothing, which goes. Only the give-back
+     * moves those issues, so the run stays until it is written.
+     */
+    private static @Nullable Run owingBack(final Run run) {
+        final Draft draft = new Draft(run);
+        draft.stopped = true;
+        draft.voidOffers();
+        final boolean owes =
+                draft.offers.stream()
+                        .map(Offer::claim)
+                        .anyMatch(claim -> claim != null && claim.owedBack());
+        return owes ? draft.freeze() : null;
     }
 
     /**

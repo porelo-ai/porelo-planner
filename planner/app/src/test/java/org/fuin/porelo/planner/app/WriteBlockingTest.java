@@ -197,6 +197,36 @@ class WriteBlockingTest {
     }
 
     @Test
+    void whileAWriteOfOneItemStandsATakeOfAnotherMarksWritesAndKeepsItsClaim() throws Exception {
+        // Harm: the take's going on beside a standing write is a take that did nothing, so its
+        // Start goes out with no issue taken.
+        try (WritePathRig rig = rig("take")) {
+            final String offer = WritePaths.ordered(rig, "Building", 1);
+            try (Standing standing = new Standing(rig, size(rig, WritePathRig.free(30)))) {
+                final var take = rig.work().take(offer);
+
+                assertThat(standing.ended.isDone())
+                        .as("the write of the other item still stands, holding the record's lock")
+                        .isFalse();
+                assertThat(take)
+                        .as("the take wrote its issue")
+                        .isEqualTo(
+                                new org.fuin.porelo.planner.core.porelo.OfferTakes.Take.Taken(
+                                        false, true));
+                assertThat(
+                                rig.work().snapshot().runs().values().stream()
+                                        .flatMap(run -> run.offers().stream())
+                                        .filter(each -> each.id().equals(offer))
+                                        .findFirst()
+                                        .orElseThrow()
+                                        .claim())
+                        .as("the record keeps the take")
+                        .isNotNull();
+            }
+        }
+    }
+
+    @Test
     void whileAWriteStandsTheReadsGoOn() throws Exception {
         // Harm: the board and its items unreadable for as long as GitHub takes to answer a write.
         final Map<String, String> seen = new TreeMap<>();
@@ -214,7 +244,9 @@ class WriteBlockingTest {
                                                     ? WritePathRig.story(1)
                                                     : rig.issuesOf(1).getFirst();
                                     final var answer = rig.send("GET", path, List.of(id), "", null);
-                                    assertThat(answer.getStatus()).as(path).isEqualTo(200);
+                                    assertThat(answer.getStatus())
+                                            .as(path)
+                                            .isEqualTo(Expected.STATUS.getOrDefault(path, 200));
                                 },
                                 false));
             }
@@ -323,7 +355,13 @@ class WriteBlockingTest {
                         "/outline",
                         "/issues/{issue}/parts",
                         "/breaches",
-                        "/search?words=works");
+                        "/search?words=works",
+                        "/plan",
+                        "/plan/events?since=1");
+
+        /** The status a read answers in a rig whose work started no plan; 200 for the others. */
+        private static final Map<String, Integer> STATUS =
+                Map.of("/plan", 404, "/plan/events?since=1", 404);
 
         private static final Map<String, String> SAME_ITEM = new TreeMap<>();
         private static final Map<String, String> IN_FLIGHT = new TreeMap<>();
@@ -383,7 +421,12 @@ class WriteBlockingTest {
                     "taskEvent LANDED",
                     "taskEvent REFUSED",
                     "taskEvent STARTED",
+                    "taskEvent STARTED, of a task started by hand",
                     "taskEvent STOPPED",
+                    "the Start of a taken offer kept as having made no task",
+                    "the Start of a taken offer kept as sent",
+                    "the take of an offer owed back",
+                    "the place watch, a take given back",
                     "the place watch, a place read",
                     "the place watch, an issue freed",
                     "the report reader, an idea");
@@ -395,7 +438,8 @@ class WriteBlockingTest {
                     "queryModel (four: 4 calls)",
                     "refreshItem (four: 4 calls)",
                     "refreshProject, the read it starts (four: 4 calls)",
-                    "the place watch, a place left");
+                    "the place watch, a place left",
+                    "the take of an offer's issues before its Start");
             all(
                     SAME_ITEM,
                     RECORD,

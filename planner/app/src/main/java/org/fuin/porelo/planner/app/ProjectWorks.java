@@ -5,16 +5,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.fuin.porelo.planner.app.answers.HeldGroup;
+import org.fuin.porelo.planner.app.answers.PlanHeldReason;
+import org.fuin.porelo.planner.app.answers.PlanningStartTask;
 import org.fuin.porelo.planner.app.answers.ProjectWorkNeed;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ProjectWorkRun;
 import org.fuin.porelo.planner.app.answers.ProjectWorkTask;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.PlacedOffers;
 import org.fuin.porelo.planner.core.porelo.StartRule;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
@@ -44,14 +49,17 @@ final class ProjectWorks {
      * @param held the held items Porelo's records gave, by task
      * @param stocks the key stocks the person certified ahead
      * @param project the project's name
-     * @return the answer: each run with its tasks and keys, and the items that ask the person
+     * @param placed what the running plan decided at its last pass, or null for none
+     * @return the answer: each run with its tasks, keys and groups held back, the items that ask
+     *     the person, and why the plan starts nothing
      */
     static ProjectWorkReply of(
             final Board board,
             final Snapshot snapshot,
             final TaskHelds.Counts held,
             final KeyStocks stocks,
-            final String project) {
+            final String project,
+            final PlacedOffers.@Nullable Decision placed) {
         final List<ProjectWorkRun> runs = new ArrayList<>();
         final List<ProjectWorkNeed> needs = new ArrayList<>();
         snapshot.runs().entrySet().stream()
@@ -63,8 +71,13 @@ final class ProjectWorks {
                             needs.addAll(asking);
                             final List<ProjectWorkTask> tasks = tasks(board, run, asking, held);
                             final int wanted = wanting(run, board);
-                            // A run that waits for keys is listed though none of its tasks started.
-                            if (!tasks.isEmpty() || !asking.isEmpty() || wanted > 0) {
+                            final List<HeldGroup> waiting = heldGroups(run, placed);
+                            // A run that waits for keys or for its placement is listed though none
+                            // of its tasks started.
+                            if (!tasks.isEmpty()
+                                    || !asking.isEmpty()
+                                    || wanted > 0
+                                    || !waiting.isEmpty()) {
                                 runs.add(
                                         new ProjectWorkRun(
                                                 run.story(),
@@ -72,10 +85,41 @@ final class ProjectWorks {
                                                 run.since(),
                                                 tasks,
                                                 wanted,
-                                                left(stocks, project, run)));
+                                                left(stocks, project, run),
+                                                waiting.isEmpty() ? null : waiting));
                             }
                         });
-        return new ProjectWorkReply(runs, needs);
+        if (placed == null) {
+            return new ProjectWorkReply(runs, needs, null, null);
+        }
+        final List<PlanHeldReason> reasons = WorkAnswers.planHeld(placed.plan());
+        final java.time.@Nullable Instant at = placed.placedAt();
+        return new ProjectWorkReply(
+                runs, needs, reasons.isEmpty() ? null : reasons, at == null ? null : at.toString());
+    }
+
+    /** The groups of a run the plan holds back, each with its offer as Start would take it. */
+    private static List<HeldGroup> heldGroups(
+            final Run run, final PlacedOffers.@Nullable Decision placed) {
+        if (placed == null || run.stopped() || run.halted()) {
+            return List.of();
+        }
+        final List<Offered> offers = new ArrayList<>();
+        final List<PlacedOffers.HeldGroup> groups = new ArrayList<>();
+        for (final PlacedOffers.HeldGroup group : placed.held()) {
+            for (final Offer offer : run.offers()) {
+                if (offer.id().equals(group.offer()) && offer.status().equals("OFFERED")) {
+                    offers.add(new Offered(offer.id(), offer.arguments()));
+                    groups.add(group);
+                }
+            }
+        }
+        final List<PlanningStartTask> tasks = WorkAnswers.starts(offers, run.places());
+        final List<HeldGroup> answer = new ArrayList<>();
+        for (int at = 0; at < groups.size(); at++) {
+            answer.add(WorkAnswers.heldGroup(groups.get(at), tasks.get(at)));
+        }
+        return answer;
     }
 
     /**

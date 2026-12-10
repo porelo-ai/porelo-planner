@@ -23,7 +23,8 @@ public record Offer(
         boolean reviewAnyway,
         String reworkComment,
         NextStep.@Nullable Settings rework,
-        @Nullable StartRefusal startRefusal) {
+        @Nullable StartRefusal startRefusal,
+        @Nullable Claim claim) {
     /** Starts with no deferred operator override and no refusal of its Start. */
     public Offer(
             final String id,
@@ -95,6 +96,72 @@ public record Offer(
                 reworkComment,
                 rework,
                 null);
+    }
+
+    /** An offer whose issues the planner has not taken on the board. */
+    public Offer(
+            final String id,
+            final WorkOrder.Task arguments,
+            final NextStep.Binding binding,
+            final String status,
+            final @Nullable String task,
+            final @Nullable String containerId,
+            final @Nullable String machine,
+            final @Nullable String since,
+            final @Nullable Ended ended,
+            final String fingerprint,
+            final List<String> following,
+            final List<String> deferred,
+            final @Nullable SaveFailure refusal,
+            final boolean reviewAnyway,
+            final String reworkComment,
+            final NextStep.@Nullable Settings rework,
+            final @Nullable StartRefusal startRefusal) {
+        this(
+                id,
+                arguments,
+                binding,
+                status,
+                task,
+                containerId,
+                machine,
+                since,
+                ended,
+                fingerprint,
+                following,
+                deferred,
+                refusal,
+                reviewAnyway,
+                reworkComment,
+                rework,
+                startRefusal,
+                null);
+    }
+
+    /**
+     * @param taken the planner's take of the offer's issues, or null for none
+     * @return the same offer with that take
+     */
+    public Offer withClaim(final @Nullable Claim taken) {
+        return new Offer(
+                id,
+                arguments,
+                binding,
+                status,
+                task,
+                containerId,
+                machine,
+                since,
+                ended,
+                fingerprint,
+                following,
+                deferred,
+                refusal,
+                reviewAnyway,
+                reworkComment,
+                rework,
+                startRefusal,
+                taken);
     }
 
     /** Keeps replay dispositions and deferred ownership immutable. */

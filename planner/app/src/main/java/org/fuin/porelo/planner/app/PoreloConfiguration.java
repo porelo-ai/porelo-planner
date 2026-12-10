@@ -24,6 +24,7 @@ import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
@@ -172,6 +173,9 @@ public class PoreloConfiguration {
      * @param pollInterval the polling period, which an offer without a certified key waits before
      *     its issues ask the person
      * @param limits the factors
+     * @param watch the watch whose first answer reads the account's task records, taken when a pass
+     *     asks, as it takes the starter itself
+     * @param mode present only in the mock mode, which watches nothing and starts nothing
      * @return the starter
      */
     @Bean(destroyMethod = "close")
@@ -181,7 +185,9 @@ public class PoreloConfiguration {
             final WorkService work,
             final ChangesRegistry changes,
             @Value("${planner.poll-interval:3m}") final Duration pollInterval,
-            final ObjectProvider<LimitFactors> limits) {
+            final ObjectProvider<LimitFactors> limits,
+            final ObjectProvider<TaskWatch> watch,
+            final ObjectProvider<MockMode> mode) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         final OfferStarter starter =
                 new OfferStarter(
@@ -192,13 +198,31 @@ public class PoreloConfiguration {
                         work.stockEnds(),
                         new StartsHoldsOverCalls(calls),
                         factors.polling(
-                                StoreConfiguration.positive(
-                                        "planner.poll-interval", pollInterval)));
+                                StoreConfiguration.positive("planner.poll-interval", pollInterval)),
+                        () -> recordsRead(watch, mode));
         // Every save that can add offers is announced, a task's event and a freed issue too.
         changes.onAnnounced(starter::changed);
         work.handingOver(starter);
         work.takingNoModel(new PoreloAgents(calls)::takingNoModelOrNone);
         return starter;
+    }
+
+    /**
+     * Whether porelod has answered the watch's read of the account's task records; not read while
+     * the watch cannot be had yet, and read in the mock mode, which watches nothing.
+     */
+    private static boolean recordsRead(
+            final ObjectProvider<TaskWatch> watch, final ObjectProvider<MockMode> mode) {
+        if (mode.getIfAvailable() != null) {
+            return true;
+        }
+        try {
+            final @Nullable TaskWatch read = watch.getIfAvailable();
+            return read != null && read.answeredOnce();
+        } catch (final org.springframework.beans.BeansException starting) {
+            // Asked while the context is still made: not read, and the pass comes back.
+            return false;
+        }
     }
 
     /**

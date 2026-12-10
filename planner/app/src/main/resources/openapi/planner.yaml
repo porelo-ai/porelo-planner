@@ -1042,7 +1042,9 @@ paths:
               $ref: '#/components/schemas/StoryWorkRequest'
       responses:
         '200':
-          description: The recorded offers and what became of each start, at the unchanged revision.
+          description: >-
+            The recorded offers placed to start now and what became of each start, and the groups held back, at the
+            unchanged revision; no task where every group waits, which is no refusal.
           content:
             application/json:
               schema:
@@ -1992,7 +1994,9 @@ paths:
         record. STARTED binds task and container once. REFUSED reports that Porelo refused the Start of the offered
         task, taken once per refusal; it
         carries the refusal and no container, since no task started. The offer stays offered, and a later Start of it
-        is still possible, which clears the refusal; the issues of the offer ask the person with START_REFUSED, and
+        is still possible, which clears the refusal; the issues the planner moved to their working state for the
+        Start are owed back to the states they came from in the same record write, and given back after it; the
+        issues of the offer ask the person with START_REFUSED, and
         the refusal's name, parameters and words stand in `startRefusal` of each. A rework at the place its issue
         keeps that is refused as NotTheTasksPush says the place changed instead, as PLACE_CHANGED.
         The planner judges no name: any well-shaped one stands as given. REFUSED for an offer that ended, or that
@@ -2614,6 +2618,181 @@ paths:
         '504':
           $ref: '#/components/responses/Unreachable'
 
+  /projects/{project}/plan:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      operationId: getPlan
+      x-mcp: true
+      summary: Read the project's plan
+      description: >-
+        Answers the project's plan: the running one, or else the last one ended until the next one starts. It names
+        the plan's id, state and revision, its bounds (an end and a usage in tokens, from the work rules' `plan` or
+        else the planner's defaults of 12 hours and 600,000,000 tokens, cache reads included), the reasons it is held,
+        and for each story of its scope the baseline frozen when the story joined, the end its estimates give, the end
+        with every issue at its 80th percentile where that is measured, and the milestones reached. With
+        `placements=true` it also names each group's placement, its lane, kind, order and reason, whether it starts
+        now, and its forecast start and end where it has a time; a reader ignores a placement kind it does not know. A plan is made by the person's Start work on a story while none runs; a later
+        story joins the running plan. A read never waits for a recompute: it answers the plan as last computed. The
+        plan names no person and no account: a maker is a kind, and a task is named by its role and its offer.
+        Answers NoPlan (404) while the project has never had a plan.
+      tags: [plan]
+      parameters:
+        - name: placements
+          in: query
+          required: false
+          description: Whether the answer names the groups' placements.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: The plan as last computed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NoPlan'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
+  /projects/{project}/plan/end:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    post:
+      operationId: endPlan
+      x-mcp: "false a plan is ended by the person"
+      summary: End the running plan
+      description: >-
+        Ends the running plan, as the person decides: the plan's state becomes ENDED with the reason that the person
+        ended it. Tasks that run go on; groups not started stay not started and join a later plan only by the person.
+        `seen` names the plan's revision the person saw; another revision is refused as PlanChanged (409). Answers
+        the plan as it then stands. Answers NoPlan (404) when no plan runs.
+      tags: [plan]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanEndRequest'
+      responses:
+        '200':
+          description: The plan as ended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '400':
+          $ref: '#/components/responses/WorkRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NotForAgents'
+        '404':
+          $ref: '#/components/responses/NoPlan'
+        '409':
+          $ref: '#/components/responses/PlanConflict'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
+  /projects/{project}/plan/events:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      operationId: getPlanEvents
+      x-mcp: true
+      summary: Read the plan's events
+      description: >-
+        Answers the plan's events from a revision on, in revision order: each change of the plan with its time,
+        maker, reason with code and text, the rule or right where one applies, its subject and what changed. A page
+        holds whole events, at least one, its JSON under 60,000 characters; `next` is the revision to pass as `since`
+        for the following page, absent on the last page, and pages followed by `next` skip no event. A revision the
+        planner no longer keeps answers RevisionGone (410) with the oldest kept revision in `parameters.oldest`, never
+        an empty page; so does a later page whose `since` was dropped after the page before it. An item of the running
+        plan's scope moved by a save of the planner is an event ISSUE_MOVED with its story, `from` and `to`, made by
+        the person (reason MOVED), by a task named by its role and its offer (MOVED), or, for a run's own save, by
+        the planner as one event of the save (SAVED); one a read of the tracker finds that no save of the planner made
+        is made by OUTSIDE (MOVED_OUTSIDE). A task's call whose offer the planner's record does not hold is given to
+        no maker, and its moves are not told. A deputy's or an assistant's write that names no reason code is refused
+        as ReasonMissing (400). Events name ids of runs and offers only, nothing bound to an account. A `since` that
+        is not one whole number from 1 on answers InvalidName (400).
+      tags: [plan]
+      parameters:
+        - name: since
+          in: query
+          required: true
+          description: The first revision wanted.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: One page of the plan's events.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanEvents'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NoPlan'
+        '410':
+          $ref: '#/components/responses/RevisionGone'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
+  /projects/{project}/plan/inputs:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    patch:
+      operationId: setPlanInputs
+      x-mcp: "false a plan's inputs are the person's to set"
+      summary: Set the running plan's inputs
+      description: >-
+        Sets the running plan's inputs the person chooses: the order of its stories, sub-agents per lane, the WIP
+        limit, the end, the usage bound in tokens in total and per model, and per story how many issues and minutes
+        the assistant may add; a member left out stays as it is. `seen` names the plan's revision the person saw;
+        another revision is refused as PlanChanged (409). A story the plan does not hold or that is named twice, or
+        sub-agents above 4 for a lane, are refused as InvalidInput (400). The change is one INPUT_CHANGED event of
+        the person's; the groups are then placed anew, each change of a placement or of a story's forecast ends one
+        PLACED event of the planner's that names the INPUT_CHANGED event's revision in `movedBy`. Nothing is written
+        on the board: the order is the plan's own, and the board's priorities stay. Answers the placements the
+        inputs give, at the plan's revision after them. Answers NoPlan (404) when no plan runs.
+      tags: [plan]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanInputsRequest'
+      responses:
+        '200':
+          description: The placements the inputs give.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanPlacements'
+        '400':
+          $ref: '#/components/responses/PlanInputRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NotForAgents'
+        '404':
+          $ref: '#/components/responses/NoPlan'
+        '409':
+          $ref: '#/components/responses/PlanConflict'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
 components:
   securitySchemes:
     taskSignature:
@@ -2817,6 +2996,8 @@ components:
         NoDiscussion for a discussion no sound rule offers an agent for, or whose brief is too long, with reason.
         WorkNotAllowed parameters are from, to and reason; to is always a known workflow state. A changed helper
         identity or brief has reason 'A helper identity or brief was changed.'. InvalidSettings parameters contain detail.
+        ReasonMissing(maker) when a deputy or an assistant makes a write that names no reason code; `maker` is the
+        maker's kind.
       content:
         application/problem+json:
           schema:
@@ -3717,6 +3898,76 @@ components:
                   item: PL3
                   warnings:
                     - 'Plan line 1: Built at the request of a reviewer.'
+    NoPlan:
+      description: >-
+        The project is not known (NoSuchProject), or it has no plan (NoPlan): getPlan and getPlanEvents while it never
+        had one, endPlan and setPlanInputs while none runs.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            NoPlan:
+              value:
+                type: urn:porelo-planner:NoPlan
+                title: NoPlan
+                status: 404
+                detail: The project has no plan.
+                parameters:
+                  project: example
+    PlanConflict:
+      description: >-
+        PlanChanged(project) when the plan's revision is not the one `seen` names; read the plan again and decide anew.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            PlanChanged:
+              value:
+                type: urn:porelo-planner:PlanChanged
+                title: PlanChanged
+                status: 409
+                detail: The plan changed since the revision seen.
+                parameters:
+                  project: example
+    RevisionGone:
+      description: >-
+        RevisionGone(project,oldest) when the revision asked for is no longer kept; `parameters.oldest` names the
+        oldest kept revision, from which a reader goes on.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            RevisionGone:
+              value:
+                type: urn:porelo-planner:RevisionGone
+                title: RevisionGone
+                status: 410
+                detail: The revision is no longer kept.
+                parameters:
+                  project: example
+                  oldest: 120
+    PlanInputRefused:
+      description: >-
+        InvalidName for an invalid project name; InvalidSettings(detail) for a body that is malformed JSON or holds
+        another member; InvalidInput(project,detail,story) naming a story the plan does not hold or one named twice,
+        or sub-agents above 4 for a lane.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            InvalidInput:
+              value:
+                type: urn:porelo-planner:InvalidInput
+                title: InvalidInput
+                status: 400
+                detail: The plan holds no such story.
+                parameters:
+                  project: example
+                  story: ST1
     NotOffered:
       description: >-
         This planner's store saves no moves, adds no issues, saves no workers, saves no priorities, adds no
@@ -4394,6 +4645,13 @@ components:
             with duplicate ids.
           items:
             $ref: '#/components/schemas/Issue'
+        plan:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          pattern: '^[a-z0-9-]{1,64}$'
+          description: >-
+            The id of the project's running plan, as getPlan answers it; absent while no plan runs, and a window
+            that reads none shows the board as it always did.
 
     BoardDelta:
       description: >-
@@ -4523,6 +4781,13 @@ components:
           description: Present when the board's lookFailure changed to another; as `Board.lookFailure` says.
           allOf:
             - $ref: '#/components/schemas/LookFailure'
+        plan:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          pattern: '^[a-z0-9-]{1,64}$'
+          description: >-
+            Present when the running plan changed to another; as `Board.plan` says. A board whose running plan went
+            away is sent whole as a board event instead, since a change cannot clear a member.
 
     RuleBreach:
       description: >-
@@ -6630,15 +6895,28 @@ components:
         The offers the order recorded and what became of their starts. The planner, not the window, hands each offer to
         Porelo's Start once, with the offer as Start's callerKey; the answer comes after the planner's first pass over
         these offers has ended, at most 60 seconds, and an offer Porelo has not answered by then is `starting` and is
-        followed by the planner on.
+        followed by the planner on. A group of the order is offered only while the plan places it to start now:
+        `tasks` holds the offers placed now and `held` every other group of the order with its reason, which is
+        offered by itself, with the settings the person chose, once the plan places it. An order whose groups all
+        wait answers no task, which is no refusal: the order was taken.
       properties:
         revision:
           $ref: '#/components/schemas/Revision'
         tasks:
           type: array
-          description: The offers as ordered, for display; nothing in them is handed to Start by the window.
+          description: >-
+            The offers the plan places to start now, as ordered, for display; nothing in them is handed to Start by the
+            window. Empty where every group of the order waits.
           items:
             $ref: '#/components/schemas/PlanningStartTask'
+        held:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: >-
+            Each group of the order the plan holds back now, with its reason; absent or empty where none waits. Its
+            offer is recorded and is not in `tasks` or `starts`.
+          items:
+            $ref: '#/components/schemas/HeldGroup'
         starts:
           type: array
           description: One entry for each offer in `tasks`, in the same order.
@@ -6689,6 +6967,117 @@ components:
         refusal:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           $ref: '#/components/schemas/TaskRefusal'
+    HeldGroup:
+      type: object
+      additionalProperties: false
+      required: [group, lane, task]
+      description: >-
+        One group of a run's work the plan holds back: it is offered by itself once the plan places it to start, with
+        the settings the person chose. An offer whose Start is in flight is never held back, and a started task is
+        never stopped by a placement.
+      properties:
+        group:
+          type: string
+          description: The plan's name of the group.
+        lane:
+          type: string
+          description: The lane the group runs in; empty where the plan does not place the group yet.
+        task:
+          $ref: '#/components/schemas/PlanningStartTask'
+        reason:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: >-
+            Why the group waits, by its placement's code, such as LANE_BUSY (another group, or a task Porelo's restart
+            took and that may come back, works in its lane) or NOT_PLACED (the plan does not place it yet); a code
+            not known is shown by its text. Absent where the plan places the group to start and only the plan's own
+            reasons (`planHeld`), or Porelo's restart hold, keep it.
+        reasonText:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: The reason in words, present with `reason`.
+    PlanHeldReason:
+      type: object
+      additionalProperties: false
+      required: [code, text, holds]
+      description: >-
+        One reason why the plan starts nothing now. Porelo's restart hold also keeps the starts back but is the host's
+        and no reason of the plan: it is never named here, and where it is the only one, nothing is named.
+      properties:
+        code:
+          type: string
+          enum: [STARTS_HELD, VAULT_LOCKED, USAGE_REACHED, NO_DEPUTY, RECORDS_UNREAD]
+          description: >-
+            STARTS_HELD: the account's unattended starts are held, `holds` names each, or none where Porelo did not
+            say, which is never read as no hold. VAULT_LOCKED: the Porelo-Vault is locked; the placements rest on the
+            last read (`placedAt`). USAGE_REACHED: the agents' usage limit is reached. NO_DEPUTY: the deputy is not
+            live. RECORDS_UNREAD: Porelo's task records are not read yet.
+        text:
+          type: string
+          description: The reason in words.
+        holds:
+          type: array
+          description: For STARTS_HELD, each hold of the account's starts but Porelo's restart; empty otherwise.
+          items:
+            $ref: '#/components/schemas/StartsHold'
+    StartsHold:
+      type: object
+      additionalProperties: false
+      required: [kind, id, liftable]
+      description: One hold of the account's unattended starts, as Porelo lists it.
+      properties:
+        kind:
+          type: string
+          description: >-
+            emergency (the person's emergency stop), host (the host holds the starts), or a kind not known, shown by
+            its word and never as no hold.
+        id:
+          type: string
+          description: Names the hold, which its lift names.
+        since:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          format: date-time
+          description: When it began; absent where Porelo gave no readable time.
+        by:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: Who set it, as `<kind>:<id>` such as person:cli or host:porelo-host; absent where Porelo names nobody.
+        reasons:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: For kind host, why the host holds (lock, down); absent for the other kinds.
+          items:
+            type: string
+        liftable:
+          type: boolean
+          description: >-
+            Whether the person lifts it on the machine's page of the window; a host's hold only the host lifts.
+    PlanWorkGroup:
+      type: object
+      additionalProperties: false
+      required: [group, lane, subAgents]
+      description: One group of the run's work, as the plan places it.
+      properties:
+        group:
+          type: string
+          description: The plan's name of the group.
+        lane:
+          type: string
+          description: The lane the group runs in.
+        subAgents:
+          type: array
+          description: The names of the group's sub-agents, as the order kept them.
+          items:
+            type: string
+        reason:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: Why the group waits, as `HeldGroup.reason`; absent for a group placed to start or at work.
+        reasonText:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: The reason in words, present with `reason`.
     IdeaDiscussionStarted:
       type: object
       additionalProperties: false
@@ -7229,6 +7618,20 @@ components:
           description: Each open item that asks the person, by story and issue.
           items:
             $ref: '#/components/schemas/ProjectWorkNeed'
+        planHeld:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: >-
+            Each reason why the project's plan starts nothing now, the board's held line; absent or empty where none
+            stands.
+          items:
+            $ref: '#/components/schemas/PlanHeldReason'
+        placedAt:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          format: date-time
+          description: >-
+            When the plan's placements were read; where VAULT_LOCKED stands they rest on this earlier read.
     ProjectWorkRun:
       type: object
       required: [story, run, since, tasks, keysWanted]
@@ -7263,6 +7666,12 @@ components:
           description: >-
             The certified keys left in the run's stock; absent where Porelo did not say, which is never none, and
             for a stopped or halted run, whose stock is ended.
+        held:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: Each group of the run the plan holds back now, with its reason; absent or empty where none waits.
+          items:
+            $ref: '#/components/schemas/HeldGroup'
     ProjectWorkTask:
       type: object
       required: [key, task, issues, role, state, since, atWork]
@@ -7478,6 +7887,14 @@ components:
             window only shows them; empty when none waits, and for a stopped or halted run.
           items:
             $ref: '#/components/schemas/PlanningStartTask'
+        groups:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: >-
+            Each group of the run's work with its lane and sub-agents, and the reason of one the plan holds back;
+            absent where the plan names no groups.
+          items:
+            $ref: '#/components/schemas/PlanWorkGroup'
     PlanWorkTask:
       type: object
       required: [task, containerId, machine, repository, issues, state, done, mode, agent, model, effort, role, readLanded, since, atWork, ended]
@@ -7576,7 +7993,11 @@ components:
             or place than the run keeps, or that Porelo refused to start the issue's rework at its kept place as
             NotTheTasksPush; the kept place stands and nothing moved.
             START_REFUSED says Porelo refused to start the issue's offered task, with `startRefusal` naming why; the
-            offer stays offered and nothing moved. STOP_HELD says Porelo would not stop the issue's started task
+            offer stays offered, and each issue the planner moved to its working state for that Start goes back to the
+            state it came from, in a write checked against the versions read just before, tried again while the
+            tracker is busy; where one of them was moved since, nothing goes back and they ask with
+            NEXT_STEP_UNAVAILABLE. The same give-back follows a stop, a halt, a new order, a story gone and a wait for
+            a key run out of an offer whose task never started. STOP_HELD says Porelo would not stop the issue's started task
             because it holds work that never reached the gate: the task and the issue's lane stay, and `startRefusal`
             carries Porelo's words as its `detail` under the name HoldsWork.
             NO_CERTIFIED_KEY says the issue's offered task found no certified key in its plan's stock for one polling
@@ -7699,6 +8120,11 @@ components:
                 them over the person's socket, unlike a path in a refusal's reason.
             item:
               type: string
+            oldest:
+              type: integer
+              format: int64
+              minimum: 1
+              description: The oldest revision of the plan's events kept, for RevisionGone.
             line:
               type: integer
               minimum: 1
@@ -8375,3 +8801,341 @@ components:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           allOf:
             - $ref: '#/components/schemas/Problem'
+    PlanReason:
+      description: A reason as a fixed code and its text.
+      type: object
+      required: [code, text]
+      properties:
+        code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        text:
+          type: string
+    PlanTokens:
+      description: A usage bound in tokens, cache reads included, in total and optionally per model.
+      type: object
+      required: [tokens]
+      properties:
+        tokens:
+          type: integer
+          format: int64
+          minimum: 1
+        perModel:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: The bound per model, by the model's name.
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+    PlanStoryBound:
+      description: How many issues and minutes the assistant may add to a story.
+      type: object
+      required: [issues, minutes]
+      properties:
+        issues:
+          type: integer
+          minimum: 0
+        minutes:
+          type: integer
+          minimum: 0
+    PlanBounds:
+      description: The plan's end and its usage bound in tokens.
+      type: object
+      required: [end, tokens]
+      properties:
+        end:
+          type: string
+          format: date-time
+          description: When the plan ends at the latest.
+        tokens:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The usage bound in tokens in total, cache reads included.
+        perModel:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: The usage bound per model, by the model's name, where one is set.
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+        storyBounds:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: Per story, by its id, how many issues and minutes the assistant may add, where one is set.
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/PlanStoryBound'
+    PlanBaseline:
+      description: What the plan promised a story when it joined the running plan, frozen then.
+      type: object
+      required: [at, end]
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When the story joined and its baseline was frozen.
+        end:
+          type: string
+          format: date-time
+          description: The end the story was planned for when it joined.
+    PlanStory:
+      description: A story of the plan's scope, with its baseline and forecast.
+      type: object
+      required: [story, baseline, endByEstimates, milestones]
+      properties:
+        story:
+          $ref: '#/components/schemas/StoryId'
+        baseline:
+          $ref: '#/components/schemas/PlanBaseline'
+        endByEstimates:
+          type: string
+          format: date-time
+          description: The end the story's estimates give as last computed; the plan's end while none is known.
+        endWithEveryIssueAtP80:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          format: date-time
+          description: The end with every issue at its 80th percentile; absent where that is not measured.
+        milestones:
+          type: array
+          description: The milestones the story reached, in the order reached.
+          items:
+            type: string
+            enum: [JOINED, TASK_STARTED, WORK_AT_GATE, WORK_LANDED, BUILT]
+    PlanPlacement:
+      description: >-
+        Where a group is placed: a group is the issues of one story in one repository that one task works. A reader
+        ignores a placement whose kind it does not know.
+      type: object
+      required: [group, lane, kind, order, reason]
+      properties:
+        group:
+          type: string
+          description: >-
+            The group, `<story>:<repository>`, which it keeps over the plan's life; a later group of the same story
+            and repository that waits for a blocker has `:2`, `:3` added, and issues at work or at the gate beside
+            ones not started `:work` or `:gate`.
+        lane:
+          type: string
+          description: The lane, the repository whose task works the group.
+        kind:
+          type: string
+          description: GROUP; a reader ignores another kind.
+        order:
+          type: integer
+          minimum: 1
+          description: The group's place, counted from 1.
+        reason:
+          description: >-
+            Why it stands there. A group at work reads AT_WORK; a group that starts now reads what decided it over
+            another group of its lane, STORY_ORDER, PRIORITY, CRITICAL_PATH or ISSUE_ID, or LANE_FREE when no other
+            could start; any other reads what it waits for: LANE_BUSY, BLOCKED_BY, STORY_ORDER, PRIORITY,
+            CRITICAL_PATH, ISSUE_ID, WIP_LIMIT, UNESTIMATED, WAITS_AT_GATE or ELSEWHERE. A reader takes a code it does
+            not know as a wait.
+          allOf:
+            - $ref: '#/components/schemas/PlanReason'
+        startsNow:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: boolean
+          description: Whether the group's task is at work or starts now.
+        start:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          format: date-time
+          description: >-
+            When the forecast starts the group; absent for a group at its gate, one a wait holds or one that waits
+            on such a group. A group not started keeps the start of its last placement while only time passes.
+        end:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          format: date-time
+          description: When the forecast ends the group; absent for a group at its gate or one without a time.
+    Plan:
+      description: A project's plan as last computed.
+      type: object
+      required: [id, state, revision, bounds, held, stories]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z0-9-]{1,64}$'
+        state:
+          type: string
+          enum: [DRAFT, RUNNING, ENDED]
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The revision of the plan's last event; endPlan and setPlanInputs send it back as `seen`.
+        bounds:
+          $ref: '#/components/schemas/PlanBounds'
+        held:
+          type: array
+          description: Why the plan is held, empty while it is not.
+          items:
+            $ref: '#/components/schemas/PlanReason'
+        ended:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: Why the plan ended, for an ended plan alone.
+          allOf:
+            - $ref: '#/components/schemas/PlanReason'
+        stories:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanStory'
+        placements:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: The groups' placements in order, only when asked for with `placements=true`.
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanPlacement'
+    PlanSeen:
+      description: The plan's revision the person saw.
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+    PlanEndRequest:
+      description: Ends the running plan the person saw.
+      type: object
+      additionalProperties: false
+      required: [seen]
+      properties:
+        seen:
+          $ref: '#/components/schemas/PlanSeen'
+    PlanInputsRequest:
+      description: The inputs the person sets on the running plan; a member left out stays as it is.
+      type: object
+      additionalProperties: false
+      required: [seen]
+      properties:
+        storyOrder:
+          description: The plan's stories in the order they are placed, each named once.
+          type: array
+          items:
+            $ref: '#/components/schemas/StoryId'
+        subAgents:
+          description: The sub-agents per lane, by the lane's repository, at most 4 each.
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+        wip:
+          description: The most groups at work at once.
+          type: integer
+          minimum: 1
+        end:
+          description: When the plan ends at the latest.
+          type: string
+          format: date-time
+        usage:
+          $ref: '#/components/schemas/PlanTokens'
+        storyBounds:
+          description: Per story, by its id, how many issues and minutes the assistant may add.
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/PlanStoryBound'
+        seen:
+          $ref: '#/components/schemas/PlanSeen'
+    PlanPlacements:
+      description: The placements the plan's inputs give, at the plan's revision.
+      type: object
+      required: [revision, placements]
+      properties:
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        placements:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanPlacement'
+    PlanMaker:
+      description: >-
+        Who made a change: a kind, and for a task its role and its offer; never a person's or an account's name.
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [PERSON, DEPUTY, ASSISTANT, TASK, PLANNER, OUTSIDE]
+        role:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          description: The role of a task that made the change.
+        task:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          description: The offer of a task that made the change.
+    PlanEvent:
+      description: One change of the plan.
+      type: object
+      required: [revision, at, kind, maker, reason, subject, change]
+      properties:
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        at:
+          type: string
+          format: date-time
+        kind:
+          type: string
+          enum:
+            - PLAN_STARTED
+            - PLAN_ENDED
+            - SCOPE_CHANGED
+            - BOUND_CHANGED
+            - INPUT_CHANGED
+            - DRAFT_CHANGED
+            - PLACED
+            - TASK_STARTED
+            - TASK_ENDED
+            - TASK_STOPPED
+            - WORK_AT_GATE
+            - WORK_LANDED
+            - ISSUE_MOVED
+            - ISSUE_CREATED
+            - ATTENTION_RAISED
+            - ATTENTION_ANSWERED
+            - ATTENTION_LEFT
+            - PLAN_HELD
+            - PLAN_RESUMED
+            - USAGE_REACHED
+            - PLANNER_AWAY
+        maker:
+          $ref: '#/components/schemas/PlanMaker'
+        reason:
+          $ref: '#/components/schemas/PlanReason'
+        rule:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          description: The work rule or right the change was made under, where one applies.
+        subject:
+          type: string
+          description: What the change is about, by its id.
+        change:
+          type: object
+          description: What changed, as members of strings.
+          additionalProperties:
+            type: string
+    PlanEvents:
+      description: One page of the plan's events.
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanEvent'
+        next:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: The revision to pass as `since` for the following page; absent on the last page.
+          type: integer
+          format: int64
+          minimum: 1

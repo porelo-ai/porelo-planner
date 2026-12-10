@@ -66,7 +66,18 @@ final class BoundTypes {
                     org.fuin.porelo.planner.app.answers.ItemRefreshed.class,
                     org.fuin.porelo.planner.app.answers.Board.class,
                     org.fuin.porelo.planner.app.answers.BoardDelta.class,
-                    org.fuin.porelo.planner.app.answers.ProjectRow.class);
+                    org.fuin.porelo.planner.app.answers.ProjectRow.class,
+                    org.fuin.porelo.planner.app.answers.Plan.class,
+                    org.fuin.porelo.planner.app.answers.PlanBounds.class,
+                    org.fuin.porelo.planner.app.answers.PlanStoryBound.class,
+                    org.fuin.porelo.planner.app.answers.PlanStory.class,
+                    org.fuin.porelo.planner.app.answers.PlanBaseline.class,
+                    org.fuin.porelo.planner.app.answers.PlanReason.class,
+                    org.fuin.porelo.planner.app.answers.PlanPlacement.class,
+                    org.fuin.porelo.planner.app.answers.PlanPlacements.class,
+                    org.fuin.porelo.planner.app.answers.PlanEvents.class,
+                    org.fuin.porelo.planner.app.answers.PlanEvent.class,
+                    org.fuin.porelo.planner.app.answers.PlanMaker.class);
 
     private BoundTypes() {}
 

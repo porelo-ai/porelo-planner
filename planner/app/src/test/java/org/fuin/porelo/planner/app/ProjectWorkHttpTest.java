@@ -8,11 +8,16 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.Executors;
+import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.Host;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.PoreloProject;
+import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.porelo.ProjectRule;
+import org.fuin.porelo.planner.core.porelo.StartsHolds;
+import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Report;
@@ -371,6 +376,322 @@ class ProjectWorkHttpTest {
 
         assertThat(row.path("state").asString()).as("still open").isEqualTo("open");
         assertThat(row.has("needsYou")).as("no count is made up").isFalse();
+    }
+
+    // Harm: two tasks work one repository at once, or a held order reads as a failure and the
+    // window shows no reason why nothing started.
+    @Test
+    void aSecondStoryOfOneRepositoryOrderedWhileTheFirstRunsAnswersNoTaskAndTheBoardSaysWhy()
+            throws Exception {
+        final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        try (OfferStarter starter =
+                starter(
+                        offer -> {
+                            asked.add(offer.callerKey());
+                            return new PoreloStarts.Outcome.Started("box-" + asked.size());
+                        },
+                        StartsHolds.Held.None::new)) {
+            final JsonNode first = post("ST1");
+            assertThat(first.path("tasks")).as("the first story's task starts").hasSize(1);
+            final String running =
+                    projects.work("project").snapshot().runs().get("ST1").offers().getFirst().id();
+            service.taskEvent("project", "build-1", started(running));
+
+            final JsonNode second = post("ST2");
+
+            assertThat(second.path("tasks")).as("no task is placed to start now").isEmpty();
+            assertThat(second.path("starts")).as("so no start is told").isEmpty();
+            assertThat(second.path("held")).as("its group is held back").hasSize(1);
+            final JsonNode group = second.path("held").get(0);
+            assertThat(group.path("group").asString())
+                    .as("the plan's group")
+                    .isEqualTo("ST2:alpha");
+            assertThat(group.path("lane").asString()).as("its lane").isEqualTo("alpha");
+            assertThat(group.path("reason").asString())
+                    .as("waiting for the lane")
+                    .isEqualTo("LANE_BUSY");
+            assertThat(group.path("task").path("issues").get(0).asString())
+                    .as("its offer as ordered")
+                    .isEqualTo("BB1");
+            assertThat(asked)
+                    .as("only the first story's offer was started")
+                    .containsExactly(running);
+
+            final JsonNode held = run(read(), "ST2").path("held");
+            assertThat(held).as("the board shows the held group").hasSize(1);
+            assertThat(held.get(0).path("reason").asString())
+                    .as("with its reason")
+                    .isEqualTo("LANE_BUSY");
+
+            // No change is told to the starter: the held group is looked at again by itself.
+            service.taskEvent("project", "build-1", finished(running));
+            eventually("the second story's start", () -> asked.size() == 2);
+        }
+    }
+
+    // Harm: the window shows a story's work without the plan's groups, so the person cannot see
+    // which lane a group runs in, who works in it, or why it waits.
+    @Test
+    void aStorysWorkNamesEachGroupThePlanPlacesWithItsLaneSubAgentsAndWhyItWaits()
+            throws Exception {
+        final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        try (OfferStarter starter =
+                starter(
+                        offer -> {
+                            asked.add(offer.callerKey());
+                            return new PoreloStarts.Outcome.Started("box-" + asked.size());
+                        },
+                        StartsHolds.Held.None::new)) {
+            post("ST1");
+            final String running =
+                    projects.work("project").snapshot().runs().get("ST1").offers().getFirst().id();
+            service.taskEvent("project", "build-1", started(running));
+            post("ST2");
+
+            final List<String> chosen =
+                    projects.work("project").snapshot().runs().get("ST2").repositories().stream()
+                            .filter(repository -> repository.repository().equals("alpha"))
+                            .flatMap(repository -> repository.subAgents().stream())
+                            .map(org.fuin.porelo.planner.core.WorkProposal.Assignment::name)
+                            .toList();
+            for (final String path :
+                    List.of(
+                            "/projects/project/stories/ST2/work",
+                            "/projects/project/stories/ST2")) {
+                final JsonNode read = got(path);
+                final JsonNode groups =
+                        (path.endsWith("/work") ? read : read.path("story"))
+                                .path("work")
+                                .path("groups");
+                assertThat(groups).as("one group of the story at %s", path).hasSize(1);
+                final JsonNode group = groups.get(0);
+                assertThat(group.path("group").asString())
+                        .as("the plan's group")
+                        .isEqualTo("ST2:alpha");
+                assertThat(group.path("lane").asString()).as("its lane").isEqualTo("alpha");
+                assertThat(JSON.convertValue(group.path("subAgents"), List.class))
+                        .as("the sub-agents the order chose for it, in its order")
+                        .isEqualTo(chosen);
+                assertThat(group.path("reason").asString())
+                        .as("why it waits")
+                        .isEqualTo("LANE_BUSY");
+                assertThat(group.path("reasonText").asString()).as("in words").isNotBlank();
+            }
+            final JsonNode first = got("/projects/project/stories/ST1/work").path("work");
+            assertThat(first.path("groups").get(0).path("group").asString())
+                    .as("the first story's group")
+                    .isEqualTo("ST1:alpha");
+            assertThat(first.path("groups").get(0).has("reason"))
+                    .as("at work, so it waits for nothing")
+                    .isFalse();
+        }
+    }
+
+    private JsonNode got(final String path) throws Exception {
+        final var response =
+                mvc.perform(get(path).with(PersonCalls.mvc())).andReturn().getResponse();
+        assertThat(response.getStatus())
+                .as("the read of %s: %s", path, response.getContentAsString())
+                .isEqualTo(200);
+        return JSON.readTree(response.getContentAsString());
+    }
+
+    // Harm: a reason a stopped planner left in the plan's log is never ended, so the plan reads
+    // as held for good.
+    @Test
+    void aPlannerStartedAnewEndsTheHoldItsPlanStillNamesOnceTheHoldIsGone() throws Exception {
+        final Plans plans = Objects.requireNonNull(projects.work("project").plans(), "plans");
+        try (OfferStarter first = starter(offer -> new PoreloStarts.Outcome.NoAnswer(), held())) {
+            post("ST1");
+            eventually("the plan held", () -> !plan(plans).held().isEmpty());
+        }
+        try (OfferStarter again =
+                starter(offer -> new PoreloStarts.Outcome.NoAnswer(), StartsHolds.Held.None::new)) {
+            again.changed("project");
+            eventually("the plan no longer held", () -> plan(plans).held().isEmpty());
+        }
+        assertThat(
+                        plans.kept().stream()
+                                .map(org.fuin.porelo.planner.core.plan.PlanEvent::kind)
+                                .filter(
+                                        kind ->
+                                                kind
+                                                        == org.fuin.porelo.planner.core.plan
+                                                                .EventKind.PLAN_RESUMED)
+                                .count())
+                .as("one resumed event")
+                .isEqualTo(1);
+    }
+
+    // Harm: a plan that starts after another ended under a hold never names that hold.
+    @Test
+    void aNewPlanAfterOneThatEndedNamesTheHoldThatStillStands() throws Exception {
+        final Plans plans = Objects.requireNonNull(projects.work("project").plans(), "plans");
+        try (OfferStarter starter = starter(offer -> new PoreloStarts.Outcome.NoAnswer(), held())) {
+            post("ST1");
+            eventually("the first plan held", () -> !plan(plans).held().isEmpty());
+            final String first = plan(plans).id();
+            plans.end(plan(plans).revision(), "project");
+
+            post("ST2");
+
+            eventually(
+                    "a new plan, held",
+                    () -> !plan(plans).id().equals(first) && !plan(plans).held().isEmpty());
+        }
+    }
+
+    private static StartsHolds held() {
+        return () ->
+                new StartsHolds.Held.Standing(
+                        List.of(new StartsHolds.Hold("emergency", "e1", null, "person:cli")));
+    }
+
+    private static org.fuin.porelo.planner.core.plan.Plan plan(final Plans plans) {
+        return Objects.requireNonNull(plans.plan(), "plan");
+    }
+
+    private static void eventually(final String what, final java.util.function.BooleanSupplier held)
+            throws InterruptedException {
+        final long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (!held.getAsBoolean()) {
+            assertThat(System.nanoTime()).as("%s within 10 s", what).isLessThan(deadline);
+            Thread.sleep(5);
+        }
+    }
+
+    private static Report finished(final String offer) {
+        return new Report(
+                offer,
+                Event.ENDED,
+                "box-" + offer,
+                "workstation",
+                new Ended(Instant.EPOCH.toString(), true, "Built.", "", 0, List.of(), null));
+    }
+
+    // Harm: a hold of the account's starts keeps the plan still and the board says nothing.
+    @Test
+    void aHoldOfTheAccountsStartsIsNamedOnTheBoardAsWhyThePlanStartsNothing() throws Exception {
+        try (OfferStarter starter =
+                starter(
+                        offer -> new PoreloStarts.Outcome.NoAnswer(),
+                        () ->
+                                new StartsHolds.Held.Standing(
+                                        List.of(
+                                                new StartsHolds.Hold("restart", "r1", null, null),
+                                                new StartsHolds.Hold(
+                                                        "emergency",
+                                                        "e1",
+                                                        Instant.parse("2026-01-01T09:00:00Z"),
+                                                        "person:cli"))))) {
+            final JsonNode order = post("ST1");
+            assertThat(order.path("starts").get(0).path("waitsOn").asString())
+                    .as("the order's task waits for the hold")
+                    .isEqualTo("startsHeld");
+
+            final JsonNode answer = read();
+
+            assertThat(answer.path("planHeld")).as("one reason").hasSize(1);
+            final JsonNode reason = answer.path("planHeld").get(0);
+            assertThat(reason.path("code").asString())
+                    .as("the account's starts are held")
+                    .isEqualTo("STARTS_HELD");
+            assertThat(reason.path("holds")).as("the emergency hold alone").hasSize(1);
+            assertThat(reason.path("holds").get(0).path("kind").asString())
+                    .as("by its kind")
+                    .isEqualTo("emergency");
+            assertThat(reason.path("holds").get(0).path("liftable").asBoolean())
+                    .as("which the person lifts")
+                    .isTrue();
+            assertThat(answer.path("placedAt").asString())
+                    .as("the placements' read is timed")
+                    .isNotEmpty();
+        }
+    }
+
+    // Harm: a plan starts tasks before the planner read what Porelo already runs for it, so a
+    // lane taken by a task it does not know yet gets a second one.
+    @Test
+    void aPlanWhoseTaskRecordsAreNotReadYetStartsNothingAndSaysSoThenStartsOnceRead()
+            throws Exception {
+        final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        final java.util.concurrent.atomic.AtomicBoolean read =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        try (OfferStarter starter =
+                starter(
+                        offer -> {
+                            asked.add(offer.callerKey());
+                            return new PoreloStarts.Outcome.Started("box-1");
+                        },
+                        StartsHolds.Held.None::new,
+                        read::get)) {
+            post("ST1");
+
+            assertThat(asked).as("nothing starts before the records are read").isEmpty();
+            final JsonNode reasons = read().path("planHeld");
+            assertThat(reasons).as("one reason").hasSize(1);
+            assertThat(reasons.get(0).path("code").asString())
+                    .as("the records are not read yet")
+                    .isEqualTo("RECORDS_UNREAD");
+
+            read.set(true);
+            final long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (asked.isEmpty()) {
+                assertThat(System.nanoTime()).as("the start within 10 s").isLessThan(deadline);
+                Thread.sleep(5);
+            }
+            assertThat(asked).as("once read, the plan goes on by itself").hasSize(1);
+            assertThat(read().has("planHeld")).as("and names no reason").isFalse();
+        }
+    }
+
+    /** A starter over the project's runs with the Start and holds given, handed the orders. */
+    private OfferStarter starter(final PoreloStarts starts, final StartsHolds holds) {
+        return starter(starts, holds, () -> true);
+    }
+
+    /** As above, with the planner's read of Porelo's task records as the test gives it. */
+    private OfferStarter starter(
+            final PoreloStarts starts,
+            final StartsHolds holds,
+            final java.util.function.BooleanSupplier recordsRead) {
+        final OfferStarter starter =
+                new OfferStarter(
+                        projects,
+                        service,
+                        starts,
+                        (project, key) -> new TaskLookup.Found.NotFound(),
+                        service.stockEnds(),
+                        holds,
+                        Duration.ofMinutes(3),
+                        Duration.ofSeconds(10),
+                        Duration.ofMillis(50),
+                        recordsRead);
+        service.handingOver(starter);
+        return starter;
+    }
+
+    /** Orders a story's work through the controller, its offers unattended. */
+    private JsonNode post(final String story) throws Exception {
+        final var response =
+                mvc.perform(
+                                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                        .post("/projects/project/stories/" + story + "/work")
+                                        .contentType("application/json")
+                                        .content(
+                                                "{\"project\":\"project\",\"story\":\""
+                                                        + story
+                                                        + "\",\"to\":\"Building\","
+                                                        + "\"mode\":\"UNATTENDED\",\"seen\":"
+                                                        + Seens.of(store.board())
+                                                        + "}")
+                                        .with(PersonCalls.mvc()))
+                        .andReturn()
+                        .getResponse();
+        assertThat(response.getStatus())
+                .as("the order: %s", response.getContentAsString())
+                .isEqualTo(200);
+        return JSON.readTree(response.getContentAsString());
     }
 
     private void open() throws Exception {

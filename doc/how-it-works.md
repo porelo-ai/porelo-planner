@@ -145,6 +145,144 @@ What it answers:
   the runs still want by purpose. A task that ended stays named while such an item names its issue; a task no run of
   this planner started is never named. It answers from the planner's own record and starts no read of a store.
 
+## The plan
+
+A project's work runs under a plan, an object of the planner's own: its id, its state (DRAFT, RUNNING, ENDED), its
+scope of stories and their issues, its bounds, its inputs, the placements of its groups, a baseline per story and a
+forecast. A group is the issues of one story in one repository that one task works; it is what is placed.
+
+- **Start work makes or joins the plan.** A Start on a story while no plan runs makes a plan of that story; while one
+  runs, the story joins it. A story's baseline is frozen as it joins. There is one running plan per project.
+- **Every plan has an end and a usage bound**: `plan: {hours, tokens}` in `stories/work.yml`, else 12 hours and
+  600,000,000 tokens, cache reads included. Hours outside 1 to 168 or tokens not above 0 are a load fault of the work
+  rules, and the plan takes the built-in bounds.
+- **A plan ends** once every group of its scope is built and none is offered, running or asking; when the person ends
+  it (`POST /projects/{project}/plan/end` with the revision seen); or when its end time passes. Running tasks run on;
+  a group not started stays not started and joins a later plan only by the person's Start.
+- **Every change is an event** with its revision, time, maker, reason code and text, the rule where one applies, its
+  subject and what changed: each start, end, stop, gate wait, landing, attention and save of a run of the plan, the
+  plan's start, a story joining, a placement, each move of an item of the scope and the plan's end. The maker is a
+  kind: a call over the person's socket is the person's, a signed call a task's, named by its role and the offer of
+  the written story's run that names the task, and a change made in no call the planner's. A task's call that no
+  offer, or more than one run's offer, names is given to no maker: its write stands, its events are not written, and
+  the log says why. A deputy's or an assistant's write that names no reason code is refused as ReasonMissing before
+  it stands. The events and the plan's file name ids of runs and offers, never a container, machine, task label, path
+  or account.
+- **Moves are read from the boards the planner notes**: at a plan's start the board as it stands, after each save of
+  the planner the board the save left, after each read of the tracker (a poll or a refresh) the board it found. What
+  a save's board shows moved against the board noted before is the maker's of the moved issue's story, named within
+  that story's run first (reason MOVED); a run's save the store wrote is told once by its run (SAVED) and only noted.
+  What a read finds moved is what no save of the planner made, the maker OUTSIDE (MOVED_OUTSIDE). A read is held while
+  a call that can save writes to the project or a run's save is marked, and told once that ends; a board the store no
+  longer holds is not noted. While no plan runs, no save or read reads the plan or the board.
+- **A run's events are written with the work record**, which numbers and commits them; a change of the plan alone, as
+  its end, is committed on its own under the record's lock.
+- **A plan's groups are placed by deterministic list scheduling** at each write of a run of the plan and at each change
+  of its inputs, from the board as last read, the work record and the plan's inputs; the caller gives the time, and
+  equal inputs give equal placements. A group is the open issues of one story in one repository in one state, named
+  `<story>:<repository>`. Issues deeper in the plan's blockers form later groups, `:2`, `:3`, numbered by their depth
+  among every issue of the story and repository the plan holds, done ones included, so a group keeps its id as those
+  before it are done. Where issues of one depth stand in several states, those not started keep the id and those at
+  work or at the gate add `:work` or `:gate`. Each repository is one lane that works one group at a time. A group
+  takes its issues' estimates (the person's remaining estimate first, else the board's) in story order on 1 + n
+  workers, n being the lane's sub-agents, each issue to the worker free first; an issue without an estimate counts
+  zero minutes.
+- **What decides**: blockers come before any order; then, among the groups a lane could take, the plan's order of the
+  stories, the board's priority, the longest chain of work that waits for the group (the critical path), and the lower
+  issue id. A group starts when its blockers ended, its lane is free and the WIP limit, the most groups at work at
+  once, leaves room; the limit counts the same groups when it decides what starts now and in the forecast after. A
+  group at work ends its whole estimate after its task's start, or what the person set as left after now, and a late
+  one is taken to end now, so what waits for it moves with the time. A group at work or started holds its lane and
+  its place under the limit for at least a minute, so a late or unestimated one still counts. A group whose work waits
+  at its gate, or that a fixed wait or an issue outside the plan holds, has no time, takes no lane and starts
+  nothing; what waits on it has no time either, and a story with work of no time has no forecast end. A group no run
+  of this planner works starts nothing but keeps its minutes in the forecast. Readings and reworks are offered at once
+  and never placed.
+- **Each placement says why it stands there**, and whether its group starts now (`startsNow`), with its forecast start
+  and end where it has a time: AT_WORK for a group at work; for a group starting now, the first of STORY_ORDER,
+  PRIORITY and CRITICAL_PATH that decided it over another group of its lane, ISSUE_ID when only the issue id did, and
+  LANE_FREE when no other group of its lane could start; for any other what it waits for: BLOCKED_BY, ELSEWHERE,
+  WAITS_AT_GATE, LANE_BUSY while a task of its lane is at work (before UNESTIMATED, as a busy lane is what keeps it
+  now), UNESTIMATED, WIP_LIMIT while the limit is reached, or
+  the STORY_ORDER, PRIORITY, CRITICAL_PATH or ISSUE_ID by which another group of its lane went first. The placements
+  stand in an order that reads no clock: at work, starting now, later by their start, then those without a time. A
+  reader ignores a placement kind it does not know.
+- **The plan's placements drive its offers**: while a plan runs, an offer of a run in its scope is handed to Porelo's
+  Start only while the plan places the offer's group (`<story>:<repository>`, or the earliest of its later groups
+  `:2`, `:3` placed) to start now. Until then it is held back, unchanged, with its placement's reason, and offered
+  by itself, with the settings the person chose, at the first pass after the plan places it: a pass that holds a
+  group back comes back by itself every few seconds, and a task's end, another write of a run, a change of the
+  plan's inputs or the plan's end wakes the starter at once. An offer not started that the plan no longer places is
+  taken back; an offer whose Start is in flight stays and keeps its own answer, and a started task is never stopped
+  by a placement. An offer the person pressed for, one of work at its gate (a reading or a rework), one of a group
+  the plan counts done and one the planner does not start are not held back. With no running plan every offer
+  starts as it waits. An order whose groups all wait answers no task, which is no refusal: `orderStoryWork` lists
+  them in `held`, an offer the plan has not placed yet among them, and the board's `getProjectWork` lists each held
+  group on its run. A story's work names in `groups` each group the running plan places of it, with its lane, the
+  names of its sub-agents as the order chose them for that repository, and the reason of one that waits.
+- **An offer's issues are taken on the board before its Start**, so where the planners of two persons carry one
+  project, a group is worked by one of them. Right before Porelo's Start, after the holds are read and the plan placed
+  the group, the planner moves the offer's issues that stand in a state its rule takes from to the working state, by
+  one write the store checks against the versions read just before, holding no lock of the work record; the take is
+  kept on the offer, and the record keeps that the Start is sent before it is sent. An issue that stands in the
+  working state with no take of the run on it is another planner's: the offer is voided quietly, asks nobody, and
+  the plan places the group ELSEWHERE; a take refused because an issue changed reads it anew and judges once more.
+  A store that is busy or rate-limited keeps the offer waiting for a later pass; a take that may have written in part
+  halts the run, as any save does. A Start Porelo refuses owes the take back; one it keeps waiting longer than one
+  polling period owes it back, and an offer that found no certified key takes nothing again until its stock
+  holds one. A take holds an issue only as long as the issue did not move again since: the take keeps when the
+  issue entered its working state, where the store tells it, so after a person's move back and a later take by
+  another planner, the first take neither starts, nor counts the issue as its own, nor gives it back; the person is
+  asked instead. A store that tells no such time leaves the take unmarked, and the take holds the issue by its state
+  alone. A board read with faults that lacks an issue of a take keeps the take waiting, or owed. A Start Porelo
+  answers with a wait made no task, so the record keeps it as not sent. After a restart, a take whose Start was not
+  sent is started; one whose Start was sent goes on where
+  Porelo finds the task by the offer's key, asks the person where Porelo knows none (`StartUnknown`), and waits
+  while Porelo's answer cannot be read. On a Git store the push makes a take atomic, so two planners never both
+  start one issue; GitHub checks a write against the version read just before it, so two planners whose takes fall
+  within about a second of each other can both take one.
+- **The plan says why it starts nothing** in the board's `planHeld`, with `placedAt`, when its placements were read:
+  STARTS_HELD with each hold of the account's starts Porelo lists (an answer Porelo did not give is never read as
+  none, and a refusal for holds none of which can be read names one hold of the kind `unreadable`), VAULT_LOCKED
+  (the placements rest on the last read), USAGE_REACHED, NO_DEPUTY and RECORDS_UNREAD. RECORDS_UNREAD stands until
+  the planner's Watch of Porelo's task records has had its first answer from porelod, so the plan starts nothing it
+  cannot yet see running; a planner in mock mode reads none and takes them as read. The planner reads no usage limit
+  or deputy state yet, so USAGE_REACHED and NO_DEPUTY never stand. Porelo's restart hold keeps every start back too
+  but is the host's: it is neither shown nor written. STARTS_HELD and VAULT_LOCKED keep every offer, as Porelo or
+  the vault refuse its Start anyway; RECORDS_UNREAD, USAGE_REACHED and NO_DEPUTY keep only the offers of the plan's
+  groups, never one the person pressed for or one of no group. After each pass with a running plan the reasons that
+  stand are written to the plan, outside the pass's locks, and only what differs from those the plan holds becomes a
+  PLAN_HELD or PLAN_RESUMED event of the planner, written once against the plan as it stands: a reason a stopped
+  planner left behind ends at the first pass after its restart, and a new plan takes the reasons that stand. A write
+  that fails is logged with its cause and keeps no offer back. The plan goes on by itself at the next pass after the
+  reason is gone, a lifted hold being one that Porelo's Watch tells. An offer held back for a reason is kept and asks
+  nobody.
+- **Each recompute names what moved, and time passing alone moves nothing**: a group not started shifts with the time
+  and keeps its place, order, reason and length by the minute, so it is not placed again; a group whose order,
+  reason, start now, or length changed is, as is a group at work past its estimate. A story has two ends, by its
+  estimates and with every issue at its 80th percentile (the estimate times the 80th percentile over the median of
+  the issue's size and repository, absent where an estimated issue of the story is not measured). When a recompute
+  placed any group again, each story whose ends moved by a minute or more gets a PLACED event, ENDS_MOVED, that names
+  its baseline, its minutes against it and, in `movedBy`, the revision of the event of the same write that moved it;
+  a write with no event of its own names none. The velocity comes from the task records the `durations` view reads,
+  kept per project and read again on a thread of its own once five minutes old, so the plan never waits for porelod
+  inside the work record's lock. A failed read keeps the samples last read; until the first read ends, a recompute
+  keeps each story's stored 80th percentile end instead of dropping it.
+- **The person sets the plan's inputs** (`PATCH /projects/{project}/plan/inputs` with the revision seen): the order of
+  the stories, sub-agents per lane (at most 4), the WIP limit, the end, the usage bound and per story what the
+  assistant may add. The change is one INPUT_CHANGED event of the person's, committed on its own under the record's
+  lock, and the groups are then placed anew; nothing is written on the board, whose priorities stay. A task's signed
+  call is refused, as for every operation of the person's.
+- **`GET /projects/{project}/plan`** answers the plan as last computed and never waits for a writer; with
+  `placements=true` it names the placements too. The board names the running plan's id in `plan`; a person who never
+  looks at the plan sees the board as before.
+- **`GET /projects/{project}/plan/events?since=<revision>`** answers the events from a revision on in pages under
+  60,000 JSON characters, each at least one whole event, `next` naming where the following page starts. A revision
+  below the oldest the log keeps answers RevisionGone with that oldest, also for a later page whose start was dropped
+  after the page before; never an empty page. A task's signed call is answered too.
+- **The query views `plan`, `placements` and `planEvents`** answer the same figures as `getPlan` and the events the
+  log keeps, to a caller who sees the runs; a task's offer that made an event only on a run the caller owns.
+
 ## The mock mode
 
 `porelo-planner --mock` serves the window's mock board, for the window's planning tests, through the same API and
@@ -181,7 +319,7 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 | What | Where |
 |---|---|
 | The sockets and their lock | `$XDG_RUNTIME_DIR/porelo-planner/planner.sock`, `tasks.sock`, `planner.lock` |
-| The work record | `$XDG_STATE_HOME/porelo-planner/<project>/` |
+| The work record, the plan and its events | `$XDG_STATE_HOME/porelo-planner/<project>/` |
 | The limits line porelod last gave | `$XDG_STATE_HOME/porelo-planner/limits` |
 | The clones | `$XDG_CACHE_HOME/porelo-planner/<project>/` |
 | The copies of tracked boards | `$XDG_CACHE_HOME/porelo-planner/_boards/` |
@@ -193,6 +331,28 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
   - Each directory is the account's own, of mode `0700`, reached through no link.
 - **The window's planning screen reaches `planner.sock` only through the window's connection**, which says when the
   planner is out of reach, absent, refused or not proven to be the account's own.
+
+### The plan's files
+
+- **`plan.json` holds the project's plan as its events built it**, with `taken`, the last revision it took, and
+  `oldest`, the oldest revision the log keeps; it is replaced whole and forced, at most 16 MiB.
+- **`events-<first revision>.jsonl` hold the events**, one JSON line each, starting with its revision, at most 4 KiB;
+  only appended, each append forced before anything answers, a new segment begun at 1 MiB with its name forced.
+- **A change of a run is committed by the work record** that carries its events as pending: the record's write is
+  the commit, then the events are appended and forced, `plan.json` follows, and the next write of the record drops
+  them. **A change of the plan alone is committed by its line**, appended and forced under the record's lock.
+  Revisions are given under that lock, right before the write.
+- **A restart** cuts a half last line back, forces the newest segment, appends what the record holds pending and the
+  log does not, and replays the log above `taken` into `plan.json`. Every crash step and every force is proven by a
+  test over a disk that keeps only what was forced.
+- **Damage makes the plan unavailable, with the reason, until the next start**: an unreadable line before the end, a
+  gap, a log that ends below `taken` or starts above it. A record whose plan is unavailable still writes as long as
+  it carries no new event; one that does is refused, so nothing is guessed. A failed append is cut back; the events
+  stay pending in the record. When `plan.json` cannot follow, the events are still committed and the plan answers
+  the reason until it can.
+- **The oldest whole segments go** past 7 days, 10,000 events or 16 MiB, never one above `taken`, never the newest.
+- **Neither file names an account**: no path, user id, token, container, machine or task label, so another state
+  directory loads them unchanged.
 
 ### The log
 

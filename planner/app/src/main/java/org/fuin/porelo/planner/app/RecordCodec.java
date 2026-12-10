@@ -47,7 +47,8 @@ final class RecordCodec {
                 doc.ideas(),
                 doc.results(),
                 doc.followed(),
-                doc.reports());
+                doc.reports(),
+                doc.planEvents());
     }
 
     // A parser's own words can quote the record's content, so they are never passed on.
@@ -90,6 +91,10 @@ final class RecordCodec {
         }
         if (tree instanceof ObjectNode root && !root.has("reports")) {
             root.putObject("reports");
+        }
+        // A record written before the plan's events were committed by it carries none.
+        if (tree instanceof ObjectNode root && !root.has("planEvents")) {
+            root.putArray("planEvents");
         }
         // A record written before stages handed in their results holds none.
         if (tree instanceof ObjectNode root && !root.has("results")) {
@@ -147,10 +152,14 @@ final class RecordCodec {
             }
             for (final JsonNode offer : run.path("offers")) {
                 // Only the newer fields may be absent in older records.
-                for (final String newer : List.of("machine", "rework", "startRefusal")) {
+                for (final String newer : List.of("machine", "rework", "startRefusal", "claim")) {
                     if (offer instanceof ObjectNode object && !object.has(newer)) {
                         object.putNull(newer);
                     }
+                }
+                // A take kept before its moves were marked has no marks.
+                if (offer.path("claim") instanceof ObjectNode claim && !claim.has("marks")) {
+                    claim.putObject("marks");
                 }
                 if (offer.path("ended") instanceof ObjectNode ended) {
                     if (!ended.has("landed")) {
@@ -269,7 +278,8 @@ final class RecordCodec {
                                     snapshot.ideas(),
                                     snapshot.results(),
                                     snapshot.followed(),
-                                    snapshot.reports()));
+                                    snapshot.reports(),
+                                    snapshot.planEvents()));
             if (bytes.length > WorkRecord.MOST_RECORD) {
                 throw WorkRefusal.recordUnavailable(project, "The work record is full.");
             }

@@ -1,0 +1,285 @@
+package org.fuin.porelo.planner.app;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.planner.app.answers.Plan;
+import org.fuin.porelo.planner.app.answers.PlanBaseline;
+import org.fuin.porelo.planner.app.answers.PlanBounds;
+import org.fuin.porelo.planner.app.answers.PlanEvent;
+import org.fuin.porelo.planner.app.answers.PlanEvents;
+import org.fuin.porelo.planner.app.answers.PlanMaker;
+import org.fuin.porelo.planner.app.answers.PlanPlacement;
+import org.fuin.porelo.planner.app.answers.PlanPlacements;
+import org.fuin.porelo.planner.app.answers.PlanReason;
+import org.fuin.porelo.planner.app.answers.PlanStory;
+import org.fuin.porelo.planner.app.answers.PlanStoryBound;
+import org.fuin.porelo.planner.core.Plans;
+import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.plan.Baseline;
+import org.fuin.porelo.planner.core.plan.Forecast;
+import org.fuin.porelo.planner.core.plan.Maker;
+import org.fuin.porelo.planner.core.plan.Reason;
+import org.fuin.porelo.planner.store.PlanStore;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Reads and ends a project's plan and sets its inputs for the controller; a read never waits for a
+ * writer.
+ */
+@Service
+public class PlanService {
+
+    /** The most JSON characters a page of the plan's events holds, below which it stays. */
+    static final int MOST_PAGE = 60_000;
+
+    /** The characters a page holds besides its events: its members and the longest next. */
+    private static final int ENVELOPE = "{\"events\":[],\"next\":}".length() + 20;
+
+    private final Projects projects;
+    private final ChangesRegistry changes;
+
+    private JsonMapper json = JsonMapper.builder().build();
+
+    /**
+     * Makes the service.
+     *
+     * @param projects the projects the planner plans
+     * @param changes the projects' change streams, told when the person ends a plan
+     */
+    public PlanService(final Projects projects, final ChangesRegistry changes) {
+        this.projects = projects;
+        this.changes = changes;
+    }
+
+    /**
+     * Measures a page of events with the application's HTTP mapper, so escaping counts as it is
+     * sent.
+     *
+     * @param json the mapper
+     */
+    @Autowired
+    void json(final JsonMapper json) {
+        this.json = json;
+    }
+
+    /**
+     * The project's plan as last computed.
+     *
+     * @param project the project's checked name
+     * @param placements whether the answer names the placements
+     * @return the plan
+     * @throws WorkRefusal {@code NoPlan} while the project never had one, {@code
+     *     WorkRecordUnavailable} when the plan's files cannot be read
+     */
+    public Plan plan(final String project, final boolean placements) {
+        final org.fuin.porelo.planner.core.plan.Plan plan;
+        try {
+            plan = plans(project).plan();
+        } catch (final PlanStore.Unavailable unreadable) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw WorkRefusal.noPlan(project, "The project has no plan.");
+        }
+        if (plan == null) {
+            throw WorkRefusal.noPlan(project, "The project has no plan.");
+        }
+        return answer(plan, placements);
+    }
+
+    /**
+     * Ends the running plan the person saw.
+     *
+     * @param project the project's checked name
+     * @param seen the revision the person saw
+     * @return the plan as ended
+     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when the revision
+     *     is not the one seen, {@code WorkRecordUnavailable} when the plan's log cannot be written
+     */
+    public Plan end(final String project, final long seen) {
+        try {
+            final Plan ended = answer(plans(project).end(seen, project), false);
+            // The board names its running plan, so its windows learn of the end at once.
+            changes.saved(project);
+            return ended;
+        } catch (final PlanStore.Unavailable unwritten) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+        }
+    }
+
+    /**
+     * Sets the running plan's inputs the person saw and answers the placements they give.
+     *
+     * @param project the project's checked name
+     * @param seen the revision the person saw
+     * @param change the inputs to set
+     * @return the placements at the plan's revision after them
+     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when the revision
+     *     is not the one seen, {@code InvalidInput} for a story or sub-agents refused, {@code
+     *     WorkRecordUnavailable} when the plan's log cannot be written
+     */
+    public PlanPlacements setInputs(
+            final String project,
+            final long seen,
+            final org.fuin.porelo.planner.core.plan.InputsChange change) {
+        final org.fuin.porelo.planner.core.plan.Plan plan;
+        try {
+            plan = plans(project).setInputs(seen, change, project);
+        } catch (final PlanStore.Unavailable unwritten) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+        }
+        // The new placements start or take back offers, so the starter and the windows look again.
+        changes.saved(project);
+        return new PlanPlacements(
+                plan.revision(), plan.placements().stream().map(PlanService::placement).toList());
+    }
+
+    /**
+     * One page of the plan's events from a revision on: whole events in revision order, none
+     * skipped, the page's JSON under {@link #MOST_PAGE} characters, {@code next} on every page but
+     * the last.
+     *
+     * @param project the project's checked name
+     * @param since the first revision wanted
+     * @return the page
+     * @throws WorkRefusal {@code NoPlan} while the project never had one, {@code RevisionGone} with
+     *     the oldest kept when {@code since} lies below it, {@code WorkRecordUnavailable} when the
+     *     plan's log cannot be read
+     */
+    public PlanEvents events(final String project, final long since) {
+        final Plans plans = plans(project);
+        try {
+            if (plans.plan() == null) {
+                throw WorkRefusal.noPlan(project, "The project has no plan.");
+            }
+            final Plans.EventPage page =
+                    plans.page(
+                            since,
+                            MOST_PAGE - 1 - ENVELOPE,
+                            event -> json.writeValueAsString(event(event)).length());
+            return new PlanEvents(
+                    page.events().stream().map(PlanService::event).toList(), page.next());
+        } catch (final PlanStore.Gone gone) {
+            throw WorkRefusal.revisionGone(project, gone.oldest());
+        } catch (final PlanStore.Unavailable unreadable) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw WorkRefusal.noPlan(project, "The project has no plan.");
+        }
+    }
+
+    /**
+     * An event as the description answers it.
+     *
+     * @param event the event
+     * @return the answer
+     */
+    static PlanEvent event(final org.fuin.porelo.planner.core.plan.PlanEvent event) {
+        final Maker maker = event.maker();
+        return new PlanEvent(
+                event.revision(),
+                event.at().toString(),
+                PlanEvent.KindEnum.fromValue(event.kind().name()),
+                new PlanMaker(
+                        PlanMaker.KindEnum.fromValue(maker.kind().name()),
+                        maker.role(),
+                        maker.task()),
+                reason(event.reason()),
+                event.rule(),
+                event.subject(),
+                new LinkedHashMap<>(event.change()));
+    }
+
+    private Plans plans(final String project) {
+        final WorkRun work = projects.work(project);
+        final @Nullable Plans plans = work.plans();
+        if (plans == null) {
+            throw WorkRefusal.noPlan(project, "The project has no plan.");
+        }
+        return plans;
+    }
+
+    /**
+     * The plan as the description answers it.
+     *
+     * @param plan the plan
+     * @param placements whether to name the placements
+     * @return the answer
+     */
+    static Plan answer(
+            final org.fuin.porelo.planner.core.plan.Plan plan, final boolean placements) {
+        final Map<String, PlanStoryBound> storyBounds = new LinkedHashMap<>();
+        plan.bounds()
+                .storyBounds()
+                .forEach(
+                        (story, bound) ->
+                                storyBounds.put(
+                                        story,
+                                        new PlanStoryBound(bound.issues(), bound.minutes())));
+        final List<PlanStory> stories =
+                plan.scope().stories().keySet().stream().map(story -> story(plan, story)).toList();
+        final @Nullable Reason ended = plan.ended();
+        return new Plan(
+                plan.id(),
+                Plan.StateEnum.fromValue(plan.state().name()),
+                plan.revision(),
+                new PlanBounds(
+                        plan.bounds().end().toString(),
+                        plan.bounds().tokens(),
+                        plan.bounds().perModel().isEmpty()
+                                ? null
+                                : new LinkedHashMap<>(plan.bounds().perModel()),
+                        storyBounds.isEmpty() ? null : storyBounds),
+                plan.held().stream().map(PlanService::reason).toList(),
+                ended == null ? null : reason(ended),
+                stories,
+                placements
+                        ? plan.placements().stream().map(PlanService::placement).toList()
+                        : null);
+    }
+
+    private static PlanPlacement placement(
+            final org.fuin.porelo.planner.core.plan.Placement placed) {
+        final @Nullable Instant start = placed.start();
+        final @Nullable Instant end = placed.end();
+        return new PlanPlacement(
+                placed.group(),
+                placed.lane(),
+                placed.kind(),
+                placed.order(),
+                reason(placed.reason()),
+                placed.startsNow(),
+                start == null ? null : start.toString(),
+                end == null ? null : end.toString());
+    }
+
+    private static PlanStory story(
+            final org.fuin.porelo.planner.core.plan.Plan plan, final String story) {
+        final Instant end = plan.bounds().end();
+        final @Nullable Baseline baseline = plan.baselines().get(story);
+        final @Nullable Forecast forecast = plan.forecasts().get(story);
+        final @Nullable Instant p80 = forecast == null ? null : forecast.endWithEveryIssueAtP80();
+        return new PlanStory(
+                story,
+                baseline == null
+                        ? new PlanBaseline(plan.started().toString(), end.toString())
+                        : new PlanBaseline(baseline.at().toString(), baseline.end().toString()),
+                (forecast == null ? end : forecast.endByEstimates()).toString(),
+                p80 == null ? null : p80.toString(),
+                (forecast == null ? List.<String>of() : forecast.milestones())
+                        .stream().map(PlanStory.MilestonesEnum::fromValue).toList());
+    }
+
+    private static PlanReason reason(final Reason reason) {
+        return new PlanReason(reason.code(), reason.text());
+    }
+}

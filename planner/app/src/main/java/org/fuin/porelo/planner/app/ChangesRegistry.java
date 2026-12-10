@@ -9,6 +9,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.core.Changes;
+import org.fuin.porelo.planner.core.Plans;
+import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.git.LogText;
@@ -359,7 +361,7 @@ public final class ChangesRegistry implements AutoCloseable {
         final PlanningStore store = projects.store(project);
         if (known == null) {
             if (!store.reloadsAlone()) {
-                return store.refresh().revision().value();
+                return polled(project, store.refresh()).revision().value();
             }
             // Before any window follows the project its first read may outlast the window's wait
             // too; a stream opened meanwhile joins that read and tells its board.
@@ -371,7 +373,7 @@ public final class ChangesRegistry implements AutoCloseable {
                             () -> {
                                 store.reloadAsked();
                                 try {
-                                    store.refresh();
+                                    polled(project, store.refresh());
                                     readEnded(project, store, null);
                                 } catch (final RuntimeException e) {
                                     readEnded(project, store, e);
@@ -386,7 +388,7 @@ public final class ChangesRegistry implements AutoCloseable {
             return held;
         }
         if (!store.reloadsAlone()) {
-            return known.changes().poll().revision().value();
+            return polled(project, known.changes().poll()).revision().value();
         }
         // A whole read of a large project outlasts the window's wait, so the board kept is
         // answered at once, none before the first, and the read goes on alone; its stream tells
@@ -398,7 +400,7 @@ public final class ChangesRegistry implements AutoCloseable {
                 .start(
                         () -> {
                             try {
-                                known.changes().poll();
+                                polled(project, known.changes().poll());
                                 readEnded(project, known.changes(), null);
                             } catch (final RuntimeException e) {
                                 readEnded(project, known.changes(), e);
@@ -440,6 +442,7 @@ public final class ChangesRegistry implements AutoCloseable {
     }
 
     public void saved(final String project) {
+        noteSaved(project);
         announce(project);
         final Followed known;
         synchronized (this) {
@@ -464,6 +467,46 @@ public final class ChangesRegistry implements AutoCloseable {
                     LogText.of(project),
                     LogText.of(e.getMessage()));
         }
+    }
+
+    /**
+     * Notes the board a save of the planner left in the project's plan, so a later read of the
+     * tracker tells only what no save of the planner made; outside every lock of the registry, as
+     * it may write the plan's log.
+     */
+    private void noteSaved(final String project) {
+        try {
+            final @Nullable Plans plans = projects.work(project).plans();
+            if (plans != null) {
+                plans.saved();
+            }
+        } catch (final RuntimeException e) {
+            LOG.warn(
+                    "The plan of project {} did not note a save: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(e.getMessage())));
+        }
+    }
+
+    /**
+     * Notes the board a read of the tracker found in the project's plan, where what moved since the
+     * board noted last is the tracker's own change; outside every lock of the registry.
+     *
+     * @return the board
+     */
+    private Board polled(final String project, final Board board) {
+        try {
+            final @Nullable Plans plans = projects.work(project).plans();
+            if (plans != null) {
+                plans.polled(board);
+            }
+        } catch (final RuntimeException e) {
+            LOG.warn(
+                    "The plan of project {} did not note a read: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(e.getMessage())));
+        }
+        return board;
     }
 
     /**
@@ -662,7 +705,7 @@ public final class ChangesRegistry implements AutoCloseable {
 
     private void poll(final String project, final Changes changes) {
         try {
-            changes.pollOnSchedule();
+            polled(project, changes.pollOnSchedule());
             readEnded(project, changes, null);
         } catch (final StoreException.NoForgeAccess refused) {
             readEnded(project, changes, refused);

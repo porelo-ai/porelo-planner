@@ -2245,25 +2245,44 @@ abstract class WorkRunSupport {
             return written(writes);
         }
 
+        /**
+         * When the next move written entered its state, as a tracker tells it, each later move a
+         * minute after; null for a store that tells none.
+         */
+        java.time.@Nullable Instant stamps;
+
         /** Writes onto the board held, as the store's read after its writes shows them. */
         private Board written(final Writes writes) {
             saves++;
             final List<Issue> issues =
                     current.issues().stream()
                             .map(
-                                    i ->
-                                            new Issue(
-                                                    i.id(),
-                                                    i.repository(),
-                                                    i.title(),
-                                                    writes.issues().getOrDefault(i.id(), i.state()),
-                                                    i.size(),
-                                                    i.blockedBy(),
-                                                    i.parent(),
-                                                    i.link(),
-                                                    i.text(),
-                                                    i.worker(),
-                                                    i.risk()))
+                                    i -> {
+                                        final String state =
+                                                writes.issues().getOrDefault(i.id(), i.state());
+                                        final Issue written =
+                                                new Issue(
+                                                        i.id(),
+                                                        i.repository(),
+                                                        i.title(),
+                                                        state,
+                                                        i.size(),
+                                                        i.blockedBy(),
+                                                        i.parent(),
+                                                        i.link(),
+                                                        i.text(),
+                                                        i.worker(),
+                                                        i.risk());
+                                        final java.time.Instant stamp = stamps;
+                                        if (stamp == null) {
+                                            return written;
+                                        }
+                                        if (state.equals(i.state())) {
+                                            return written.withStateSince(i.stateSince());
+                                        }
+                                        stamps = stamp.plusSeconds(60);
+                                        return written.withStateSince(stamp);
+                                    })
                             .toList();
             final List<Story> stories =
                     current.stories().stream()

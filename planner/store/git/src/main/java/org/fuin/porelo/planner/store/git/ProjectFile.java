@@ -174,7 +174,7 @@ public final class ProjectFile {
         }
         final List<String> faults = new ArrayList<>(rules.faults());
         faults.add(UNCHECKED_RULES);
-        return new Work(rules.rules(), faults, rules.roles());
+        return new Work(rules.rules(), faults, rules.roles(), rules.plan());
     }
 
     /** The fault of work rules read from a default branch that could not be checked. */

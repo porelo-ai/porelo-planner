@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.fuin.porelo.planner.core.WorkRun.Record;
+import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Order;
@@ -121,12 +122,15 @@ final class StartOrders {
                 session -> {
                     final Snapshot snapshot = parts.saves.read(session);
                     RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId), null);
-                    final Board board = store.board();
+                    final Board read = store.board();
                     Edits.unchanged(
-                            board,
+                            read,
                             decision.seen(),
                             passOver == null ? Set.of(storyId) : Set.of(storyId, passOver.issue()));
                     final Run earlier = snapshot.runs().get(storyId);
+                    // What the old run's offers took and this order gives back is judged as it
+                    // stood before their takes.
+                    final Board board = beforeOwed(read, earlier);
                     StartAcceptance.standing(storyId, earlier, start);
                     passedOver(storyId, earlier, passOver);
                     unpushedLeft(board, storyId, to, earlier, passOver);
@@ -368,6 +372,7 @@ final class StartOrders {
                                                     && o.arguments().place() == null
                                                     && !earlierOffers.contains(o.id()))
                             .forEach(o -> fresh.addAll(o.binding().issues()));
+                    offers.addAll(0, owing(old, offers));
                     final Map<String, IssuePlace> places = carriedPlaces(old, offers, fresh);
                     final List<String> heldBack =
                             decision.issues() == null
@@ -435,6 +440,51 @@ final class StartOrders {
                                         && (ran
                                                 || following.contains(o.id())
                                                 || run.placeOffers().contains(o.id())));
+    }
+
+    /**
+     * The board as it stood before the takes of the old run's offers that a new run's order makes
+     * owe them back: an offer not started whose Start was never sent, or one that owes already.
+     */
+    private static Board beforeOwed(final Board board, final @Nullable Run old) {
+        Board before = board;
+        if (old != null) {
+            for (final Offer offer : old.offers()) {
+                final Claim taken = Draft.unstartedEnd(offer);
+                if ((offer.status().equals("OFFERED") || offer.status().equals("VOID"))
+                        && taken != null
+                        && taken.owedBack()) {
+                    before = GiveBacks.beforeTake(before, offer);
+                }
+            }
+        }
+        return before;
+    }
+
+    /**
+     * The offers of the old run that owe back what they took on the board, carried void into the
+     * run that replaces it in their old order, so the give-back still finds them: an offer not
+     * started ends with the old run and owes its take back as any such end does.
+     */
+    private static List<Offer> owing(final @Nullable Run old, final List<Offer> offers) {
+        final List<Offer> owing = new ArrayList<>();
+        if (old == null) {
+            return owing;
+        }
+        for (final Offer before : old.offers()) {
+            if (offers.stream().anyMatch(o -> o.id().equals(before.id()))) {
+                continue;
+            }
+            final Offer ended =
+                    before.status().equals("OFFERED")
+                            ? RunSaves.withStatus(before, "VOID")
+                            : before;
+            final Claim taken = ended.claim();
+            if (taken != null && taken.owedBack()) {
+                owing.add(ended);
+            }
+        }
+        return owing;
     }
 
     /**

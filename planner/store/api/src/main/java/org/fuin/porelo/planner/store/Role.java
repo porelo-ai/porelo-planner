@@ -214,15 +214,17 @@ public record Role(
     }
 
     /**
-     * Copies the rights into Porelo's order, each once, and refuses a name that is blank, longer
-     * than {@link #LONGEST} characters or holds a control character or a format character, such as
-     * one that changes the direction of text.
+     * Whether a role may be named so: not blank, at most {@link #LONGEST} characters and without a
+     * control character or a format character, such as one that changes the direction of text.
+     *
+     * @param name the name
+     * @return whether it is sound
      */
-    public Role {
-        if (name.isBlank()
-                || name.codePointCount(0, name.length()) > LONGEST
-                || name.codePoints()
-                        .anyMatch(
+    public static boolean sound(final String name) {
+        return !name.isBlank()
+                && name.codePointCount(0, name.length()) <= LONGEST
+                && name.codePoints()
+                        .noneMatch(
                                 c ->
                                         Character.isISOControl(c)
                                                 || c == 0x85
@@ -230,7 +232,16 @@ public record Role(
                                                 || c == 0x2029
                                                 // A direction or invisible format character
                                                 // would turn or hide the text shown around it.
-                                                || Character.getType(c) == Character.FORMAT)) {
+                                                || Character.getType(c) == Character.FORMAT);
+    }
+
+    /**
+     * Copies the rights into Porelo's order, each once, and refuses a name that is blank, longer
+     * than {@link #LONGEST} characters or holds a control character or a format character, such as
+     * one that changes the direction of text.
+     */
+    public Role {
+        if (!sound(name)) {
             throw new IllegalArgumentException(
                     "A role's name is blank, longer than "
                             + LONGEST

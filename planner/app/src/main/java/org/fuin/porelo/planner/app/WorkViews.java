@@ -141,7 +141,9 @@ final class WorkViews {
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
             final Freshness freshness,
-            final List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves) {
+            final List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves,
+            final @Nullable String plan,
+            final List<org.fuin.porelo.planner.core.plan.Placement> placed) {
         final org.fuin.porelo.planner.app.answers.Workflow workflow =
                 workflowOf(board, reasons, tracker, freshness);
         final OpenWork.Counter counter = new OpenWork.Counter(board);
@@ -164,6 +166,7 @@ final class WorkViews {
                                 story ->
                                         story(
                                                 held,
+                                                placed,
                                                 board,
                                                 story,
                                                 snapshot,
@@ -182,7 +185,8 @@ final class WorkViews {
                                                 breach.words()))
                         .toList(),
                 heldSaves,
-                noStory(board, snapshot, counter.minutes(), issue -> true));
+                noStory(board, snapshot, counter.minutes(), issue -> true),
+                plan);
     }
 
     static List<ChangedItem> changed(
@@ -218,6 +222,7 @@ final class WorkViews {
                                             null,
                                             story(
                                                     counts,
+                                                    List.of(),
                                                     board,
                                                     stories.getFirst(),
                                                     snapshot,
@@ -256,6 +261,7 @@ final class WorkViews {
 
     static StoryReply storyDetail(
             final TaskHelds.Counts held,
+            final List<org.fuin.porelo.planner.core.plan.Placement> placed,
             final Board board,
             final Snapshot snapshot,
             final String checked,
@@ -276,7 +282,14 @@ final class WorkViews {
                         story.labels(),
                         story.link(),
                         issues(board, story, snapshot, counter.minutes()),
-                        WorkAnswers.work(board, snapshot.runs().get(story.id()), held),
+                        WorkAnswers.grouped(
+                                WorkAnswers.grouped(
+                                        WorkAnswers.work(
+                                                board, snapshot.runs().get(story.id()), held),
+                                        snapshot.runs().get(story.id()),
+                                        placed),
+                                snapshot.runs().get(story.id()),
+                                placed),
                         storyOpen(counter.story(story)),
                         WorkAnswers.warnings(
                                 story.warnings(),
@@ -389,6 +402,7 @@ final class WorkViews {
 
     static org.fuin.porelo.planner.app.answers.Story story(
             final TaskHelds.Counts held,
+            final List<org.fuin.porelo.planner.core.plan.Placement> placed,
             final Board board,
             final Story story,
             final Snapshot snapshot,

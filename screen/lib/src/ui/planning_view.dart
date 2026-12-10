@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../forge_access_offer.dart';
 import '../items_directory.dart';
 import '../planning_board.dart';
+import '../plan_held_line.dart';
 import '../vault_unlock_offer.dart';
 import 'board_columns.dart';
 import 'board_filter_menu.dart';
@@ -149,6 +150,11 @@ class _BoardViewState extends State<BoardView> {
                         provider: model.settings.machines[board] ?? '',
                       ),
                       VaultUnlockOffer(
+                        board: board,
+                        host: model.settings.host,
+                        provider: model.settings.machines[board] ?? '',
+                      ),
+                      PlanHeldLine(
                         board: board,
                         host: model.settings.host,
                         provider: model.settings.machines[board] ?? '',

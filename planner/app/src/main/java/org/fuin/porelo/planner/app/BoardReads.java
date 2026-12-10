@@ -18,6 +18,7 @@ import org.fuin.porelo.planner.core.query.Answer;
 import org.fuin.porelo.planner.core.query.Query;
 import org.fuin.porelo.planner.core.views.Caller;
 import org.fuin.porelo.planner.core.views.ModelViews;
+import org.fuin.porelo.planner.core.views.PlanReads;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.jspecify.annotations.Nullable;
@@ -144,21 +145,23 @@ public class BoardReads {
 
     /** Answers a model query from one board and run snapshot with its task context. */
     public QueryRead query(final String project, final String text) {
-        return projects.work(project)
-                .view(
-                        (board, snapshot) ->
-                                new QueryRead(
-                                        board.revision().value(),
-                                        snapshot.generation(),
-                                        Query.answer(
-                                                text,
-                                                ModelViews.of(
-                                                        board,
-                                                        snapshot,
-                                                        CALLER,
-                                                        run -> CALLER.person(),
-                                                        helds.in(project)::of,
-                                                        records.of(project)))));
+        final org.fuin.porelo.planner.core.WorkRun work = projects.work(project);
+        final PlanReads plan = PlanReads.of(work.plans());
+        return work.view(
+                (board, snapshot) ->
+                        new QueryRead(
+                                board.revision().value(),
+                                snapshot.generation(),
+                                Query.answer(
+                                        text,
+                                        ModelViews.of(
+                                                board,
+                                                snapshot,
+                                                CALLER,
+                                                run -> CALLER.person(),
+                                                helds.in(project)::of,
+                                                records.of(project),
+                                                plan))));
     }
 
     /**

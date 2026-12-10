@@ -192,6 +192,75 @@ class StartsOverCallsTest {
                 .isInstanceOf(PoreloStarts.Refusal.StartsHeld.class);
     }
 
+    // Harm: a refusal whose holds cannot be read reads as held by nothing, so nothing names the
+    // hold that keeps the start back.
+    @Test
+    void aStartRefusedForHoldsNoneOfWhichCanBeReadStillNamesOneUnreadableHold() {
+        final Stream calls = new Stream();
+        calls.failure =
+                new PoreloCalls.Refusal(
+                        "Start",
+                        "StartsHeld",
+                        Map.of("holds", List.of(Map.of("kind", 7), "echo marker")),
+                        new RuntimeException());
+
+        assertThat(new StartsOverCalls(calls).start(offer(null)))
+                .extracting(
+                        o ->
+                                ((PoreloStarts.Refusal.StartsHeld)
+                                                ((PoreloStarts.Outcome.Refused) o).refusal())
+                                        .holds())
+                .as("one hold, named as not readable")
+                .isEqualTo(
+                        List.of(
+                                new org.fuin.porelo.planner.core.porelo.StartsHolds.Hold(
+                                        org.fuin.porelo.planner.core.porelo.StartsHolds.UNREADABLE,
+                                        "",
+                                        null,
+                                        null)));
+    }
+
+    // Harm: a refusal for a host's hold read without its reasons, so the plan offers a lift.
+    @Test
+    void aStartRefusedForAHostHoldKeepsTheHoldsKindSetterAndReasons() {
+        final Stream calls = new Stream();
+        calls.failure =
+                new PoreloCalls.Refusal(
+                        "Start",
+                        "StartsHeld",
+                        Map.of(
+                                "holds",
+                                List.of(
+                                        Map.of(
+                                                "kind",
+                                                "host",
+                                                "id",
+                                                "h1",
+                                                "since",
+                                                "2026-12-07T10:00:00Z",
+                                                "by",
+                                                "host:porelo-host",
+                                                "reasons",
+                                                List.of("down")))),
+                        new RuntimeException());
+
+        assertThat(new StartsOverCalls(calls).start(offer(null)))
+                .extracting(
+                        o ->
+                                ((PoreloStarts.Refusal.StartsHeld)
+                                                ((PoreloStarts.Outcome.Refused) o).refusal())
+                                        .holds())
+                .as("the host's hold with who set it and why")
+                .isEqualTo(
+                        List.of(
+                                new org.fuin.porelo.planner.core.porelo.StartsHolds.Hold(
+                                        "host",
+                                        "h1",
+                                        java.time.Instant.parse("2026-12-07T10:00:00Z"),
+                                        "host:porelo-host",
+                                        List.of("down"))));
+    }
+
     // Harm: another refusal lost with its parameters, so the person is told nothing.
     @Test
     void anotherRefusalKeepsItsNameAndItsParametersAsText() {

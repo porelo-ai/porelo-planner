@@ -1,0 +1,360 @@
+package org.fuin.porelo.planner.core.plan;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.planner.store.PlanStore;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Applies a plan's events to the plan, in order: the one way the plan's file and every read of the
+ * plan are computed, so both agree.
+ */
+public final class PlanFold {
+
+    /** The member of a change that names a removal. */
+    public static final String REMOVED = "removed";
+
+    /** The member of a story's PLACED event that names its end by the estimates. */
+    public static final String END_BY_ESTIMATES = "endByEstimates";
+
+    /** The member of a story's PLACED event that names its end with every issue at its p80. */
+    public static final String END_AT_P80 = "endWithEveryIssueAtP80";
+
+    private PlanFold() {}
+
+    /**
+     * The plan after an event; an event before the first plan started changes nothing.
+     *
+     * @param plan the plan, or null for none
+     * @param event the event
+     * @return the plan after it, or null while none started
+     */
+    public static @Nullable Plan apply(final @Nullable Plan plan, final PlanEvent event) {
+        if (event.kind() == EventKind.PLAN_STARTED) {
+            return started(event);
+        }
+        if (plan == null) {
+            return null;
+        }
+        final Map<String, String> change = event.change();
+        Plan next = revised(plan, event.revision());
+        switch (event.kind()) {
+            case PLAN_ENDED ->
+                    next =
+                            copy(
+                                    next,
+                                    PlanState.ENDED,
+                                    next.scope(),
+                                    next.bounds(),
+                                    next.placements(),
+                                    next.baselines(),
+                                    next.forecasts(),
+                                    next.held(),
+                                    event.reason());
+            case SCOPE_CHANGED -> next = scope(next, event);
+            case BOUND_CHANGED -> next = bounds(next, change);
+            case PLACED ->
+                    next =
+                            change.containsKey(END_BY_ESTIMATES)
+                                    ? forecast(next, event)
+                                    : placed(next, event);
+            case INPUT_CHANGED -> next = InputsChange.applied(next, change);
+            case TASK_STARTED -> next = reached(next, change, Forecast.TASK_STARTED);
+            case WORK_AT_GATE -> next = reached(next, change, Forecast.WORK_AT_GATE);
+            case WORK_LANDED -> next = reached(next, change, Forecast.WORK_LANDED);
+            case TASK_ENDED ->
+                    next =
+                            "true".equals(change.get("built"))
+                                    ? reached(next, change, Forecast.BUILT)
+                                    : next;
+            case PLAN_HELD -> {
+                final List<Reason> held = new ArrayList<>(next.held());
+                held.removeIf(reason -> reason.code().equals(event.reason().code()));
+                held.add(event.reason());
+                next = withHeld(next, held);
+            }
+            case PLAN_RESUMED -> {
+                final List<Reason> held = new ArrayList<>(next.held());
+                held.removeIf(reason -> reason.code().equals(change.get("held")));
+                next = withHeld(next, held);
+            }
+            default -> {
+                // The other kinds are kept in the log alone; the plan only takes their revision.
+            }
+        }
+        return next;
+    }
+
+    /**
+     * The plan after the events of lines, in the order given.
+     *
+     * @param codec reads the lines
+     * @param plan the plan, or null for none
+     * @param lines the lines
+     * @return the plan after them
+     */
+    public static @Nullable Plan apply(
+            final PlanCodec codec, final @Nullable Plan plan, final List<PlanStore.Line> lines) {
+        Plan next = plan;
+        for (final PlanStore.Line line : lines) {
+            next = apply(next, codec.event(line.line()));
+        }
+        return next;
+    }
+
+    /**
+     * The last revision a plan's file has taken.
+     *
+     * @param codec reads the file
+     * @param bytes the file's bytes, or null for none
+     * @return the revision, 0 for none
+     */
+    public static long taken(final PlanCodec codec, final byte @Nullable [] bytes) {
+        return bytes == null ? 0 : codec.file(bytes).taken();
+    }
+
+    /**
+     * The plan's file with events applied; its {@code taken} is the last event's revision.
+     *
+     * @param codec reads and writes the file and the events
+     * @param bytes the file's bytes, or null for none
+     * @param lines the events, in revision order
+     * @param oldest the oldest revision the log keeps
+     * @return the new file's bytes
+     * @throws IllegalStateException when no plan started in them, as no file holds none
+     */
+    public static byte[] file(
+            final PlanCodec codec,
+            final byte @Nullable [] bytes,
+            final List<PlanStore.Line> lines,
+            final long oldest) {
+        final @Nullable Plan before = bytes == null ? null : codec.file(bytes).plan();
+        final @Nullable Plan after = apply(codec, before, lines);
+        final long taken =
+                lines.isEmpty() ? taken(codec, bytes) : lines.get(lines.size() - 1).revision();
+        if (after == null) {
+            throw new IllegalStateException("The plan's log holds no started plan");
+        }
+        return codec.file(new PlanFile(taken, oldest, revised(after, taken)));
+    }
+
+    private static Plan started(final PlanEvent event) {
+        final Map<String, String> change = event.change();
+        final Instant end = Instant.parse(required(change, "end"));
+        final long tokens = Long.parseLong(required(change, "tokens"));
+        final String story = required(change, "story");
+        final List<String> issues = issues(change);
+        return new Plan(
+                event.subject(),
+                PlanState.RUNNING,
+                event.revision(),
+                event.at(),
+                Scope.EMPTY.with(story, issues),
+                Bounds.of(end, tokens),
+                Inputs.EMPTY,
+                List.of(),
+                Map.of(story, new Baseline(event.at(), end)),
+                Map.of(story, new Forecast(end, null, List.of(Forecast.JOINED))),
+                List.of(),
+                null);
+    }
+
+    private static Plan scope(final Plan plan, final PlanEvent event) {
+        final String story = event.subject();
+        final Map<String, Baseline> baselines = new LinkedHashMap<>(plan.baselines());
+        final Map<String, Forecast> forecasts = new LinkedHashMap<>(plan.forecasts());
+        final Scope scope;
+        if ("true".equals(event.change().get(REMOVED))) {
+            scope = plan.scope().without(story);
+            baselines.remove(story);
+            forecasts.remove(story);
+        } else {
+            scope = plan.scope().with(story, issues(event.change()));
+            // Frozen as it joins: a later change of the plan's end leaves it as it was.
+            baselines.putIfAbsent(story, new Baseline(event.at(), plan.bounds().end()));
+            forecasts.putIfAbsent(
+                    story, new Forecast(plan.bounds().end(), null, List.of(Forecast.JOINED)));
+        }
+        return copy(
+                plan,
+                plan.state(),
+                scope,
+                plan.bounds(),
+                plan.placements(),
+                baselines,
+                forecasts,
+                plan.held(),
+                plan.ended());
+    }
+
+    private static Plan bounds(final Plan plan, final Map<String, String> change) {
+        final String end = change.get("end");
+        final String tokens = change.get("tokens");
+        final Bounds bounds =
+                new Bounds(
+                        end == null ? plan.bounds().end() : Instant.parse(end),
+                        tokens == null ? plan.bounds().tokens() : Long.parseLong(tokens),
+                        plan.bounds().perModel(),
+                        plan.bounds().storyBounds());
+        return copy(
+                plan,
+                plan.state(),
+                plan.scope(),
+                bounds,
+                plan.placements(),
+                plan.baselines(),
+                plan.forecasts(),
+                plan.held(),
+                plan.ended());
+    }
+
+    private static Plan placed(final Plan plan, final PlanEvent event) {
+        final List<Placement> placements = new ArrayList<>(plan.placements());
+        placements.removeIf(placement -> placement.group().equals(event.subject()));
+        if (!"true".equals(event.change().get(REMOVED))) {
+            placements.add(
+                    new Placement(
+                            event.subject(),
+                            required(event.change(), "lane"),
+                            required(event.change(), "kind"),
+                            Integer.parseInt(required(event.change(), "order")),
+                            event.reason(),
+                            "true".equals(event.change().get("startsNow")),
+                            instant(event.change().get("start")),
+                            instant(event.change().get("end"))));
+        }
+        placements.sort(Comparator.comparingInt(Placement::order));
+        return copy(
+                plan,
+                plan.state(),
+                plan.scope(),
+                plan.bounds(),
+                placements,
+                plan.baselines(),
+                plan.forecasts(),
+                plan.held(),
+                plan.ended());
+    }
+
+    /** A story's forecast ends as a recompute moved them; its milestones stay. */
+    private static Plan forecast(final Plan plan, final PlanEvent event) {
+        final Forecast forecast = plan.forecasts().get(event.subject());
+        if (forecast == null) {
+            return plan;
+        }
+        final Map<String, Forecast> forecasts = new LinkedHashMap<>(plan.forecasts());
+        forecasts.put(
+                event.subject(),
+                new Forecast(
+                        Instant.parse(required(event.change(), END_BY_ESTIMATES)),
+                        instant(event.change().get(END_AT_P80)),
+                        forecast.milestones()));
+        return copy(
+                plan,
+                plan.state(),
+                plan.scope(),
+                plan.bounds(),
+                plan.placements(),
+                plan.baselines(),
+                forecasts,
+                plan.held(),
+                plan.ended());
+    }
+
+    private static @Nullable Instant instant(final @Nullable String text) {
+        return text == null ? null : Instant.parse(text);
+    }
+
+    private static Plan reached(
+            final Plan plan, final Map<String, String> change, final String milestone) {
+        final String story = change.get("story");
+        final Forecast forecast = story == null ? null : plan.forecasts().get(story);
+        if (story == null || forecast == null) {
+            return plan;
+        }
+        final Map<String, Forecast> forecasts = new LinkedHashMap<>(plan.forecasts());
+        forecasts.put(story, forecast.reached(milestone));
+        return copy(
+                plan,
+                plan.state(),
+                plan.scope(),
+                plan.bounds(),
+                plan.placements(),
+                plan.baselines(),
+                forecasts,
+                plan.held(),
+                plan.ended());
+    }
+
+    private static Plan withHeld(final Plan plan, final List<Reason> held) {
+        return copy(
+                plan,
+                plan.state(),
+                plan.scope(),
+                plan.bounds(),
+                plan.placements(),
+                plan.baselines(),
+                plan.forecasts(),
+                held,
+                plan.ended());
+    }
+
+    private static Plan revised(final Plan plan, final long revision) {
+        return new Plan(
+                plan.id(),
+                plan.state(),
+                revision,
+                plan.started(),
+                plan.scope(),
+                plan.bounds(),
+                plan.inputs(),
+                plan.placements(),
+                plan.baselines(),
+                plan.forecasts(),
+                plan.held(),
+                plan.ended());
+    }
+
+    private static Plan copy(
+            final Plan plan,
+            final PlanState state,
+            final Scope scope,
+            final Bounds bounds,
+            final List<Placement> placements,
+            final Map<String, Baseline> baselines,
+            final Map<String, Forecast> forecasts,
+            final List<Reason> held,
+            final @Nullable Reason ended) {
+        return new Plan(
+                plan.id(),
+                state,
+                plan.revision(),
+                plan.started(),
+                scope,
+                bounds,
+                plan.inputs(),
+                placements,
+                baselines,
+                forecasts,
+                held,
+                ended);
+    }
+
+    private static List<String> issues(final Map<String, String> change) {
+        final String issues = change.get("issues");
+        return issues == null || issues.isEmpty() ? List.of() : Arrays.asList(issues.split(","));
+    }
+
+    private static String required(final Map<String, String> change, final String member) {
+        final String value = change.get(member);
+        if (value == null) {
+            throw new IllegalArgumentException("The event's change names no " + member);
+        }
+        return value;
+    }
+}

@@ -12,18 +12,22 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.fuin.porelo.planner.app.answers.Finding;
 import org.fuin.porelo.planner.app.answers.GivenFile;
+import org.fuin.porelo.planner.app.answers.HeldGroup;
 import org.fuin.porelo.planner.app.answers.IssueReadingRounds;
 import org.fuin.porelo.planner.app.answers.Landing;
 import org.fuin.porelo.planner.app.answers.PlanAssignment;
+import org.fuin.porelo.planner.app.answers.PlanHeldReason;
 import org.fuin.porelo.planner.app.answers.PlanOffer;
 import org.fuin.porelo.planner.app.answers.PlanRepositoryWork;
 import org.fuin.porelo.planner.app.answers.PlanWork;
+import org.fuin.porelo.planner.app.answers.PlanWorkGroup;
 import org.fuin.porelo.planner.app.answers.PlanWorkIssue;
 import org.fuin.porelo.planner.app.answers.PlanWorkTask;
 import org.fuin.porelo.planner.app.answers.PlanWorker;
 import org.fuin.porelo.planner.app.answers.PlanningStartParameters;
 import org.fuin.porelo.planner.app.answers.PlanningStartTask;
 import org.fuin.porelo.planner.app.answers.StartedTask;
+import org.fuin.porelo.planner.app.answers.StartsHold;
 import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
 import org.fuin.porelo.planner.app.answers.StoryWorkProposal;
 import org.fuin.porelo.planner.app.answers.TaskEnded;
@@ -39,6 +43,8 @@ import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.porelo.PlacedOffers;
+import org.fuin.porelo.planner.core.porelo.PlanHolds;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offered;
@@ -197,12 +203,67 @@ public final class WorkAnswers {
                         : correction.choices());
     }
 
-    /** Answers a person's order; its tasks are new, so none runs a kept task again. */
-    static StoryWorkOrder order(final Order order, final Map<String, StartResult> started) {
+    /**
+     * Answers a person's order; its tasks are new, so none runs a kept task again. A group the
+     * running plan holds back by its placement is answered held with its reason and not as a task;
+     * where every group waits the order answers no task, which is no refusal.
+     *
+     * @param story the story ordered
+     * @param order the order as recorded
+     * @param started what became of each offer's start, by its id
+     * @param placed what the running plan decided at the pass over the order, or null for none
+     * @return the answer
+     */
+    static StoryWorkOrder order(
+            final String story,
+            final Order order,
+            final Map<String, StartResult> started,
+            final PlacedOffers.@Nullable Decision placed) {
+        final Map<String, PlacedOffers.HeldGroup> waiting = new java.util.LinkedHashMap<>();
+        if (placed != null) {
+            placed.held().stream()
+                    // A group kept by the plan's own reasons alone is a task that waits for them.
+                    .filter(group -> group.reasonCode() != null)
+                    .forEach(group -> waiting.put(group.offer(), group));
+            final Set<String> decided = new java.util.HashSet<>();
+            placed.offered().forEach(candidate -> decided.add(candidate.offered().offer()));
+            placed.held().forEach(group -> decided.add(group.offer()));
+            for (final Offered offer : order.tasks()) {
+                // A pass that ran past the answer's bound has not placed the offer yet.
+                if (offer.task().mode().equals("UNATTENDED")
+                        && !decided.contains(offer.offer())
+                        && started.getOrDefault(offer.offer(), new StartResult.Starting())
+                                instanceof StartResult.Starting) {
+                    waiting.put(
+                            offer.offer(),
+                            new PlacedOffers.HeldGroup(
+                                    offer.offer(),
+                                    story + ":" + offer.task().repository(),
+                                    offer.task().repository(),
+                                    PlacedOffers.NOT_PLACED,
+                                    "The plan does not place the group yet."));
+                }
+            }
+        }
+        final List<Offered> now =
+                order.tasks().stream()
+                        .filter(offer -> !waiting.containsKey(offer.offer()))
+                        .toList();
+        final List<Offered> later =
+                order.tasks().stream().filter(offer -> waiting.containsKey(offer.offer())).toList();
+        final List<PlanningStartTask> laterTasks = starts(later, Map.of());
+        final List<HeldGroup> held = new java.util.ArrayList<>();
+        for (int at = 0; at < later.size(); at++) {
+            held.add(
+                    heldGroup(
+                            Objects.requireNonNull(waiting.get(later.get(at).offer())),
+                            laterTasks.get(at)));
+        }
         return new StoryWorkOrder(
                 order.revision(),
-                starts(order.tasks(), Map.of()),
-                order.tasks().stream()
+                starts(now, Map.of()),
+                held.isEmpty() ? null : held,
+                now.stream()
                         .map(
                                 offer ->
                                         startedTask(
@@ -210,6 +271,51 @@ public final class WorkAnswers {
                                                 started.getOrDefault(
                                                         offer.offer(), new StartResult.Starting())))
                         .toList());
+    }
+
+    /**
+     * Answers one group the running plan holds back.
+     *
+     * @param group the group with its reason
+     * @param task its offer as Start would take it
+     * @return the answer
+     */
+    static HeldGroup heldGroup(final PlacedOffers.HeldGroup group, final PlanningStartTask task) {
+        return new HeldGroup(
+                group.group(), group.lane(), task, group.reasonCode(), group.reasonText());
+    }
+
+    /**
+     * Answers why the running plan starts nothing, never naming Porelo's restart hold.
+     *
+     * @param reasons the plan's reasons
+     * @return each reason, in its order
+     */
+    static List<PlanHeldReason> planHeld(final PlanHolds.Reasons reasons) {
+        return reasons.shown().stream()
+                .map(
+                        reason ->
+                                new PlanHeldReason(
+                                        PlanHeldReason.CodeEnum.fromValue(reason.code().name()),
+                                        reason.text(),
+                                        reason.holds().stream()
+                                                .map(
+                                                        hold ->
+                                                                new StartsHold(
+                                                                        hold.kind(),
+                                                                        hold.id(),
+                                                                        hold.since() == null
+                                                                                ? null
+                                                                                : String.valueOf(
+                                                                                        hold
+                                                                                                .since()),
+                                                                        hold.by(),
+                                                                        hold.reasons().isEmpty()
+                                                                                ? null
+                                                                                : hold.reasons(),
+                                                                        hold.liftable()))
+                                                .toList()))
+                .toList();
     }
 
     /**
@@ -377,6 +483,60 @@ public final class WorkAnswers {
     }
 
     /**
+     * The run's work with each group the running plan places of the run's story: its lane, the
+     * names of its sub-agents as the order kept them, and why it waits where it does.
+     *
+     * @param work the run's work as answered, or null where the story has no run
+     * @param run the run, or null where the story has none
+     * @param placements the running plan's placements, empty where no plan runs
+     * @return the work with its groups, without them where the plan places none of the story
+     */
+    static @Nullable PlanWork grouped(
+            final @Nullable PlanWork work,
+            final @Nullable Run run,
+            final List<org.fuin.porelo.planner.core.plan.Placement> placements) {
+        if (work == null || run == null) {
+            return work;
+        }
+        final List<PlanWorkGroup> groups = new java.util.ArrayList<>();
+        for (final org.fuin.porelo.planner.core.plan.Placement placement : placements) {
+            if (!placement.group().startsWith(run.story() + ":")) {
+                continue;
+            }
+            // A group's sub-agents are those the order chose for its lane's repository.
+            final List<String> subAgents =
+                    run.repositories().stream()
+                            .filter(repository -> repository.repository().equals(placement.lane()))
+                            .flatMap(repository -> repository.subAgents().stream())
+                            .map(WorkProposal.Assignment::name)
+                            .toList();
+            groups.add(
+                    new PlanWorkGroup(
+                            placement.group(),
+                            placement.lane(),
+                            subAgents,
+                            placement.startsNow() ? null : placement.reason().code(),
+                            placement.startsNow() ? null : placement.reason().text()));
+        }
+        if (groups.isEmpty()) {
+            return work;
+        }
+        return new PlanWork(
+                work.run(),
+                work.tasks(),
+                work.coordinator(),
+                work.since(),
+                work.atWork(),
+                work.repositories(),
+                work.comment(),
+                work.readingRounds(),
+                work.issueReadingRounds(),
+                work.issues(),
+                work.starts(),
+                groups);
+    }
+
+    /**
      * Answers the run as the board stands: a freed issue's building work is among its starts only
      * while that issue is still free to be built.
      */
@@ -484,7 +644,8 @@ public final class WorkAnswers {
                                             person ? null : startRefusal(run, entry.getKey(), p));
                                 })
                         .toList(),
-                starts(starts, run.places()));
+                starts(starts, run.places()),
+                null);
     }
 
     /**

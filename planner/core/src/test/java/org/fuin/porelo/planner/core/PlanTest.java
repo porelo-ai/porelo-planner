@@ -1,0 +1,637 @@
+package org.fuin.porelo.planner.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import org.fuin.porelo.planner.core.plan.EventKind;
+import org.fuin.porelo.planner.core.plan.Maker;
+import org.fuin.porelo.planner.core.plan.Placement;
+import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanEvent;
+import org.fuin.porelo.planner.core.plan.PlanReasons;
+import org.fuin.porelo.planner.core.plan.PlanRules;
+import org.fuin.porelo.planner.core.plan.PlanSetup;
+import org.fuin.porelo.planner.core.plan.PlanState;
+import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Start;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.StoreException;
+import org.junit.jupiter.api.Test;
+
+/** A project's work runs under a plan whose every change is one event with its maker. */
+class PlanTest {
+
+    private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
+
+    /** A clock the test moves. */
+    private static final class Moving extends Clock {
+        private volatile Instant now = T0;
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(final ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+
+    /** A run of the fixture's board that writes its plan. */
+    private static final class Planned {
+        final WorkRunSupport.Fixture f = new WorkRunSupport.Fixture();
+        final Moving clock = new Moving();
+        final FakePlanCodec codec = new FakePlanCodec();
+        final AtomicReference<Maker> maker = new AtomicReference<>(Maker.PERSON);
+        final AtomicReference<PlanRules> rules = new AtomicReference<>(PlanRules.DEFAULT);
+        final PlannedRecord record = new PlannedRecord(f.record, codec, clock);
+        final List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final WorkRun run;
+
+        Planned() {
+            this(Map::of);
+        }
+
+        /** A run whose plan reads the velocity samples given. */
+        Planned(
+                final Supplier<
+                                java.util.@org.jspecify.annotations.Nullable Map<
+                                        String, Map<String, List<Double>>>>
+                        samples) {
+            run =
+                    new WorkRun(
+                            f.store,
+                            record,
+                            clock,
+                            told::add,
+                            f.queue,
+                            new PlanSetup(
+                                    codec,
+                                    new org.fuin.porelo.planner.core.plan.PlanSchedule(
+                                            f.store::board, samples),
+                                    work -> maker.get(),
+                                    rules::get,
+                                    new Supplier<>() {
+                                        private int drawn;
+
+                                        @Override
+                                        public String get() {
+                                            return "plan-" + ++drawn;
+                                        }
+                                    },
+                                    told::add));
+        }
+
+        Plans plans() {
+            return Objects.requireNonNull(run.plans(), "plans");
+        }
+
+        Plan plan() {
+            return Objects.requireNonNull(plans().plan(), "plan");
+        }
+
+        List<Offered> order(final String story) {
+            return run.order(
+                            story,
+                            "Building",
+                            new org.fuin.porelo.planner.core.WorkOrder.Decision(
+                                    "AGENT", Basis.of(f.store.board()), null, "", 1, null),
+                            Start.NONE)
+                    .tasks();
+        }
+
+        void report(final Offered offer, final Event event) {
+            report(offer.offer(), event);
+        }
+
+        void report(final String offer, final Event event) {
+            report("task", offer, event);
+        }
+
+        void report(final String task, final String offer, final Event event) {
+            run.report(
+                    task,
+                    new Report(
+                            offer,
+                            event,
+                            "box",
+                            "workstation",
+                            event == Event.ENDED
+                                    ? WorkRunSupport.ended("Built\nFindings: none")
+                                    : null));
+        }
+
+        List<PlanEvent> events() {
+            return record.plan().read(1, Integer.MAX_VALUE).lines().stream()
+                    .map(line -> codec.event(line.line()))
+                    .toList();
+        }
+
+        List<PlanEvent> events(final EventKind kind) {
+            return events().stream().filter(event -> event.kind() == kind).toList();
+        }
+    }
+
+    @Test
+    void startingOneStoryWithNoPlanRunningMakesARunningPlanThatPlacesItsGroupsWithReasons() {
+        // Harm: work starts outside any plan, or a placement says nothing of why it stands there.
+        final Planned p = new Planned();
+
+        final List<Offered> offered = p.order("ST1");
+
+        final Plan plan = p.plan();
+        assertThat(plan.state()).as("the plan's state").isEqualTo(PlanState.RUNNING);
+        assertThat(plan.scope().stories()).as("the plan's scope").containsOnlyKeys("ST1");
+        assertThat(offered).as("the offers").isNotEmpty();
+        assertThat(plan.placements())
+                .as("one placement per story and repository, its task starting now")
+                .containsExactly(
+                        new Placement(
+                                "ST1:alpha",
+                                "alpha",
+                                Placement.GROUP,
+                                1,
+                                PlanReasons.LANE_FREE,
+                                true,
+                                T0,
+                                T0));
+    }
+
+    @Test
+    void aStorysForecastCarriesItsEightiethPercentileEndOnceTheRecordsMeasuredItsSize() {
+        // Harm: the plan never shows how late a story may end, though its size was measured.
+        final VelocitySamples samples =
+                new VelocitySamples(
+                        PlanTest::measured,
+                        PlanTest::measuredBoard,
+                        Clock.fixed(T0, ZoneOffset.UTC),
+                        Runnable::run,
+                        Duration.ofMinutes(5),
+                        why -> {});
+        final Planned p = new Planned(samples);
+        p.f.store.current = measuredBoard();
+
+        p.order("ST1");
+
+        assertThat(p.plan().forecasts().get("ST1"))
+                .as("the story's forecast")
+                .isNotNull()
+                .extracting(
+                        org.fuin.porelo.planner.core.plan.Forecast::endByEstimates,
+                        org.fuin.porelo.planner.core.plan.Forecast::endWithEveryIssueAtP80)
+                .as(
+                        "its end by the estimate of 60, and at 60 times the p80 of 40 over the median 30")
+                .containsExactly(T0.plus(Duration.ofMinutes(60)), T0.plus(Duration.ofMinutes(80)));
+    }
+
+    /** The fixture's board with AA1 of size M estimated at an hour, beside five finished of M. */
+    private static org.fuin.porelo.planner.store.Board measuredBoard() {
+        final org.fuin.porelo.planner.store.Board source =
+                NextStepTest.board("Backlog", "Finished");
+        final org.fuin.porelo.planner.store.Issue first = source.issues().getFirst();
+        final List<org.fuin.porelo.planner.store.Issue> issues = new java.util.ArrayList<>();
+        issues.add(
+                new org.fuin.porelo.planner.store.Issue(
+                        first.id(),
+                        first.repository(),
+                        first.title(),
+                        first.state(),
+                        "M",
+                        first.blockedBy(),
+                        first.parent(),
+                        first.link(),
+                        first.text(),
+                        first.worker(),
+                        first.risk(),
+                        60.0,
+                        null));
+        for (int i = 0; i < 5; i++) {
+            issues.add(
+                    new org.fuin.porelo.planner.store.Issue(
+                            "EX" + i,
+                            "alpha",
+                            "EX" + i,
+                            "Finished",
+                            "M",
+                            List.of(),
+                            null,
+                            null,
+                            ""));
+        }
+        return new org.fuin.porelo.planner.store.Board(
+                source.revision(),
+                source.workflow(),
+                source.stories(),
+                issues,
+                source.work(),
+                source.repositories());
+    }
+
+    /** One ended task per finished issue of M, of 10, 20, 30, 40 and 50 minutes. */
+    private static List<TaskRecord> measured() {
+        final List<TaskRecord> records = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            records.add(
+                    new TaskRecord(
+                            "t" + i,
+                            "t" + i,
+                            "example",
+                            "alpha",
+                            List.of("EX" + i),
+                            T0.minus(Duration.ofDays(1)),
+                            T0.minus(Duration.ofDays(1)).plus(Duration.ofMinutes(10L * (i + 1))),
+                            TaskRecord.End.DONE,
+                            List.of()));
+        }
+        return records;
+    }
+
+    @Test
+    void theMakerOfPlanStartedIsThePersonAndATasksWriteIsThatTaskByItsRole() {
+        // Harm: a plan's history names the wrong author, so a task's change reads as the person's.
+        final Planned p = new Planned();
+        final Offered offer = p.order("ST1").getFirst();
+
+        p.maker.set(Maker.task("author", offer.offer()));
+        p.report(offer, Event.STARTED);
+
+        assertThat(p.events(EventKind.PLAN_STARTED))
+                .as("the plan's start")
+                .singleElement()
+                .satisfies(
+                        event -> {
+                            assertThat(event.maker()).as("its maker").isEqualTo(Maker.PERSON);
+                            assertThat(event.reason())
+                                    .as("its reason")
+                                    .isEqualTo(PlanReasons.STARTED_WORK);
+                        });
+        assertThat(p.events(EventKind.TASK_STARTED))
+                .as("the task's start")
+                .singleElement()
+                .satisfies(
+                        event -> {
+                            assertThat(event.maker())
+                                    .as("its maker")
+                                    .isEqualTo(Maker.task("author", offer.offer()));
+                            assertThat(event.subject()).as("its subject").isEqualTo(offer.offer());
+                        });
+    }
+
+    @Test
+    void aSecondStoryJoinsTheRunningPlanWithItsBaselineFrozenAndNoSecondPlanStarts() {
+        // Harm: a second Start makes a second running plan, or the baseline moves after joining.
+        final Planned p = new Planned();
+        final Offered first = p.order("ST1").getFirst();
+        WorkRunSupport.withSecondIssueAndOtherStory(p.f);
+        final String id = p.plan().id();
+        p.clock.now = T0.plus(Duration.ofHours(1));
+
+        p.order("ST2");
+
+        final Plan plan = p.plan();
+        assertThat(plan.id()).as("the plan's id").isEqualTo(id);
+        assertThat(plan.scope().stories()).as("the scope").containsOnlyKeys("ST1", "ST2");
+        assertThat(p.events(EventKind.PLAN_STARTED)).as("plans started").hasSize(1);
+        assertThat(p.events(EventKind.SCOPE_CHANGED))
+                .as("the join")
+                .singleElement()
+                .satisfies(
+                        event -> {
+                            assertThat(event.subject()).as("its story").isEqualTo("ST2");
+                            assertThat(event.maker()).as("its maker").isEqualTo(Maker.PERSON);
+                            assertThat(event.reason())
+                                    .as("its reason")
+                                    .isEqualTo(PlanReasons.STORY_JOINED);
+                        });
+        final var baseline = plan.baselines().get("ST2");
+        assertThat(baseline).as("the joined story's baseline").isNotNull();
+        assertThat(Objects.requireNonNull(baseline).at())
+                .as("frozen when it joined")
+                .isEqualTo(T0.plus(Duration.ofHours(1)));
+
+        p.clock.now = T0.plus(Duration.ofHours(2));
+        p.report(first, Event.STARTED);
+
+        assertThat(p.plan().baselines().get("ST2"))
+                .as("the baseline after later events")
+                .isEqualTo(baseline);
+    }
+
+    @Test
+    void eachStartEndStopAndAttentionIsOneEventWithItsMakerAndReason() {
+        // Harm: a run's change leaves no trace in the plan, or leaves two.
+        final Planned p = new Planned();
+        final Offered offer = p.order("ST1").getFirst();
+        p.report(offer, Event.STARTED);
+        p.report(offer, Event.STARTED);
+        p.run.stop("ST1");
+
+        assertThat(p.events(EventKind.TASK_STARTED)).as("starts, a repeat included").hasSize(1);
+        assertThat(p.events(EventKind.ATTENTION_RAISED))
+                .as("the stop asks the person")
+                .isNotEmpty()
+                .allSatisfy(
+                        event -> {
+                            assertThat(event.reason().code()).as("its code").isEqualTo("STOPPED");
+                            assertThat(event.reason().text()).as("its text").isNotBlank();
+                        });
+        p.report(offer, Event.STOPPED);
+        assertThat(p.events(EventKind.TASK_STOPPED))
+                .as("the task's stop")
+                .singleElement()
+                .satisfies(
+                        event -> assertThat(event.maker()).as("its maker").isEqualTo(Maker.PERSON));
+    }
+
+    @Test
+    void anEndedTaskIsOneEventWhoseRevisionsFollowWithoutAGap() {
+        // Harm: two writers take one revision, or an end is lost between the record and the log.
+        final Planned p = new Planned();
+        final Offered offer = p.order("ST1").getFirst();
+        p.report(offer, Event.STARTED);
+        p.report(offer, Event.ENDED);
+
+        assertThat(p.events(EventKind.TASK_ENDED)).as("the end").hasSize(1);
+        assertThat(p.events().stream().map(PlanEvent::revision).toList())
+                .as("the revisions")
+                .containsExactlyElementsOf(
+                        java.util.stream.LongStream.rangeClosed(1, p.events().size())
+                                .boxed()
+                                .toList());
+    }
+
+    @Test
+    void withoutWorkRulesAPlanEndsAfterTwelveHoursAndShowsItsTokenBound() {
+        // Harm: a plan without an end runs on, or its usage bound is unknown to the person.
+        final Planned p = new Planned();
+        final Offered offer = p.order("ST1").getFirst();
+
+        assertThat(p.plan().bounds().end()).as("the end").isEqualTo(T0.plus(Duration.ofHours(12)));
+        assertThat(p.plan().bounds().tokens()).as("the token bound").isEqualTo(600_000_000L);
+
+        p.clock.now = T0.plus(Duration.ofHours(12));
+        assertThat(p.plan().state()).as("the state read after its end").isEqualTo(PlanState.ENDED);
+        assertThat(p.plan().ended()).as("why it ended").isEqualTo(PlanReasons.ENDED_TIME);
+
+        p.report(offer, Event.STARTED);
+        assertThat(p.events(EventKind.PLAN_ENDED))
+                .as("the end written by the next write")
+                .singleElement()
+                .satisfies(
+                        event ->
+                                assertThat(event.maker()).as("its maker").isEqualTo(Maker.PLANNER));
+        assertThat(p.run.active("ST1")).as("the task runs on").isNotEmpty();
+        // Harm: a task of an ended plan runs on with no trace of its start or end in the plan.
+        assertThat(p.events(EventKind.TASK_STARTED))
+                .as("the start of the ended plan's task, kept in it")
+                .hasSize(1);
+        p.report(offer, Event.ENDED);
+        assertThat(p.events(EventKind.TASK_ENDED))
+                .as("the end of the ended plan's task, kept in it")
+                .hasSize(1);
+    }
+
+    @Test
+    void aSaveTheStoreRefusedBeforeWritingMovesNothingInThePlan() {
+        // Harm: the plan's log says a task's items moved on the board when nothing was written.
+        final Planned p = new Planned();
+        final Offered offer = p.order("ST1").getFirst();
+        p.report(offer, Event.STARTED);
+        final int moved = p.events(EventKind.ISSUE_MOVED).size();
+        assertThat(moved).as("the start's save moved its items").isPositive();
+
+        p.f.store.failure = new StoreException.NotSavable("AA1", "failed");
+        assertThatThrownBy(() -> p.report(offer, Event.ENDED))
+                .as("the end's save is refused before writing")
+                .isInstanceOf(StoreException.NotSavable.class);
+        p.f.store.failure = null;
+
+        assertThat(p.events(EventKind.ISSUE_MOVED))
+                .as("no move for the refused save")
+                .hasSize(moved);
+    }
+
+    @Test
+    void aTaskOfARoleNamedAsTheWorkRulesAllowMakesItsEvents() {
+        // Harm: every write of a task whose role is named with a capital or a space loses its
+        // plan's events.
+        final Planned p = new Planned();
+        final Offered offer = p.order("ST1").getFirst();
+        p.maker.set(Maker.task("Code Review", offer.offer()));
+
+        p.report(offer, Event.STARTED);
+
+        assertThat(p.events(EventKind.TASK_STARTED))
+                .as("the start, made by the task of that role")
+                .singleElement()
+                .satisfies(
+                        event ->
+                                assertThat(event.maker().role())
+                                        .as("its role")
+                                        .isEqualTo("Code Review"));
+    }
+
+    @Test
+    void theWorkRulesBoundsReplaceTheDefaults() {
+        // Harm: the person's own bounds are ignored.
+        final Planned p = new Planned();
+        p.rules.set(new PlanRules(2, 1000));
+
+        p.order("ST1");
+
+        assertThat(p.plan().bounds().end()).as("the end").isEqualTo(T0.plus(Duration.ofHours(2)));
+        assertThat(p.plan().bounds().tokens()).as("the token bound").isEqualTo(1000);
+    }
+
+    @Test
+    void thePersonEndsThePlanTheySawAndTheNextStartMakesANewPlan() {
+        // Harm: a plan is ended on a stale view, or an ended plan takes new work.
+        final Planned p = new Planned();
+        final Offered offer = p.order("ST1").getFirst();
+        p.report(offer, Event.STARTED);
+        final Plan seen = p.plan();
+
+        assertThatThrownBy(() -> p.plans().end(seen.revision() - 1, "project"))
+                .as("a stale revision")
+                .isInstanceOf(WorkRefusal.class)
+                .extracting(refused -> ((WorkRefusal) refused).name())
+                .isEqualTo("PlanChanged");
+        final Plan ended = p.plans().end(seen.revision(), "project");
+
+        assertThat(ended.state()).as("the state").isEqualTo(PlanState.ENDED);
+        assertThat(ended.ended()).as("why").isEqualTo(PlanReasons.ENDED_BY_PERSON);
+        assertThat(p.plan()).as("the plan read").isEqualTo(ended);
+        assertThat(p.events(EventKind.PLAN_ENDED).getFirst().maker())
+                .as("the end's maker")
+                .isEqualTo(Maker.PERSON);
+        assertThat(p.run.active("ST1")).as("its running task").isNotEmpty();
+        assertThatThrownBy(() -> p.plans().end(ended.revision(), "project"))
+                .as("an end of no running plan")
+                .isInstanceOf(WorkRefusal.class)
+                .extracting(refused -> ((WorkRefusal) refused).name())
+                .isEqualTo("NoPlan");
+
+        WorkRunSupport.withSecondIssueAndOtherStory(p.f);
+        p.order("ST2");
+        assertThat(p.plan().id()).as("the next plan").isNotEqualTo(seen.id());
+        assertThat(p.plan().state()).as("its state").isEqualTo(PlanState.RUNNING);
+    }
+
+    @Test
+    void aPlanEndsOnceEveryGroupOfItsScopeIsBuilt() {
+        // Harm: a plan whose work is done runs on until its end time, holding its keys.
+        final Planned p = new Planned();
+        p.order("ST1");
+        // Each offer is started and ended, the readers its builder's end offers too.
+        for (int round = 0; round < 5; round++) {
+            for (final var offer : Objects.requireNonNull(p.run.work("ST1")).offers()) {
+                if (offer.status().equals("OFFERED")) {
+                    p.report("task-" + round, offer.id(), Event.STARTED);
+                    p.report("task-" + round, offer.id(), Event.ENDED);
+                }
+            }
+        }
+
+        assertThat(p.plan().state())
+                .as("the state, of %s", p.run.work("ST1"))
+                .isEqualTo(PlanState.ENDED);
+        assertThat(p.plan().ended()).as("why").isEqualTo(PlanReasons.ENDED_BUILT);
+    }
+
+    @Test
+    void aRunWithoutAPlanSetupWritesNoEventAndWorksAsBefore() {
+        // Harm: a person who never looks at a plan sees the board change.
+        final WorkRunSupport.Fixture f = new WorkRunSupport.Fixture();
+
+        f.order();
+
+        assertThat(f.run.plans()).as("the plans").isNull();
+        assertThat(f.record.latest().planEvents()).as("the events carried").isEmpty();
+    }
+
+    @Test
+    void theEventsNameNoContainerMachineOrTaskLabel() {
+        // Harm: the plan's files carry what is bound to an account.
+        final Planned p = new Planned();
+        final Offered offer = p.order("ST1").getFirst();
+        p.report(offer, Event.STARTED);
+        p.report(offer, Event.ENDED);
+
+        assertThat(p.events())
+                .as("the events")
+                .isNotEmpty()
+                .allSatisfy(
+                        event ->
+                                assertThat(event.toString())
+                                        .as("event %s", event.kind())
+                                        .doesNotContain("box", "workstation", "task,", "=task"));
+    }
+
+    @Test
+    void thePersonSetsTheInputsTheySawAsOneEventAndTheGroupsArePlacedAnewWithoutTheBoard() {
+        // Harm: the person's order is lost or ignored, or setting it writes the board.
+        final Planned p = new Planned();
+        p.order("ST1");
+        WorkRunSupport.withSecondIssueAndOtherStory(p.f);
+        p.order("ST2");
+        final Plan seen = p.plan();
+        final int saves = p.f.store.saves;
+
+        final Plan set =
+                p.plans()
+                        .setInputs(
+                                seen.revision(),
+                                new org.fuin.porelo.planner.core.plan.InputsChange(
+                                        List.of("ST2", "ST1"),
+                                        java.util.Map.of("alpha", 1),
+                                        1,
+                                        null,
+                                        null,
+                                        null,
+                                        null),
+                                "project");
+
+        assertThat(p.events(EventKind.INPUT_CHANGED))
+                .as("one event of the inputs, the person's")
+                .singleElement()
+                .satisfies(
+                        event -> {
+                            assertThat(event.maker()).as("its maker").isEqualTo(Maker.PERSON);
+                            assertThat(event.reason())
+                                    .as("its reason")
+                                    .isEqualTo(PlanReasons.INPUTS_SET);
+                        });
+        assertThat(set.inputs().order()).as("the order kept").containsExactly("ST2", "ST1");
+        assertThat(set.inputs().wip()).as("the WIP limit kept").isEqualTo(1);
+        assertThat(set.placements().getFirst())
+                .as("the story now first starts now")
+                .extracting(Placement::group, Placement::startsNow)
+                .containsExactly("ST2:alpha", true);
+        assertThat(set.placements())
+                .as("the other waits")
+                .filteredOn(placement -> placement.group().equals("ST1:alpha"))
+                .singleElement()
+                .extracting(Placement::startsNow)
+                .isEqualTo(false);
+        assertThat(p.plan()).as("the plan read").isEqualTo(set);
+        assertThat(p.f.store.saves).as("no save of the board").isEqualTo(saves);
+    }
+
+    @Test
+    void inputsOnAStaleRevisionOrNamingAStoryWronglyOrTooManySubAgentsAreRefused() {
+        // Harm: the person's change lands on a plan they never saw, or on stories it does not hold.
+        final Planned p = new Planned();
+        p.order("ST1");
+        final long seen = p.plan().revision();
+
+        assertThat(refused(p, seen - 1, List.of("ST1"), java.util.Map.of()))
+                .as("a stale revision")
+                .isEqualTo("PlanChanged");
+        assertThat(refused(p, seen, List.of("ST9"), java.util.Map.of()))
+                .as("a story the plan does not hold")
+                .isEqualTo("InvalidInput");
+        assertThat(refused(p, seen, List.of("ST1", "ST1"), java.util.Map.of()))
+                .as("a story named twice")
+                .isEqualTo("InvalidInput");
+        assertThat(refused(p, seen, null, java.util.Map.of("alpha", 5)))
+                .as("more sub-agents than the most")
+                .isEqualTo("InvalidInput");
+        assertThat(p.events(EventKind.INPUT_CHANGED)).as("nothing set").isEmpty();
+    }
+
+    private static String refused(
+            final Planned p,
+            final long seen,
+            final java.util.@org.jspecify.annotations.Nullable List<String> order,
+            final java.util.Map<String, Integer> subAgents) {
+        try {
+            p.plans()
+                    .setInputs(
+                            seen,
+                            new org.fuin.porelo.planner.core.plan.InputsChange(
+                                    order, subAgents, null, null, null, null, null),
+                            "project");
+        } catch (final WorkRefusal refusal) {
+            return refusal.name();
+        }
+        return "set";
+    }
+}

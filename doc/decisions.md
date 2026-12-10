@@ -318,3 +318,30 @@ target and its write; a rule that needs issues the board does not hold costs a t
 The board answered tells the person when the tracker last confirmed it and, while a look fails, why and when the
 planner looks again: a rate limit keeps the board and is waited out from the moment it was told, for the poll and every
 look, while what the person asks for, a reload or a start, is asked at once.
+
+## A plan's events are committed by the work record or by their own forced line
+
+A plan's events must survive a crash of the planner, the machine or the disk at any step, never twice. Two
+transactional files would need a protocol between them; instead each change has one commit point. A change of a run
+already replaces the work record whole and forces it, so its events ride in that record as pending and are appended
+to the log afterwards; a change of the plan alone has no record write, so its forced line is its commit. Revisions are
+given under the work record's lock right before the write, since the record's writers do not share one lock across
+their whole work and two would otherwise take the same revision. A force is kept only where a crash test turns red
+without it: the segment's data, a new segment's name, the plan's file, the record, and the plan's name before a segment
+is dropped, so that a plan that caught up late is never left behind its log. A drop removes one segment a call, so that
+the next drop's force makes each delete stand before the next: a file system that orders unforced deletes freely then
+leaves no gap. A change of the plan alone is refused while the record's last write failed, since that write may stand
+with events whose revisions the change would take again.
+
+
+## The plan is computed from its events, by one fold in the core
+
+A plan's file and every read of it are the same fold over its events, plain Java in the core, so what is written and
+what is read never disagree and a reader can replay the log. The events of a run's change are found by comparing the
+work record before and after each write, in one place around the record, rather than by a writer in each flow: every
+start, end, stop, gate wait, landing, attention and save is then written however the flow that made it was reached,
+and a new flow writes its events without being taught to. The maker is given by the call the write is made in.
+Placements stand behind one small interface, so the scheduler replaces today's offer order without touching the runs.
+A plan's event that cannot be numbered while the plan is unavailable stays in the work record, unnumbered, and the
+board's write goes on: the plan is a view of the work, and a fault in it never stops the work it shows; the next open
+of a sound plan numbers and appends it, so none is lost.

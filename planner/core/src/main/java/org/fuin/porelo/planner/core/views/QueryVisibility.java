@@ -21,6 +21,11 @@ final class QueryVisibility {
         return caller.member();
     }
 
+    /** Whether the caller sees the plan, which places and names the runs: as it sees a run. */
+    boolean seesPlan() {
+        return caller.member();
+    }
+
     /** Whether the caller owns the run; never asked of a run the caller does not see. */
     boolean owns(final Run run) {
         return caller.member() && owners.of(run).equals(caller.person());

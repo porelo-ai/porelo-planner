@@ -256,15 +256,15 @@ public final class StartsOverCalls implements PoreloStarts {
         final List<StartsHolds.Hold> holds = new ArrayList<>();
         if (listed instanceof List<?> each) {
             for (final Object one : each) {
-                if (one instanceof Map<?, ?> hold) {
-                    holds.add(
-                            new StartsHolds.Hold(
-                                    text(hold.get("kind")),
-                                    text(hold.get("id")),
-                                    instant(hold.get("since")),
-                                    hold.get("by") instanceof String by ? by : null));
+                final StartsHolds.@Nullable Hold hold = StartsHoldsOverCalls.hold(one);
+                if (hold != null) {
+                    holds.add(hold);
                 }
             }
+        }
+        // A refusal for holds is never one for none: what cannot be read is named as such.
+        if (holds.isEmpty()) {
+            holds.add(new StartsHolds.Hold(StartsHolds.UNREADABLE, "", null, null));
         }
         return holds;
     }

@@ -114,7 +114,7 @@ void _repository(Map<String, dynamic> repo) {
 /// A complete, checked order: the planner took it, records the run and starts each task itself, and answers in
 /// [starts] what became of each start.
 class StoryWorkOrder {
-  StoryWorkOrder._(this.revision, this.tasks, this.starts);
+  StoryWorkOrder._(this.revision, this.tasks, this.starts, this.held);
 
   /// Refuses the entire answer unless its scope and workers exactly match the chosen proposal.
   factory StoryWorkOrder.from(
@@ -210,8 +210,13 @@ class StoryWorkOrder {
     }
     if (names.length != proposal.repositories.length) _invalid('The request omits a proposed repository.');
     final tasks = [for (final task in _records(map['tasks'])) PlanningTaskOrder._read(task)];
+    final held = [
+      if (map.containsKey('held'))
+        for (final group in _records(map['held'])) PlanningHeldGroup._read(group),
+    ];
     final offers = <String>{};
-    for (final task in tasks) {
+    // A group the plan holds back is still one of the order's: together the two name every requested task once.
+    for (final task in [...tasks, for (final group in held) group.task]) {
       if (!offers.add(task.offer!)) _invalid('The order repeats an offer.');
       final index = expected.indexWhere((each) => each.matches(task));
       if (index < 0) _invalid('The order changes a requested task.');
@@ -224,7 +229,7 @@ class StoryWorkOrder {
     for (final (index, start) in starts.indexed) {
       if (start.offer != tasks[index].offer) _invalid('The order says the start of another offer.');
     }
-    return StoryWorkOrder._(revision, List.unmodifiable(tasks), List.unmodifiable(starts));
+    return StoryWorkOrder._(revision, List.unmodifiable(tasks), List.unmodifiable(starts), List.unmodifiable(held));
   }
 
   /// Reads the served proposal without dropping malformed repositories, workers or limits.
@@ -268,6 +273,52 @@ class StoryWorkOrder {
 
   /// What became of each task's start, the planner's own, in the order of [tasks].
   final List<PlanningStartedTask> starts;
+
+  /// Each group of the order the plan holds back now; it is offered by itself once the plan places it.
+  final List<PlanningHeldGroup> held;
+
+  /// How many tasks the plan places to start now; none where every group waits, which is no refusal.
+  int get placed => tasks.length;
+}
+
+/// One group of an order the plan holds back, with its reason; it is offered by itself, with the settings the person
+/// chose, once the plan places it to start.
+class PlanningHeldGroup {
+  const PlanningHeldGroup._(this.group, this.lane, this.task, this.reason, this.reasonText);
+
+  factory PlanningHeldGroup._read(Map<String, dynamic> map) {
+    final reason = map['reason'];
+    final reasonText = map['reasonText'];
+    if (reason != null && (reason is! String || reason.trim().isEmpty) ||
+        reasonText != null && reasonText is! String ||
+        (reason == null) != (reasonText == null)) {
+      _invalid('A held group has an invalid reason.');
+    }
+    final task = map['task'];
+    if (task is! Map<String, dynamic>) _invalid('A held group names no task.');
+    return PlanningHeldGroup._(
+      _text(map, 'group'),
+      _text(map, 'lane', blank: true),
+      PlanningTaskOrder._read(task),
+      reason as String?,
+      reasonText as String?,
+    );
+  }
+
+  /// The plan's name of the group.
+  final String group;
+
+  /// The lane it runs in; empty where the plan does not place it yet.
+  final String lane;
+
+  /// Its offer as ordered.
+  final PlanningTaskOrder task;
+
+  /// Why it waits, such as LANE_BUSY; null where only the plan's own reasons keep it.
+  final String? reason;
+
+  /// The reason in words; null with no reason.
+  final String? reasonText;
 }
 
 /// One file a task is given to read: an issue's text by its id.

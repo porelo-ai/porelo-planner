@@ -220,6 +220,16 @@ abstract interface class PlanningForgeAccess {
   Future<bool> handOnForgeToken({required String provider, required String address});
 }
 
+/// What a window may also do for the screen: open its own page of the machine whose planner holds a plan, where the
+/// person lifts a hold of the account's starts.
+///
+/// Optional: the screen finds it by `host is PlanningMachinePage` and offers no way there to a host without it.
+abstract interface class PlanningMachinePage {
+  /// Opens the window's page of [provider], the machine whose planner said its plan is held; answers whether the window
+  /// lists that machine and opened its page.
+  bool openMachinePage({required String provider});
+}
+
 /// What a window may also do for the screen: open the Porelo-Vault of the machine whose planner said it is locked.
 ///
 /// Optional: the screen finds it by `host is PlanningVaultUnlock` and offers no unlock to a host without it. The
