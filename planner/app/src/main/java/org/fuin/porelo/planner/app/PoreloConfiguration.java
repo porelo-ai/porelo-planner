@@ -363,7 +363,9 @@ public class PoreloConfiguration {
     /**
      * Ends the planner for a restart: closes its context, then exits with what the close answers. A
      * close that outlasts the limit is cut off, so the planner never stays down for a close that
-     * hangs.
+     * hangs. Close and exit run on a thread that keeps the process alive: the close stops the
+     * server's threads, and with no other such thread left the process would end with 0 before the
+     * exit with the restart code is reached.
      *
      * @param close closes the context and answers the exit code
      * @param limit how long the close may take
@@ -376,6 +378,21 @@ public class PoreloConfiguration {
             final IntConsumer halt,
             final IntConsumer exit) {
         LOG.info("The planner ends to be started anew.");
+        final Thread ending = new Thread(() -> end(close, limit, halt, exit), "restart-end");
+        ending.setDaemon(false);
+        ending.start();
+        try {
+            ending.join();
+        } catch (final InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void end(
+            final IntSupplier close,
+            final Duration limit,
+            final IntConsumer halt,
+            final IntConsumer exit) {
         final Thread cutOff =
                 new Thread(
                         () -> {

@@ -71,6 +71,43 @@ class PoreloConfigurationRestartTest {
         assertThat(halts).as("no halt after the exit").hasValue(0);
     }
 
+    // Harm: the close stops the last thread that keeps the process alive; when the restart's end
+    // runs on the watch's daemon thread, the process ends with 0 before the exit with the restart
+    // code is reached, and its unit keeps the planner down after an update.
+    @Test
+    void theEndForARestartKeepsTheProcessAliveUntilItsExit() throws Exception {
+        final AtomicInteger closedOnDaemon = new AtomicInteger(-1);
+        final AtomicInteger exitedOnDaemon = new AtomicInteger(-1);
+        final CountDownLatch ended = new CountDownLatch(1);
+        final Thread watch =
+                new Thread(
+                        () -> {
+                            PoreloConfiguration.endForRestart(
+                                    () -> {
+                                        closedOnDaemon.set(
+                                                Thread.currentThread().isDaemon() ? 1 : 0);
+                                        return RestartWatch.EXIT_CODE;
+                                    },
+                                    Duration.ofSeconds(10),
+                                    c -> {},
+                                    c ->
+                                            exitedOnDaemon.set(
+                                                    Thread.currentThread().isDaemon() ? 1 : 0));
+                            ended.countDown();
+                        },
+                        "restart-watch");
+        watch.setDaemon(true);
+        watch.start();
+
+        assertThat(ended.await(10, TimeUnit.SECONDS)).as("the end returned").isTrue();
+        assertThat(closedOnDaemon)
+                .as("the close runs on a thread that keeps the process alive")
+                .hasValue(0);
+        assertThat(exitedOnDaemon)
+                .as("the exit runs on a thread that keeps the process alive")
+                .hasValue(0);
+    }
+
     // Harm: the watch compares the kept line with the default, so a planner running on its kept
     // line ends at once, in a loop.
     @Test

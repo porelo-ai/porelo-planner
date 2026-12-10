@@ -1,0 +1,2 @@
+title: A planner that ends to be started anew after an update now always exits with the restart code, so its unit starts it again instead of keeping it down.
+type: fixed
