@@ -382,6 +382,57 @@ class TrackerStoreHoldTest {
     }
 
     @Test
+    void aTrackersFailureOfAReloadIsToldInWordsFreeOfTheTokenItCarried() {
+        // Harm: the tracker's words for a failed read repeat the token, and the refusal hands
+        // them to the window and the log.
+        readFailure =
+                () ->
+                        new org.fuin.porelo.issues.api.TrackerException(
+                                new org.fuin.porelo.issues.api.Failure.Unreachable(
+                                        "echo " + read.getLast()));
+        assertThatThrownBy(store::refresh)
+                .isInstanceOf(StoreException.Unreachable.class)
+                .hasMessageContaining("[redacted]")
+                .satisfies(e -> assertThat(String.valueOf(e.getMessage())).doesNotContain(TOKEN));
+    }
+
+    @Test
+    void aRateLimitKeptForLaterCallsIsToldToThemInWordsFreeOfTheTokenItCarried() {
+        // Harm: the tracker's words for a limit kept raw and told by a later call, which holds
+        // another token or none, so the first call's token reaches the window.
+        store.refresh();
+        readFailure =
+                () ->
+                        new org.fuin.porelo.issues.api.TrackerException(
+                                new org.fuin.porelo.issues.api.Failure.RateLimited(
+                                        Duration.ofMinutes(10), "echo " + read.getLast()));
+        assertThatThrownBy(store::refresh).isInstanceOf(StoreException.Unreachable.class);
+        readFailure = null;
+
+        assertThat(store.board().faults())
+                .as("the board a later call serves, beside the limit kept")
+                .anySatisfy(fault -> assertThat(fault).contains("[redacted]"))
+                .allSatisfy(fault -> assertThat(fault).doesNotContain(TOKEN));
+    }
+
+    @Test
+    void aTrackersFailureOfAFirstReadOnItsOwnThreadIsToldInWordsFreeOfTheTokenItCarried() {
+        // Harm: the thread that loads a board scrubs nothing of the tracker's words.
+        readFailure =
+                () ->
+                        new org.fuin.porelo.issues.api.TrackerException(
+                                new org.fuin.porelo.issues.api.Failure.Internal(
+                                        "echo " + read.getLast()));
+        assertThatThrownBy(store::board)
+                .satisfies(
+                        e -> {
+                            for (Throwable each = e; each != null; each = each.getCause()) {
+                                assertThat(String.valueOf(each.getMessage())).doesNotContain(TOKEN);
+                            }
+                        });
+    }
+
+    @Test
     void aFailedFirstReadOnItsOwnThreadScrubsTheTokenItCarried() {
         // Harm: the thread that loads a board has no call, so nothing is known to scrub.
         readFailure = () -> new IllegalStateException("echo " + read.getLast());

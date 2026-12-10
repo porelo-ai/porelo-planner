@@ -2507,13 +2507,19 @@ public final class TrackerStore implements PlanningStore {
             looks.execute(
                     () -> {
                         try {
-                            final long began = saves.begin();
-                            final Snapshot laid = parts.probe().look(fresh);
-                            if (laid != null && laid != fresh) {
-                                // A delta laid on the board still held moves the token to it, so
-                                // the next look asks from there and not from before the save.
-                                listsHeld(fresh, laid, began);
-                            }
+                            // Its own hold, so a failure's words are scrubbed of the token it took.
+                            CallHold.noting(
+                                    () -> {
+                                        final long began = saves.begin();
+                                        final Snapshot laid = parts.probe().look(fresh);
+                                        if (laid != null && laid != fresh) {
+                                            // A delta laid on the board still held moves the
+                                            // token to it, so the next look asks from there and
+                                            // not from before the save.
+                                            listsHeld(fresh, laid, began);
+                                        }
+                                        return null;
+                                    });
                         } catch (final RuntimeException e) {
                             // The next look then sees the change and reads whole, as before.
                             LOG.info(

@@ -30,6 +30,7 @@ import org.fuin.porelo.issues.api.view.Changes;
 import org.fuin.porelo.issues.api.view.IssueSet;
 import org.fuin.porelo.issues.api.view.Related;
 import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.LookFailure;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
@@ -794,15 +795,19 @@ public final class TrackerBoardReader implements BoardReader {
         try {
             return tracker.read(view);
         } catch (final TrackerException e) {
-            failedNow(e.failure());
-            throw refused(config, e.failure(), e);
+            final Failure failure = scrubbed(e.failure());
+            failedNow(failure);
+            throw refused(config, failure, e);
         }
     }
 
     /**
      * Keeps a failure as the last, and a rate limit's wait counted from now unless one is later.
      */
-    private void failedNow(final Failure failure) {
+    private void failedNow(final Failure told) {
+        // Kept for later calls, which hold other tokens or none: scrubbed now, while the tokens
+        // this call carried are known.
+        final Failure failure = scrubbed(told);
         final Instant at = clock.instant();
         failed.set(new Failed(failure, at));
         if (failure instanceof Failure.RateLimited limited) {
@@ -830,20 +835,45 @@ public final class TrackerBoardReader implements BoardReader {
         return worst;
     }
 
+    /** A tracker's failure in words free of every token the call open on this thread carried. */
+    private static Failure scrubbed(final Failure failure) {
+        final java.util.List<String> tokens = CallHold.handedOut();
+        final String words = Scrubbed.text(failure.message(), tokens);
+        if (words.equals(failure.message())) {
+            return failure;
+        }
+        return switch (failure) {
+            case Failure.RateLimited limited ->
+                    new Failure.RateLimited(limited.retryAfter(), words);
+            case Failure.CredentialRefused ignored -> new Failure.CredentialRefused(words);
+            case Failure.NotFound found -> new Failure.NotFound(found.what(), words);
+            case Failure.NotSupported not -> new Failure.NotSupported(not.capability(), words);
+            case Failure.Invalid invalid -> new Failure.Invalid(invalid.part(), words);
+            case Failure.Refused refused -> new Failure.Refused(refused.part(), words);
+            case Failure.Unreachable ignored -> new Failure.Unreachable(words);
+            case Failure.Internal ignored -> new Failure.Internal(words);
+        };
+    }
+
+    /**
+     * A tracker's failure of a read as the store's refusal, in the tracker's words, which {@link
+     * #scrubbed} cleaned of every token the call carried.
+     */
     private static StoreException refused(
             final ProjectConfig config, final Failure failure, final TrackerException e) {
         final String own = config.own();
+        final String words = failure.message();
         return switch (failure) {
             case Failure.RateLimited limited ->
-                    new StoreException.Unreachable(own, limited.message(), limited.retryAfter());
+                    new StoreException.Unreachable(own, words, limited.retryAfter());
             // The tracker refused the person's token: no Git login, the forge's own access.
             case Failure.CredentialRefused ignored ->
                     new StoreException.NoForgeAccess(config.forge().toString(), null);
-            case Failure.Unreachable unreachable ->
-                    new StoreException.Unreachable(own, unreachable.message());
+            case Failure.Unreachable unreachable -> new StoreException.Unreachable(own, words);
             default -> {
-                LOG.debug("The tracker refused a read", e);
-                yield new StoreException.Unreadable(own, failure.message());
+                // Its class alone: its words may repeat the token.
+                LOG.debug("The tracker refused a read: {}", e.getClass().getSimpleName());
+                yield new StoreException.Unreadable(own, words);
             }
         };
     }
