@@ -100,6 +100,36 @@ class TrackerStoreWritesTest {
     }
 
     @Test
+    void aMoveOfAnIssueBlockedByAClosedIssueOffTheBoardIsWritten() {
+        // Harm: a save refused as an unreachable tracker, so no story moves, because an issue the
+        // tracker answered off the board is named by its reference instead of the planner's id.
+        final IssueRef done = boards.memory.seed("Done long ago", null);
+        boards.memory.asPerson(
+                done,
+                entry -> {
+                    entry.open = false;
+                    entry.closeReason = org.fuin.porelo.issues.api.model.CloseReason.COMPLETED;
+                });
+        boards.memory.asPerson(boards.issue, entry -> entry.blockedBy.add(done));
+        store.board();
+
+        final GroupWritten written =
+                save(
+                        moveReadingBlockers(TrackerBoards.ISSUE_ID, "Backlog"),
+                        move(TrackerBoards.STORY_ID, "Backlog"));
+
+        assertThat(written.commands())
+                .as("what became of the moves")
+                .allSatisfy(
+                        each ->
+                                assertThat(each)
+                                        .isInstanceOfAny(
+                                                CommandWritten.Done.class,
+                                                CommandWritten.Unchanged.class));
+        assertThat(column(boards.issue)).as("the issue at the tracker").isEqualTo("Backlog");
+    }
+
+    @Test
     void aSaveWhoseRuleReadsBlockersReadsOnceBeforeItsOneExecute() {
         // Harm: the rules of a save read once for each item, or not at all, so a save is slow or
         // judged on what the window saw instead of what stands.

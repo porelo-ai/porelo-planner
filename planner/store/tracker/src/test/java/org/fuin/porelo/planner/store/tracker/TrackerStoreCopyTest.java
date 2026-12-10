@@ -48,7 +48,7 @@ class TrackerStoreCopyTest {
     private static final String BOARD = FORGE + "/orgs/" + OWNER + "/projects/7";
 
     /** The board's one item, a story, named by its reference. */
-    private static final String STORY = FORGE + "/" + OWNER + "/example-project#1";
+    private static final String STORY = OWNER + "/example-project#1";
 
     private static final Workflow WORKFLOW =
             new Workflow(

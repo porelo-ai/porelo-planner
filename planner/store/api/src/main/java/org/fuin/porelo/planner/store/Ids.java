@@ -41,6 +41,16 @@ public final class Ids {
     }
 
     /**
+     * Whether an id has an issue id's shape, as {@link #issue} takes it.
+     *
+     * @param id the id to look at
+     * @return whether it is one
+     */
+    public static boolean isIssue(final String id) {
+        return ISSUE.matcher(id).matches() || isReference(id);
+    }
+
+    /**
      * Whether an id is a tracker reference within the project, {@code <repository>#<number>}: a
      * repository's name as {@link #name} takes it and a number of one to nine digits without a
      * leading zero.

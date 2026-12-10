@@ -168,6 +168,17 @@ public final class MemoryTracker implements IssueTracker {
         return scope;
     }
 
+    /**
+     * The reference of an issue held, as the GitHub adapter names one: a scope that is an address
+     * gives its path, {@code <owner>/<repository>}, and the number; any other scope stays whole.
+     */
+    private IssueRef referenceOf(final long number) {
+        final String value = scope.value();
+        final String path = value.contains("://") ? URI.create(value).getPath() : "";
+        final String named = path.length() > 1 ? path.substring(1).replaceAll("/+$", "") : value;
+        return new IssueRef(named + "#" + number);
+    }
+
     // ------------------------------------------------------------------ test helpers
 
     /**
@@ -181,8 +192,7 @@ public final class MemoryTracker implements IssueTracker {
         lock.lock();
         try {
             final long number = nextNumber++;
-            final Entry entry =
-                    new Entry(new IssueRef(scope.value() + "#" + number), number, title);
+            final Entry entry = new Entry(referenceOf(number), number, title);
             entry.onBoard = column != null;
             entry.column = column;
             entries.put(entry.ref, entry);
@@ -810,8 +820,7 @@ public final class MemoryTracker implements IssueTracker {
         final CommandId id = command.id();
         if (command instanceof Command.CreateIssue create) {
             final long number = nextNumber++;
-            final Entry entry =
-                    new Entry(new IssueRef(scope.value() + "#" + number), number, create.title());
+            final Entry entry = new Entry(referenceOf(number), number, create.title());
             entry.body = create.body();
             entry.type = create.type();
             entries.put(entry.ref, entry);

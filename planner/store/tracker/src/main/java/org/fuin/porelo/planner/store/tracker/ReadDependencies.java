@@ -196,8 +196,10 @@ final class ReadDependencies implements Dependencies {
         }
         final List<String> blockers = new ArrayList<>();
         for (final IssueRef ref : now.blockedBy()) {
+            // One seen only by the tracker's reference, owner and all, is no issue of the project:
+            // it stays one of the waits the board holds.
             final String id = seen.idOf(ref);
-            if (id != null) {
+            if (id != null && Ids.isIssue(id)) {
                 blockers.add(id);
             }
         }
@@ -230,7 +232,7 @@ final class ReadDependencies implements Dependencies {
      */
     private static @Nullable String parentOf(
             final Issue item, final @Nullable String parent, final Board held) {
-        if (parent == null || held.story(parent).isPresent()) {
+        if (parent == null || held.story(parent).isPresent() || !Ids.isIssue(parent)) {
             return null;
         }
         if (Ids.isReference(item.id())

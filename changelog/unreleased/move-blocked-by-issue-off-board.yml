@@ -1,0 +1,2 @@
+title: A move of an issue blocked by a closed issue off the board is saved, instead of being refused as a tracker that could not be reached.
+type: fixed
