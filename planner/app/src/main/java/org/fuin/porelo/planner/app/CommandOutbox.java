@@ -139,10 +139,14 @@ final class CommandOutbox implements AutoCloseable {
             this(name, subject, right, List.of());
         }
 
-        /** Keeps a store's refusal as it can be told again; any other failure as NotOffered. */
+        /**
+         * Keeps a store's refusal as it can be told again; any other failure, a fault of the
+         * planner's own among them, as NotOffered.
+         */
         static Why of(final Throwable cause) {
             final Why why =
                     cause instanceof StoreException refusal
+                                    && !(refusal instanceof StoreException.Fault)
                             ? new Why(
                                     refusal.getClass().getSimpleName(),
                                     refusal.subject(),

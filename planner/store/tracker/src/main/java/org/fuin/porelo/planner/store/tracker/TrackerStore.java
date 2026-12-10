@@ -1431,24 +1431,51 @@ public final class TrackerStore implements PlanningStore {
                 batches.plan(
                         commands, held.board(), comments(reader, batches.commentsNeeded(commands)));
         final SaveMark mark = beginSave();
-        final PlanRun.Ran ran = told(now, new PlanRun(reader.tracker()).run(plan));
-        refuseLimited(now, ran);
-        final Map<String, org.fuin.porelo.planner.store.CommandWritten> byId =
-                new LinkedHashMap<>();
-        ran.commands().forEach(each -> byId.put(each.command(), told(now, ran.issues(), each)));
-        final List<org.fuin.porelo.planner.store.CommandWritten> ordered = new ArrayList<>();
-        for (final Command command : commands) {
-            final org.fuin.porelo.planner.store.CommandWritten each =
-                    namedByItem(now, command, byId.get(command.id()));
-            ordered.add(
-                    each != null
-                            ? each
-                            : new org.fuin.porelo.planner.store.CommandWritten.Unknown(
-                                    command.id(),
-                                    new IllegalStateException("The plan left the command out")));
+        try {
+            // From here the batches may be sent: a fault of the planner's own in the run or after
+            // it is no refusal before writing.
+            final PlanRun.Ran ran = told(now, new PlanRun(reader.tracker()).run(plan));
+            refuseLimited(now, ran);
+            final Map<String, org.fuin.porelo.planner.store.CommandWritten> byId =
+                    new LinkedHashMap<>();
+            ran.commands().forEach(each -> byId.put(each.command(), told(now, ran.issues(), each)));
+            final List<org.fuin.porelo.planner.store.CommandWritten> ordered = new ArrayList<>();
+            for (final Command command : commands) {
+                final org.fuin.porelo.planner.store.CommandWritten each =
+                        namedByItem(now, command, byId.get(command.id()));
+                ordered.add(
+                        each != null
+                                ? each
+                                : new org.fuin.porelo.planner.store.CommandWritten.Unknown(
+                                        command.id(),
+                                        new IllegalStateException(
+                                                "The plan left the command out")));
+            }
+            final Board board =
+                    ran.issues().isEmpty() ? held.board() : answered(mark, ran.issues());
+            return new org.fuin.porelo.planner.store.GroupWritten(ordered, board);
+        } catch (final StoreException refusal) {
+            throw refusal;
+        } catch (final RuntimeException fault) {
+            // The batches were sent: a fault of the planner's own after them is no refusal before
+            // writing, so every command may stand; the board held stays, and no board is answered.
+            final StoreException.PartlySaved told =
+                    new StoreException.PartlySaved(
+                            now.own(),
+                            List.of(),
+                            "the save failed after it was sent, and the tracker may have written"
+                                    + " it");
+            told.initCause(withoutTokens(fault));
+            return new org.fuin.porelo.planner.store.GroupWritten(
+                    commands.stream()
+                            .map(
+                                    command ->
+                                            (org.fuin.porelo.planner.store.CommandWritten)
+                                                    new org.fuin.porelo.planner.store.CommandWritten
+                                                            .Unknown(command.id(), told))
+                            .toList(),
+                    null);
         }
-        final Board board = ran.issues().isEmpty() ? held.board() : answered(mark, ran.issues());
-        return new org.fuin.porelo.planner.store.GroupWritten(ordered, board);
     }
 
     /**
@@ -2847,17 +2874,34 @@ public final class TrackerStore implements PlanningStore {
     private RuntimeException unknownTold(
             final ProjectConfig now,
             final org.fuin.porelo.planner.store.CommandWritten.Unknown unknown) {
-        final RuntimeException told = toldFailure(now, unknown.why());
+        final RuntimeException why = unknown.why();
+        if (!(why instanceof StoreException) && !AccessRefusals.ofTracker(why)) {
+            // A fault of the planner's own while the call was out: the tracker may have written,
+            // so it is told as partly saved, with the fault as the cause for the log.
+            final StoreException.PartlySaved saved =
+                    new StoreException.PartlySaved(
+                            now.own(),
+                            List.of(),
+                            "the save failed while "
+                                    + unknown.command()
+                                    + " was out, and the tracker may have written it");
+            saved.initCause(withoutTokens(why));
+            return saved;
+        }
+        final RuntimeException told = toldFailure(now, why);
         if (StoreException.refusedBeforeWriting(told)) {
             return told;
         }
-        return new StoreException.PartlySaved(
-                now.own(),
-                List.of(),
-                "the tracker did not say whether "
-                        + unknown.command()
-                        + " was written: "
-                        + told.getMessage());
+        final StoreException.PartlySaved saved =
+                new StoreException.PartlySaved(
+                        now.own(),
+                        List.of(),
+                        "the tracker did not say whether "
+                                + unknown.command()
+                                + " was written: "
+                                + told.getMessage());
+        saved.initCause(told);
+        return saved;
     }
 
     /**
@@ -2911,16 +2955,57 @@ public final class TrackerStore implements PlanningStore {
                 return lockSeen(locked);
             }
         }
-        final StoreException refusal =
+        final RuntimeException told =
                 e instanceof StoreException known
                         ? known
                         : parts.refusals().refusal(config.own(), e, tokensToScrub());
+        // A fault of the planner's own is no refusal of the tracker: the window is told an internal
+        // error, and the fault stays the cause for the log.
+        final StoreException refusal =
+                told instanceof StoreException known
+                        ? known
+                        : new StoreException.Fault(config.own(), withoutTokens(told));
         refusedToken(refusal);
         if (refusal instanceof StoreException.NoForgeAccess) {
             // Read again next time, so the window is told the refusal, not the board kept.
             drop();
         }
         return refusal;
+    }
+
+    /**
+     * A fault as the log may keep it: itself when no words of its chain carry a token the call
+     * held, else its chain again, each link named by its class in scrubbed words and thrown where
+     * it was thrown.
+     */
+    private Throwable withoutTokens(final Throwable fault) {
+        final List<String> tokens = tokensToScrub();
+        final List<Throwable> chain = new ArrayList<>();
+        final java.util.Set<Throwable> seen =
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        boolean carries = false;
+        for (Throwable each = fault; each != null && seen.add(each); each = each.getCause()) {
+            chain.add(each);
+            final String words = String.valueOf(each.getMessage());
+            carries |= tokens.stream().anyMatch(token -> !token.isEmpty() && words.contains(token));
+        }
+        if (!carries) {
+            return fault;
+        }
+        // Each link of the chain again, innermost first, in scrubbed words and thrown where it was.
+        Throwable copy = null;
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            final Throwable each = chain.get(i);
+            final IllegalStateException scrubbed =
+                    new IllegalStateException(
+                            each.getClass().getSimpleName()
+                                    + ": "
+                                    + Scrubbed.text(String.valueOf(each.getMessage()), tokens),
+                            copy);
+            scrubbed.setStackTrace(each.getStackTrace());
+            copy = scrubbed;
+        }
+        return java.util.Objects.requireNonNull(copy);
     }
 
     /**

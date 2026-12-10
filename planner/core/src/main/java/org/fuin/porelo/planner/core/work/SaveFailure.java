@@ -63,7 +63,8 @@ public record SaveFailure(
     }
 
     /**
-     * Keeps a store's refusal as it can be told again.
+     * Keeps a store's refusal as it can be told again; any other failure, a fault of the planner's
+     * own among them, as NotOffered.
      *
      * @param refused what the save threw
      * @return the refusal kept

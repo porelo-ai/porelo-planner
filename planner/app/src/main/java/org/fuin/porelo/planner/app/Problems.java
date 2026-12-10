@@ -308,7 +308,7 @@ public class Problems {
         return problem(
                 "Unexpected",
                 HttpStatus.INTERNAL_SERVER_ERROR,
-                "The planner failed on this call; its log names the cause.",
+                StoreException.Fault.WORDS,
                 Map.of());
     }
 
@@ -317,12 +317,6 @@ public class Problems {
      * message unscrubbed and span lines.
      */
     private static void logUnexpected(final Throwable fault, final WebRequest request) {
-        final List<Throwable> chain = new java.util.ArrayList<>();
-        final java.util.Set<Throwable> seen =
-                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-        for (Throwable each = fault; each != null && seen.add(each); each = each.getCause()) {
-            chain.add(each);
-        }
         final List<Object> values = new java.util.ArrayList<>();
         values.add(
                 LogText.of(
@@ -335,7 +329,24 @@ public class Problems {
                         RequestAttributes.SCOPE_REQUEST);
         // The pattern, never the raw path, which may carry what the call sent.
         values.add(LogText.of(pattern instanceof String text ? text : "?"));
-        final StringBuilder format = new StringBuilder("A call to {} {} failed unexpectedly: {}");
+        final StringBuilder format = new StringBuilder("A call to {} {} failed unexpectedly: ");
+        chain(fault, format, values);
+        LOG.error(format.toString(), values.toArray());
+    }
+
+    /**
+     * Appends a fault's cause chain to a log line: each cause's class and scrubbed words, and the
+     * first frames where the innermost was thrown, never a trace.
+     */
+    private static void chain(
+            final Throwable fault, final StringBuilder format, final List<Object> values) {
+        final List<Throwable> chain = new java.util.ArrayList<>();
+        final java.util.Set<Throwable> seen =
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable each = fault; each != null && seen.add(each); each = each.getCause()) {
+            chain.add(each);
+        }
+        format.append("{}");
         for (int i = 0; i < Math.min(chain.size(), CAUSES); i++) {
             if (i > 0) {
                 format.append("; caused by {}");
@@ -351,7 +362,6 @@ public class Problems {
         if (frames.length == 0) {
             // A trace left out, as some throwables do to save its cost, says so.
             format.append("; no frames");
-            LOG.error(format.toString(), values.toArray());
             return;
         }
         format.append("; at {}");
@@ -367,6 +377,18 @@ public class Problems {
                                                         + ":"
                                                         + frame.getLineNumber())
                                 .collect(java.util.stream.Collectors.joining(", "))));
+    }
+
+    /**
+     * Logs a fault of the planner's own that the store caught, as {@link #unexpected} logs one no
+     * handler names: one ERROR line with the fault's cause chain and where it was thrown.
+     */
+    private static void logFault(final StoreException.Fault fault) {
+        final List<Object> values = new java.util.ArrayList<>();
+        values.add(LogText.of(fault.subject()));
+        final StringBuilder format = new StringBuilder("A call about {} failed in the planner: ");
+        final Throwable cause = fault.getCause();
+        chain(cause != null ? cause : fault, format, values);
         LOG.error(format.toString(), values.toArray());
     }
 
@@ -620,6 +642,12 @@ public class Problems {
                             HttpStatus.BAD_GATEWAY,
                             detail,
                             Map.of("repository", subject, "item", dropped.item()));
+            case StoreException.Fault any ->
+                    new Described(
+                            "Unexpected",
+                            HttpStatus.INTERNAL_SERVER_ERROR,
+                            StoreException.Fault.WORDS,
+                            Map.of());
         };
     }
 
@@ -664,7 +692,22 @@ public class Problems {
                     warn("refused the forge access", subject, detail);
             case StoreException.Unreachable any -> warn("could not be reached", subject, detail);
             case StoreException.Unreadable any -> warn("could not be read", subject, detail);
-            case StoreException.PartlySaved any -> warn("was not pushed", subject, detail);
+            case StoreException.PartlySaved partly -> {
+                final Throwable cause = partly.getCause();
+                if (cause == null) {
+                    warn("was not pushed", subject, detail);
+                } else {
+                    // What failed while the save was out, such as a fault of the planner's own.
+                    final List<Object> values = new java.util.ArrayList<>();
+                    values.add(LogText.of(subject));
+                    values.add(LogText.of(detail));
+                    final StringBuilder format =
+                            new StringBuilder("Repository {} was not pushed: {}; caused by ");
+                    chain(cause, format, values);
+                    LOG.warn(format.toString(), values.toArray());
+                }
+            }
+            case StoreException.Fault fault -> logFault(fault);
             default -> {
                 // A refusal of the window's call, logged by its kind alone.
             }

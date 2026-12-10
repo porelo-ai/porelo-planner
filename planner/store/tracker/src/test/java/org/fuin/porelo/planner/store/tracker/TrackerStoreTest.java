@@ -201,8 +201,10 @@ class TrackerStoreTest {
                         () -> CONFIG,
                         TrackerStore.Parts.reading(
                                 config -> {
-                                    throw new IllegalStateException(
-                                            "401 for Bearer " + tokens.token(config.forge()));
+                                    throw new org.fuin.porelo.issues.api.TrackerException(
+                                            new org.fuin.porelo.issues.api.Failure.Unreachable(
+                                                    "401 for Bearer "
+                                                            + tokens.token(config.forge())));
                                 },
                                 states -> null),
                         tokens,
@@ -320,7 +322,9 @@ class TrackerStoreTest {
                                     }
                                     if (read == 1) {
                                         failing.countDown();
-                                        throw new IllegalStateException("GitHub did not answer");
+                                        throw new org.fuin.porelo.issues.api.TrackerException(
+                                                new org.fuin.porelo.issues.api.Failure.Unreachable(
+                                                        "GitHub did not answer"));
                                     }
                                     return snapshot("two");
                                 },

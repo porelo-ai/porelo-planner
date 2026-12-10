@@ -51,6 +51,12 @@ class UnexpectedFaultTest {
                     new IllegalArgumentException("The login " + TOKEN + " was refused."));
         }
 
+        @PutMapping("/projects/{project}/planner-fault")
+        String plannerFault(@PathVariable("project") final String project) {
+            throw new org.fuin.porelo.planner.store.StoreException.Fault(
+                    "porelo-store", new IllegalStateException("The plan broke for " + TOKEN + "."));
+        }
+
         @GetMapping("/count")
         String count(@RequestParam("n") final int n) {
             return String.valueOf(n);
@@ -118,6 +124,34 @@ class UnexpectedFaultTest {
                 .contains("IllegalStateException: The save failed.")
                 .contains("; caused by IllegalArgumentException: The login")
                 .contains("; at UnexpectedFaultTest$Failing.fail:")
+                .doesNotContain("\n");
+    }
+
+    @Test
+    void aPlannerFaultTheStoreCaughtIsAnUnexpectedErrorLoggedWithItsCauseAndFrames()
+            throws Exception {
+        // Harm: a fault of the planner's own inside a read or a save answered as an unreachable
+        // tracker, so it reads as a network fault and leaves no trace of where it was thrown.
+        final String body =
+                mvc.perform(put("/projects/alpha/planner-fault"))
+                        .andExpect(status().isInternalServerError())
+                        .andExpect(jsonPath("$.title").value("Unexpected"))
+                        .andExpect(
+                                jsonPath("$.detail")
+                                        .value(
+                                                "The planner failed on this call; its log names"
+                                                        + " the cause."))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        assertThat(body).as("no word of the fault").doesNotContain("plan broke", TOKEN);
+
+        assertThat(errors()).as("one line").hasSize(1);
+        assertThat(errors().getFirst().getFormattedMessage())
+                .startsWith("A call about porelo-store failed in the planner:")
+                .contains("IllegalStateException: The plan broke for ***.")
+                .contains("; at UnexpectedFaultTest$Failing.plannerFault:")
+                .doesNotContain(TOKEN)
                 .doesNotContain("\n");
     }
 

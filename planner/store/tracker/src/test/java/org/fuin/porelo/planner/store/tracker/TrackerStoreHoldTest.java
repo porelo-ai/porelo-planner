@@ -346,7 +346,9 @@ class TrackerStoreHoldTest {
         held();
         final List<Throwable> failures = new ArrayList<>();
         final String held = carried.getLast();
-        writeFailure = new IllegalStateException("echo " + held);
+        writeFailure =
+                new org.fuin.porelo.issues.api.TrackerException(
+                        new org.fuin.porelo.issues.api.Failure.Unreachable("echo " + held));
         // Another thread finds the vault locked before the failure is told.
         overtaken = true;
         assertThatThrownBy(this::save).satisfies(failures::add);
@@ -361,11 +363,21 @@ class TrackerStoreHoldTest {
 
     @Test
     void aFailedReloadScrubsTheTokenItCarriedAndAsksForNoOther() {
-        // Harm: a read's own token left in its words, as one asked later was scrubbed instead.
+        // Harm: a read's own token left in its words, as one asked later was scrubbed instead;
+        // or a fault of the planner's own kept for the log with the token its words repeat.
         readFailure = () -> new IllegalStateException("echo " + read.getLast());
         assertThatThrownBy(store::refresh)
-                .hasMessageContaining("[redacted]")
-                .satisfies(e -> assertThat(String.valueOf(e.getMessage())).doesNotContain(TOKEN));
+                .as("a fault of the planner's own, kept as the cause in scrubbed words")
+                .isInstanceOf(StoreException.Fault.class)
+                .satisfies(
+                        e -> {
+                            for (Throwable each = e; each != null; each = each.getCause()) {
+                                assertThat(String.valueOf(each.getMessage())).doesNotContain(TOKEN);
+                            }
+                            assertThat(e.getCause())
+                                    .hasMessageStartingWith("IllegalStateException: echo ")
+                                    .hasMessageContaining("[redacted]");
+                        });
         assertThat(tokenAsks.get()).as("the read's own ask alone").isEqualTo(1);
     }
 

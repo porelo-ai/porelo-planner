@@ -210,6 +210,105 @@ class TrackerStoreWritesTest {
     }
 
     @Test
+    void aPlannerFaultBeforeTheBatchesAreSentRefusesTheSaveAsAFaultAndSendsNothing() {
+        // Harm: a fault of the planner's own told as an unreachable tracker, so it reads as a
+        // network fault and the place it was thrown is lost; or the save held as possibly written.
+        store.board();
+        boards.counting.reset();
+        final IllegalStateException fault = new IllegalStateException("A rule broke.");
+        final Command.Write breaking =
+                new Command.Write(
+                        "move-" + TrackerBoards.ISSUE_ID,
+                        TrackerBoards.ISSUE_ID,
+                        new Writes(
+                                Map.of(TrackerBoards.ISSUE_ID, "Backlog"),
+                                Map.of(),
+                                Map.of(),
+                                Map.of()),
+                        Basis.none(),
+                        new Recheck(
+                                Set.of(Recheck.Need.BLOCKERS),
+                                Set.of(TrackerBoards.ISSUE_ID),
+                                dependencies -> {
+                                    throw fault;
+                                }));
+
+        assertThatThrownBy(() -> save(breaking))
+                .as("the save's refusal")
+                .isInstanceOf(StoreException.Fault.class)
+                .hasCause(fault)
+                .satisfies(
+                        refused ->
+                                assertThat(StoreException.refusedBeforeWriting(refused))
+                                        .as("told as refused before writing")
+                                        .isTrue());
+        assertThat(boards.counting.executes()).as("executes of the save").isEmpty();
+    }
+
+    @Test
+    void aPlannerFaultWhileTheBatchesAreOutIsPartlySavedWithTheFaultAsItsCause() {
+        // Harm: a fault while the call was out told as an unreachable tracker without its cause,
+        // so the log never shows where it was thrown; or told as refused before writing, so the
+        // window sends again what the tracker may have written.
+        store.board();
+        final IllegalStateException fault = new IllegalStateException("A result broke.");
+        boards.executeThrows.set(fault);
+
+        final GroupWritten written = save(move(TrackerBoards.ISSUE_ID, "Backlog"));
+
+        final CommandWritten told = written.commands().getFirst();
+        assertThat(told).as("what became of the move").isInstanceOf(CommandWritten.Unknown.class);
+        final RuntimeException why = ((CommandWritten.Unknown) told).why();
+        assertThat(why).as("what the store tells").isInstanceOf(StoreException.PartlySaved.class);
+        assertThat(why).as("its cause").hasCause(fault);
+        assertThat(StoreException.refusedBeforeWriting(why))
+                .as("told as refused before writing")
+                .isFalse();
+    }
+
+    @Test
+    void anAnswerTheRunCannotPlaceLeavesItsCommandAsMayHaveWritten() {
+        // Harm: an answer of the tracker the planner cannot place told as refused before writing,
+        // so the window sends again a move the tracker wrote.
+        store.board();
+        boards.executeAnswered.set(
+                results ->
+                        results.stream()
+                                .map(
+                                        result ->
+                                                result instanceof BatchResult.Written written
+                                                        ? (BatchResult)
+                                                                new BatchResult.Written(
+                                                                        written.batch(),
+                                                                        List.of(
+                                                                                new CommandResult
+                                                                                        .Done(
+                                                                                        new org.fuin
+                                                                                                .porelo
+                                                                                                .issues
+                                                                                                .api
+                                                                                                .model
+                                                                                                .CommandId(
+                                                                                                "named-by-no-plan"))),
+                                                                        written.created(),
+                                                                        written.comments(),
+                                                                        written.issues())
+                                                        : result)
+                                .toList());
+
+        final GroupWritten written = save(move(TrackerBoards.ISSUE_ID, "Backlog"));
+
+        final CommandWritten told = written.commands().getFirst();
+        assertThat(told).as("what became of the move").isInstanceOf(CommandWritten.Unknown.class);
+        final RuntimeException why = ((CommandWritten.Unknown) told).why();
+        assertThat(why).as("what the store tells").isInstanceOf(StoreException.PartlySaved.class);
+        assertThat(why.getCause()).as("its cause").isInstanceOf(IllegalStateException.class);
+        assertThat(StoreException.refusedBeforeWriting(why))
+                .as("told as refused before writing")
+                .isFalse();
+    }
+
+    @Test
     void aCommandTheTrackerWroteInPartIsNeverToldAsRefusedBeforeWriting() {
         // Harm: a command the tracker wrote in part is told as refused with nothing written, so
         // the window shows the issue as it was and the person sends it again over a half-made one.

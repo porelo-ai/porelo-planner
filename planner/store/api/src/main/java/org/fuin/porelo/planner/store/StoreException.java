@@ -27,7 +27,8 @@ public abstract sealed class StoreException extends RuntimeException
                 StoreException.Busy,
                 StoreException.Loading,
                 StoreException.PartlySaved,
-                StoreException.LabelsNotKept {
+                StoreException.LabelsNotKept,
+                StoreException.Fault {
 
     private static final long serialVersionUID = 1L;
 
@@ -80,7 +81,8 @@ public abstract sealed class StoreException extends RuntimeException
                     "NotSavable",
                     "NoForgeAccess",
                     "VaultLocked",
-                    "Busy");
+                    "Busy",
+                    "Fault");
 
     /**
      * Tells whether a write's failure is a refusal given before anything was written.
@@ -689,6 +691,32 @@ public abstract sealed class StoreException extends RuntimeException
          */
         public String item() {
             return item;
+        }
+    }
+
+    /**
+     * The planner itself failed before anything of the call was written, such as a rule or a plan
+     * that broke: no refusal of the tracker, so the window is told an internal error, and the fault
+     * is kept as the cause for the planner's log alone, since its words may name what the call
+     * carried.
+     */
+    public static final class Fault extends StoreException {
+        private static final long serialVersionUID = 1L;
+
+        /** The words told for every fault, which name nothing of it. */
+        public static final String WORDS =
+                "The planner failed on this call; its log names the cause.";
+
+        /**
+         * Names the repository and keeps the fault as the cause.
+         *
+         * @param repository the repository the call was about, the project's own for a project-wide
+         *     call
+         * @param fault what the planner threw
+         */
+        public Fault(final String repository, final Throwable fault) {
+            super(Ids.name(repository), WORDS);
+            initCause(fault);
         }
     }
 }

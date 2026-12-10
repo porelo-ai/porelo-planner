@@ -539,6 +539,12 @@ class CommandOutboxTest {
         final CommandOutbox.Why other =
                 CommandOutbox.Why.of(new IllegalStateException("/home/someone/secret"));
         assertThat(other).isEqualTo(new CommandOutbox.Why("NotOffered", "", ""));
+        assertThat(
+                        CommandOutbox.Why.of(
+                                new StoreException.Fault(
+                                        "porelo-lib", new IllegalStateException("A rule broke."))))
+                .as("a fault of the planner's own, a kind the window is not told")
+                .isEqualTo(new CommandOutbox.Why("NotOffered", "", ""));
         final CommandOutbox.Why changed =
                 CommandOutbox.Why.of(new StoreException.Changed(List.of("AA1")));
         assertThat(changed).isEqualTo(new CommandOutbox.Why("Changed", "AA1", ""));

@@ -1211,6 +1211,11 @@ final class ReportIntake {
                     new StoreException.Unreachable(
                             failure.subject(), "The repository could not be reached.");
             case "WorkflowMissing" -> new StoreException.WorkflowMissing(failure.subject());
+            case "Fault" ->
+                    new StoreException.Fault(
+                            failure.subject(),
+                            new IllegalStateException(
+                                    "The planner failed before the save was written."));
             default ->
                     new StoreException.Unreadable(
                             failure.subject(), "The repository could not be read.");

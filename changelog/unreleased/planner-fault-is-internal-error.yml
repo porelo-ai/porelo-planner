@@ -1,0 +1,2 @@
+title: A fault of the planner's own inside a read or a save of a tracked board is answered as an internal error, with its cause and where it was thrown in the planner's log, instead of as an unreachable tracker.
+type: fixed
