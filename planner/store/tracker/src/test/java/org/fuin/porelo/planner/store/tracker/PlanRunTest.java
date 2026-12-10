@@ -119,6 +119,38 @@ class PlanRunTest {
                 .containsExactly("Done");
     }
 
+    // Harm: a save refused as changed by the tracker leaves no word of which issue and which part
+    // changed, so the cause of a refusal nobody expected cannot be found.
+    @Test
+    void aConflictTheTrackerAnswersIsLoggedWithTheIssuesAndPartsItNames() {
+        final ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(PlanRun.class);
+        final ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>
+                lines = new ch.qos.logback.core.read.ListAppender<>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            final IssueRef ref = rig.tracker.seed("Plan", "Backlog");
+            final Batches.Plan plan =
+                    new BatchesRig.Plans(rig, ref).plan(BatchesRig.move(ref.value(), "Doing"));
+            rig.tracker.asPerson(ref, entry -> entry.column = "Done");
+
+            run.run(plan);
+
+            assertThat(lines.list)
+                    .extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                    .as("the line of the conflict")
+                    .anySatisfy(
+                            line ->
+                                    assertThat(line)
+                                            .startsWith("The tracker refused batch ")
+                                            .contains(ref.value() + " [")
+                                            .contains("COLUMN"));
+        } finally {
+            logger.detachAppender(lines);
+        }
+    }
+
     // Harm: a batch the tracker refused before writing, shown as failed or written, tells the
     // person a write happened or was judged that never reached the tracker.
     @Test

@@ -24,6 +24,8 @@ import org.fuin.porelo.planner.store.CommandWritten;
 import org.fuin.porelo.planner.store.Written;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Runs a plan's batches through one call of {@link IssueTracker#execute(List)} and answers each
@@ -66,6 +68,8 @@ import org.jspecify.annotations.Nullable;
  * </table>
  */
 final class PlanRun {
+
+    private static final Logger LOG = LoggerFactory.getLogger(PlanRun.class);
 
     /** The worst outcome first, so a command spread over batches takes the lowest rank. */
     private static final List<Class<? extends CommandWritten>> WORST_FIRST =
@@ -217,6 +221,10 @@ final class PlanRun {
             }
             case BatchResult.Conflict conflict -> {
                 conflict.issues().forEach(issue -> issues.put(issue.ref(), issue));
+                LOG.info(
+                        "The tracker refused batch {} as changed: {}",
+                        conflict.batch().value(),
+                        changed(conflict.changed()));
                 final List<String> places = places(conflict.changed());
                 yield all(planned, id -> new CommandWritten.Conflict(id, places));
             }
@@ -375,6 +383,33 @@ final class PlanRun {
             }
         }
         return found;
+    }
+
+    /** Each issue the tracker named changed with the parts it named, for the log. */
+    static String changed(final Map<IssueRef, Set<Part>> changed) {
+        if (changed.isEmpty()) {
+            return "no issue named";
+        }
+        final List<String> each = new ArrayList<>();
+        changed.forEach(
+                (ref, parts) ->
+                        each.add(
+                                ref.value()
+                                        + " "
+                                        + (parts.isEmpty()
+                                                ? "(no part named)"
+                                                : parts.stream()
+                                                        .map(PlanRun::part)
+                                                        .toList()
+                                                        .toString())));
+        return String.join(", ", each);
+    }
+
+    private static String part(final Part part) {
+        return switch (part) {
+            case Part.Own own -> own.name();
+            case Part.BoardField field -> "field " + field.name().value();
+        };
     }
 
     /** The changed parts as the store's places, each once; an issue is named by none of them. */
