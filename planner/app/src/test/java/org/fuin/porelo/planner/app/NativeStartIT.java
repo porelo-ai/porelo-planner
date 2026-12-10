@@ -576,6 +576,13 @@ class NativeStartIT {
                         .isEqualTo(FixtureProject.STORY);
                 final java.util.Set<String> members = new java.util.TreeSet<>();
                 second.properties().forEach(field -> members.add(field.getKey()));
+                // The refresh's own look confirms the board anew, which the patch carries when its
+                // time moved.
+                if (members.remove("confirmedAt")) {
+                    assertThat(second.path("confirmedAt").asString())
+                            .as("the refresh's confirmation")
+                            .isNotEqualTo(first.path("confirmedAt").asString());
+                }
                 assertThat(members)
                         .as("only the changed story and counts beside the patch envelope")
                         .containsExactlyInAnyOrder(
