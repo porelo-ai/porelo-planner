@@ -6,7 +6,7 @@ library;
 /// The states in workflow order; a state a rule works in is WORKING, a closed one CLOSED, every other WAITING.
 const poreloStates = [
   {'name': 'New', 'kind': 'WAITING'},
-  {'name': 'Accepted', 'kind': 'WAITING'},
+  {'name': 'Accepted', 'kind': 'WAITING', 'box': 'Accept'},
   {'name': 'In analysis', 'kind': 'WORKING'},
   {'name': 'Analyzed', 'kind': 'WAITING'},
   {'name': 'Under estimation', 'kind': 'WORKING'},
@@ -18,8 +18,8 @@ const poreloStates = [
   {'name': 'Review', 'kind': 'WAITING'},
   {'name': 'Rework', 'kind': 'WAITING'},
   {'name': 'Finishing', 'kind': 'WAITING'},
-  {'name': 'Finished', 'kind': 'CLOSED'},
-  {'name': 'Rejected', 'kind': 'CLOSED'},
+  {'name': 'Finished', 'kind': 'CLOSED', 'box': 'Prepare finished'},
+  {'name': 'Rejected', 'kind': 'CLOSED', 'box': 'Prepare rejection'},
 ];
 
 Map<String, dynamic> _rule(String state, List<String> from, String done, {String? then, String? blocked}) => {

@@ -31,65 +31,66 @@ class StateSection extends StatelessWidget {
     final folded = !phaseFolded && board.preferences.foldedStates.contains(state.name);
     final raised = folded ? cards.where(model.needsYou).length : 0;
     final theme = Theme.of(context);
-    final heading = dropOn(
-      model,
-      state,
-      key: Key('planning-drop ${state.name}'),
-      Container(
-        padding: const EdgeInsets.all(Space.tight),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                if (state.kind == 'WORKING')
-                  const Padding(
-                    padding: EdgeInsets.only(right: Space.tight),
-                    child: Icon(Icons.schedule, size: PlanningStyle.mark),
-                  ),
-                // The hint takes the name's place, so nothing under the pointer moves while a card is dragged.
-                Expanded(
-                  child: ValueListenableBuilder<String?>(
-                    valueListenable: model.hovered,
-                    builder: (context, hovered, _) => Text(
-                      hovered == state.name ? 'Drop here for ${planningLine(state.name)}' : planningLine(state.name),
-                      style: theme.textTheme.labelMedium,
-                      softWrap: false,
-                      overflow: TextOverflow.fade,
-                    ),
+    // Only a working state's heading takes a drop, which starts its work; the others are entered through a box.
+    final content = Container(
+      padding: const EdgeInsets.all(Space.tight),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              if (state.kind == 'WORKING')
+                const Padding(
+                  padding: EdgeInsets.only(right: Space.tight),
+                  child: Icon(Icons.schedule, size: PlanningStyle.mark),
+                ),
+              // The hint takes the name's place, so nothing under the pointer moves while a card is dragged.
+              Expanded(
+                child: ValueListenableBuilder<String?>(
+                  valueListenable: model.hovered,
+                  builder: (context, hovered, _) => Text(
+                    hovered == state.name && state.kind == 'WORKING'
+                        ? 'Drop here for ${planningLine(state.name)}'
+                        : planningLine(state.name),
+                    style: theme.textTheme.labelMedium,
+                    softWrap: false,
+                    overflow: TextOverflow.fade,
                   ),
                 ),
-                if (raised > 0)
-                  Tooltip(
-                    message: '$raised need you',
-                    child: Row(
-                      key: Key('planning-state-raised ${state.name}'),
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.warning_amber, size: PlanningStyle.mark),
-                        Text('$raised'),
-                        const SizedBox(width: Space.tight),
-                      ],
-                    ),
+              ),
+              if (raised > 0)
+                Tooltip(
+                  message: '$raised need you',
+                  child: Row(
+                    key: Key('planning-state-raised ${state.name}'),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.warning_amber, size: PlanningStyle.mark),
+                      Text('$raised'),
+                      const SizedBox(width: Space.tight),
+                    ],
                   ),
-                Text('${cards.length}'),
-                if (!phaseFolded)
-                  IconButton(
-                    key: Key('planning-fold-state ${state.name}'),
-                    tooltip: '${folded ? 'Unfold' : 'Fold'} ${planningLine(state.name)}',
-                    onPressed: () => board.foldState(state.name),
-                    icon: Icon(folded ? Icons.chevron_right : Icons.expand_more, size: PlanningStyle.rowIcon),
-                  ),
-              ],
-            ),
-            if (state.kind.isEmpty)
-              const Text('State kind not reported')
-            else if (!{'WAITING', 'WORKING', 'CLOSED'}.contains(state.kind))
-              Text(planningLine(state.kind)),
-          ],
-        ),
+                ),
+              Text('${cards.length}'),
+              if (!phaseFolded)
+                IconButton(
+                  key: Key('planning-fold-state ${state.name}'),
+                  tooltip: '${folded ? 'Unfold' : 'Fold'} ${planningLine(state.name)}',
+                  onPressed: () => board.foldState(state.name),
+                  icon: Icon(folded ? Icons.chevron_right : Icons.expand_more, size: PlanningStyle.rowIcon),
+                ),
+            ],
+          ),
+          if (state.kind.isEmpty)
+            const Text('State kind not reported')
+          else if (!{'WAITING', 'WORKING', 'CLOSED'}.contains(state.kind))
+            Text(planningLine(state.kind)),
+        ],
       ),
     );
+    final heading = state.kind == 'WORKING'
+        ? dropOn(model, state, key: Key('planning-drop ${state.name}'), content)
+        : KeyedSubtree(key: Key('planning-drop ${state.name}'), child: content);
     // The state's key stands over its heading and its cards alike, so a card is found within its state.
     return KeyedSubtree(
       key: Key('planning-state ${state.name}'),
@@ -108,13 +109,9 @@ class StateSection extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: Space.tight),
                   sliver: SliverList.builder(
                     itemCount: cards.length,
-                    itemBuilder: (context, index) => dropOn(
-                      model,
-                      state,
-                      phaseFolded
-                          ? StoryTile(model: model, story: cards[index])
-                          : boardCard(context, model, cards[index]),
-                    ),
+                    itemBuilder: (context, index) => phaseFolded
+                        ? StoryTile(model: model, story: cards[index])
+                        : boardCard(context, model, cards[index]),
                   ),
                 ),
               if (!folded && model.filter.noStoryShown(state.name) && board.noStoryIn(state.name).isNotEmpty)

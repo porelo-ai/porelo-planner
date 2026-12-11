@@ -138,13 +138,6 @@ class BoardToolbar extends StatelessWidget {
         tooltip: 'Planning of ${board.project}',
         actions: [
           PlanningAction(
-            id: 'planning-discuss-idea',
-            label: 'Discuss an idea…',
-            unavailable:
-                board.unavailableActions['DiscussIdea'] ?? (board.discussing ? 'waiting for the planner' : null),
-            run: () => unawaited(model.discuss()),
-          ),
-          PlanningAction(
             id: 'planning-new-issue',
             label: 'New issue…',
             unavailable: board.newIssueUnavailable,

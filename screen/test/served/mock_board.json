@@ -9,7 +9,8 @@
     {
       "name": "Accepted",
       "kind": "WAITING",
-      "measured": false
+      "measured": false,
+      "box": "Accept"
     },
     {
       "name": "In analysis",
@@ -69,12 +70,14 @@
     {
       "name": "Finished",
       "kind": "CLOSED",
-      "measured": true
+      "measured": true,
+      "box": "Prepare finished"
     },
     {
       "name": "Rejected",
       "kind": "CLOSED",
-      "measured": false
+      "measured": false,
+      "box": "Prepare rejection"
     }
   ],
   "phases": [

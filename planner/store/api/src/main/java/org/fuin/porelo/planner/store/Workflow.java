@@ -1,7 +1,9 @@
 package org.fuin.porelo.planner.store;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The states a story or an issue moves through, in their order, and the phases that group them on
@@ -12,9 +14,34 @@ import java.util.List;
  * @param closed the states that close a story or an issue, in the workflow's order
  * @param measured the states moving into which needs a stage record, in the workflow's order; an
  *     open story's state is derived from them
+ * @param boxes the label of each waiting or closed state the board takes a story's drop on, by
+ *     state, in the workflow's order; a state without one takes no drop but a working state's
  */
 public record Workflow(
-        List<String> states, List<Phase> phases, List<String> closed, List<String> measured) {
+        List<String> states,
+        List<Phase> phases,
+        List<String> closed,
+        List<String> measured,
+        Map<String, String> boxes) {
+
+    /** The most code points a box's label holds. */
+    public static final int MOST_BOX = 40;
+
+    /**
+     * A workflow whose states take no drop through a box.
+     *
+     * @param states every state, in the workflow's order
+     * @param phases the phases, each naming states of {@code states}
+     * @param closed the states that close a story or an issue, in the workflow's order
+     * @param measured the states moving into which needs a stage record, in the workflow's order
+     */
+    public Workflow(
+            final List<String> states,
+            final List<Phase> phases,
+            final List<String> closed,
+            final List<String> measured) {
+        this(states, phases, closed, measured, Map.of());
+    }
 
     /**
      * A workflow that measures no state, so no story's state is derived from its issues.
@@ -25,18 +52,32 @@ public record Workflow(
      */
     public Workflow(
             final List<String> states, final List<Phase> phases, final List<String> closed) {
-        this(states, phases, closed, List.of());
+        this(states, phases, closed, List.of(), Map.of());
     }
 
     /**
-     * Copies the lists and refuses a state named twice, a phase naming an unknown state or an
-     * unknown closed state.
+     * Copies the lists and refuses a state named twice, a phase naming an unknown state, an unknown
+     * closed state or a box on an unknown state.
      */
     public Workflow {
         states = List.copyOf(states);
         phases = List.copyOf(phases);
         closed = List.copyOf(closed);
         measured = List.copyOf(measured);
+        final Map<String, String> ordered = new LinkedHashMap<>();
+        // A workflow read from a file written before boxes were kept names none.
+        final Map<String, String> given = boxes == null ? Map.of() : boxes;
+        for (final String state : states) {
+            final String box = given.get(state);
+            if (box != null) {
+                ordered.put(state, box);
+            }
+        }
+        if (ordered.size() != given.size()) {
+            throw new IllegalArgumentException(
+                    "A workflow names a box on a state it does not name: " + given.keySet());
+        }
+        boxes = java.util.Collections.unmodifiableMap(ordered);
         if (!states.containsAll(closed)) {
             throw new IllegalArgumentException(
                     "A workflow closes states it does not name: " + closed);
@@ -59,6 +100,41 @@ public record Workflow(
                 }
             }
         }
+    }
+
+    /**
+     * The phase that groups a state.
+     *
+     * @param state the state
+     * @return its phase, or empty when no phase names it
+     */
+    public java.util.Optional<Phase> phaseOf(final String state) {
+        return phases.stream().filter(phase -> phase.states().contains(state)).findFirst();
+    }
+
+    /**
+     * Whether an open story standing in {@code from} enters {@code to} through its box: a closed
+     * state's box takes any open story; a waiting state's box takes one standing in a state before
+     * it in its phase.
+     *
+     * @param from the state the story stands in
+     * @param to the state whose box it is dropped on
+     * @return true when the box takes it
+     */
+    public boolean boxTakes(final String from, final String to) {
+        if (!boxes.containsKey(to) || closed.contains(from) || !states.contains(from)) {
+            return false;
+        }
+        if (closed.contains(to)) {
+            return true;
+        }
+        return phaseOf(to)
+                .map(Phase::states)
+                .map(
+                        members ->
+                                members.contains(from)
+                                        && members.indexOf(from) < members.indexOf(to))
+                .orElse(false);
     }
 
     /**

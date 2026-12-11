@@ -30,8 +30,6 @@ void main() {
   // screen's order of asking untried.
   testWidgets('a discussion asks the window\'s form first and the window starts nothing', (tester) async {
     final window = await showApp(tester);
-    await tester.tap(find.byKey(const Key('planning-board-menu')));
-    await settle(tester);
     await tester.tap(find.byKey(const Key('planning-discuss-idea')), warnIfMissed: false);
     await settle(tester);
     await tester.enterText(find.byKey(const Key('planning-idea-words')), 'A board that remembers.');

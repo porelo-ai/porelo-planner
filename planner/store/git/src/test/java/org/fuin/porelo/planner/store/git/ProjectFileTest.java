@@ -606,4 +606,37 @@ class ProjectFileTest {
                 .isInstanceOf(StoreException.Unreadable.class)
                 .hasMessageContaining("planner.yml: unknown key 'velocity'");
     }
+
+    @Test
+    void aBoxOnAWorkingStateRefusesTheProjectNamingTheState() throws Exception {
+        // Harm: a box over a working state would move a story into work without starting it.
+        final Files remote = tracked(TRACKED);
+        remote.files.computeIfPresent(
+                "porelo-project@c1:stories/workflow.yml",
+                (key, text) ->
+                        text.replace(
+                                "{name: In analysis, closed: false}",
+                                "{name: In analysis, closed: false, box: Analyze}"));
+        assertThatThrownBy(() -> ProjectFile.read(remote, HTTPS_OWN, null, 10))
+                .as("the load fails and names the working state")
+                .isInstanceOf(StoreException.Unreadable.class)
+                .hasMessageContaining("state In analysis is a working state");
+    }
+
+    @Test
+    void theCarriedTrackedWorkflowServesItsThreeBoxes() throws Exception {
+        // Harm: a tracked project without its own workflow shows no box, so no story is accepted,
+        // finished or rejected on its board.
+        final Files remote = tracked(TRACKED);
+        remote.files.remove("porelo-project@c1:stories/workflow.yml");
+        final org.fuin.porelo.planner.store.TrackedProject project =
+                ProjectFile.read(remote, HTTPS_OWN, null, 10).tracked();
+        assertThat(project).as("a tracker named").isNotNull();
+        assertThat(project.workflow().boxes())
+                .as("the boxes of the carried workflow, in its order")
+                .containsExactly(
+                        Map.entry("Accepted", "Accept"),
+                        Map.entry("Finished", "Prepare finished"),
+                        Map.entry("Rejected", "Prepare rejection"));
+    }
 }

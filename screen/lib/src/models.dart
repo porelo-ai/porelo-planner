@@ -335,7 +335,8 @@ class PlanState {
   PlanState.from(Map<String, dynamic> map)
     : name = _planText(map, 'name'),
       kind = _planText(map, 'kind'),
-      measured = map['measured'] == true;
+      measured = map['measured'] == true,
+      box = map['box'] is String && (map['box'] as String).trim().isNotEmpty ? map['box'] as String : null;
 
   /// The name reported by the daemon.
   final String name;
@@ -345,6 +346,9 @@ class PlanState {
 
   /// Whether moving an issue into it needs a stage record; the planner derives an open story's state from these.
   final bool measured;
+
+  /// The label of the box at the top of its phase's column a story is dropped on to enter it; null for none.
+  final String? box;
 }
 
 /// A configured column and the names of its states.

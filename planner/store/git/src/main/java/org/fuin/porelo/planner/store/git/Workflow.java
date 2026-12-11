@@ -32,7 +32,7 @@ public final class Workflow {
         }
     }
 
-    private record State(boolean closed, boolean measured) {}
+    private record State(boolean closed, boolean measured, @Nullable String box) {}
 
     private final String file;
     private final Map<String, State> definitions;
@@ -82,12 +82,13 @@ public final class Workflow {
             final Map<String, State> definitions = new LinkedHashMap<>();
             for (final Node node : sequence(file, required(file, document, root, "states"))) {
                 final Map<String, Node> state =
-                        mapping(file, node, Set.of("name", "closed", "measured"));
+                        mapping(file, node, Set.of("name", "closed", "measured", "box"));
                 final String name = name(file, required(file, node, state, "name"));
                 final boolean closed = bool(file, required(file, node, state, "closed"));
                 final boolean measured =
                         state.containsKey("measured") && bool(file, state.get("measured"));
-                if (definitions.putIfAbsent(name, new State(closed, measured)) != null)
+                final String box = state.containsKey("box") ? box(file, state.get("box")) : null;
+                if (definitions.putIfAbsent(name, new State(closed, measured, box)) != null)
                     throw fault(file, node, "duplicate state " + name);
             }
             if (definitions.isEmpty())
@@ -157,6 +158,39 @@ public final class Workflow {
     }
 
     /**
+     * The label of each state's box, the board's drop target for a story entering it, by state in
+     * board order.
+     *
+     * @return the labels; a state without a box is left out
+     */
+    public Map<String, String> boxes() {
+        final Map<String, String> boxes = new LinkedHashMap<>();
+        for (final String state : states) {
+            final String box = state(state).box();
+            if (box != null) boxes.put(state, box);
+        }
+        return boxes;
+    }
+
+    /**
+     * Refuses a box on a working state, which takes its drop on its heading to start its work.
+     *
+     * @param working the states the work rules name
+     * @throws IllegalArgumentException naming the first state that is working and has a box
+     */
+    public void checkBoxes(Set<String> working) {
+        for (final String state : boxes().keySet()) {
+            if (working.contains(state))
+                throw new IllegalArgumentException(
+                        file
+                                + ": state "
+                                + state
+                                + " is a working state and takes no box; a box stands only on a"
+                                + " waiting or a closed state");
+        }
+    }
+
+    /**
      * @return phase groups in display order
      */
     public List<Phase> phases() {
@@ -187,7 +221,8 @@ public final class Workflow {
                                                 phase.name(), phase.states()))
                         .toList(),
                 states.stream().filter(this::closed).toList(),
-                states.stream().filter(this::measured).toList());
+                states.stream().filter(this::measured).toList(),
+                boxes());
     }
 
     /**
@@ -273,6 +308,19 @@ public final class Workflow {
             throw fault(
                     file, node, "name must be one nonempty line without surrounding whitespace");
         return scalar.getValue();
+    }
+
+    private static String box(String file, Node node) throws IOException {
+        final String label = name(file, node);
+        if (label.codePointCount(0, label.length())
+                > org.fuin.porelo.planner.store.Workflow.MOST_BOX)
+            throw fault(
+                    file,
+                    node,
+                    "box must be at most "
+                            + org.fuin.porelo.planner.store.Workflow.MOST_BOX
+                            + " characters");
+        return label;
     }
 
     private static boolean bool(String file, Node node) throws IOException {

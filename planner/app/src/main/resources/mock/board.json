@@ -77,7 +77,12 @@
       "Reworking",
       "Finishing",
       "Finished"
-    ]
+    ],
+    "boxes": {
+      "Accepted": "Accept",
+      "Finished": "Prepare finished",
+      "Rejected": "Prepare rejection"
+    }
   },
   "roles": {
     "author": {

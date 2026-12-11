@@ -311,11 +311,13 @@ public final class Moves {
         // Story moves first, so an issue's own move in the same batch wins, as the window shows it.
         for (final Move move : moves) {
             if (move.story()) {
-                // A story reopened carries none: it follows its issues again. Closed as done, it
+                // A story reopened carries none: it follows its issues again. Taken by a waiting
+                // state's box, it carries the work standing before that state in its phase, so it
+                // stands there by its issues too. Closed as done, it
                 // finishes the work that reached the person's test; rejected, all its open work.
                 final List<String> carried;
                 if (!workflow.closed().contains(move.to())) {
-                    carried = List.of();
+                    carried = entering(workflow, board, story(board, move.id()), move.to(), states);
                 } else if (completed(workflow, move.to())) {
                     carried = finished(board, story(board, move.id()), move.to(), onBoard, states);
                 } else {
@@ -484,26 +486,35 @@ public final class Moves {
         }
         // Checked after the destination itself, so a story dropped on a working state still reads
         // as entered only by its work.
-        final boolean fromClosed = board.workflow().closed().contains(from);
-        final boolean toClosed = board.workflow().closed().contains(move.to());
+        final Workflow workflow = board.workflow();
+        final boolean fromClosed = workflow.closed().contains(from);
+        final boolean toClosed = workflow.closed().contains(move.to());
+        if (move.story()
+                && fromClosed
+                && !toClosed
+                && !move.to().equals(workflow.states().get(0))) {
+            final String reason =
+                    "A closed story is reopened only into " + workflow.states().get(0) + ".";
+            throw new Refused("MoveNotAllowed", reason, item(move.id(), from, move.to(), reason));
+        }
         if (move.story()
                 && !fromClosed
                 && !toClosed
                 && board.noIssueLeft(move.id())
-                && board.workflow().beforeBuilding(move.to())) {
+                && workflow.beforeBuilding(move.to())) {
             // No issue left to follow, none or only rejected ones: the story stands in its own
             // state, which may be any before building, so the board and its tracker agree.
-            checkReason(board.workflow(), move, from);
+            checkReason(workflow, move, from);
             return;
         }
         if (move.story()
-                && (!fromClosed && !toClosed
+                && (!fromClosed && !toClosed && !workflow.boxTakes(from, move.to())
                         || fromClosed && toClosed && !from.equals(move.to()))) {
-            // Open to open, or one close turned into another: a story is moved only to close it or,
-            // once closed, to reopen it; a closed story moved to its own state writes nothing.
+            // Otherwise a story is moved only through a box, by its reopen or by starting its work;
+            // a closed story moved to its own state writes nothing.
             final String reason =
-                    "An open story follows its issues; it is moved only to close it, or to reopen"
-                            + " it once closed.";
+                    "An open story follows its issues; it is moved only through a box, or reopened"
+                            + " once closed.";
             throw new Refused("MoveNotAllowed", reason, item(move.id(), from, move.to(), reason));
         }
         checkReason(board.workflow(), move, from);
@@ -769,6 +780,27 @@ public final class Moves {
                         id ->
                                 workflow.states().contains(states.get(id))
                                         && !workflow.closed().contains(states.get(id)))
+                .toList();
+    }
+
+    /**
+     * The issues a story taken by a waiting state's box carries into it: each of its issues and
+     * their sub-issues standing in a state before it in its phase. A story reopened carries none.
+     */
+    private static List<String> entering(
+            final Workflow workflow,
+            final Board board,
+            final Story story,
+            final String to,
+            final Map<String, String> states) {
+        if (workflow.closed().contains(story.state())) {
+            return List.of();
+        }
+        final List<String> members =
+                workflow.phaseOf(to).map(Workflow.Phase::states).orElse(List.of());
+        final List<String> before = members.subList(0, Math.max(0, members.indexOf(to)));
+        return known(withSubIssues(board, story.issues()), states).stream()
+                .filter(id -> before.contains(states.get(id)))
                 .toList();
     }
 

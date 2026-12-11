@@ -6,16 +6,17 @@ import 'board_marks.dart';
 import 'board_view_model.dart';
 import 'style.dart';
 
-/// [child] as a part of [state] a card may be dropped on: its heading and each of its cards.
-Widget dropOn(BoardViewModel model, PlanState state, Widget child, {Key? key}) => DragTarget<CardDrag>(
+/// [child] as a place a card may be dropped on to enter [state]: a working state's heading or a box; [hover] names the
+/// place while a card it takes is held over it.
+Widget dropOn(BoardViewModel model, PlanState state, Widget child, {Key? key, String? hover}) => DragTarget<CardDrag>(
   key: key,
   onWillAcceptWithDetails: (details) {
     final accepted = model.accepts(state, details.data);
-    if (accepted) model.hovered.value = state.name;
+    if (accepted) model.hovered.value = hover ?? state.name;
     return accepted;
   },
   onLeave: (_) {
-    if (model.hovered.value == state.name) model.hovered.value = null;
+    if (model.hovered.value == (hover ?? state.name)) model.hovered.value = null;
   },
   onAcceptWithDetails: (details) => model.dropped(state, details.data),
   builder: (context, candidates, rejected) => child,

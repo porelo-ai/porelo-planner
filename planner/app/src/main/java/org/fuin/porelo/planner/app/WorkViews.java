@@ -124,7 +124,8 @@ final class WorkViews {
                                                 state,
                                                 State.KindEnum.fromValue(
                                                         kind(workflow, checked, state)),
-                                                workflow.measured().contains(state)))
+                                                workflow.measured().contains(state),
+                                                workflow.boxes().get(state)))
                         .toList(),
                 workflow.phases().stream()
                         .map(phase -> new Phase(phase.name(), phase.states()))

@@ -86,8 +86,6 @@ Future<(_Source, _Form, List<_Press>)> _showBoard(WidgetTester tester, {bool wit
 }
 
 Future<void> _chooseDiscuss(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('planning-board-menu')));
-  await settle(tester);
   await tester.tap(find.byKey(const Key('planning-discuss-idea')), warnIfMissed: false);
   await settle(tester);
 }

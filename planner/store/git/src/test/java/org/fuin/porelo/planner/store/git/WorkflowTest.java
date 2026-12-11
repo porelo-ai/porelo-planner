@@ -152,4 +152,22 @@ class WorkflowTest {
                 "# leading comment\nstates: # states comment\n  - {name: Idea, closed: false} # state comment\nphases: [] # phases comment\n");
         assertThat(Workflow.read(inline).states()).containsExactly("Idea");
     }
+
+    @Test
+    void readsABoxAndRefusesOneLongerThanItsLimit() throws Exception {
+        // Harm: a label too long for its box clips on the board, or a box read silently as none.
+        final String boxed =
+                workflow()
+                        .replace(
+                                "{name: Finished, closed: true}",
+                                "{name: Finished, closed: true, box: Prepare finished}");
+        assertThat(Workflow.read(boxed).board().boxes())
+                .as("the box the state names")
+                .containsExactly(java.util.Map.entry("Finished", "Prepare finished"));
+        assertThatThrownBy(() -> Workflow.read(boxed.replace("Prepare finished", "x".repeat(41))))
+                .as("a label over 40 characters fails the load naming its line")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("workflow.yml:5:")
+                .hasMessageContaining("at most 40");
+    }
 }

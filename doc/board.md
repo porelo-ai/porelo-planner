@@ -33,8 +33,19 @@ Look at the line above the columns. It says:
 
 ## You want to move a story or an issue
 
-Move it on the board. The planner writes the move straight back to the project's tracker, such as its GitHub
-project, so the tracker always shows the same.
+Drag its card onto a yellow box at the top of a column, or onto a working state's heading. The planner writes the
+move straight back to the project's tracker, such as its GitHub project, so the tracker always shows the same.
+
+- **Accept** takes a new story to Accepted.
+- **Prepare finished** and **Prepare rejection** close a story as Finished or Rejected.
+- **Reopen** takes a closed story back to New.
+- **A working state's heading**, such as In analysis, starts the story's work there.
+
+The boxes stay at the top while the column scrolls. A card let go anywhere else stays where it was.
+
+## You want to discuss an idea
+
+Press **Start discussion** at the top of Ideas and write the idea. An agent talks it through with you in Porelo.
 
 ## You want to write a story or an issue
 

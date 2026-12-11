@@ -4458,6 +4458,15 @@ components:
             issues by the measured states alone: building starts in the first measured open state, the open state
             before it is the backlog, and a story waits for review in the last of the measured open states that run
             on from there.
+        box:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          maxLength: 40
+          description: >-
+            The label of the box the board shows for a waiting or closed state at the top of its phase's column; a
+            story dropped on it moves into the state. A waiting state's box takes an open story from a state before
+            it in its phase, a closed state's box any open story. Absent when the state takes no drop but a working
+            state's start, which no box stands on.
     Phase:
       description: One column of the board and its states.
       type: object

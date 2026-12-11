@@ -13,7 +13,8 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
     {
       "name": "Accepted",
       "kind": "WAITING",
-      "measured": false
+      "measured": false,
+      "box": "Accept"
     },
     {
       "name": "In analysis",
@@ -73,12 +74,14 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
     {
       "name": "Finished",
       "kind": "CLOSED",
-      "measured": true
+      "measured": true,
+      "box": "Prepare finished"
     },
     {
       "name": "Rejected",
       "kind": "CLOSED",
-      "measured": false
+      "measured": false,
+      "box": "Prepare rejection"
     }
   ],
   "phases": [

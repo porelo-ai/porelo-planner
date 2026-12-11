@@ -27,7 +27,7 @@ Future<(MockPlanningSource, PlanningBoards)> _showBoard(
     'states': [
       {'name': 'Ready', 'kind': 'WAITING'},
       {'name': 'Building', 'kind': 'WORKING'},
-      {'name': 'Done', 'kind': 'CLOSED'},
+      {'name': 'Done', 'kind': 'CLOSED', 'box': 'Prepare done'},
       {'name': 'Review', 'kind': 'WAITING'},
     ],
     'phases': [
@@ -116,6 +116,19 @@ Future<void> _drop(WidgetTester tester, String id, String state) async {
   await drag.moveBy(const Offset(0, -20));
   await tester.pump();
   await drag.moveTo(tester.getCenter(find.descendant(of: target, matching: find.text(state))));
+  await tester.pump();
+  await drag.up();
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  await settle(tester);
+}
+
+/// Drags [id]'s card onto the box [box] at the top of its column: a state's name, or `reopen`.
+Future<void> _dropOnBox(WidgetTester tester, String id, String box) async {
+  final source = find.byKey(Key('planning-card $id'));
+  final drag = await tester.startGesture(tester.getTopLeft(source) + const Offset(20, 20));
+  await drag.moveBy(const Offset(0, -20));
+  await tester.pump();
+  await drag.moveTo(tester.getCenter(find.byKey(Key('planning-box $box'))));
   await tester.pump();
   await drag.up();
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -484,7 +497,7 @@ void main() {
     _withIssueOf(backend, 'other');
     await settle(tester);
 
-    await _drop(tester, 'StoryOne', 'Done');
+    await _dropOnBox(tester, 'StoryOne', 'Done');
 
     expect(find.byKey(const Key('planning-move-warning')), findsOneWidget, reason: 'the move is asked about');
     expect(
@@ -561,7 +574,7 @@ void main() {
       'until': stamp,
     }, 'The tracker limited this save; the planner sends it again after $stamp.');
 
-    await _drop(tester, 'StoryOne', 'Done');
+    await _dropOnBox(tester, 'StoryOne', 'Done');
 
     expect(boards.selected!.waitsOnItsSave('StoryOne'), isTrue, reason: 'the planner still sends it');
     expect(boards.selected!.moveProblem, isNull, reason: 'nothing went wrong the person must answer');
@@ -609,7 +622,7 @@ void main() {
       'repository': 'porelo-store',
       'until': '${until.toIso8601String().substring(0, 19)}Z',
     }, 'limited');
-    await _drop(tester, 'StoryOne', 'Done');
+    await _dropOnBox(tester, 'StoryOne', 'Done');
     expect(boards.selected!.waitsOnItsSave('StoryOne'), isTrue);
 
     backend.push('checkout', {
@@ -637,11 +650,11 @@ void main() {
     tester.view.physicalSize = const Size(1280, 2400);
     await settle(tester);
     backend.moveFailure = const PlanningRefusal('TimedOut', {}, 'the planner did not answer within 120 s');
-    await _drop(tester, 'StoryOne', 'Done');
+    await _dropOnBox(tester, 'StoryOne', 'Done');
     expect(boards.selected!.waitsOnItsSave('StoryOne'), isTrue, reason: 'its save went unanswered');
     backend.moveFailure = null;
 
-    await _drop(tester, 'StoryTwo', 'Done');
+    await _dropOnBox(tester, 'StoryTwo', 'Done');
 
     expect(boards.selected!.queuedMoves, ['StoryTwo'], reason: 'the column took the second card');
     expect(find.text('Waiting for the moves before it…'), findsOneWidget, reason: 'its card says it waits');
@@ -664,7 +677,7 @@ void main() {
     final (backend, boards) = await _showBoard(tester);
     _withIssueOf(backend, 'other');
     await settle(tester);
-    await _drop(tester, 'StoryOne', 'Done');
+    await _dropOnBox(tester, 'StoryOne', 'Done');
     final shown = boards.selected!.question!.preview;
 
     await tester.tap(find.byKey(const Key('planning-move-confirm')));
@@ -698,8 +711,7 @@ void main() {
     await tester.pump();
     expect(boards.selected!.snapshot!.revision, 'elsewhere', reason: 'the board changed during the drag');
 
-    final target = find.byKey(const Key('planning-state Review'));
-    await drag.moveTo(tester.getCenter(find.descendant(of: target, matching: find.text('Review'))));
+    await drag.moveTo(tester.getCenter(find.byKey(const Key('planning-box reopen'))));
     await tester.pump();
     await drag.up();
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -714,7 +726,7 @@ void main() {
     final (backend, boards) = await _showBoard(tester);
 
     // A story without issues carries none along, so its close asks nothing.
-    await _drop(tester, 'StoryOne', 'Done');
+    await _dropOnBox(tester, 'StoryOne', 'Done');
 
     expect(find.byKey(const Key('planning-move-warning')), findsNothing, reason: 'nothing to ask');
     expect(backend.moveCalls, hasLength(1), reason: 'saved on the drop');
@@ -723,20 +735,121 @@ void main() {
     ]);
     expect(boards.selected!.pending, isEmpty, reason: 'the save was answered');
   });
+
+  // Harm: a card let go over a closed state's heading or over a card closes the story the person only moved past.
+  testWidgets('a drop on a closed state\'s heading or on a card saves nothing', (tester) async {
+    final (backend, boards) = await _showBoard(tester);
+    final data = backend.boards['checkout']!;
+    data['stories'] = [
+      ...data['stories'] as List<dynamic>,
+      {'id': 'StoryTwo', 'title': 'Another story', 'state': 'Done', 'issues': <Map<String, dynamic>>[]},
+    ];
+    backend.push('checkout', data);
+    await settle(tester);
+
+    await _drop(tester, 'StoryOne', 'Done');
+    final source = find.byKey(const Key('planning-card StoryOne'));
+    final drag = await tester.startGesture(tester.getTopLeft(source) + const Offset(20, 20));
+    await drag.moveBy(const Offset(0, -20));
+    await tester.pump();
+    await drag.moveTo(tester.getCenter(find.byKey(const Key('planning-card StoryTwo'))));
+    await tester.pump();
+    await drag.up();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await settle(tester);
+
+    expect(backend.moveCalls, isEmpty, reason: 'neither the heading nor a card takes the drop');
+    expect(boards.selected!.pending, isEmpty);
+  });
+
+  // Harm: a closed story reopened into a later state than the first, or an open one taken by Reopen.
+  testWidgets('Reopen takes a closed story back to the first state and no open one', (tester) async {
+    final (backend, boards) = await _showBoard(tester);
+    await _dropOnBox(tester, 'StoryOne', 'reopen');
+    expect(backend.moveCalls, isEmpty, reason: 'an open story is not taken');
+
+    final data = backend.boards['checkout']!;
+    data['revision'] = 'closed';
+    data['stories'] = [
+      {'id': 'StoryOne', 'title': 'A story', 'state': 'Done', 'issues': <Map<String, dynamic>>[]},
+    ];
+    backend.push('checkout', data);
+    await settle(tester);
+    await _dropOnBox(tester, 'StoryOne', 'reopen');
+
+    expect(backend.moveCalls.single['moves'], [
+      {'story': 'StoryOne', 'to': 'Ready'},
+    ], reason: 'saved into the first state');
+    expect(boards.selected!.pending, isEmpty);
+  });
+
+  // Harm: the idea discussion lost with its menu entry, or offered as a place a card is dropped on.
+  testWidgets('Start discussion stands in the first state\'s column apart from the boxes, not in the menu', (
+    tester,
+  ) async {
+    await _showBoard(tester);
+    final button = find.byKey(const Key('planning-discuss-idea'));
+    expect(find.descendant(of: button, matching: find.text('Start discussion')), findsOneWidget);
+    expect(
+      find.ancestor(of: button, matching: find.byWidgetPredicate((widget) => widget is DragTarget)),
+      findsNothing,
+      reason: 'no drop target',
+    );
+    final scheme = Theme.of(tester.element(button)).colorScheme;
+    expect(
+      tester.widget<FilledButton>(button).style!.backgroundColor!.resolve({}),
+      isNot(PlanningStyle.working(scheme)),
+      reason: 'not the boxes\' working color',
+    );
+    expect(tester.widget<FilledButton>(button).onPressed, isNotNull, reason: 'offered while nothing holds it');
+    await tester.tap(find.byKey(const Key('planning-board-menu')));
+    await settle(tester);
+    expect(find.text('Discuss an idea…'), findsNothing, reason: 'the menu no longer offers it');
+  });
+
+  // Harm: a column scrolled down hides the boxes, so the person cannot drop a card that stands low in it.
+  testWidgets('the boxes stay at the top of their column while it scrolls', (tester) async {
+    final (backend, _) = await _showBoard(tester);
+    final data = backend.boards['checkout']!;
+    data['stories'] = [
+      for (var at = 0; at < 40; at++)
+        {'id': 'Story$at', 'title': 'A story', 'state': 'Ready', 'issues': <Map<String, dynamic>>[]},
+    ];
+    backend.push('checkout', data);
+    await settle(tester);
+    final column = find.byKey(const Key('planning-phase-scroll Work'));
+    final top = tester.getTopLeft(column).dy;
+    final before = tester.getTopLeft(find.byKey(const Key('planning-box Done'))).dy;
+
+    // Scrolled by its position: a drag on the column would pick up a card.
+    final position = tester
+        .state<ScrollableState>(find.descendant(of: column, matching: find.byType(Scrollable)).first)
+        .position;
+    position.jumpTo(position.maxScrollExtent);
+    await settle(tester);
+    expect(position.pixels, greaterThan(200), reason: 'the column scrolled');
+
+    final box = tester.getRect(find.byKey(const Key('planning-box Done')));
+    final boxes = tester.getRect(find.byKey(const Key('planning-boxes Work')));
+    expect(box.top, lessThan(before), reason: 'the heading scrolled away above the boxes');
+    expect(boxes.top, closeTo(top, 1), reason: 'the boxes stand pinned at the column\'s top');
+    expect(box.top, greaterThan(boxes.top), reason: 'the box among them, in view');
+    expect(tester.getRect(find.byKey(const Key('planning-box reopen'))).top, greaterThan(box.top));
+  });
   // Harm: a WORKING drop starts without the shell's request or silently does nothing.
   // Harm: the drop hint pushes the state's heading and cards under the pointer, so the card lands elsewhere or nowhere.
   testWidgets('the drop hint moves nothing under the pointer', (tester) async {
     await _showBoard(tester);
-    final heading = find.byKey(const Key('planning-drop Done'));
+    final heading = find.byKey(const Key('planning-drop Building'));
     final before = tester.getRect(heading);
     final drag = await tester.startGesture(
       tester.getTopLeft(find.byKey(const Key('planning-card StoryOne'))) + const Offset(20, 20),
     );
     await drag.moveBy(const Offset(0, -20));
     await tester.pump();
-    await drag.moveTo(tester.getCenter(find.descendant(of: heading, matching: find.text('Done'))));
+    await drag.moveTo(tester.getCenter(find.descendant(of: heading, matching: find.text('Building'))));
     await tester.pump();
-    expect(find.text('Drop here for Done'), findsOneWidget, reason: 'the hint is shown');
+    expect(find.text('Drop here for Building'), findsOneWidget, reason: 'the hint is shown');
     expect(tester.getRect(heading), before, reason: 'the heading neither grew nor moved');
     await drag.cancel();
     await settle(tester);

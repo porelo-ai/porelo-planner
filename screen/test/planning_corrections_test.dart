@@ -53,14 +53,13 @@ class _OtherChoice extends MockPlanningSource {
   }
 }
 
-/// Drags [id]'s card onto the column of [state] and lets it go.
+/// Drags [id]'s card onto the box of [state] and lets it go.
 Future<void> _drop(WidgetTester tester, String id, String state) async {
   final source = find.byKey(Key('planning-card $id'));
-  final target = find.byKey(Key('planning-state $state'));
   final drag = await tester.startGesture(tester.getTopLeft(source) + const Offset(20, 20));
   await drag.moveBy(const Offset(0, -20));
   await tester.pump();
-  await drag.moveTo(tester.getCenter(find.descendant(of: target, matching: find.text(state))));
+  await drag.moveTo(tester.getCenter(find.byKey(Key('planning-box $state'))));
   await tester.pump();
   await drag.up();
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -93,7 +92,7 @@ Future<(PlanningBoards, TestHost)> _show(
     'states': [
       {'name': 'Ready', 'kind': 'WAITING'},
       {'name': 'Building', 'kind': 'WORKING'},
-      {'name': 'Finished', 'kind': 'CLOSED'},
+      {'name': 'Finished', 'kind': 'CLOSED', 'box': 'Prepare finished'},
     ],
     'phases': [
       {

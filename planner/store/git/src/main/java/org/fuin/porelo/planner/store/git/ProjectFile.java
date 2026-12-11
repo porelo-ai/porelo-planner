@@ -237,6 +237,11 @@ public final class ProjectFile {
         }
         final Work rules =
                 WorkReader.read(work, repositories.stream().map(Repository::name).toList());
+        try {
+            workflow.checkBoxes(rules.rules().keySet());
+        } catch (final IllegalArgumentException e) {
+            throw refusal(name, e);
+        }
         return new TrackedProject(
                 home == null ? null : URI.create("https://" + home.getHost()),
                 tracker.owner(),
@@ -288,7 +293,7 @@ public final class ProjectFile {
             """
             states:
               - {name: New, closed: false}
-              - {name: Accepted, closed: false}
+              - {name: Accepted, closed: false, box: Accept}
               - {name: In analysis, closed: false}
               - {name: Analyzed, closed: false}
               - {name: Under estimation, closed: false}
@@ -300,8 +305,8 @@ public final class ProjectFile {
               - {name: Reworking, closed: false, measured: true}
               - {name: Review, closed: false, measured: true}
               - {name: Rework, closed: false}
-              - {name: Finished, closed: true, measured: true}
-              - {name: Rejected, closed: true}
+              - {name: Finished, closed: true, measured: true, box: Prepare finished}
+              - {name: Rejected, closed: true, box: Prepare rejection}
             phases:
               - {name: Ideas, states: [New, Accepted]}
               - {name: Analysis, states: [In analysis, Analyzed]}

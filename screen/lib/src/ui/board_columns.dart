@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../planning_board.dart';
 import 'actions.dart';
+import 'board_boxes.dart';
 import 'board_marks.dart';
 import 'board_state_section.dart';
 import 'board_story_card.dart';
@@ -63,6 +64,9 @@ class PhaseColumn extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+            PinnedHeaderSliver(
+              child: PhaseBoxes(model: model, phase: phase, folded: folded),
             ),
             if (model.filter.applied != null && count == 0)
               const SliverToBoxAdapter(child: Text('No story matches the filter.')),

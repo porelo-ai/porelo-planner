@@ -309,6 +309,8 @@ class BoardViewModel {
           ];
   }
 
+  /// Whether [state] takes [drag]'s story, through its working heading or its box; the Reopen box passes the state a
+  /// closed story is reopened into.
   bool accepts(PlanState state, CardDrag drag) =>
       // A move made while another card's save is out is queued behind it.
       !board.waitsOnItsSave(drag.story) &&

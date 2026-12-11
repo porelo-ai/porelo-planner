@@ -188,7 +188,7 @@ class MoveReasonsTest {
         assertThat(refused(reason(issue("PL3", "Review"), WHY)))
                 .as("an open target")
                 .contains("only with a move into a closed state");
-        assertThat(refused(reason(story("ST3", "Review"), WHY)))
+        assertThat(refused(reason(story("ST3", "Idea"), WHY)))
                 .as("a story reopened")
                 .contains("only with a move into a closed state");
         assertThat(refused(reason(issue("PL5", "Finished"), WHY)))

@@ -87,19 +87,35 @@ extension BoardViewing on PlanningBoard {
           ? _heldMayEnter(issue.state, issue.warnings, target)
           : {'WAITING', 'CLOSED', if (issue.byHand || !runHolds(issue)) 'WORKING'}.contains(target.kind));
 
-  /// Whether a person may drop [story] on [target]. An open story follows its issues: a closed state closes it, a
-  /// working one starts its work, and no other open state is offered. A closed story is only reopened, into a waiting
-  /// state. A story a warning holds may only leave a state the workflow does not have, into a closed state, which
-  /// sets it right; the planner refuses it every other move.
+  /// Whether a person may move [story] into [target]. An open story follows its issues: a working state starts its
+  /// work, a closed state closes it, and a waiting state's box takes it from a state before it in its phase. A closed
+  /// story is only reopened, into the first state. A story a warning holds may only leave a state the workflow does not
+  /// have, into a closed state, which sets it right; the planner refuses it every other move. The board offers a drop
+  /// only on a working state's heading and on the boxes, so a closed state without a box takes none.
   bool storyMayEnter(PlanStory story, PlanState? target) {
     if (target == null) return false;
     if (PlanWarning.holdingChange(story.warnings)) {
       return _heldMayEnter(story.state, story.warnings, target) && target.kind == 'CLOSED';
     }
     // Judged where the card is shown, so a card whose close is still out is offered its reopen.
-    return state(displayedState(story))?.kind == 'CLOSED'
-        ? target.kind == 'WAITING'
-        : {'WORKING', 'CLOSED'}.contains(target.kind);
+    final from = displayedState(story);
+    if (state(from)?.kind == 'CLOSED') return target.kind == 'WAITING' && target.name == reopenTo?.name;
+    return switch (target.kind) {
+      'WORKING' => true,
+      'CLOSED' => true,
+      'WAITING' => target.box != null && _before(from, target.name),
+      _ => false,
+    };
+  }
+
+  /// The state a closed story is reopened into: the workflow's first.
+  PlanState? get reopenTo => states.firstOrNull;
+
+  /// Whether [from] stands before [to] in the phase that holds [to].
+  bool _before(String from, String to) {
+    final members = phases.where((phase) => phase.states.contains(to)).firstOrNull?.states ?? const <String>[];
+    final at = members.indexOf(from);
+    return at >= 0 && at < members.indexOf(to);
   }
 
   /// Whether an item standing in [from] that one of its [warnings] holds may still enter [target]: only into a waiting

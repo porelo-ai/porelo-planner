@@ -74,6 +74,10 @@ abstract final class PlanningStyle {
   static Color working(ColorScheme scheme) =>
       scheme.brightness == Brightness.light ? const Color(0xFFFBF6EA) : scheme.tertiaryContainer;
 
+  /// The Start discussion button's own color, apart from the working tint of the boxes beside it.
+  static Color discussion(ColorScheme scheme) =>
+      scheme.brightness == Brightness.light ? const Color(0xFFE3ECFA) : scheme.secondaryContainer;
+
   /// Background and foreground for priority chips, including an unknown priority.
   static ({Color background, Color foreground}) priority(String priority, ColorScheme scheme) {
     if (scheme.brightness == Brightness.dark) {
