@@ -61,6 +61,9 @@
         <!-- A test that runs longer fails by its name; it runs in a thread of its own, so even one blocked on a lock
              is let go and its fork ends. -->
         <planner.test.timeout>5 m</planner.test.timeout>
+        <!-- The limit factors a test that asserts a time limit follows, in LimitFactors' form (machines=3 on a loaded
+             build box); empty for the default ones. -->
+        <planner.test.limits></planner.test.limits>
         <!-- The generator the answer records are generated with, the version the templates are written for. -->
         <openapi-generator.version>7.27.0</openapi-generator.version>
         <!-- The templates for null-checked records; moved to their first release when there is one. -->
@@ -142,6 +145,9 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <configuration>
+                        <systemPropertyVariables>
+                            <planner.test.limits>${planner.test.limits}</planner.test.limits>
+                        </systemPropertyVariables>
                         <properties>
                             <configurationParameters>junit.jupiter.execution.timeout.default = ${planner.test.timeout}
 junit.jupiter.execution.timeout.thread.mode.default = SEPARATE_THREAD</configurationParameters>

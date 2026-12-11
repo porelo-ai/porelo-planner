@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
+import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -36,6 +37,15 @@ class GitHubMoveDuringReadHttpTest {
 
     /** How long a whole read takes here; the large board's took about 50 s. */
     private static final Duration WHOLE_READ = Duration.ofSeconds(8);
+
+    /**
+     * How long the move's answer may take and how long its frame on the stream is awaited, at the
+     * machines factor 1; both follow the run's factor, the whole read's stand-in does not, so a
+     * move that waits for the whole read still fails.
+     */
+    private static final Duration ANSWER = Duration.ofSeconds(2);
+
+    private static final Duration STREAM = Duration.ofSeconds(5);
 
     /** The issue moved: one in no story, in Backlog. */
     private static final String MOVED = StandInBoard.free(1);
@@ -117,6 +127,9 @@ class GitHubMoveDuringReadHttpTest {
     void aMoveDuringAWholeReadIsAnsweredAndShownAtOnceAndStartsNoWholeRead() throws Exception {
         // Harm: every move on a large board waits for a whole read of it, so its card stays
         // "Saving..." for most of a minute and the board cannot be worked on.
+        final LimitFactors limits = TestLimits.given();
+        final Duration answerLimit = limits.machines(ANSWER);
+        final Duration streamLimit = limits.machines(STREAM);
         final MockMvc mvc = serve();
         final Changes.Subscription stream = changes.subscribe(StandInBoard.PROJECT);
         // The subscription's first poll reads whole: the stand-in for a read under way.
@@ -142,7 +155,7 @@ class GitHubMoveDuringReadHttpTest {
                 .andExpect(status().isOk());
         final Duration answered = Duration.ofNanos(System.nanoTime() - start);
         Optional<Board> shown = Optional.empty();
-        while (shown.isEmpty() && System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5)) {
+        while (shown.isEmpty() && System.nanoTime() - start < streamLimit.toNanos()) {
             shown =
                     stream.next(Duration.ofMillis(200))
                             .filter(b -> b.issue(MOVED).orElseThrow().state().equals("Analyzed"));
@@ -167,8 +180,14 @@ class GitHubMoveDuringReadHttpTest {
                 .as("the move sent in one execute")
                 .singleElement()
                 .matches(StandInTracker.Request::writesBoard, "writes the board");
-        assertThat(answered).as("the move's answer").isLessThan(Duration.ofSeconds(2));
-        assertThat(shown).as("the move on the stream within 5 s").isPresent();
+        assertThat(answered)
+                .as("the move's answer, at the machines factor %s", limits.machines())
+                .isLessThan(answerLimit);
+        assertThat(shown)
+                .as(
+                        "the move on the stream within %d ms, at the machines factor %s",
+                        streamLimit.toMillis(), limits.machines())
+                .isPresent();
         assertThat(wholeReads.get() - readsBefore).as("whole reads after the move").isZero();
     }
 }
