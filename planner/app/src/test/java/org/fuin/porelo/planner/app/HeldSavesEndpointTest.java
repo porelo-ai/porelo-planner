@@ -945,9 +945,13 @@ class HeldSavesEndpointTest {
     private static CommandOutbox.Group stated(
             final String id, final String state, final @Nullable String priority) {
         final List<CommandOutbox.Told> commands = new ArrayList<>();
-        commands.add(written(id + "/0", "AB9", Map.of("AB9", state), Map.of()));
+        // Judged on the board before the issue moved on to Finished.
+        final String before =
+                boardWithIssue("r0", "An issue").issues().getFirst().version().value();
+        commands.add(
+                written(id + "/0", "AB9", Map.of("AB9", state), Map.of(), Map.of("AB9", before)));
         if (priority != null) {
-            commands.add(written(id + "/1", "ST1", Map.of(), Map.of("ST1", priority)));
+            commands.add(written(id + "/1", "ST1", Map.of(), Map.of("ST1", priority), Map.of()));
         }
         return new CommandOutbox.Group(
                 OWN,
@@ -963,12 +967,15 @@ class HeldSavesEndpointTest {
                                 CommandOutbox.Answer.NONE)));
     }
 
-    /** A refused write of one target: an issue's states, or a story's priorities. */
+    /**
+     * A refused write of one target, an issue's states or a story's priorities, judged on versions.
+     */
     private static CommandOutbox.Told written(
             final String id,
             final String target,
             final Map<String, String> states,
-            final Map<String, String> priorities) {
+            final Map<String, String> priorities,
+            final Map<String, String> judged) {
         final Map<String, Writes.Reason> none = Map.of();
         return new CommandOutbox.Told(
                 id,
@@ -992,7 +999,8 @@ class HeldSavesEndpointTest {
                         List.of(),
                         List.of(),
                         "",
-                        List.of()));
+                        List.of()),
+                judged);
     }
 
     @Test

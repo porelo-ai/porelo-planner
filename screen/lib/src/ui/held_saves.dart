@@ -768,8 +768,8 @@ class PlanningHeldSaveLine extends StatelessWidget {
           'board then shows GitHub\'s value again.';
     }
     if (save.movesBack) {
-      return 'The work has carried the issue on past this save, so sending it again would move the issue back. Drop '
-          'it: the board then shows GitHub\'s value again. Resend anyway only if you want the issue back there.';
+      return 'The issue stands past this save, so sending it again would move the issue back. Drop it: the board '
+          'then shows GitHub\'s value again. Resend anyway only if you want the issue back there.';
     }
     return 'Resend once GitHub answers again; the save is sent as it is shown above. Drop it if the change is no '
         'longer wanted: the board then shows GitHub\'s value again.';

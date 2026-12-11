@@ -835,6 +835,13 @@ void main() {
       findsOne,
     );
     expect(find.text('Resend all (1)'), findsOne, reason: 'Resend all leaves the move back out');
+    await tester.tap(find.byKey(const Key('held-save-open $_window')));
+    await settle(tester);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-help $_window'))).data,
+      startsWith('The issue stands past this save, '),
+      reason: 'said of where the issue stands, whoever moved it there',
+    );
 
     await tester.tap(find.byKey(const Key('held-saves-resend-all demo')));
     await settle(tester);

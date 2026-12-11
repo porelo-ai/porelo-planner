@@ -4647,7 +4647,8 @@ components:
             until it is resent and written whole, or dropped. A window's group also leaves on its own, dropped by the
             planner as it tells a board read after the group's newest try, when every change its commands not yet
             written make is a state, worker, priority, size or estimate that board already holds, or an issue's
-            state the issue has since passed in the workflow's order; a group folded into a line leaves only with
+            state the issue has passed in the workflow's order after it changed since the group was judged, so a
+            move back the person saved is never taken as passed; a group folded into a line leaves only with
             every group of its line. A run's group, one kept from another source, and one with a comment, a reason,
             a new item, a text or any other change still open never leave on their own.
           items:
@@ -4962,9 +4963,9 @@ components:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: boolean
           description: >-
-            True for an issue's state change when the issue's state at the planner's last read, `now`, stands later
-            in the workflow's order than `saved`, so that sending the save again would set the issue back; absent
-            otherwise, and for every other field.
+            True for an issue's state change when the issue changed since the save was judged and its state at the
+            planner's last read, `now`, stands later in the workflow's order than `saved`, so that sending the save
+            again would set the issue back; absent otherwise, and for every other field.
 
     HeldTry:
       description: One try of a held save that ended refused or held.

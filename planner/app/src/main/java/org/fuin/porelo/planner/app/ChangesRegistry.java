@@ -545,8 +545,17 @@ public final class ChangesRegistry implements AutoCloseable {
         synchronized (this) {
             known = followed.get(project);
         }
-        if (known != null) {
+        if (known == null) {
+            return;
+        }
+        try {
             known.changes().saved();
+        } catch (final RuntimeException e) {
+            // The read or save that judged them stands; its windows see the drop at the next tell.
+            LOG.warn(
+                    "Telling project {} after its held saves left failed: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(e.getMessage())));
         }
     }
 

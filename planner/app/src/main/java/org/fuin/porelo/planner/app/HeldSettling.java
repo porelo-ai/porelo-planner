@@ -67,6 +67,11 @@ final class HeldSettling {
         int dropped = 0;
         for (final List<String> line : settled(project, saves, board, readAt)) {
             for (final String group : line) {
+                // Judged again right before its drop: a resend since the first judgment, ended with
+                // a newer try or under way, leaves the group to the person.
+                if (!stillSettled(saves, group, board, readAt.orElseThrow())) {
+                    break;
+                }
                 try {
                     saves.drop(group);
                 } catch (final RuntimeException refused) {
@@ -83,6 +88,16 @@ final class HeldSettling {
             }
         }
         return dropped;
+    }
+
+    /** Whether the outbox still holds the group as the board settles it, read anew. */
+    private static boolean stillSettled(
+            final HeldSaves saves, final String id, final Board board, final Instant readAt) {
+        return saves.groups().stream()
+                .filter(group -> group.id().equals(id))
+                .findFirst()
+                .filter(group -> settles(group, board, readAt))
+                .isPresent();
     }
 
     /** Whether the board, read after the group's newest try, settles a window's held group. */

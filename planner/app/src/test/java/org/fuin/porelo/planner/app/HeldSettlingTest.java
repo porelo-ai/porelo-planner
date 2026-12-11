@@ -72,6 +72,12 @@ class HeldSettlingTest {
 
     private final List<String> dropped = new ArrayList<>();
 
+    /** How often the outbox was asked for its groups. */
+    private int asked;
+
+    /** The group the outbox holds from its second answer on, as after a resend's newer try. */
+    private CommandOutbox.@Nullable Group later;
+
     /** The groups whose drop the outbox refuses, as while its saves stop. */
     private final List<String> refusing = new ArrayList<>();
 
@@ -79,6 +85,10 @@ class HeldSettlingTest {
             new HeldSaves() {
                 @Override
                 public List<CommandOutbox.Group> groups() {
+                    final CommandOutbox.Group then = later;
+                    if (++asked == 2 && then != null) {
+                        kept.replaceAll(each -> each.id().equals(then.id()) ? then : each);
+                    }
                     return List.copyOf(kept);
                 }
 
@@ -154,8 +164,8 @@ class HeldSettlingTest {
                 new Work(Map.of(), List.of()));
     }
 
-    /** The command's changes as the outbox keeps them. */
-    private CommandOutbox.Changes kept(final Command command) {
+    /** The command as the outbox keeps it, with its changes and the versions it was judged on. */
+    private CommandOutbox.Told kept(final Command command) {
         final Path own = directory.resolve(java.util.UUID.randomUUID().toString());
         try {
             java.nio.file.Files.createDirectory(own);
@@ -174,7 +184,7 @@ class HeldSettlingTest {
         outbox.enqueue(new CommandGroup("g1", List.of(command)));
         final CommandOutbox.Told told = outbox.told("g1").getFirst();
         outbox.close();
-        return told.changes();
+        return told;
     }
 
     /** A held group of a window, tried once at {@link #TRIED}. */
@@ -191,7 +201,7 @@ class HeldSettlingTest {
         final List<CommandOutbox.Told> told = new ArrayList<>();
         for (int at = 0; at < commands.length; at++) {
             final Command command = commands[at];
-            final CommandOutbox.Changes data = kept(command);
+            final CommandOutbox.Told data = kept(command);
             told.add(
                     new CommandOutbox.Told(
                             id + "/" + at,
@@ -200,7 +210,8 @@ class HeldSettlingTest {
                             CommandOutbox.State.REFUSED,
                             new SaveFailure("Changed", "porelo-store", List.of()),
                             List.of(),
-                            data));
+                            data.changes(),
+                            data.judged()));
         }
         return new CommandOutbox.Group(
                 OWN,
@@ -329,12 +340,14 @@ class HeldSettlingTest {
     void aSaveWithAChangeStillOpenStaysWholeAndTellsTheMoveBack() {
         // Harm: a priority never written dropped with a state the issue passed, or the person
         // resends the move back unwarned.
+        current = board(Map.of("AA1", "Implementing", "AA2", "Implementing"));
         kept.add(
                 held(
                         FIRST,
                         state("AA1", "Implementing"),
                         write("ST1", Map.of(), Map.of(), Map.of("ST1", "Low"))));
 
+        current = board(Map.of("AA1", "Review", "AA2", "Review"));
         changes.saved("alpha");
 
         assertThat(dropped).as("nothing dropped").isEmpty();
@@ -345,6 +358,40 @@ class HeldSettlingTest {
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("state", true),
                         org.assertj.core.groups.Tuple.tuple("priority", null));
+    }
+
+    @Test
+    void aMoveBackThePersonMadeIsNeverTakenAsPassed() {
+        // Harm: the person moves an issue back on purpose, the save is held for a passing
+        // reason, and the next read, which still shows the issue where it stood, drops the save:
+        // the change the person wants is lost.
+        kept.add(held(FIRST, state("AA1", "Implementing")));
+
+        changes.saved("alpha");
+
+        assertThat(dropped).as("the item has not moved since the save").isEmpty();
+        assertThat(
+                        HeldSaveLines.answers("alpha", saves, current, readAt)
+                                .getFirst()
+                                .changes()
+                                .getFirst()
+                                .movesBack())
+                .as("nor is it told as a move back")
+                .isNull();
+    }
+
+    @Test
+    void aGroupTriedAgainBetweenItsJudgmentAndItsDropStays() {
+        // Harm: a resend that ended between the judgment and the drop, held again with a newer
+        // try, is dropped on the older judgment, so the person's save is lost.
+        current = board(Map.of("AA1", "Implementing", "AA2", "Implementing"));
+        kept.add(held(FIRST, state("AA1", "Implementing")));
+        later = held(FIRST, "", false, READ.plusSeconds(60), state("AA1", "Implementing"));
+        current = board(Map.of("AA1", "Review", "AA2", "Review"));
+
+        changes.saved("alpha");
+
+        assertThat(dropped).as("judged again before its drop").isEmpty();
     }
 
     @Test
@@ -378,10 +425,12 @@ class HeldSettlingTest {
     @Test
     void aFoldedLineLeavesOnlyWholeAndARefusedDropLeavesItShown() {
         // Harm: a line half dropped, or a refusal of the outbox losing what it kept.
+        current = board(Map.of("AA1", "Implementing", "AA2", "Implementing"));
         kept.add(held(FIRST, state("AA1", "Implementing")));
         kept.add(held(SECOND, state("AA1", "Implementing")));
         refusing.add(FIRST);
 
+        current = board(Map.of("AA1", "Review", "AA2", "Review"));
         changes.saved("alpha");
 
         assertThat(dropped).as("nothing of the line left").isEmpty();
@@ -397,7 +446,9 @@ class HeldSettlingTest {
     @Test
     void theWindowsDropOfASaveThePlannerDroppedIsNoSuchSave() {
         // Harm: a window that still shows the save answered with a fault of the planner.
+        current = board(Map.of("AA1", "Implementing", "AA2", "Implementing"));
         kept.add(held(FIRST, state("AA1", "Implementing")));
+        current = board(Map.of("AA1", "Review", "AA2", "Review"));
         changes.saved("alpha");
         assertThat(dropped).containsExactly(FIRST);
 

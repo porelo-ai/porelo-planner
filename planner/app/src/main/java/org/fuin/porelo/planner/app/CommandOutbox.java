@@ -752,6 +752,7 @@ final class CommandOutbox implements AutoCloseable {
      * @param why why it is refused or held, or null
      * @param places the places of a conflict, for the owner account; empty otherwise
      * @param changes what it writes, as data
+     * @param judged the versions it was judged on, by item id; empty where none are kept
      */
     record Told(
             String id,
@@ -760,7 +761,25 @@ final class CommandOutbox implements AutoCloseable {
             State state,
             @Nullable SaveFailure why,
             List<String> places,
-            Changes changes) {
+            Changes changes,
+            Map<String, String> judged) {
+
+        /** Copies the versions. */
+        Told {
+            judged = Map.copyOf(judged);
+        }
+
+        /** A command told without the versions it was judged on. */
+        Told(
+                final String id,
+                final String kind,
+                final String target,
+                final State state,
+                final @Nullable SaveFailure why,
+                final List<String> places,
+                final Changes changes) {
+            this(id, kind, target, state, why, places, changes, Map.of());
+        }
 
         /** A command told without its changes. */
         Told(

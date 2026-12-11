@@ -546,7 +546,8 @@ final class OutboxStates {
                                     entry.state(),
                                     entry.why().equals(Why.NONE) ? null : entry.why().failure(),
                                     entry.why().places(),
-                                    entry.changes()));
+                                    entry.changes(),
+                                    entry.judged()));
         }
         final List<Group> groups = new ArrayList<>();
         byGroup.forEach(

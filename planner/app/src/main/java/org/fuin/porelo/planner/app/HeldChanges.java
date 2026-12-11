@@ -18,7 +18,7 @@ import org.jspecify.annotations.Nullable;
  * What a held command would change, field by field, beside the value the board held at its last
  * read: each field by the name its item carries it under on the board, a value the board does not
  * hold by its own name and without a value now. An issue's state the issue has passed in the
- * workflow's order is told as a move back.
+ * workflow's order since the command was judged is told as a move back.
  */
 final class HeldChanges {
 
@@ -104,7 +104,14 @@ final class HeldChanges {
         switch (told.kind()) {
             case "write" -> {
                 data.issueStates()
-                        .forEach((id, to) -> held(id, "state", to, issueState(id), order));
+                        .forEach(
+                                (id, to) ->
+                                        held(
+                                                id,
+                                                "state",
+                                                to,
+                                                issueState(id),
+                                                moved(told, id) ? order : List.of()));
                 data.storyStates().forEach((id, to) -> held(id, "state", to, storyState(id)));
                 data.workers().forEach((id, to) -> held(id, "worker", to, worker(id)));
                 data.priorities().forEach((id, to) -> held(id, "priority", to, priority(id)));
@@ -245,6 +252,18 @@ final class HeldChanges {
                         saved.isEmpty() ? null : saved,
                         verdict == HeldValues.Verdict.PASSED ? Boolean.TRUE : null));
         verdicts.add(verdict);
+    }
+
+    /**
+     * Whether the item moved after the command was judged: its version on the board is not the one
+     * the command was judged on. Only then can its state have been passed; at the same version the
+     * board still shows the item as it stood when the person saved, so a move back the person made
+     * on purpose is never taken as passed. An item whose version was not kept has not moved.
+     */
+    private boolean moved(final CommandOutbox.Told told, final String id) {
+        final String judged = told.judged().get(id);
+        final Issue issue = issue(id);
+        return judged != null && issue != null && !issue.version().value().equals(judged);
     }
 
     /** A field whose value now is not known. */

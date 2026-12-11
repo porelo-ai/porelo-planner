@@ -196,7 +196,9 @@ public final class MockHeldSaves {
                                     CommandOutbox.State.REFUSED,
                                     changed.failure(),
                                     List.of(),
-                                    back())),
+                                    back(),
+                                    // Judged on the issue before it moved on to Review.
+                                    Map.of(PASSED, "mock-before-review"))),
                     false,
                     "",
                     List.of(
