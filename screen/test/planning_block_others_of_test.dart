@@ -98,6 +98,15 @@ void main() {
     expect(asked, ['b-id'], reason: 'the handed planner asked for that machine once');
     expect(board!.backend, same(there), reason: 'its board read from the handed planner');
 
+    // The machine leaves the window's list: its boards go, the planner handed for it stays its giver's.
+    host.machines.value = [_machine('a-id', 'Laptop', here: true)];
+    for (var turn = 0; turn < 5; turn++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    expect(block.boardsOfMachine('b-id'), isNull, reason: 'the machine that left is let go');
+    expect(() => thereClient.addListener(() {}), returnsNormally, reason: 'a leave does not dispose it');
+
     await tester.pumpWidget(const SizedBox());
     block.dispose();
     expect(() => thereClient.addListener(() {}), returnsNormally, reason: 'the handed planner is not disposed');
