@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.planner.app.answers.HeldChange;
+import org.fuin.porelo.planner.core.HeldValues;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
@@ -16,7 +17,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a held command would change, field by field, beside the value the board held at its last
  * read: each field by the name its item carries it under on the board, a value the board does not
- * hold by its own name and without a value now.
+ * hold by its own name and without a value now. An issue's state the issue has passed in the
+ * workflow's order is told as a move back.
  */
 final class HeldChanges {
 
@@ -33,11 +35,40 @@ final class HeldChanges {
 
     private final @Nullable String readAt;
 
+    /** The workflow's states in their order, which an issue's state is judged by. */
+    private final List<String> order;
+
     private final List<HeldChange> changes = new ArrayList<>();
+
+    /** How each change stands beside the board, in the changes' order. */
+    private final List<HeldValues.Verdict> verdicts = new ArrayList<>();
 
     private HeldChanges(final @Nullable Board board, final Optional<Instant> readAt) {
         this.board = board;
         this.readAt = readAt.map(Instant::toString).orElse(null);
+        this.order = board == null ? List.of() : board.workflow().states();
+    }
+
+    /**
+     * Whether the board already holds everything a command would write, so its save has nothing
+     * left to write: a move or a setting of fields whose every change equals the value read, or is
+     * an issue's state the issue has passed. A command of any other kind, one with a reason, and
+     * one with a change not read are never settled.
+     *
+     * @param told the command with its changes
+     * @param board the board held now
+     * @param readAt when that board was read, or empty when the store tells no time
+     * @return true when nothing of it is left to write
+     */
+    static boolean settled(
+            final CommandOutbox.Told told, final Board board, final Optional<Instant> readAt) {
+        if (!java.util.Set.of("write", "fields").contains(told.kind())) {
+            return false;
+        }
+        final HeldChanges of = new HeldChanges(board, readAt);
+        of.add(told);
+        return !of.verdicts.isEmpty()
+                && of.verdicts.stream().noneMatch(v -> v == HeldValues.Verdict.OPEN);
     }
 
     /**
@@ -72,7 +103,8 @@ final class HeldChanges {
         final CommandOutbox.Changes data = told.changes();
         switch (told.kind()) {
             case "write" -> {
-                data.issueStates().forEach((id, to) -> held(id, "state", to, issueState(id)));
+                data.issueStates()
+                        .forEach((id, to) -> held(id, "state", to, issueState(id), order));
                 data.storyStates().forEach((id, to) -> held(id, "state", to, storyState(id)));
                 data.workers().forEach((id, to) -> held(id, "worker", to, worker(id)));
                 data.priorities().forEach((id, to) -> held(id, "priority", to, priority(id)));
@@ -106,6 +138,15 @@ final class HeldChanges {
                                                         issue == null
                                                                 ? null
                                                                 : Now.of(issue.priority()));
+                                        case "estimateMinutes" ->
+                                                held(
+                                                        id,
+                                                        field,
+                                                        to,
+                                                        issue == null
+                                                                ? null
+                                                                : Now.of(
+                                                                        minutes(issue.estimate())));
                                         default -> unheld(id, field, to);
                                     }
                                 });
@@ -176,10 +217,24 @@ final class HeldChanges {
     /** A field the board holds: its value now, when its item was read. */
     private void held(
             final String target, final String field, final String saved, final @Nullable Now now) {
+        held(target, field, saved, now, List.of());
+    }
+
+    /**
+     * A field the board holds, judged by the workflow's order where it is an issue's state, which
+     * alone an item can pass.
+     */
+    private void held(
+            final String target,
+            final String field,
+            final String saved,
+            final @Nullable Now now,
+            final List<String> states) {
         if (now == null || readAt == null) {
             unheld(target, field, saved);
             return;
         }
+        final HeldValues.Verdict verdict = HeldValues.of(states, saved, now.value(), true);
         changes.add(
                 new HeldChange(
                         target,
@@ -187,13 +242,27 @@ final class HeldChanges {
                         now.value(),
                         now.value() == null ? Boolean.TRUE : null,
                         readAt,
-                        saved.isEmpty() ? null : saved));
+                        saved.isEmpty() ? null : saved,
+                        verdict == HeldValues.Verdict.PASSED ? Boolean.TRUE : null));
+        verdicts.add(verdict);
     }
 
     /** A field whose value now is not known. */
     private void unheld(final String target, final String field, final String saved) {
         changes.add(
-                new HeldChange(target, field, null, null, null, saved.isEmpty() ? null : saved));
+                new HeldChange(
+                        target, field, null, null, null, saved.isEmpty() ? null : saved, null));
+        verdicts.add(HeldValues.Verdict.OPEN);
+    }
+
+    /** An estimate as the outbox writes it, in whole minutes; null for none. */
+    private static @Nullable String minutes(final @Nullable Double estimate) {
+        if (estimate == null) {
+            return null;
+        }
+        return estimate == Math.rint(estimate)
+                ? Long.toString(estimate.longValue())
+                : estimate.toString();
     }
 
     /**

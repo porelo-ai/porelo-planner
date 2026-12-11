@@ -993,7 +993,8 @@ class PlanHeldChange {
       saved = map['saved'] is String ? map['saved'] as String : null,
       read = _heldRead(map),
       now = _heldRead(map) == PlanHeldValueRead.value ? map['now'] as String : null,
-      nowAt = _heldRead(map) == PlanHeldValueRead.never ? null : _heldTime(map['nowAt']);
+      nowAt = _heldRead(map) == PlanHeldValueRead.never ? null : _heldTime(map['nowAt']),
+      movesBack = map['movesBack'] == true;
 
   /// The issue or story the field belongs to.
   final String target;
@@ -1012,6 +1013,10 @@ class PlanHeldChange {
 
   /// The value the save would write; null when it removes or empties the value.
   final String? saved;
+
+  /// Whether the planner says that sending the save again would set the issue back to an earlier state: the issue's
+  /// state at its last read stands later in the workflow's order than [saved].
+  final bool movesBack;
 }
 
 /// A time the planner reports, in UTC; null where it is no time or names no zone, which would be read as the screen's
@@ -1138,6 +1143,9 @@ class PlanHeldSave {
   /// ids, or not ending with [id]. Such a line is neither resent nor dropped, since the saves either would reach are
   /// not known.
   bool get savesUnreadable => saves.isEmpty;
+
+  /// Whether sending it again would set an issue back, as the planner says of one of its [changes].
+  bool get movesBack => changes.any((change) => change.movesBack);
 }
 
 /// The saves a line folds, oldest first and its own id last; none where the planner's list is missing, empty, holds

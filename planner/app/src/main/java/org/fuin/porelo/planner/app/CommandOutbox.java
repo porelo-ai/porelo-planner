@@ -1477,8 +1477,8 @@ final class CommandOutbox implements AutoCloseable {
     }
 
     /**
-     * Drops a group the owner account gives up: only one with a command refused or held, and none
-     * waiting or begun.
+     * Drops a group the owner account gives up, or the board already settles: only one with a
+     * command refused or held, and none waiting or begun.
      *
      * @param group the group's id
      */
@@ -1499,10 +1499,7 @@ final class CommandOutbox implements AutoCloseable {
             }
         }
         removed(group, kept);
-        LOG.info(
-                "The owner account dropped the group {} of project {}",
-                LogText.of(group),
-                LogText.of(project));
+        LOG.info("Dropped the held group {} of project {}", LogText.of(group), LogText.of(project));
     }
 
     /**

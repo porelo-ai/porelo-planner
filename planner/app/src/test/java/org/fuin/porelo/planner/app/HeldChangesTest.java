@@ -107,7 +107,112 @@ class HeldChangesTest {
             final @org.jspecify.annotations.Nullable Boolean unset,
             final @org.jspecify.annotations.Nullable String at,
             final @org.jspecify.annotations.Nullable String saved) {
-        return new HeldChange(target, field, now, unset, at, saved);
+        return new HeldChange(target, field, now, unset, at, saved, null);
+    }
+
+    /** A board whose issue AA1 stands in a state of its own and has an estimate. */
+    private static Board withAa1(final String state) {
+        final Issue held = issue("AA1", "M");
+        return new Board(
+                BOARD.revision(),
+                BOARD.workflow(),
+                List.of(
+                        new Story(
+                                "ST1", "A story", "Done", "High", null, List.of("AA1"), "", null)),
+                List.of(
+                        new Issue(
+                                held.id(),
+                                held.repository(),
+                                held.title(),
+                                state,
+                                held.size(),
+                                held.blockedBy(),
+                                held.parent(),
+                                held.link(),
+                                held.text(),
+                                held.worker(),
+                                held.risk(),
+                                30.0,
+                                held.minutes(),
+                                "High",
+                                held.warnings(),
+                                held.waitsOn())),
+                BOARD.work());
+    }
+
+    private static Command.Write move(final String target, final Writes writes) {
+        return new Command.Write("c1", target, writes, Basis.of(BOARD), Recheck.none());
+    }
+
+    @Test
+    void anIssueStateTheIssueHasPassedIsToldAsAMoveBack() {
+        // Harm: the person resends a save that sets an issue the work carried on back, unwarned.
+        final Board passed = withAa1("Done");
+        final Writes issue =
+                new Writes(
+                        Map.of("AA1", "Building"),
+                        Map.of(),
+                        Map.of("AA1", Worker.MANUAL),
+                        Map.of(),
+                        Map.of(),
+                        Map.of());
+        final Writes story =
+                new Writes(
+                        Map.of(),
+                        Map.of("ST1", "Building"),
+                        Map.of(),
+                        Map.of("ST1", "Low"),
+                        Map.of(),
+                        Map.of());
+
+        assertThat(HeldChanges.of(told(move("AA1", issue)), passed, AT))
+                .containsExactly(
+                        new HeldChange(
+                                "AA1", "state", "Done", null, READ.toString(), "Building", true),
+                        change("AA1", "worker", "AGENT", null, READ.toString(), "MANUAL"));
+        assertThat(HeldChanges.of(told(move("ST1", story)), passed, AT))
+                .as("a story's state is never told as a move back, nor a priority")
+                .containsExactly(
+                        change("ST1", "state", "Done", null, READ.toString(), "Building"),
+                        change("ST1", "priority", "High", null, READ.toString(), "Low"));
+        assertThat(
+                        HeldChanges.of(
+                                told(
+                                        move(
+                                                "AA1",
+                                                new Writes(
+                                                        Map.of("AA1", "Done"),
+                                                        Map.of(),
+                                                        Map.of(),
+                                                        Map.of(),
+                                                        Map.of(),
+                                                        Map.of()))),
+                                withAa1("Building"),
+                                AT))
+                .as("a state still ahead of the issue")
+                .containsExactly(change("AA1", "state", "Building", null, READ.toString(), "Done"));
+    }
+
+    @Test
+    void anEstimateIsToldWithTheValueRead() {
+        // Harm: a size and estimate the tracker holds already left in Needs you as unknown.
+        final Command.SetFields fields =
+                new Command.SetFields(
+                        "c1",
+                        "AA1",
+                        new Fields(
+                                EnumSet.of(Fields.Field.SIZE, Fields.Field.ESTIMATE),
+                                "M",
+                                30,
+                                null,
+                                null),
+                        Basis.of(BOARD),
+                        Recheck.none());
+
+        assertThat(HeldChanges.of(told(fields), withAa1("Ready"), AT))
+                .containsExactlyInAnyOrder(
+                        change("AA1", "size", "M", null, READ.toString(), "M"),
+                        change("AA1", "estimateMinutes", "30", null, READ.toString(), "30"));
     }
 
     @Test

@@ -491,9 +491,23 @@ class MockModeTest {
         final java.util.Map<String, JsonNode> byId = new java.util.HashMap<>();
         saves.forEach(each -> byId.put(each.path("id").asString(), each));
         assertThat(byId.keySet())
-                .as("the folded line and the review's two")
+                .as("the folded line and the review's three")
                 .containsExactlyInAnyOrder(
-                        MockHeldSaves.SAVE, MockHeldSaves.LONG, MockHeldSaves.CONTENT);
+                        MockHeldSaves.SAVE,
+                        MockHeldSaves.LONG,
+                        MockHeldSaves.CONTENT,
+                        MockHeldSaves.BACK);
+        assertThat(
+                        byId.get(MockHeldSaves.BACK)
+                                .path("changes")
+                                .get(0)
+                                .path("movesBack")
+                                .asBoolean())
+                .as("a state the issue has passed is told as a move back")
+                .isTrue();
+        assertThat(byId.get(MockHeldSaves.BACK).path("changes").get(1).has("movesBack"))
+                .as("and its priority is not")
+                .isFalse();
         assertThat(byId.get(MockHeldSaves.LONG).path("changes").size())
                 .as("the long save's eight blockers")
                 .isEqualTo(8);
@@ -514,7 +528,7 @@ class MockModeTest {
                                 .statusCode())
                 .as("its resend refused")
                 .isEqualTo(422);
-        assertThat(heldSaves("review").size()).as("all three still held").isEqualTo(3);
+        assertThat(heldSaves("review").size()).as("all four still held").isEqualTo(4);
     }
 
     /** The held saves of the first board a project's stream tells. */

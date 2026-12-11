@@ -57,6 +57,9 @@ class HeldSavesEndpointTest {
 
     private static final String RUNNING = "44444444-4444-4444-8444-444444444444";
 
+    /** A window's save the board has not settled yet. */
+    private static final String STILL = "55555555-5555-4555-8555-555555555555";
+
     private static final CommandOutbox.Source OWN = new CommandOutbox.Source("porelo-store", "");
 
     @TempDir Path directory;
@@ -934,6 +937,108 @@ class HeldSavesEndpointTest {
         mvc.perform(delete("/projects/alpha/saves/" + WINDOW))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:NoSuchSave"));
+    }
+
+    /**
+     * A window's group that sets AB9's state, and ST1's priority where one is given, tried once.
+     */
+    private static CommandOutbox.Group stated(
+            final String id, final String state, final @Nullable String priority) {
+        final List<CommandOutbox.Told> commands = new ArrayList<>();
+        commands.add(written(id + "/0", "AB9", Map.of("AB9", state), Map.of()));
+        if (priority != null) {
+            commands.add(written(id + "/1", "ST1", Map.of(), Map.of("ST1", priority)));
+        }
+        return new CommandOutbox.Group(
+                OWN,
+                id,
+                commands,
+                false,
+                "",
+                List.of(
+                        new CommandOutbox.Try(
+                                READ.minusSeconds(3600),
+                                CommandOutbox.State.REFUSED,
+                                new CommandOutbox.Why("Changed", "porelo-store", ""),
+                                CommandOutbox.Answer.NONE)));
+    }
+
+    /** A refused write of one target: an issue's states, or a story's priorities. */
+    private static CommandOutbox.Told written(
+            final String id,
+            final String target,
+            final Map<String, String> states,
+            final Map<String, String> priorities) {
+        final Map<String, Writes.Reason> none = Map.of();
+        return new CommandOutbox.Told(
+                id,
+                "write",
+                target,
+                CommandOutbox.State.REFUSED,
+                new SaveFailure("Changed", "porelo-store", List.of()),
+                List.of(),
+                new CommandOutbox.Changes(
+                        states,
+                        Map.of(),
+                        Map.of(),
+                        priorities,
+                        none,
+                        none,
+                        Map.of(),
+                        Map.of(),
+                        List.of(),
+                        List.of(),
+                        false,
+                        List.of(),
+                        List.of(),
+                        "",
+                        List.of()));
+    }
+
+    @Test
+    void aSaveTheBoardCarriedOnLeavesItAndOneStillHeldTellsItsMoveBack() throws Exception {
+        // Harm: a save whose state the work has passed stays for the person to clear, and the
+        // one still held is resent unwarned, setting the issue back.
+        final Board base = boardWithIssue("r1", "An issue");
+        final Issue passed = base.issues().getFirst();
+        current =
+                new Board(
+                        base.revision(),
+                        base.workflow(),
+                        base.stories(),
+                        List.of(
+                                new Issue(
+                                        passed.id(),
+                                        passed.repository(),
+                                        passed.title(),
+                                        "Finished",
+                                        null,
+                                        List.of(),
+                                        null,
+                                        null,
+                                        "")),
+                        base.work());
+        saves.kept.add(stated(WINDOW, "Backlog", null));
+        saves.kept.add(stated(STILL, "Backlog", "Low"));
+        final Changes.Subscription window = changes.subscribe("alpha");
+
+        changes.saved("alpha");
+
+        assertThat(saves.dropped).as("the save the board carried on").containsExactly(WINDOW);
+        final JsonNode told = held(changes.subscribe("alpha").firstFrame());
+        assertThat(ids(told)).as("the one still held").containsExactly(STILL);
+        assertThat(told.get(0).path("changes").get(0).path("movesBack").asBoolean())
+                .as("its state change told as a move back")
+                .isTrue();
+        assertThat(told.get(0).path("changes").get(1).has("movesBack"))
+                .as("its priority not")
+                .isFalse();
+        assertThat(window.nextFrame(Duration.ofSeconds(2))).as("the windows are told").isPresent();
+        mvc.perform(delete("/projects/alpha/saves/" + WINDOW))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.type").value("urn:porelo-planner:NoSuchSave"));
+        mvc.perform(post("/projects/alpha/saves/" + STILL + "/resend")).andExpect(status().isOk());
+        assertThat(saves.resent).as("a save still held is resent as before").containsExactly(STILL);
     }
 
     @Test

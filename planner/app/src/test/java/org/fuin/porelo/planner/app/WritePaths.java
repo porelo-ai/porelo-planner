@@ -974,6 +974,15 @@ final class WritePaths {
                                 + " has one; a GitHub project's is refused before anything is opened."));
         all.add(undriven("putLogLevel", "It sets a logger of the running planner."));
         all.add(
+                new Entry(
+                        "a held save leaving on its own",
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        "The planner drops a window's held save whose every change the board it"
+                                + " read already holds: a write of the outbox alone, which asks no"
+                                + " store or tracker and takes no lock of the work record."));
+        all.add(
                 undriven(
                         "endPlan",
                         "It writes the plan's log alone, under the record's lock, and asks no"

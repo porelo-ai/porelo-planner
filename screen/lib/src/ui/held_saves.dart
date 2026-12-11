@@ -49,9 +49,10 @@ class PlanningHeldSavesView extends StatelessWidget {
       final saves = board.heldSaves;
       if (saves.isEmpty) return const SizedBox.shrink();
       final project = board.project;
+      // A save the planner says would set an issue back is resent only one by one, by its own Resend anyway.
       final resendable = [
         for (final save in saves)
-          if (save.resendable && !save.savesUnreadable) save.id,
+          if (save.resendable && !save.savesUnreadable && !save.movesBack) save.id,
       ];
       final droppable = [
         for (final save in saves)
@@ -158,6 +159,9 @@ class PlanningHeldSavesView extends StatelessWidget {
     // A line whose folded saves are not known is neither resent nor dropped: either could leave saves held unseen.
     if (save.savesUnreadable) return null;
     final unavailable = board.heldSaveUnavailable(save.id);
+    final drop = unavailable == null ? () => unawaited(board.dropSave(save.id)) : null;
+    // A save that would set an issue back has Drop as its step; Resend stays, quiet, for the person who wants it back.
+    final back = save.movesBack;
     return Wrap(
       spacing: Space.small,
       children: [
@@ -167,13 +171,12 @@ class PlanningHeldSavesView extends StatelessWidget {
           TextButton(
             key: Key('held-save-resend ${save.id}'),
             onPressed: unavailable == null ? () => unawaited(board.resendSave(save.id)) : null,
-            child: const Text('Resend'),
+            child: Text(back ? 'Resend anyway' : 'Resend'),
           ),
-        TextButton(
-          key: Key('held-save-drop ${save.id}'),
-          onPressed: unavailable == null ? () => unawaited(board.dropSave(save.id)) : null,
-          child: const Text('Drop'),
-        ),
+        if (back)
+          FilledButton.tonal(key: Key('held-save-drop ${save.id}'), onPressed: drop, child: const Text('Drop'))
+        else
+          TextButton(key: Key('held-save-drop ${save.id}'), onPressed: drop, child: const Text('Drop')),
       ],
     );
   }
@@ -474,6 +477,13 @@ class PlanningHeldSaveLine extends StatelessWidget {
                     );
             },
           ),
+          for (final change in save.changes)
+            if (change.movesBack)
+              Text(
+                planningHeldSaveMovesBack(change),
+                key: Key('held-save-moves-back $id ${change.target}'),
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
+              ),
           if (save.earlier || save.run)
             Text(
               planningHeldSaveSource(save),
@@ -757,6 +767,10 @@ class PlanningHeldSaveLine extends StatelessWidget {
       return 'The planner does not send this save again. Drop it once you have checked the issue on GitHub: the '
           'board then shows GitHub\'s value again.';
     }
+    if (save.movesBack) {
+      return 'The work has carried the issue on past this save, so sending it again would move the issue back. Drop '
+          'it: the board then shows GitHub\'s value again. Resend anyway only if you want the issue back there.';
+    }
     return 'Resend once GitHub answers again; the save is sent as it is shown above. Drop it if the change is no '
         'longer wanted: the board then shows GitHub\'s value again.';
   }
@@ -863,6 +877,12 @@ String planningHeldSaveTitle(PlanHeldSave save) {
     multiline: false,
   );
 }
+
+/// What sending a held state change again would do to an issue the work has carried on, in one sentence.
+String planningHeldSaveMovesBack(PlanHeldChange change) => planningShown(
+  'Resending would move ${change.target} back from ${change.now ?? 'its state now'} to ${change.saved ?? 'no state'}.',
+  multiline: false,
+);
 
 /// The story or issue a held save is about: its first change's, else its first command's; null where it names none.
 String? planningHeldSaveIssue(PlanHeldSave save) {
@@ -1023,7 +1043,8 @@ String planningHeldSaveDetails(PlanHeldSave save, {required String project, Stri
     'Saves: ${save.savesUnreadable ? 'the list cannot be read' : save.saves.join(', ')}',
     for (final change in save.changes)
       'Change: ${change.target} ${change.field}: ${_read(change)} → ${change.saved ?? 'removed'}'
-          '${change.nowAt == null ? '' : ' (last read on GitHub ${utc(change.nowAt)})'}',
+          '${change.nowAt == null ? '' : ' (last read on GitHub ${utc(change.nowAt)})'}'
+          '${change.movesBack ? ' - resending would move it back' : ''}',
     if (answer != null) 'Answer: ${planningHeldAnswer(answer)}',
     if (answer?.requestId case final id?) 'Request id: ${_oneLine(id)}',
     for (final tried in save.tries)

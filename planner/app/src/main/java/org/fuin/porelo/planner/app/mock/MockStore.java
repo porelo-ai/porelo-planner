@@ -443,6 +443,15 @@ public final class MockStore implements PlanningStore {
         return java.util.Optional.of(CONFIRMED);
     }
 
+    /**
+     * The window's stand-in board was read at that same fixed time, so its held saves tell the
+     * values they would change beside the board's, a move back among them.
+     */
+    @Override
+    public java.util.Optional<java.time.Instant> boardReadAt(final Board board) {
+        return java.util.Optional.of(CONFIRMED);
+    }
+
     @Override
     public Board refresh() {
         return current;

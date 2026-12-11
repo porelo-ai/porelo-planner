@@ -29,6 +29,15 @@ public final class MockHeldSaves {
     /** The review's save refused for what it would write, which can only be dropped. */
     public static final String CONTENT = "0b1d5a7e-4c2f-4e8a-9d3b-6f1e2a7c5d92";
 
+    /**
+     * The review's save that would move an issue of the mock board back to a state it has passed,
+     * with a priority not written yet, so it stays held.
+     */
+    public static final String BACK = "0b1d5a7e-4c2f-4e8a-9d3b-6f1e2a7c5d93";
+
+    /** The issue the save {@link #BACK} would move back, in Review on the mock board. */
+    public static final String PASSED = "MX24"; // not-a-citation: a mock board id
+
     /** The issues whose blockers the long save would set, each blocked by the next. */
     private static final List<String> BLOCKED =
             java.util.stream.IntStream.rangeClosed(540, 548).mapToObj(n -> "B" + n).toList();
@@ -85,8 +94,8 @@ public final class MockHeldSaves {
     }
 
     /**
-     * Gives a project given before the two held saves and the review's two beside them, to look at
-     * the held saves by: {@link #LONG} and {@link #CONTENT}.
+     * Gives a project given before the two held saves and the review's three beside them, to look
+     * at the held saves by: {@link #LONG}, {@link #CONTENT} and {@link #BACK}.
      *
      * @param project the project's name
      * @return false for a project not planned
@@ -96,7 +105,7 @@ public final class MockHeldSaves {
             return false;
         }
         held.computeIfAbsent(project, p -> ConcurrentHashMap.newKeySet())
-                .addAll(List.of(LONG, CONTENT));
+                .addAll(List.of(LONG, CONTENT, BACK));
         return true;
     }
 
@@ -111,7 +120,7 @@ public final class MockHeldSaves {
             @Override
             public List<CommandOutbox.Group> groups() {
                 final Set<String> saves = held.getOrDefault(project, Set.of());
-                return List.of(FOLDED, SAVE, LONG, CONTENT).stream()
+                return List.of(FOLDED, SAVE, LONG, CONTENT, BACK).stream()
                         .filter(saves::contains)
                         .map(id -> group(project, id))
                         .toList();
@@ -170,6 +179,29 @@ public final class MockHeldSaves {
                     List.of(
                             new CommandOutbox.Try(
                                     FIRST.plusSeconds(900),
+                                    CommandOutbox.State.REFUSED,
+                                    changed,
+                                    CommandOutbox.Answer.NONE)));
+        }
+        if (BACK.equals(id)) {
+            final CommandOutbox.Why changed = new CommandOutbox.Why("Changed", "", "");
+            return new CommandOutbox.Group(
+                    source,
+                    id,
+                    List.of(
+                            new CommandOutbox.Told(
+                                    id + "/0",
+                                    "write",
+                                    PASSED,
+                                    CommandOutbox.State.REFUSED,
+                                    changed.failure(),
+                                    List.of(),
+                                    back())),
+                    false,
+                    "",
+                    List.of(
+                            new CommandOutbox.Try(
+                                    FIRST.plusSeconds(1500),
                                     CommandOutbox.State.REFUSED,
                                     changed,
                                     CommandOutbox.Answer.NONE)));
@@ -282,6 +314,27 @@ public final class MockHeldSaves {
                                 + " current main: the store the finding names was removed, so no"
                                 + " answered change can be dropped by a push conflict.\n\nProposed:"
                                 + " reject."),
+                List.of(),
+                List.of(),
+                false,
+                List.of(),
+                List.of(),
+                "",
+                List.of());
+    }
+
+    /** The state of {@link #PASSED} set back to Implementing, and a priority it does not hold. */
+    private static CommandOutbox.Changes back() {
+        final Map<String, Writes.Reason> none = Map.of();
+        return new CommandOutbox.Changes(
+                Map.of(PASSED, "Implementing"),
+                Map.of(),
+                Map.of(),
+                Map.of(PASSED, PRIORITY),
+                none,
+                none,
+                Map.of(),
+                Map.of(),
                 List.of(),
                 List.of(),
                 false,

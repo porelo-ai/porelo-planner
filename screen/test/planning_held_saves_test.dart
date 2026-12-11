@@ -782,6 +782,64 @@ void main() {
       'The planner\'s list of the saves in this line cannot be read.',
     );
   });
+
+  // Harm: the person resends a save the work has carried on past and sets the issue back, or Resend all does so.
+  testWidgets('a save that would move an issue back says so, offers Drop first and is left out of Resend all', (
+    tester,
+  ) async {
+    final back = {
+      ..._held().first,
+      'changes': [
+        {
+          'target': 'I2',
+          'field': 'state',
+          'now': 'Review',
+          'nowAt': '2026-05-06T07:08:09Z',
+          'saved': 'Building',
+          'movesBack': true,
+        },
+        {'target': 'S1', 'field': 'priority', 'now': 'High', 'nowAt': '2026-05-06T07:08:09Z', 'saved': 'Low'},
+      ],
+    };
+    const plain = '44444444-4444-4444-8444-444444444444';
+    final ahead = {
+      ..._held().first,
+      'id': plain,
+      'saves': [plain],
+      'commands': [_command(plain, 0, 'I3', 'REFUSED', 'Changed', 'I3')],
+      'changes': [
+        {'target': 'I3', 'field': 'state', 'now': 'Ready', 'nowAt': '2026-05-06T07:08:09Z', 'saved': 'Building'},
+      ],
+    };
+    final source = await _shown(tester, [back, ahead]);
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-moves-back $_window I2'))).data,
+      'Resending would move I2 back from Review to Building.',
+      reason: 'the move back in words',
+    );
+    expect(find.byKey(const Key('held-save-moves-back $plain I3')), findsNothing, reason: 'a save still ahead says no');
+    expect(
+      find.descendant(of: find.byKey(const Key('held-save-resend $_window')), matching: find.text('Resend anyway')),
+      findsOne,
+      reason: 'Resend stays, quiet',
+    );
+    expect(
+      tester.widget(find.byKey(const Key('held-save-drop $_window'))),
+      isA<FilledButton>(),
+      reason: 'Drop is its step',
+    );
+    expect(tester.widget(find.byKey(const Key('held-save-drop $plain'))), isA<TextButton>(), reason: 'as before');
+    expect(
+      find.descendant(of: find.byKey(const Key('held-save-resend $plain')), matching: find.text('Resend')),
+      findsOne,
+    );
+    expect(find.text('Resend all (1)'), findsOne, reason: 'Resend all leaves the move back out');
+
+    await tester.tap(find.byKey(const Key('held-saves-resend-all demo')));
+    await settle(tester);
+    expect(source.resent, [plain], reason: 'only the save still ahead is resent');
+  });
 }
 
 /// A desktop window's room, so that every card's details lie on the test's screen.

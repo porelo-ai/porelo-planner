@@ -275,6 +275,17 @@ final class HeldSaveLines {
     }
 
     /**
+     * The groups of every line, each oldest first, from the groups alone.
+     *
+     * @param project the project's name, for the log
+     * @param saves the project's held saves
+     * @return the lines' groups
+     */
+    static List<List<CommandOutbox.Group>> groupLines(final String project, final HeldSaves saves) {
+        return lines(project, saves, null, Optional.empty()).stream().map(Line::groups).toList();
+    }
+
+    /**
      * The ids of the line a held save is told in, oldest first, from the groups alone; the save
      * alone when no line holds it.
      */

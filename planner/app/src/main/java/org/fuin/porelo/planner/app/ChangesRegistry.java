@@ -449,10 +449,12 @@ public final class ChangesRegistry implements AutoCloseable {
             known = followed.get(project);
         }
         if (known == null) {
+            settle(project, null);
             return;
         }
         try {
             known.changes().saved();
+            settle(project, null);
         } catch (final StoreException.NoForgeAccess refused) {
             LOG.warn(
                     "Reading project {} after a save was refused, its streams end: {}",
@@ -506,7 +508,46 @@ public final class ChangesRegistry implements AutoCloseable {
                     LogText.of(project),
                     LogText.of(String.valueOf(e.getMessage())));
         }
+        settle(project, board);
         return board;
+    }
+
+    /**
+     * Drops the held window saves the board read already settles and tells the windows the board
+     * once more without them; outside every lock of the registry and of the project's changes, as a
+     * drop writes the outbox's file and waits for a group the runner holds. A tell itself never
+     * writes.
+     *
+     * @param project the project's checked name
+     * @param read the board just read, or null for the one the store holds
+     */
+    private void settle(final String project, final @Nullable Board read) {
+        final int dropped;
+        try {
+            final PlanningStore store = projects.store(project);
+            final Board board = read == null ? store.board() : read;
+            dropped =
+                    HeldSettling.settle(project, held.of(project), board, store.boardReadAt(board));
+        } catch (final Refusal gone) {
+            // The project left meanwhile; its saves are judged no more.
+            return;
+        } catch (final RuntimeException e) {
+            LOG.warn(
+                    "The held saves of project {} were not judged against its board: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(e.getMessage())));
+            return;
+        }
+        if (dropped == 0) {
+            return;
+        }
+        final Followed known;
+        synchronized (this) {
+            known = followed.get(project);
+        }
+        if (known != null) {
+            known.changes().saved();
+        }
     }
 
     /**
