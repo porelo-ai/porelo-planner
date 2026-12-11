@@ -229,10 +229,11 @@ public final class Workflow {
      * The one rule an open story's state is derived from its issues by, or none when this workflow
      * lacks the states it needs.
      *
+     * @param working the working states of the project's work rules ({@link StoryState#working})
      * @return the rule, or empty
      */
-    public Optional<StoryState> storyRule() {
-        return StoryState.of(board(), states.stream().filter(this::rejected).toList());
+    public Optional<StoryState> storyRule(final java.util.Collection<String> working) {
+        return StoryState.of(board(), states.stream().filter(this::rejected).toList(), working);
     }
 
     /**
@@ -243,13 +244,17 @@ public final class Workflow {
      *     given when no issue is left once the rejected ones are left out, or when this workflow
      *     gives no rule
      * @param issueStates the states of the story's issues, in the order its head names them
+     * @param working the working states of the project's work rules
      * @return the story's state, null only when none is derived and none is stated
      * @throws NullPointerException when {@code issueStates} or one of its states is null
      * @throws IllegalArgumentException when an issue state is unknown to the workflow
      */
-    public @Nullable String storyState(@Nullable String stated, List<String> issueStates) {
+    public @Nullable String storyState(
+            @Nullable String stated,
+            List<String> issueStates,
+            java.util.Collection<String> working) {
         issueStates.forEach(this::state);
-        final String derived = storyRule().map(rule -> rule.state(issueStates)).orElse(null);
+        final String derived = storyRule(working).map(rule -> rule.state(issueStates)).orElse(null);
         return derived == null ? stated : derived;
     }
 

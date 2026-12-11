@@ -46,7 +46,7 @@ class PlanningMoveWarningPanel extends StatelessWidget {
             if (corrects != null)
               ..._corrects(corrects, [
                 for (final issue in asked.preview.issues)
-                  '${issue.id} (${planningValue(issue.repository)}): ${planningValue(issue.from)} → ${planningValue(issue.to)}',
+                  '${issue.id} (${planningValue(issue.repository)}): ${planningValue(issue.from)} to ${planningValue(issue.to)}',
               ]),
             if (asked.again)
               const Text(
@@ -95,7 +95,7 @@ class PlanningMoveWarningPanel extends StatelessWidget {
               repository != null
                   // Each call it makes on the forge, so nothing is written there that the person was not shown.
                   ? [for (final call in preview.calls) call.words]
-                  : ['${asked.correction.id}: ${preview.from.isEmpty ? 'none' : preview.from} → ${preview.to}'],
+                  : ['${asked.correction.id}: ${preview.from.isEmpty ? 'none' : preview.from} to ${preview.to}'],
             ),
             if (buttons) ...[const SizedBox(height: Space.small), PlanningMoveButtons(board: board)],
           ],
@@ -133,7 +133,7 @@ class PlanningMoveWarningPanel extends StatelessWidget {
         padding: const EdgeInsets.only(left: Space.normal),
         child: Text(
           planningShown(
-            '${issue.id} (${planningValue(issue.repository)}): ${planningValue(issue.from)} → ${planningValue(issue.to)}',
+            '${issue.id} (${planningValue(issue.repository)}): ${planningValue(issue.from)} to ${planningValue(issue.to)}',
             multiline: false,
           ),
           key: Key('planning-move-warning-issue ${warning.kind} ${issue.id}'),

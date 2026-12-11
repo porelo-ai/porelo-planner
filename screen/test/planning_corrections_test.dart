@@ -272,7 +272,7 @@ void main() {
     expect(find.byKey(const Key('planning-correction')), findsOneWidget, reason: 'the preview is shown');
     expect(
       tester.widget<Text>(find.byKey(const Key('planning-correction-change'))).data,
-      'S1: none → High',
+      'S1: none to High',
       reason: 'the planner tells no priority before, so neither does the screen',
     );
     final asked = boards.selected!.correctionQuestion!;
@@ -303,7 +303,7 @@ void main() {
 
     await _pick(tester, 'S1', 'Low');
 
-    expect(tester.widget<Text>(find.byKey(const Key('planning-correction-change'))).data, 'S1: none → Low');
+    expect(tester.widget<Text>(find.byKey(const Key('planning-correction-change'))).data, 'S1: none to Low');
   });
 
   // Harm: a correction the person cancels is written anyway.

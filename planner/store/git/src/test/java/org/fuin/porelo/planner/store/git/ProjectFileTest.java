@@ -553,7 +553,10 @@ class ProjectFileTest {
                 .containsExactly("Reading", "Review");
         assertThat(
                         org.fuin.porelo.planner.core.StoryState.of(
-                                        again.current().workflow(), java.util.List.of("Rejected"))
+                                        again.current().workflow(),
+                                        java.util.List.of("Rejected"),
+                                        org.fuin.porelo.planner.core.StoryState.working(
+                                                again.current().work()))
                                 .map(org.fuin.porelo.planner.core.StoryState::review))
                 .as("the carried workflow still gives each story its state, waiting in Review")
                 .hasValue("Review");

@@ -1261,10 +1261,33 @@ class WorkRunHttpTest {
                 .containsExactlyEntriesOf(
                         Map.of(
                                 org.fuin.porelo.planner.store.TextEdit.Part.FINDINGS,
-                                "The total is off by one."));
+                                "- The total is off by one.\n"));
         assertThat(order.at("/tasks/0/prompt").asString())
                 .as("the task's order carries them")
                 .contains("Reading and operator words:\n```\nThe total is off by one.\n");
+    }
+
+    @Test
+    void aReworkWhoseChosenRepositoriesTheOrderRefusesWritesNoFindings() throws Exception {
+        // Harm: findings written on an issue no task of the start works on, or on any issue of a
+        // start its order then refuses for its choices.
+        store.reviewed();
+        store.reviewedInBeta();
+        final JsonNode proposal = call("/stories/ST1/proposal", "{\"to\":\"Reworking\"}", 200);
+        final var alpha = JSON.createArrayNode();
+        for (final JsonNode repository : proposal.get("repositories")) {
+            if (repository.path("repository").asString().equals("alpha")) {
+                alpha.add(repository);
+            }
+        }
+        assertThat(alpha).as("the proposal offers alpha: %s", proposal).hasSize(1);
+        final var body =
+                (tools.jackson.databind.node.ObjectNode)
+                        JSON.readTree(rework("Reworking", "Fix it."));
+        body.set("repositories", alpha);
+        final JsonNode refused = call("/stories/ST1/work", body.toString(), 400);
+        assertThat(refused.path("type").asString()).endsWith(":WorkNotAllowed");
+        assertThat(store.texts).as("neither alpha's issue nor beta's is written").isEmpty();
     }
 
     @Test
@@ -1555,6 +1578,37 @@ class WorkRunHttpTest {
                                             "")),
                             new Work(rules, List.of()),
                             current.repositories());
+        }
+
+        /**
+         * Gives ST1 a second issue standing in Review, BB1, of a second repository, beta, beside
+         * the project's own repository, home, which no task works in.
+         */
+        private void reviewedInBeta() {
+            final Story one = current.stories().getFirst();
+            final Issue first = current.issues().getFirst();
+            current =
+                    new Board(
+                            current.revision(),
+                            current.workflow(),
+                            List.of(
+                                    new Story(
+                                            one.id(),
+                                            one.title(),
+                                            one.state(),
+                                            one.priority(),
+                                            null,
+                                            List.of("AA1", "BB1"),
+                                            "",
+                                            null)),
+                            List.of(
+                                    first,
+                                    new Issue(
+                                            "BB1", "beta", "Issue", "Review", null, List.of(), null,
+                                            null, "")),
+                            current.work(),
+                            org.fuin.porelo.planner.store.ProjectRepository.named(
+                                    List.of("home", "alpha", "beta")));
         }
 
         /** Keeps each text edit and answers the board at a new revision. */

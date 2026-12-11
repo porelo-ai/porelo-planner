@@ -229,8 +229,8 @@ void main() {
       final card = tester.widget<Container>(find.byKey(Key('held-save $save')));
       expect((card.decoration! as BoxDecoration).border, isNotNull, reason: 'a card of its own');
     }
-    expect(_text(tester, 'held-save-title $_status'), 'Status → Review');
-    expect(_text(tester, 'held-save-title $_size'), 'Size → M');
+    expect(_text(tester, 'held-save-title $_status'), 'Status to Review');
+    expect(_text(tester, 'held-save-title $_size'), 'Size to M');
     expect(_text(tester, 'held-save-issue $_size'), 'I2');
     expect(
       tester.getRect(find.byKey(const Key('held-save $_status'))).bottom,
@@ -468,7 +468,7 @@ void main() {
     await tester.tap(find.byKey(const Key('held-save-open $_status')));
     await settle(tester);
 
-    expect(_text(tester, 'held-save-title $_status'), 'Status → Review and 1 more');
+    expect(_text(tester, 'held-save-title $_status'), 'Status to Review and 1 more');
     expect(_text(tester, 'held-save-where $_status'), 'Moves I1 on the board of project demo and sets its size.');
   });
 
@@ -491,7 +491,7 @@ void main() {
     );
     await settle(tester);
 
-    expect(_text(tester, 'held-save-title $_size'), 'Size → M');
+    expect(_text(tester, 'held-save-title $_size'), 'Size to M');
     expect(_text(tester, 'held-save-chip $_size tries'), '3 tries, same change');
     expect(find.byKey(const Key('held-saves-resend-all demo')), findsNothing);
     expect(find.byKey(const Key('held-save-resend $_status')), findsNothing);

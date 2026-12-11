@@ -123,12 +123,18 @@ class StoryWork extends ChangeNotifier {
   /// What the person found, as typed, for a rework from outside its reading.
   String findings = '';
 
+  /// The planner's words when it refused the last start for findings it needs (ReworkNeedsFindings), until the person
+  /// changes them; null otherwise.
+  String? findingsRefused;
+
   /// The most characters the person's findings hold, as the planner takes them.
   static const mostFindings = 4000;
 
   /// Whether this start reworks an issue from outside the readings whose blocking findings lead to [to], such as a
   /// story dropped from Review onto Reworking: no reading's findings stand for it, so it works from the person's.
   bool get needsFindings {
+    // The planner's own judgment, on the board as it stood at the start, outweighs the screen's.
+    if (findingsRefused != null) return true;
     final work = board.snapshot?.work ?? const <PlanWorkRule>[];
     if (!work.any((rule) => rule.blocked == to)) return false;
     final chosen = proposal == null ? issues : [for (final repository in proposal!.repositories) ...repository.issues];
@@ -142,6 +148,7 @@ class StoryWork extends ChangeNotifier {
   /// Why the findings do not permit a start, or null when they do or none are asked.
   String? get findingsProblem {
     if (!needsFindings) return null;
+    if (findingsRefused case final refused?) return refused;
     if (findings.trim().isEmpty) return 'Say what you found: the rework works from it.';
     if (findings.runes.length > mostFindings) return 'At most $mostFindings characters.';
     return null;
@@ -151,6 +158,7 @@ class StoryWork extends ChangeNotifier {
   void setFindings(String value) {
     if (current && !busy) {
       findings = value;
+      findingsRefused = null;
       _changed();
     }
   }
@@ -770,6 +778,7 @@ class StoryWork extends ChangeNotifier {
         if (planningRefused(error, 'ItemChanged') || planningRefused(error, 'BasisIncomplete')) {
           unawaited(origin.reload());
         }
+        if (planningRefused(error, 'ReworkNeedsFindings')) findingsRefused = problem;
       }
       return false;
     } finally {

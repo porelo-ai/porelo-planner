@@ -254,7 +254,8 @@ final class StartAcceptance {
                 limits == null
                         ? null
                         : limits.stream().filter(l -> !held.contains(l.issue())).toList(),
-                named == null ? null : named.stream().filter(id -> !held.contains(id)).toList());
+                named == null ? null : named.stream().filter(id -> !held.contains(id)).toList(),
+                null);
     }
 
     /**

@@ -106,12 +106,13 @@ class WorkServiceTest {
                 new WorkService.StartBody(
                         new WorkRequests.Request(
                                 "project", "ST1", to, "AGENT", seen, null, null, 1, null, null,
-                                null, null),
+                                null, null, null),
                         repositories);
     }
 
     private String offer() {
-        service.orderStoryWork("project", "ST1", start(Basis.of(store.board())));
+        service.orderStoryWork(
+                "project", "ST1", start(Basis.of(store.board())), WorkService.FindingsWrite.NONE);
         return projects.work("project").snapshot().runs().get("ST1").offers().getFirst().id();
     }
 
@@ -169,7 +170,14 @@ class WorkServiceTest {
     void aStaleStartIsRefusedBeforeAnyOfferCanLeave() {
         // Harm: work based on an older story would replace someone else's plan.
         final Basis old = new Basis(Map.of("ST1", Version.of("earlier", "ST1")));
-        assertThat(catchThrowable(() -> service.orderStoryWork("project", "ST1", start(old))))
+        assertThat(
+                        catchThrowable(
+                                () ->
+                                        service.orderStoryWork(
+                                                "project",
+                                                "ST1",
+                                                start(old),
+                                                WorkService.FindingsWrite.NONE)))
                 .as("the story changed since it was seen")
                 .isInstanceOf(StoreException.Changed.class);
         assertThat(projects.work("project").snapshot().runs()).as("no offer recorded").isEmpty();
@@ -192,6 +200,7 @@ class WorkServiceTest {
                         null,
                         null,
                         null,
+                        null,
                         null);
         final WorkRefusal refusal =
                 (WorkRefusal)
@@ -200,7 +209,8 @@ class WorkServiceTest {
                                         service.orderStoryWork(
                                                 "project",
                                                 "ST1",
-                                                () -> new WorkService.StartBody(request, null)));
+                                                () -> new WorkService.StartBody(request, null),
+                                                WorkService.FindingsWrite.NONE));
         assertThat(refusal.name())
                 .as("core refuses a target that offers no work")
                 .isEqualTo("WorkNotAllowed");
@@ -221,7 +231,8 @@ class WorkServiceTest {
                                         () -> {
                                             read.incrementAndGet();
                                             throw WorkRefusal.invalidSettings();
-                                        }));
+                                        },
+                                        WorkService.FindingsWrite.NONE));
         assertThat(refused)
                 .as("the story is not on the board")
                 .isInstanceOf(StoreException.NoSuchStory.class);
@@ -238,7 +249,10 @@ class WorkServiceTest {
                 catchThrowable(
                         () ->
                                 service.orderStoryWork(
-                                        "project", "ST1", start("Nowhere", old, null)));
+                                        "project",
+                                        "ST1",
+                                        start("Nowhere", old, null),
+                                        WorkService.FindingsWrite.NONE));
         assertThat(refused)
                 .as("the target is no state of the workflow, whatever the versions seen")
                 .isInstanceOfSatisfying(
@@ -267,10 +281,8 @@ class WorkServiceTest {
                                 service.orderStoryWork(
                                         "project",
                                         "ST1",
-                                        start(
-                                                "Building",
-                                                Basis.of(store.board()),
-                                                List.of(choice))));
+                                        start("Building", Basis.of(store.board()), List.of(choice)),
+                                        WorkService.FindingsWrite.NONE));
         assertThat(refused)
                 .as("the role is not the work rules'")
                 .isInstanceOfSatisfying(
@@ -1142,7 +1154,10 @@ class WorkServiceTest {
                 List.of(
                         () ->
                                 service.orderStoryWork(
-                                        "project", "ST1", start(Basis.of(store.board()))),
+                                        "project",
+                                        "ST1",
+                                        start(Basis.of(store.board())),
+                                        WorkService.FindingsWrite.NONE),
                         () -> service.taskEvent("project", "build", started(offer)),
                         () -> service.stopStoryWork("project", "ST1", null),
                         () -> service.discussIdea("project", "Keep the data.", false, null, null),
@@ -1247,9 +1262,13 @@ class WorkServiceTest {
                         null,
                         null,
                         null,
+                        null,
                         null);
         return service.orderStoryWork(
-                        "project", "ST1", () -> new WorkService.StartBody(request, null))
+                        "project",
+                        "ST1",
+                        () -> new WorkService.StartBody(request, null),
+                        WorkService.FindingsWrite.NONE)
                 .tasks()
                 .getFirst()
                 .offer();
@@ -1354,7 +1373,10 @@ class WorkServiceTest {
                 List.of(
                         () ->
                                 service.orderStoryWork(
-                                        "project", "ST1", start(Basis.of(store.board()))),
+                                        "project",
+                                        "ST1",
+                                        start(Basis.of(store.board())),
+                                        WorkService.FindingsWrite.NONE),
                         () ->
                                 service.taskEvent(
                                         "project",

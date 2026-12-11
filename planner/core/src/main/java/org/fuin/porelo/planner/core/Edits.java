@@ -190,7 +190,7 @@ public final class Edits {
             return Map.of();
         }
         final String standing = state == null ? board.workflow().states().get(0) : state;
-        if (!StoryRules.openBeforeReview(board.workflow(), standing)) {
+        if (!StoryRules.openBeforeReview(board, standing)) {
             return Map.of();
         }
         final Story held = board.story(story).orElse(null);

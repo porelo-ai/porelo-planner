@@ -872,7 +872,7 @@ String planningHeldSaveTitle(PlanHeldSave save) {
   final more = save.changes.length - 1;
   return planningShown(
     // A saved text's line breaks become one space each run, so its paragraphs do not run into each other.
-    '${planningHeldField(first.field)} → ${first.saved?.replaceAll(RegExp(r'[\r\n\u2028\u2029]+'), ' ') ?? 'removed'}'
+    '${planningHeldField(first.field)} to ${first.saved?.replaceAll(RegExp(r'[\r\n\u2028\u2029]+'), ' ') ?? 'removed'}'
     '${more == 0 ? '' : ' and $more more'}',
     multiline: false,
   );
@@ -1042,7 +1042,7 @@ String planningHeldSaveDetails(PlanHeldSave save, {required String project, Stri
     if (save.reason.isNotEmpty) 'Why: ${save.reason}',
     'Saves: ${save.savesUnreadable ? 'the list cannot be read' : save.saves.join(', ')}',
     for (final change in save.changes)
-      'Change: ${change.target} ${change.field}: ${_read(change)} → ${change.saved ?? 'removed'}'
+      'Change: ${change.target} ${change.field}: ${_read(change)} to ${change.saved ?? 'removed'}'
           '${change.nowAt == null ? '' : ' (last read on GitHub ${utc(change.nowAt)})'}'
           '${change.movesBack ? ' - resending would move it back' : ''}',
     if (answer != null) 'Answer: ${planningHeldAnswer(answer)}',

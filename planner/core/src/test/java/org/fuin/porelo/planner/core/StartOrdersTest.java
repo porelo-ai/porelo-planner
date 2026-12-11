@@ -150,7 +150,8 @@ class StartOrdersTest extends WorkRunSupport {
                                                 "",
                                                 1,
                                                 null,
-                                                List.of("AA1", "AA2")),
+                                                List.of("AA1", "AA2"),
+                                                null),
                                         Start.NONE))
                 .as("the start")
                 .isInstanceOf(WorkRefusal.class)
@@ -352,7 +353,8 @@ class StartOrdersTest extends WorkRunSupport {
                                 "",
                                 null,
                                 null,
-                                List.of("AA1")));
+                                List.of("AA1"),
+                                null));
         assertThat(order.tasks())
                 .as("every reader starts with the effort the person chose, and used it")
                 .extracting(o -> o.task().effort(), o -> o.task().used())
@@ -586,8 +588,45 @@ class StartOrdersTest extends WorkRunSupport {
     }
 
     @Test
-    void findingsOnAStartThatIsNoReworkFromOutsideItsReadingAreRefused() {
+    void findingsOnAStartThatIsNoReworkFromOutsideItsReadingAreRefusedBeforeAnythingIsWritten() {
         // Harm: words the person wrote as findings silently dropped by a start that takes none.
+        final Fixture f = new Fixture();
+        assertThatThrownBy(
+                        () ->
+                                f.run.reworkedFromOutside(
+                                        "ST1",
+                                        "Building",
+                                        new WorkOrder.Decision(
+                                                "AGENT",
+                                                Basis.of(f.store.board()),
+                                                null,
+                                                "",
+                                                1,
+                                                null,
+                                                null,
+                                                "Fix it."),
+                                        Start.NONE))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("InvalidSettings"));
+    }
+
+    @Test
+    void theIssuesWhoseFindingsAreWrittenAreThoseTheOrderWouldReworkFromOutsideItsReading() {
+        // Harm: the person's findings written on issues no task of the start works on.
+        final Fixture f = reviewedForRework();
+        final var before = f.run.work("ST1").offers();
+        assertThat(
+                        f.run.reworkedFromOutside(
+                                "ST1", "Reworking", rework(f, "Off by one."), Start.NONE))
+                .containsExactly("AA1");
+        assertThat(f.run.work("ST1").offers()).as("judging offers nothing").isEqualTo(before);
+    }
+
+    @Test
+    void findingsAnOrderNoLongerTakesUnderItsLockAreRefusedAsTheBoardChanged() {
+        // Harm: a board moved after the findings were written refused as a malformed request,
+        // which the window cannot answer by reading the board again.
         final Fixture f = new Fixture();
         assertThatThrownBy(
                         () ->
@@ -604,7 +643,14 @@ class StartOrdersTest extends WorkRunSupport {
                                                 null,
                                                 "Fix it.")))
                 .isInstanceOfSatisfying(
-                        WorkRefusal.class,
-                        refused -> assertThat(refused.name()).isEqualTo("InvalidSettings"));
+                        org.fuin.porelo.planner.store.StoreException.Changed.class,
+                        changed -> assertThat(changed.ids()).contains("AA1"));
+    }
+
+    @Test
+    void thePersonsFindingsBecomeOneBulletALineAsAReadingsDo() {
+        // Harm: the person's findings and a reading's stand in two forms in the same section.
+        assertThat(WorkOrder.findingsSection(" Off by one.\n\n- No hint shown.\n* Wrong order \n"))
+                .isEqualTo("- Off by one.\n- No hint shown.\n- Wrong order\n");
     }
 }

@@ -1192,7 +1192,7 @@ abstract class WorkRunSupport {
                 "ST1",
                 "Building",
                 new WorkOrder.Decision(
-                        "AGENT", Basis.of(f.store.board()), null, "", 1, null, issues),
+                        "AGENT", Basis.of(f.store.board()), null, "", 1, null, issues, null),
                 new Start(null, passOver));
     }
 
@@ -1453,7 +1453,14 @@ abstract class WorkRunSupport {
                 "ST1",
                 "Building",
                 new WorkOrder.Decision(
-                        "AGENT", Basis.of(f.store.board()), null, "", 1, null, List.of("AA1")),
+                        "AGENT",
+                        Basis.of(f.store.board()),
+                        null,
+                        "",
+                        1,
+                        null,
+                        List.of("AA1"),
+                        null),
                 new Start(null, f.passOver(run, "AA1", reason)));
     }
 
@@ -1995,7 +2002,8 @@ abstract class WorkRunSupport {
                             "",
                             null,
                             null,
-                            List.of("AA1")));
+                            List.of("AA1"),
+                            null));
         }
 
         void start(final Offered offer) {

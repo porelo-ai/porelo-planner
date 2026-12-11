@@ -86,6 +86,57 @@ final class StartOrders {
                 });
     }
 
+    /**
+     * The issues a start with these choices reworks from outside their reading, judged as its order
+     * judges it but writing nothing, so the person's findings are written for those issues alone
+     * and only for a start its order would take as it stands.
+     *
+     * @param storyId the story
+     * @param to the working state
+     * @param decision the person's choices, the findings among them
+     * @param start the run it replaces and the reason it passes over, as the person saw them
+     * @return the issues of the order's tasks that the start reworks from outside a reading
+     * @throws WorkRefusal as {@link #order(String, String, WorkOrder.Decision, Start)} refuses on
+     *     the board as it stands, and as {@link WorkOrder#findings} refuses the findings
+     */
+    List<String> reworkedFromOutside(
+            final String storyId,
+            final String to,
+            final WorkOrder.Decision decision,
+            final Start start) {
+        Ids.story(storyId);
+        final PassOver passOver = start.passOver();
+        return record.locked(
+                session -> {
+                    final Snapshot snapshot = parts.saves.read(session);
+                    RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId), null);
+                    final Board board = beforeOwed(store.board(), snapshot.runs().get(storyId));
+                    final List<String> issues =
+                            ordered(
+                                    acceptance
+                                            .accepted(
+                                                    board,
+                                                    storyId,
+                                                    to,
+                                                    decision,
+                                                    StartAcceptance.running(
+                                                            snapshot,
+                                                            passOver == null
+                                                                    ? Set.of()
+                                                                    : StartAcceptance.raised(
+                                                                            snapshot, storyId,
+                                                                            passOver)))
+                                            .order());
+                    WorkOrder.findings(board, to, issues, decision.findings());
+                    return WorkOrder.reworkedFromOutside(board, to, issues);
+                });
+    }
+
+    /** The issues of an order's tasks, each once, in their order. */
+    private static List<String> ordered(final WorkOrder order) {
+        return order.tasks().stream().flatMap(task -> task.issues().stream()).distinct().toList();
+    }
+
     /** Orders work naming no run, retaining completed readings and their allowances. */
     Order order(final String storyId, final String to, final WorkOrder.Decision decision) {
         return order(storyId, to, decision, Start.NONE);
@@ -166,16 +217,10 @@ final class StartOrders {
                                     WorkProposal.story(board, storyId),
                                     to,
                                     decision.issues());
-                    // A rework from outside its reading works from the person's findings alone.
+                    // A rework from outside its reading works from the person's findings alone;
+                    // findings judged on a board that has moved since are refused as that move.
                     final String findings =
-                            WorkOrder.findings(
-                                    board,
-                                    to,
-                                    order.tasks().stream()
-                                            .flatMap(t -> t.issues().stream())
-                                            .distinct()
-                                            .toList(),
-                                    decision.findings());
+                            WorkOrder.findingsStill(board, to, ordered(order), decision.findings());
                     final Run old = snapshot.runs().get(storyId);
                     final int rounds =
                             decision.readingRounds() == null

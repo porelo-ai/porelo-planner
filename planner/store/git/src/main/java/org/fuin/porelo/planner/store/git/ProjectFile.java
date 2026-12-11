@@ -5,6 +5,8 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.planner.core.StoryState;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TrackedProject;
@@ -242,6 +244,7 @@ public final class ProjectFile {
         } catch (final IllegalArgumentException e) {
             throw refusal(name, e);
         }
+        final Set<String> working = StoryState.working(rules);
         return new TrackedProject(
                 home == null ? null : URI.create("https://" + home.getHost()),
                 tracker.owner(),
@@ -260,7 +263,7 @@ public final class ProjectFile {
                     @Override
                     public @org.jspecify.annotations.Nullable String storyState(
                             final List<String> issueStates) {
-                        return workflow.storyState(null, issueStates);
+                        return workflow.storyState(null, issueStates, working);
                     }
 
                     @Override
@@ -268,13 +271,13 @@ public final class ProjectFile {
                             final String storyState,
                             final List<String> ids,
                             final List<String> issueStates) {
-                        return workflow.storyRule()
+                        return workflow.storyRule(working)
                                 .flatMap(rule -> rule.behind(storyState, ids, issueStates));
                     }
 
                     @Override
                     public java.util.Optional<String> fault() {
-                        return workflow.storyRule().isEmpty()
+                        return workflow.storyRule(working).isEmpty()
                                 ? java.util.Optional.of(
                                         org.fuin.porelo.planner.core.StoryState.NO_RULE)
                                 : java.util.Optional.empty();

@@ -626,7 +626,7 @@ final class WritePaths {
                 path(
                         "orderStoryWork, a rework from Review with findings",
                         "orderStoryWork",
-                        "StartOrders.order",
+                        "StartOrders.reworkedFromOutside StartOrders.order",
                         (rig, n) -> {
                             rig.issuesOf(storyOf(n)).forEach(id -> rig.tracker.moves(id, "Review"));
                             rig.projects.store(WritePathRig.PROJECT).refresh();

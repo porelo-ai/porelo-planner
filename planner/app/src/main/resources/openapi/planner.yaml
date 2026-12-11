@@ -1034,10 +1034,16 @@ paths:
         included, is refused with RunChanged whatever `replaces` names. The run named in `replaces` or `passOver` is
         checked against the one standing before anything else about it. Work at work, readings waiting for a choice, and lost working records refuse work; every added field is
         optional. A rework rule's start of issues standing outside the readings that name it, such as in Review, needs
-        `findings`, which are written as each such issue's Findings section, one write per issue, before the offers
-        are recorded, and handed to its tasks' orders; without them it is refused with the conflict
-        ReworkNeedsFindings naming the first such issue, and `findings` on any other start is refused as
-        InvalidSettings.
+        `findings`, and without them is refused with the conflict ReworkNeedsFindings naming the first such issue;
+        `findings` on any other start is refused as InvalidSettings. The start is first judged as its order judges
+        it, its chosen `repositories` among them, writing nothing; then the findings are written as the Findings
+        section of each such issue its tasks take, one write per issue, one bullet a nonblank line, replacing what
+        stood there as a reading's findings do; then the order is judged again under the run's lock and recorded,
+        and its tasks' orders carry the findings. A write is refused as a text edit of the issue is: ItemChanged or
+        WorkRunning while a running work's save holds the issue (409), EditNotAllowed or TextDated (422), its store
+        refusing the save (502) or busy (503). Findings already written stay on their issues when a later write or
+        the order is then refused; an issue whose state moved between the writes and the order is refused as
+        ItemChanged, as a version `seen` no longer holds.
       tags: [work]
       requestBody:
         required: true
@@ -1065,6 +1071,8 @@ paths:
           $ref: '#/components/responses/NoSuchStory'
         '409':
           $ref: '#/components/responses/WorkConflict'
+        '422':
+          $ref: '#/components/responses/EditRefused'
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
@@ -6903,7 +6911,7 @@ components:
           description: >-
             What the person found, for a rework from outside its reading, such as a story dropped from Review onto
             Reworking: such a start needs it, nonblank, and is refused without it as ReworkNeedsFindings; every other
-            start is refused with it as InvalidSettings. It is written as each such issue's Findings before the offers,
+            start is refused with it as InvalidSettings. It is written as each such issue's Findings, one bullet a line, before the offers,
             and handed to the task's order as a reading's findings are.
         readingRounds:
           $ref: '#/components/schemas/ReadingRounds'

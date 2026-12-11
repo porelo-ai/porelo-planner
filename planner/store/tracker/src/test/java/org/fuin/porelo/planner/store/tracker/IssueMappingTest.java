@@ -257,7 +257,8 @@ class IssueMappingTest {
     /** Story states by the one rule every store derives them by, over [workflow]. */
     private static StoryStates ruled(final Workflow workflow) {
         final org.fuin.porelo.planner.core.StoryState rule =
-                org.fuin.porelo.planner.core.StoryState.of(workflow, List.of("Rejected"))
+                org.fuin.porelo.planner.core.StoryState.of(
+                                workflow, List.of("Rejected"), java.util.Set.of())
                         .orElseThrow();
         return new StoryStates() {
             @Override

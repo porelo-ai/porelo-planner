@@ -36,9 +36,11 @@ Roles stand under `roles:`, and each rule offers one role by `role:`; a role no 
   whose role reads.
 - **A rule with a `result`** names no `then` and no `blocked`.
 - **A tester or screener reads instead of the reviewer** when the reading rule names that role.
-- **A rework rule that also takes from Review sends reviewed work back**: a story dropped from Review onto its state
-  asks you for your findings, which become each issue's Findings and are handed to the task as a reading's are; the
-  rework then ends in `done` and goes on to `then`, as after a reading. The rules the planner carries do this, as
+- **A rework rule that also takes from Review sends reviewed work back**: the window asks for your findings where a
+  reading rule's `blocked` names the state the story is dropped on and its issues stand outside that reading, as in
+  Review, which the rework rule's `from` names. Your findings replace each such issue's Findings, one bullet a line,
+  as a reading's do, and are handed to the task as a reading's are; the rework then ends in `done` and goes on to
+  `then`, as after a reading. The rules the planner carries do this, as
   `from: [Reading, Review]` on Reworking; a project with its own `stories/work.yml` names Review there or leaves it
   out.
 

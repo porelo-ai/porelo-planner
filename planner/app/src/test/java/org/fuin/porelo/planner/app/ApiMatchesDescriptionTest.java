@@ -1028,9 +1028,11 @@ class ApiMatchesDescriptionTest {
                     .isEqualTo(
                             suffix.equals("proposal")
                                     ? Set.of("200", "400", "401", "404", "409", "502", "503", "504")
+                                    // A start's findings are written as a text edit is, refused
+                                    // as one (422) before its order.
                                     : Set.of(
-                                            "200", "400", "401", "403", "404", "409", "502", "503",
-                                            "504"));
+                                            "200", "400", "401", "403", "404", "409", "422", "502",
+                                            "503", "504"));
         }
         assertThat(
                         description

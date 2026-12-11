@@ -51,7 +51,7 @@ Press **Start discussion** at the top of Ideas and write the idea. An agent talk
 ## You want a reviewed story reworked
 
 Drop the story from Review onto Reworking. The window asks for your findings and starts nothing while they are
-blank. They are written as each issue's Findings and handed to the rework, which then goes back to Review and through
+blank. They replace each issue's Findings, one bullet a line, and are handed to the rework, which then goes back to Review and through
 a reading, as after a reading's findings. A project with its own work rules allows this where its rework rule takes
 from Review.
 

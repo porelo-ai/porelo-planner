@@ -309,6 +309,25 @@ public final class WorkRun implements RefusedEventResave {
         return parts.orders.propose(story, to, issues);
     }
 
+    /**
+     * The issues a start with these choices reworks from outside their reading, judged as its order
+     * judges it but writing nothing.
+     *
+     * @param storyId the story
+     * @param to the working state
+     * @param decision the person's choices, the findings among them
+     * @param start the run it replaces and the reason it passes over, as the person saw them
+     * @return the issues whose Findings the person's findings are written as
+     * @throws WorkRefusal as the order refuses on the board as it stands, or its findings
+     */
+    public List<String> reworkedFromOutside(
+            final String storyId,
+            final String to,
+            final WorkOrder.Decision decision,
+            final Start start) {
+        return parts.orders.reworkedFromOutside(storyId, to, decision, start);
+    }
+
     /** Orders work naming no run, retaining completed readings and their allowances. */
     public Order order(final String storyId, final String to, final WorkOrder.Decision decision) {
         return parts.orders.order(storyId, to, decision);

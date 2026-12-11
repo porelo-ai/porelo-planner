@@ -419,36 +419,6 @@ public record WorkOrder(
         }
 
         /**
-         * Choices that carry no findings.
-         *
-         * @param mode the mode
-         * @param seen the versions the person saw
-         * @param repositories the chosen repositories, or null for the proposal's
-         * @param comment the person's words, or null
-         * @param readingRounds the readings granted, or null for the default
-         * @param issueReadingRounds the readings granted per issue, or null
-         * @param issues the story's issues the work is for, or null for its own
-         */
-        public Decision(
-                final String mode,
-                final Basis seen,
-                final @Nullable List<WorkProposal.Repository> repositories,
-                final @Nullable String comment,
-                final @Nullable Number readingRounds,
-                final @Nullable List<Limit> issueReadingRounds,
-                final @Nullable List<String> issues) {
-            this(
-                    mode,
-                    seen,
-                    repositories,
-                    comment,
-                    readingRounds,
-                    issueReadingRounds,
-                    issues,
-                    null);
-        }
-
-        /**
          * Choices for the story's work as its proposal names it.
          *
          * @param mode the mode
@@ -465,7 +435,7 @@ public record WorkOrder(
                 final @Nullable String comment,
                 final @Nullable Number readingRounds,
                 final @Nullable List<Limit> issueReadingRounds) {
-            this(mode, seen, repositories, comment, readingRounds, issueReadingRounds, null);
+            this(mode, seen, repositories, comment, readingRounds, issueReadingRounds, null, null);
         }
     }
 
@@ -528,12 +498,59 @@ public record WorkOrder(
             return null;
         }
         if (findings == null || findings.isBlank()) {
-            throw WorkRefusal.reworkNeedsTheFindings(outside.getFirst());
+            throw WorkRefusal.reworkFromReviewNeedsFindings(outside.getFirst());
         }
         if (findings.codePointCount(0, findings.length()) > MOST_FINDINGS) {
             throw WorkRefusal.invalidSettings();
         }
         return findings.strip();
+    }
+
+    /**
+     * The person's findings as an issue's Findings section, written as a reading's are: one bullet
+     * a finding, each nonblank line one finding, a bullet the person wrote kept as one.
+     *
+     * @param findings the person's findings
+     * @return the section's text, replacing what stood there
+     */
+    public static String findingsSection(final String findings) {
+        final StringBuilder section = new StringBuilder();
+        findings.lines()
+                .map(String::strip)
+                .filter(line -> !line.isEmpty())
+                .map(
+                        line ->
+                                line.startsWith("- ") || line.startsWith("* ")
+                                        ? line.substring(2).strip()
+                                        : line)
+                .filter(line -> !line.isEmpty())
+                .forEach(line -> section.append("- ").append(line).append('\n'));
+        return section.toString();
+    }
+
+    /**
+     * Checks the person's findings again under the record's lock, after they were judged and
+     * written on the board as it stood before: findings no rework from outside a reading takes now
+     * mean that board moved, and are refused as the change of the start's issues they are.
+     *
+     * @param board the board as it stands under the lock
+     * @param to the working state
+     * @param issues the issues of the order's tasks
+     * @param findings the person's findings, or null
+     * @return as {@link #findings}
+     * @throws org.fuin.porelo.planner.store.StoreException.Changed for findings no issue takes now
+     * @throws WorkRefusal as {@link #findings}
+     */
+    public static @Nullable String findingsStill(
+            final Board board,
+            final String to,
+            final List<String> issues,
+            final @Nullable String findings) {
+        if (findings != null && reworkedFromOutside(board, to, issues).isEmpty()) {
+            throw new org.fuin.porelo.planner.store.StoreException.Changed(
+                    issues.stream().sorted().toList());
+        }
+        return findings(board, to, issues, findings);
     }
 
     /** Accepts a decision without inventing running records. */

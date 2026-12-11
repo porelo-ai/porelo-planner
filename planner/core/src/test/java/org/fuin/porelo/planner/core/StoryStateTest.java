@@ -42,7 +42,8 @@ class StoryStateTest {
                             "Finishing",
                             "Finished"));
 
-    private static final StoryState RULE = StoryState.of(PORELO, List.of("Rejected")).orElseThrow();
+    private static final StoryState RULE =
+            StoryState.of(PORELO, List.of("Rejected"), java.util.Set.of()).orElseThrow();
 
     /** The window's mock board: Reworking comes after Review and Rework. */
     private static final Workflow MOCK =
@@ -74,7 +75,7 @@ class StoryStateTest {
                             "Finished"));
 
     private static final StoryState MOCK_RULE =
-            StoryState.of(MOCK, List.of("Rejected")).orElseThrow();
+            StoryState.of(MOCK, List.of("Rejected"), java.util.Set.of()).orElseThrow();
 
     @Test
     void reworkingAfterReviewIsBuiltAsInTheLiveOrder() {
@@ -216,7 +217,11 @@ class StoryStateTest {
     void aWorkflowWithoutTheStatesTheRuleNeedsGivesNoRule() {
         // Harm: a workflow the rule cannot read gives stories a guessed state.
         final List<String> states = List.of("Idea", "Building", "Review", "Done");
-        assertThat(StoryState.of(new Workflow(states, List.of(), List.of("Done")), List.of()))
+        assertThat(
+                        StoryState.of(
+                                new Workflow(states, List.of(), List.of("Done")),
+                                List.of(),
+                                java.util.Set.of()))
                 .as("nothing measured")
                 .isEmpty();
         assertThat(
@@ -226,7 +231,8 @@ class StoryStateTest {
                                         List.of(),
                                         List.of("Done"),
                                         List.of("Idea", "Building")),
-                                List.of()))
+                                List.of(),
+                                java.util.Set.of()))
                 .as("the first measured state is the first state, with none before it")
                 .isEmpty();
         assertThat(
@@ -236,7 +242,8 @@ class StoryStateTest {
                                         List.of(),
                                         List.of("Idea", "Done"),
                                         List.of("Building")),
-                                List.of()))
+                                List.of(),
+                                java.util.Set.of()))
                 .as("the state before the first measured open state is closed")
                 .isEmpty();
     }
@@ -256,7 +263,8 @@ class StoryStateTest {
                                                 List.of(),
                                                 List.of("Done"),
                                                 List.of("Building", "Review", "Done")),
-                                        List.of())
+                                        List.of(),
+                                        java.util.Set.of())
                                 .map(StoryState::review))
                 .as("up to an open state that is not measured")
                 .hasValue("Review");
@@ -267,7 +275,8 @@ class StoryStateTest {
                                                 List.of(),
                                                 List.of("Done"),
                                                 List.of("Building", "Review", "Done")),
-                                        List.of())
+                                        List.of(),
+                                        java.util.Set.of())
                                 .map(StoryState::review))
                 .as("R needs an unmeasured open state after it, a closed one is not enough")
                 .isEmpty();
@@ -319,7 +328,8 @@ class StoryStateTest {
                                                 "Reworking",
                                                 "Review",
                                                 "Finished")),
-                                List.of("Rejected"))
+                                List.of("Rejected"),
+                                java.util.Set.of())
                         .orElseThrow();
         assertThat(own.review()).as("the end of Build").isEqualTo("Review");
         assertThat(own.state(List.of("Reworking", "Review"))).isEqualTo("Reworking");
@@ -357,12 +367,39 @@ class StoryStateTest {
                                                 "Reworking",
                                                 "Finishing",
                                                 "Finished")),
-                                List.of())
+                                List.of(),
+                                java.util.Set.of())
                         .orElseThrow();
         assertThat(window.review())
                 .as("the end of Build, though Reworking follows it")
                 .isEqualTo("Review");
         assertThat(window.state(List.of("Review", "Reworking"))).isEqualTo("Reworking");
         assertThat(window.state(List.of("Review", "Finishing"))).isEqualTo("Review");
+    }
+
+    @Test
+    void theFallbackPassesOverAWorkingStateThePhaseNamesLast() {
+        // Harm: a workflow that names its rework last in Build takes the rework for the review,
+        // so a story in rework reads as waiting for the person.
+        final List<String> states =
+                List.of("Backlog", "Implementing", "Reading", "Review", "Reworking", "Finished");
+        final Workflow workflow =
+                new Workflow(
+                        states,
+                        List.of(
+                                new Workflow.Phase(
+                                        "Build",
+                                        List.of("Implementing", "Reading", "Review", "Reworking")),
+                                new Workflow.Phase("Done", List.of("Finished"))),
+                        List.of("Finished"),
+                        List.of("Implementing", "Reading", "Review", "Reworking", "Finished"));
+        assertThat(
+                        StoryState.of(
+                                        workflow,
+                                        List.of(),
+                                        java.util.Set.of("Implementing", "Reading", "Reworking"))
+                                .map(StoryState::review))
+                .as("Reworking, named last, is a working state")
+                .hasValue("Review");
     }
 }

@@ -122,6 +122,39 @@ class _Kept extends MockPlanningSource {
   }
 }
 
+/// A planner whose proposal leaves the story's issue in Review out, as one holding it back would.
+class _WithoutReviewed extends _Kept {
+  @override
+  Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) async {
+    final proposed = await super.proposeStoryWork(project, story, to, issues: issues);
+    return StoryWorkProposal.from({
+      'modes': proposed.modes,
+      'repositories': [
+        for (final repository in proposed.repositories)
+          {
+            ...repository.toMap(),
+            'issues': <String>['AA2'],
+          },
+      ],
+      'coordinator': proposed.coordinator,
+      'comment': proposed.comment,
+      'revision': proposed.revision,
+      'readingRounds': proposed.readingRounds,
+    });
+  }
+}
+
+/// A planner that refuses the first start for findings it needs, in its own words.
+class _NeedsFindings extends _Kept {
+  @override
+  Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request) async {
+    sent.add(request);
+    throw const PlanningRefusal('ReworkNeedsFindings', {
+      'issue': 'AA1',
+    }, 'A rework from outside a reading needs the person\'s findings to work from.');
+  }
+}
+
 /// A window's wizard that keeps the steps it was handed and never closes on its own.
 class _Wizards implements PlanningWizards {
   List<BlockWizardStep> steps = const [];
@@ -422,6 +455,85 @@ void main() {
     expect(source.sent, hasLength(1), reason: 'one start was sent');
     expect(source.sent.single.findings, 'The total is off by one.', reason: 'the findings as written');
     expect(source.sent.single.toMap()['findings'], 'The total is off by one.', reason: 'on the wire');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // Harm: findings asked and sent for a start whose proposal takes no issue from outside its reading, which the planner
+  // refuses.
+  testWidgets('a proposal that leaves the reviewed issue out asks for no findings and sends none', (tester) async {
+    final board0 = _reviewed();
+    final story = (board0['stories'] as List).single as Map<String, dynamic>;
+    final first = (story['issues'] as List).single as Map<String, dynamic>;
+    story['issues'] = [
+      first,
+      {...first, 'id': 'AA2', 'state': 'Reading', 'title': 'Issue AA2', 'link': 'https://example.org/issues/AA2'},
+    ];
+    final source = _WithoutReviewed()..boards['demo'] = board0;
+    final board = PlanningBoard(source, 'demo');
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    addTearDown(() async {
+      board.dispose();
+      await tester.runAsync(source.end);
+    });
+    final work = planningStoryWork(
+      board,
+      board.stories.single,
+      'Reworking',
+      agents: FakeAgents(const [BlockAgent('codex', choice: Text('codex'))]),
+    );
+    addTearDown(work.dispose);
+    expect(work.needsFindings, isTrue, reason: 'before the proposal, the issue in Review asks for findings');
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
+    await _answered(tester);
+    expect(work.proposal, isNotNull, reason: 'the proposal was read: ${work.problem}');
+    expect(work.needsFindings, isFalse, reason: 'the proposal takes AA2 alone, which stands in its reading');
+    expect(find.byKey(const Key('story-work-findings')), findsNothing, reason: 'the Findings step is passed over');
+    expect(_title(tester), isNot('Start work — Findings'));
+    await nextUntil(tester, find.byKey(const Key('story-work-start')));
+    expect(find.text('Findings'), findsNothing, reason: 'the review names no findings');
+    await tester.tap(find.byKey(const Key('story-work-start')));
+    await _answered(tester);
+    expect(source.sent, hasLength(1), reason: 'one start was sent');
+    expect(source.sent.single.findings, isNull, reason: 'no findings are sent');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // Harm: a start the planner refused for findings it needs leaves the person on the review, with no field to give them.
+  testWidgets('a start refused for findings it needs goes back to the Findings step with the planner\'s words', (
+    tester,
+  ) async {
+    final source = _NeedsFindings()..boards['demo'] = _reviewed();
+    final board = PlanningBoard(source, 'demo');
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    addTearDown(() async {
+      board.dispose();
+      await tester.runAsync(source.end);
+    });
+    final work = planningStoryWork(
+      board,
+      board.stories.single,
+      'Reworking',
+      agents: FakeAgents(const [BlockAgent('codex', choice: Text('codex'))]),
+    );
+    addTearDown(work.dispose);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
+    await _answered(tester);
+    await tester.enterText(find.byKey(const Key('story-work-findings')), 'The total is off by one.');
+    await settle(tester);
+    await nextUntil(tester, find.byKey(const Key('story-work-start')));
+    await tester.tap(find.byKey(const Key('story-work-start')));
+    await _answered(tester);
+    expect(source.sent, hasLength(1), reason: 'the start was sent');
+    expect(_title(tester), 'Start work — Findings', reason: 'the form goes back to the findings');
+    expect(
+      find.textContaining('needs the person\'s findings'),
+      findsWidgets,
+      reason: 'the planner\'s words are shown on the step',
+    );
+    expect(work.canStart, isFalse, reason: 'the same findings are not sent again unchanged');
+    await tester.enterText(find.byKey(const Key('story-work-findings')), 'The total is off by one on the last page.');
+    await settle(tester);
+    expect(work.findingsProblem, isNull, reason: 'changed findings may be sent again');
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

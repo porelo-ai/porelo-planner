@@ -3163,7 +3163,14 @@ class ReadingPlacesTest extends WorkRunSupport {
                 "ST1",
                 "Building",
                 new WorkOrder.Decision(
-                        "AGENT", Basis.of(f.store.board()), null, "", 1, null, List.of("AA1")),
+                        "AGENT",
+                        Basis.of(f.store.board()),
+                        null,
+                        "",
+                        1,
+                        null,
+                        List.of("AA1"),
+                        null),
                 new Start(first.id(), null));
         assertThat(f.run.work("ST1").heldBack())
                 .as("kept, the issue named left out")

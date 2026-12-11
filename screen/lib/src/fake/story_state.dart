@@ -51,14 +51,19 @@ class PlanningStoryRule {
       }
     }
     if (review < 0) {
-      // As the planner: the last state F's phase names, where a rework that is a working state of its own leaves no
-      // open state that is not measured after Review.
+      // As the planner: the last state F's phase names that is open, measured, after F and no working state, where a
+      // rework that is a working state of its own leaves no open state that is not measured after Review.
       final phase = phases
           .map((each) => (each['states'] as List).cast<String>())
           .where((each) => each.contains(names[first]))
           .firstOrNull;
-      final end = phase == null || phase.isEmpty ? -1 : names.indexOf(phase.last);
-      if (end > first && measuredOpen(end)) review = end;
+      for (final name in (phase ?? const <String>[]).reversed) {
+        final at = names.indexOf(name);
+        if (at > first && measuredOpen(at) && states[at]['kind'] != 'WORKING') {
+          review = at;
+          break;
+        }
+      }
     }
     if (review < 0) return null;
     final built = {

@@ -780,8 +780,10 @@ class ProjectWorkHttpTest {
                                         null,
                                         null,
                                         null,
+                                        null,
                                         null),
-                                null));
+                                null),
+                WorkService.FindingsWrite.NONE);
         return projects.work("project").snapshot().runs().get(story).offers().getFirst().id();
     }
 

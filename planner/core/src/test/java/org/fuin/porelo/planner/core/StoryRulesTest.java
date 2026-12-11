@@ -414,7 +414,7 @@ class StoryRulesTest {
             for (final String id : StoryRules.openIssues(board, story.id())) {
                 assertThat(
                                 StoryRules.openBeforeReview(
-                                        board.workflow(), board.issue(id).orElseThrow().state()))
+                                        board, board.issue(id).orElseThrow().state()))
                         .as("%s is open before review as the one definition says", id)
                         .isTrue();
             }

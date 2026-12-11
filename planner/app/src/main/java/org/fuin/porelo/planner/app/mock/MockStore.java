@@ -949,17 +949,21 @@ public final class MockStore implements PlanningStore {
      */
     @Override
     public @Nullable String storyState(final List<String> issueStates) {
-        return rule(current.workflow()).map(rule -> rule.state(issueStates)).orElse(null);
+        return rule(current).map(rule -> rule.state(issueStates)).orElse(null);
     }
 
     /**
-     * The one rule for the mock's workflow, or none when the workflow lacks the states it needs.
+     * The one rule for the mock board's workflow and work rules, or none when the workflow lacks
+     * the states it needs.
      */
     private static java.util.Optional<org.fuin.porelo.planner.core.StoryState> rule(
-            final Workflow workflow) {
+            final Board board) {
+        final Workflow workflow = board.workflow();
         final List<String> closed = workflow.closed();
         return org.fuin.porelo.planner.core.StoryState.of(
-                workflow, closed.isEmpty() ? List.of() : closed.subList(1, closed.size()));
+                workflow,
+                closed.isEmpty() ? List.of() : closed.subList(1, closed.size()),
+                org.fuin.porelo.planner.core.StoryState.working(board.work()));
     }
 
     /** The mock makes a story over issues of its board, as the GitHub store does. */
@@ -1371,9 +1375,7 @@ public final class MockStore implements PlanningStore {
                                                                         .ISSUE_BEHIND_STORY))
                                 .toList());
         if (state.equals(derived)) {
-            rule(board.workflow())
-                    .flatMap(rule -> rule.behind(state, ids, issueStates))
-                    .ifPresent(kept::add);
+            rule(board).flatMap(rule -> rule.behind(state, ids, issueStates)).ifPresent(kept::add);
         }
         return List.copyOf(kept);
     }

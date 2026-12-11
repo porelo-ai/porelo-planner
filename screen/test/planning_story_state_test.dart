@@ -199,4 +199,32 @@ void main() {
     expect(rule.state(['Reworking', 'Review']), 'Reworking', reason: 'a rework sent back from Review is built');
     expect(rule.state(['Review', 'Finished']), 'Review');
   });
+
+  // Harm: a workflow that names its rework after Review in the building phase takes the rework for the review, so a
+  // story in rework reads as waiting for the person.
+  test('the fallback passes over a working state the building phase names last', () {
+    const names = ['Backlog', 'Implementing', 'Reading', 'Review', 'Reworking', 'Finished'];
+    const working = {'Implementing', 'Reading', 'Reworking'};
+    final states = [
+      for (final name in names)
+        {
+          'name': name,
+          'kind': name == 'Finished'
+              ? 'CLOSED'
+              : working.contains(name)
+              ? 'WORKING'
+              : 'WAITING',
+          'measured': name != 'Backlog',
+        },
+    ];
+    final phases = [
+      {
+        'name': 'Build',
+        'states': ['Implementing', 'Reading', 'Review', 'Reworking'],
+      },
+    ];
+    final rule = PlanningStoryRule.of(states, phases)!;
+    expect(rule.review, 'Review', reason: 'Reworking, named last, is a working state');
+    expect(rule.state(['Review', 'Review']), 'Review', reason: 'a story whose issues all wait for review waits too');
+  });
 }

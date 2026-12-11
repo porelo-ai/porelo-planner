@@ -81,38 +81,7 @@ public final class WorkRequests {
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable List<String> issues,
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String replaces,
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable PassOver passOver,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String findings) {
-
-        /** A body that carries no findings, as every start but a rework from outside a reading. */
-        public Request(
-                final String project,
-                final String story,
-                final String to,
-                final String mode,
-                final Basis seen,
-                final @Nullable List<Repository> repositories,
-                final @Nullable String comment,
-                final @Nullable Number readingRounds,
-                final @Nullable List<IssueLimit> issueReadingRounds,
-                final @Nullable List<String> issues,
-                final @Nullable String replaces,
-                final @Nullable PassOver passOver) {
-            this(
-                    project,
-                    story,
-                    to,
-                    mode,
-                    seen,
-                    repositories,
-                    comment,
-                    readingRounds,
-                    issueReadingRounds,
-                    issues,
-                    replaces,
-                    passOver,
-                    null);
-        }
-    }
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String findings) {}
 
     /**
      * A stop's body, which may name the run the person saw.

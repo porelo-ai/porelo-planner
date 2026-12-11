@@ -324,8 +324,8 @@ void main() {
         'A save made on the board.',
         'Why: I2 was changed elsewhere since it was read.',
         'Saves: $_window',
-        'Change: I2 state: Ready → Building (last read on GitHub 2026-05-06T07:08:09.000Z)',
-        'Change: I2 plan: not read → The plan.',
+        'Change: I2 state: Ready to Building (last read on GitHub 2026-05-06T07:08:09.000Z)',
+        'Change: I2 plan: not read to The plan.',
         'Answer: HTTP 502 · Server Error',
         'Request id: C0DE:1234',
         'Try: 2026-05-06T07:00:00.000Z · REFUSED · The server could not be reached.',
@@ -623,7 +623,7 @@ void main() {
       expect(find.byKey(Key('held-save-resend ${save.id}')), findsNothing, reason: 'no Resend');
       expect(find.byKey(Key('held-save-drop ${save.id}')), findsNothing, reason: 'no Drop');
     }
-    expect(find.text('Status → Building'), findsOneWidget, reason: 'the live view\'s words');
+    expect(find.text('Status to Building'), findsOneWidget, reason: 'the live view\'s words');
 
     await tester.tap(find.byKey(const Key('held-save-open $_window')));
     await tester.pump();
@@ -702,7 +702,7 @@ void main() {
       containsAll([
         'Answer: HTTP 404 · Not Found See docs now',
         'Request id: C0DE:1 2',
-        'Change: I2 state: Ready → Building (last read on GitHub 2026-05-06T07:08:09.000Z)',
+        'Change: I2 state: Ready to Building (last read on GitHub 2026-05-06T07:08:09.000Z)',
       ]),
     );
     expect(copied.join(), isNot(matches(RegExp('[\u202e\u0007\t]'))), reason: 'nothing hidden copied');

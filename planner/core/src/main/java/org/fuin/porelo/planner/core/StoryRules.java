@@ -343,8 +343,11 @@ public final class StoryRules {
      * @param state the issue's state
      * @return false for a closed state, for review or later, and for a state the workflow lacks
      */
-    public static boolean openBeforeReview(final Workflow workflow, final String state) {
-        return openBeforeReview(workflow, StoryState.of(workflow, List.of()), state);
+    public static boolean openBeforeReview(final Board board, final String state) {
+        return openBeforeReview(
+                board.workflow(),
+                StoryState.of(board.workflow(), List.of(), StoryState.working(board.work())),
+                state);
     }
 
     /** The one definition of open before review, for a caller that holds the story state rule. */
@@ -475,7 +478,7 @@ public final class StoryRules {
                     board.workflow(),
                     issues,
                     StoryRules.children(board),
-                    StoryState.of(board.workflow(), List.of()));
+                    StoryState.of(board.workflow(), List.of(), StoryState.working(board.work())));
         }
 
         /**

@@ -72,21 +72,27 @@ String _modeWords(String mode) =>
 
 /// Start work's steps over one form: where, how, who and how the work is read.
 class _StoryWorkSteps {
-  _StoryWorkSteps(this.work);
+  /// Builds the steps of [work].
+  _StoryWorkSteps(this.work) : _askFindings = work.needsFindings;
 
   final StoryWork work;
 
+  /// Whether the Findings step stands among the steps. Before the proposal is read the story's issues judge it, of
+  /// which the proposal can only take fewer, so a step built then is never missed, only passed over.
+  final bool _askFindings;
+
   late final List<BlockWizardStep> steps = [
     // A story sent back from Review is reworked from what the person found, asked before anything else.
-    if (work.needsFindings)
+    if (_askFindings)
       BlockWizardStep(
         title: 'Findings',
         words: 'What you found in review: the rework fixes it, and it is written as each issue’s Findings.',
         panel: _findings,
         check: () => work.findingsProblem,
         summary: () => [
-          work.findings.trim().isEmpty ? 'No findings' : 'Findings: ${_said(work.findings, multiline: true)}',
+          if (work.needsFindings) work.findings.trim().isEmpty ? 'No findings' : _said(work.findings, multiline: true),
         ],
+        shown: () => work.needsFindings,
       ),
     BlockWizardStep(
       title: 'Where',
@@ -170,7 +176,7 @@ class _StoryWorkSteps {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Text('${_said(work.story.id)} — ${_said(work.story.title)}'),
-      Text('${_said(work.story.state)} → ${_said(work.to)}'),
+      Text('${_said(work.story.state)} to ${_said(work.to)}'),
       const SizedBox(height: Space.normal),
     ],
   );
@@ -649,6 +655,9 @@ class _StoryWorkWizardState extends State<StoryWorkWizard> {
   StoryWork get work => widget.work;
   late final _parts = _StoryWorkSteps(work);
   late final List<BlockWizardStep> _steps = _parts.steps;
+
+  /// The planner's refusal for missing findings the form last went back to the Findings step for.
+  String? _sentBack;
   late final VoidCallback _stopFollowing;
 
   /// The step shown, or the steps' count for the review.
@@ -669,7 +678,16 @@ class _StoryWorkWizardState extends State<StoryWorkWizard> {
 
   void _changed() {
     if (!mounted) return;
-    setState(_passOver);
+    setState(() {
+      // A start the planner refused for findings it needs goes back to them, with its words.
+      final refused = work.findingsRefused;
+      if (refused != null && refused != _sentBack && !work.starting && work.tasks.isEmpty) {
+        _sentBack = refused;
+        final findings = _steps.indexWhere((step) => step.title == 'Findings');
+        if (findings >= 0) _index = findings;
+      }
+      _passOver();
+    });
   }
 
   @override
@@ -771,24 +789,27 @@ class _StoryWorkWizardState extends State<StoryWorkWizard> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _parts._head(),
-        for (final (index, step) in _steps.indexed) ...[
-          Row(
-            children: [
-              Expanded(child: Text(step.title, style: Theme.of(context).textTheme.titleSmall)),
-              if (step.shown())
-                TextButton(
-                  key: Key('story-work-change $index'),
-                  onPressed: work.starting || work.tasks.isNotEmpty ? null : () => setState(() => _index = index),
-                  child: const Text('Change'),
-                ),
-            ],
-          ),
-          for (final line in step.summary()) Text(line),
-          const SizedBox(height: Space.small),
-        ],
+        for (final (index, step) in _steps.indexed)
+          // A step with nothing to choose and nothing to say, as findings no issue needs, is left off the review.
+          if (step.shown() || step.summary().isNotEmpty) ...[
+            Row(
+              children: [
+                Expanded(child: Text(step.title, style: Theme.of(context).textTheme.titleSmall)),
+                if (step.shown())
+                  TextButton(
+                    key: Key('story-work-change $index'),
+                    onPressed: work.starting || work.tasks.isNotEmpty ? null : () => setState(() => _index = index),
+                    child: const Text('Change'),
+                  ),
+              ],
+            ),
+            for (final line in step.summary()) Text(line),
+            const SizedBox(height: Space.small),
+          ],
         if (proposal != null)
           ExpansionTile(
-            title: const Text('The work order the agent gets'),
+            // Short enough for one line on a narrow window, where the dialog cuts a tile's second line off.
+            title: const Text('The agent’s work order'),
             children: [
               SelectableText(
                 planningShown(proposal.repositories.map((repo) => repo.workOrder).join('\n\n')),

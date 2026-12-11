@@ -40,6 +40,7 @@ import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -183,21 +184,6 @@ public class WorkService {
         }
     }
 
-    /**
-     * Offers tasks after checking the board's target and resolving the main roles; the run's record
-     * takes the project's lock itself, so the board read before it decides nothing.
-     *
-     * @param project the project's name
-     * @param story the story's checked id
-     * @param body the start's body, read only once the story is found, so a missing story is told
-     *     before a body it would refuse
-     * @return the offers and what became of each start
-     */
-    public StoryWorkOrder orderStoryWork(
-            final String project, final String story, final Supplier<StartBody> body) {
-        return orderStoryWork(project, story, body, FindingsWrite.NONE);
-    }
-
     /** Writes one issue's Findings section for a start, as a text edit of the person's own. */
     @FunctionalInterface
     public interface FindingsWrite {
@@ -226,9 +212,11 @@ public class WorkService {
     }
 
     /**
-     * As {@link #orderStoryWork(String, String, Supplier)}, writing the person's findings of a
-     * rework from outside its reading as each such issue's Findings section before the order, one
-     * write per issue, so the person's words stand on the issue whatever becomes of the task.
+     * Offers tasks after checking the board's target and resolving the main roles; the run's record
+     * takes the project's lock itself, so the board read before it decides nothing. The person's
+     * findings of a rework from outside its reading are written first, as each such issue's
+     * Findings section, one write per issue, so the person's words stand on the issue whatever
+     * becomes of the task.
      *
      * @param project the project's name
      * @param story the story's checked id
@@ -251,14 +239,10 @@ public class WorkService {
         }
         final WorkOrder.Decision parsed = WorkRequests.decision(request);
         final List<RepositoryChoice> repositories = start.repositories();
-        final Basis seen =
-                request.findings() == null
-                        ? parsed.seen()
-                        : findingsWritten(given, project, story, request, findings);
-        final WorkOrder.Decision decision =
+        final WorkOrder.Decision chosen =
                 new WorkOrder.Decision(
                         parsed.mode(),
-                        seen,
+                        parsed.seen(),
                         repositories == null
                                 ? null
                                 : repositories.stream()
@@ -269,9 +253,29 @@ public class WorkService {
                         parsed.issueReadingRounds(),
                         parsed.issues(),
                         parsed.findings());
+        final Start begun = WorkRequests.start(request);
+        final WorkOrder.Decision decision =
+                request.findings() == null
+                        ? chosen
+                        : new WorkOrder.Decision(
+                                chosen.mode(),
+                                findingsWritten(
+                                        given,
+                                        project,
+                                        story,
+                                        request.to(),
+                                        chosen,
+                                        begun,
+                                        findings),
+                                chosen.repositories(),
+                                chosen.comment(),
+                                chosen.readingRounds(),
+                                chosen.issueReadingRounds(),
+                                chosen.issues(),
+                                chosen.findings());
         final Order order;
         try {
-            order = given.work().order(story, request.to(), decision, WorkRequests.start(request));
+            order = given.work().order(story, request.to(), decision, begun);
         } finally {
             // The windows see the run at once, not after the wait for the first pass.
             changes.saved(project, given);
@@ -288,9 +292,10 @@ public class WorkService {
     }
 
     /**
-     * Writes the person's findings as the Findings section of each issue the start reworks from
-     * outside its reading, after core judged on the board as it stands that the start takes them;
-     * the order judges them again under the record's lock.
+     * Writes the person's findings as the Findings section of each issue the order would rework
+     * from outside its reading, after core judged on the board as it stands that the order takes
+     * them, its chosen repositories among them; the order judges them again under the record's
+     * lock. Findings written stay on their issues when that order is then refused.
      *
      * @return the versions seen, with those each write answered
      */
@@ -298,21 +303,14 @@ public class WorkService {
             final Projects.Given given,
             final String project,
             final String story,
-            final WorkRequests.Request request,
+            final String to,
+            final WorkOrder.Decision decision,
+            final Start start,
             final FindingsWrite write) {
-        final String findings = java.util.Objects.requireNonNull(request.findings());
-        final Board board = given.store().board();
-        final List<String> issues =
-                org.fuin.porelo.planner.core.WorkProposal.propose(
-                                board, story, request.to(), s -> List.of(), request.issues())
-                        .repositories()
-                        .stream()
-                        .flatMap(repository -> repository.issues().stream())
-                        .distinct()
-                        .toList();
-        WorkOrder.findings(board, request.to(), issues, findings);
-        Basis seen = request.seen();
-        for (final String issue : WorkOrder.reworkedFromOutside(board, request.to(), issues)) {
+        final String section =
+                WorkOrder.findingsSection(java.util.Objects.requireNonNull(decision.findings()));
+        Basis seen = decision.seen();
+        for (final String issue : given.work().reworkedFromOutside(story, to, decision, start)) {
             final BoardService.Saved saved =
                     write.write(
                             given,
@@ -324,7 +322,7 @@ public class WorkService {
                                     null,
                                     Map.of(
                                             org.fuin.porelo.planner.store.TextEdit.Part.FINDINGS,
-                                            findings.strip()),
+                                            section),
                                     java.util.Set.of()));
             for (final Map.Entry<String, String> version : saved.versions().entrySet()) {
                 seen =

@@ -146,8 +146,10 @@ class OfferStarterTest {
                                         null,
                                         null,
                                         null,
+                                        null,
                                         null),
-                                null));
+                                null),
+                WorkService.FindingsWrite.NONE);
     }
 
     private StartedTask only(final StoryWorkOrder order) {
@@ -809,8 +811,10 @@ class OfferStarterTest {
                                             null,
                                             null,
                                             first,
+                                            null,
                                             null),
-                                    null));
+                                    null),
+                    WorkService.FindingsWrite.NONE);
             keeper.pass("project");
 
             final String second = projects.work("project").snapshot().runs().get("ST1").id();

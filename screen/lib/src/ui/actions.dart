@@ -96,7 +96,7 @@ PlanningAction _movePlanningIssueAction(
   String? source,
 }) => PlanningAction(
   id: 'planning.moveIssue/${source == null ? '' : '$source/'}${board.project}/${issue.id}/$to',
-  label: '${issue.id} → $to',
+  label: '${issue.id} to $to',
   unavailable: board.disposed || !board.live
       ? 'The planning board is not live.'
       : board.waitsOnItsSave('issue ${issue.id}')

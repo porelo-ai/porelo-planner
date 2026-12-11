@@ -19,8 +19,8 @@ import org.jspecify.annotations.Nullable;
  *   <li>B, the open state just before F (Backlog);
  *   <li>R, the review state: the first measured open state from F on that is directly followed by
  *       an open state that is not measured (Review, before a state such as Finishing that is not
- *       measured); in a workflow without one, the last state of F's phase, when that state is open,
- *       measured and after F (Review, last of Build, before only closed states or measured ones);
+ *       measured); in a workflow without one, the last state of F's phase that is open, measured,
+ *       after F and no working state (Review, ending Build before only closed or measured states);
  *   <li>W, every measured open state from F on but R and the last open state, where a story is
  *       being built (Implementing, Reading, Reworking, before or after Review alike);
  *   <li>R or later: every open state from R on that is not in W (Review, Finishing), and the closed
@@ -67,10 +67,14 @@ public final class StoryState {
      *
      * @param workflow the workflow, its order and its measured states
      * @param rejecting its closed states that leave an issue unplanned
+     * @param working its working states, which a work rule starts in or a reading's rule sends its
+     *     rework to (see {@link #working}); none is R
      * @return the rule, or empty
      */
     public static Optional<StoryState> of(
-            final Workflow workflow, final Collection<String> rejecting) {
+            final Workflow workflow,
+            final Collection<String> rejecting,
+            final Collection<String> working) {
         final List<String> states = workflow.states();
         final List<String> closed = workflow.closed();
         final List<String> measured = workflow.measured();
@@ -93,7 +97,7 @@ public final class StoryState {
                 review = at;
             }
         }
-        if (review < 0) review = phaseEnd(workflow, first);
+        if (review < 0) review = phaseEnd(workflow, first, working);
         if (review < 0) return Optional.empty();
         final Set<Integer> built = new HashSet<>();
         for (int at = first; at < states.size(); at++) {
@@ -108,25 +112,49 @@ public final class StoryState {
     }
 
     /**
-     * The last state the phase that holds F names, where a workflow with no open state that is not
-     * measured after F waits for review, as one whose rework is a working state of its own does.
+     * The working states of a project's work rules: each state a rule starts work in, and each a
+     * reading's rule sends its rework to.
+     *
+     * @param work the project's work rules
+     * @return those states
+     */
+    public static Set<String> working(final org.fuin.porelo.planner.store.Work work) {
+        final Set<String> working = new HashSet<>(work.rules().keySet());
+        work.rules().values().stream()
+                .map(org.fuin.porelo.planner.store.WorkRule::blocked)
+                .filter(java.util.Objects::nonNull)
+                .forEach(working::add);
+        return Set.copyOf(working);
+    }
+
+    /**
+     * The last state the phase that holds F names that is open, measured, after F and no working
+     * state, where a workflow with no open state that is not measured after F waits for review, as
+     * one whose rework is a working state of its own does.
      *
      * @param workflow the workflow
      * @param first F's place
-     * @return that state's place, or -1 when it is not an open, measured state after F
+     * @param working the working states
+     * @return that state's place, or -1 when the phase names no such state
      */
-    private static int phaseEnd(final Workflow workflow, final int first) {
+    private static int phaseEnd(
+            final Workflow workflow, final int first, final Collection<String> working) {
         final List<String> states = workflow.states();
         final String building = states.get(first);
         for (final Workflow.Phase phase : workflow.phases()) {
             if (phase.states().contains(building)) {
-                // The phase's own last state, as the board shows it, whatever the workflow's order.
-                final int end = states.indexOf(phase.states().getLast());
-                return end > first
-                                && !workflow.closed().contains(states.get(end))
-                                && workflow.measured().contains(states.get(end))
-                        ? end
-                        : -1;
+                // The phase's own states from its last, as the board shows them, whatever the
+                // workflow's order.
+                for (final String name : phase.states().reversed()) {
+                    final int at = states.indexOf(name);
+                    if (at > first
+                            && !workflow.closed().contains(name)
+                            && workflow.measured().contains(name)
+                            && !working.contains(name)) {
+                        return at;
+                    }
+                }
+                return -1;
             }
         }
         return -1;
