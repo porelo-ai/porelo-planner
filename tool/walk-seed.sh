@@ -105,7 +105,7 @@ work_yml='roles:
   reader: {end: findings, workspace: readOnly, readLanded: true, rights: [report]}
 work:
   Implementing:
-    from: [Backlog, Rework]
+    from: [Backlog]
     done: Review
     then: Reading
     per: repository

@@ -398,6 +398,7 @@ class WriteBlockingTest {
                     "moveIssues",
                     "moveIssues, one the store cannot hold",
                     "orderStoryWork",
+                    "orderStoryWork, a rework from Review with findings",
                     "previewCorrection, a priority (four: 4 calls)",
                     "previewCorrection, labels (four: 4 calls)",
                     "proposeStoryWork",

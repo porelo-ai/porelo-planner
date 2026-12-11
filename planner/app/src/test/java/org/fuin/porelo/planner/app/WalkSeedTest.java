@@ -159,7 +159,7 @@ class WalkSeedTest {
                         .andExpect(jsonPath("$.faults.length()").value(0))
                         .andExpect(jsonPath("$.work.length()").value(3))
                         .andExpect(jsonPath("$.work[0].state").value("Implementing"))
-                        .andExpect(jsonPath("$.work[0].from", contains("Backlog", "Rework")))
+                        .andExpect(jsonPath("$.work[0].from", contains("Backlog")))
                         .andExpect(jsonPath("$.work[0].then").value("Reading"))
                         .andExpect(jsonPath("$.work[0].blocked").doesNotExist())
                         .andExpect(jsonPath("$.work[0].modes", contains("UNATTENDED", "AGENT")))
