@@ -128,7 +128,7 @@ final class MadeReads {
         for (final Issue issue : ran.issues()) {
             final String ref = issue.ref().value();
             final Issue now = lay.contains(ref) ? byRef.get(ref) : null;
-            issues.add(now == null ? issue : now);
+            issues.add(now == null || older(now, issue) ? issue : now);
         }
         for (final String ref : lay) {
             final Issue now = byRef.get(ref);
@@ -213,15 +213,28 @@ final class MadeReads {
     }
 
     /**
-     * The issues with each one the save made and put on the project, still answered off it, laid as
-     * on the project with the column and fields the save wrote where the answer has none: the
-     * tracker's project catches up later, and the board never shows it gone or without a state.
+     * Whether a read by name gave an older form of the issue than the save's answer did: a replica
+     * that lags is never laid over what the save itself got.
+     */
+    private static boolean older(final Issue read, final Issue answered) {
+        final java.time.Instant was = read.updated();
+        final java.time.Instant is = answered.updated();
+        return was != null && is != null && was.isBefore(is);
+    }
+
+    /**
+     * The issues with each one the save made and put on the project, still answered off it or
+     * without its column or fields, laid as on the project with the column and fields the save
+     * wrote where the answer has none: the tracker's project catches up later, and the board never
+     * shows it gone or without a state.
      */
     private static List<Issue> placed(final PlanRun.Ran ran, final List<Issue> issues) {
         final List<Issue> laid = new ArrayList<>();
         for (final Issue issue : issues) {
             final PlanRun.Made made = ran.made().get(issue.ref());
-            if (made == null || !made.placed() || issue.onBoard()) {
+            if (made == null
+                    || !made.placed()
+                    || issue.onBoard() && issue.column() != null && !issue.fields().isEmpty()) {
                 laid.add(issue);
                 continue;
             }

@@ -159,6 +159,11 @@ public final class MemoryTracker implements IssueTracker {
     private final Set<IssueRef> offProject = new LinkedHashSet<>();
 
     /**
+     * The issues made while creates were answered on the project without their column or fields.
+     */
+    private final Set<IssueRef> fieldless = new LinkedHashSet<>();
+
+    /**
      * How an execute answers the issues its batches made, as the batch contract allows a tracker
      * to: an issue that could not be read is left out, and the caller reads it by name.
      */
@@ -175,6 +180,12 @@ public final class MemoryTracker implements IssueTracker {
          * or fields, although the batch put it there; whole reads list it off the project.
          */
         NOT_ON_PROJECT,
+
+        /**
+         * Each made issue answered, and read by name, on the project but without its column or
+         * fields yet, as a project that holds the item before its values.
+         */
+        ON_PROJECT_WITHOUT_FIELDS,
 
         /** The created map names no made issue, and the answer's issues leave every one out. */
         UNNAMED
@@ -515,6 +526,26 @@ public final class MemoryTracker implements IssueTracker {
     }
 
     /**
+     * Makes every later read answer the issue off the project, without its column or fields, as a
+     * project that lags its issues, or as it stands again.
+     *
+     * @param ref the issue
+     * @param off whether it is answered off the project
+     */
+    public void offProject(final IssueRef ref, final boolean off) {
+        lock.lock();
+        try {
+            if (off) {
+                offProject.add(ref);
+            } else {
+                offProject.remove(ref);
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
      * Makes the issue readable by name again.
      *
      * @param ref the issue
@@ -750,6 +781,11 @@ public final class MemoryTracker implements IssueTracker {
             e.onBoard = false;
             e.column = null;
             e.fields = new LinkedHashMap<>();
+        } else if (fieldless.contains(held.ref)) {
+            // On the project already, its column and fields not set there yet.
+            e = held.copy();
+            e.column = null;
+            e.fields = new LinkedHashMap<>();
         } else {
             e = held;
         }
@@ -950,6 +986,9 @@ public final class MemoryTracker implements IssueTracker {
         madeHere.addAll(created.values());
         if (answersCreated == Created.NOT_ON_PROJECT) {
             offProject.addAll(created.values());
+        }
+        if (answersCreated == Created.ON_PROJECT_WITHOUT_FIELDS) {
+            fieldless.addAll(created.values());
         }
         final List<Issue> issues =
                 named.stream()

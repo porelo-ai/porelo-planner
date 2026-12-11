@@ -294,6 +294,7 @@ final class StandInTracker implements IssueTracker {
     private final Map<String, long[]> spent = new TreeMap<>();
     private volatile @Nullable Consumer<Request> gate;
     private volatile boolean comingTwice;
+    private volatile boolean leavesMadeOut;
     private volatile Predicate<Link> refusedLink = link -> false;
     private volatile @Nullable String refusedIssue;
     private volatile Predicate<String> refusedCommand = command -> false;
@@ -544,6 +545,14 @@ final class StandInTracker implements IssueTracker {
     /** Notes that a call or a save begins. */
     void begins() {
         requests.add(BEGIN);
+    }
+
+    /**
+     * Leaves every issue an execute made out of its answer, as the GitHub adapter does, so the
+     * planner reads it by name; the created map still names it.
+     */
+    void leaveMadeOut() {
+        leavesMadeOut = true;
     }
 
     /** Runs before each read or call is answered, or nothing with null. */
@@ -1062,6 +1071,7 @@ final class StandInTracker implements IssueTracker {
                 created,
                 comments,
                 named.stream()
+                        .filter(ref -> !leavesMadeOut || !created.containsValue(ref))
                         .map(entries::get)
                         .filter(Objects::nonNull)
                         .map(this::issue)

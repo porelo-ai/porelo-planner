@@ -315,6 +315,45 @@ final class WritePaths {
                             return () -> rig.call("POST", "/stories", List.of(), body.toString());
                         }));
         all.add(
+                each(
+                        "createIssue, its issue left out of the answer",
+                        "createIssue",
+                        "WorkRecordGate.withRuns",
+                        (rig, n) -> {
+                            // As the GitHub adapter answers: the made issue is read by name.
+                            rig.tracker.leaveMadeOut();
+                            return () -> {
+                                for (int at = 0; at < n; at++) {
+                                    rig.call(
+                                            "POST",
+                                            "/issues",
+                                            List.of(),
+                                            "{\"repository\":\"example-app\",\"title\":\"Made\",\"mustBeTrue\":"
+                                                    + "\"It works.\",\"size\":\"S\",\"seen\":{}}");
+                                }
+                            };
+                        }));
+        all.add(
+                path(
+                        "createStory, with new issues left out of the answer",
+                        "createStory",
+                        "WorkRecordGate.newStory",
+                        (rig, n) -> {
+                            rig.tracker.leaveMadeOut();
+                            final ObjectNode idea = WritePathRig.JSON.createObjectNode();
+                            story(idea.putObject("story"));
+                            for (int at = 0; at < n; at++) {
+                                final ObjectNode issue = idea.withArray("issues").addObject();
+                                issue.put("repository", WritePathRig.REPOSITORIES.get(at))
+                                        .put("title", "Made " + at);
+                                issue.put("mustBeTrue", "It works.")
+                                        .put("size", "S")
+                                        .put("worker", "Agent");
+                            }
+                            final String body = "{\"idea\":" + idea + ",\"seen\":{}}";
+                            return () -> rig.call("POST", "/stories", List.of(), body);
+                        }));
+        all.add(
                 path(
                         "setStoryIssues",
                         "setStoryIssues",

@@ -65,6 +65,14 @@ createStory, from issues
   one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
   four: saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
 
+createIssue, its issue left out of the answer (four: 4 calls)
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after Issues 4 | helpers files 1, token 1 | in lock 8 | 3950 ms | looks -
+
+createStory, with new issues left out of the answer
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
+  four: saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
+
 setStoryIssues
   one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
   four: saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -

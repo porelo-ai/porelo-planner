@@ -126,11 +126,13 @@ final class PlanRun {
      * answer it, or show it read by name, before its project holds it, so the store lays it with
      * what the save itself wrote.
      *
+     * @param scope the scope the batch made it in, which names its repository
      * @param placed whether the batch put it on the project and the tracker answered that done
      * @param column the column the batch moved it to, or null when it moved it to none
      * @param fields the project's fields the batch set on it
      */
     record Made(
+            org.fuin.porelo.issues.api.model.ScopeRef scope,
             boolean placed,
             @Nullable String column,
             Map<
@@ -261,7 +263,7 @@ final class PlanRun {
                     default -> {}
                 }
             }
-            made.put(ref, new Made(placed, column, fields));
+            made.put(ref, new Made(create.scope(), placed, column, fields));
         }
         return made;
     }

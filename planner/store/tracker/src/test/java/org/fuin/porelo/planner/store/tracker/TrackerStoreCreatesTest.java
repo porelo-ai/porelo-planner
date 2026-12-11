@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.issues.api.Failure;
 import org.fuin.porelo.issues.api.model.IssueRef;
+import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -178,7 +179,9 @@ class TrackerStoreCreatesTest {
                 .as("the create, which stands at the tracker")
                 .singleElement()
                 .isInstanceOf(CommandWritten.Done.class);
-        assertThat(made(written).item()).as("the item named by the tracker").isNotBlank();
+        assertThat(made(written).item())
+                .as("the item named as the board names it, though it could not be read")
+                .isEqualTo(NEXT_ID);
         assertThat(store.board().faults())
                 .as("the board names the made issue unread")
                 .anySatisfy(
@@ -218,6 +221,77 @@ class TrackerStoreCreatesTest {
         assertThat(polled.story(TrackerBoards.STORY_ID).map(Story::issues))
                 .as("under its story")
                 .hasValueSatisfying(issues -> assertThat(issues).contains(NEXT_ID));
+    }
+
+    @Test
+    void anUnreadIssueAPollReadsOffTheProjectStaysNamedUntilAReadShowsItOnTheProject() {
+        // Harm: a poll's read that shows the made issue not yet on the project forgets it as
+        // unread, no look ever names it, and it never reaches the board.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.LEFT_OUT);
+        boards.memory.looksLeaveOutMade(true);
+        boards.executeAnswered.set(
+                results -> {
+                    boards.memory.failNextRead(new Failure.Unreachable("Not now."));
+                    return results;
+                });
+        save(issueUnderStory("new"));
+        boards.memory.offProject(NEXT, true);
+
+        final Board offProject = store.poll();
+
+        assertThat(offProject.issue(NEXT_ID)).as("while the project lags").isEmpty();
+        assertThat(offProject.faults())
+                .as("the made issue still named unread")
+                .anySatisfy(
+                        fault ->
+                                assertThat(fault)
+                                        .startsWith(TrackerStore.UNREAD_SAVED)
+                                        .contains(NEXT.value()));
+        boards.memory.offProject(NEXT, false);
+
+        final Board onProject = store.poll();
+
+        assertThat(onProject.issue(NEXT_ID)).as("once a read shows it on the project").isPresent();
+        assertThat(onProject.faults())
+                .as("faults once it is laid")
+                .noneMatch(fault -> fault.startsWith(TrackerStore.UNREAD_SAVED));
+    }
+
+    @Test
+    void anIssueAnsweredOnTheProjectWithoutItsValuesIsLaidWithTheValuesItWasSavedWith() {
+        // Harm: a made issue the project holds before its values shows without a state or a
+        // priority until the next whole read.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.ON_PROJECT_WITHOUT_FIELDS);
+
+        final GroupWritten written = save(issueUnderStory("new"));
+
+        for (final Board board : List.of(written.board(), store.board())) {
+            final Issue issue = board.issue(NEXT_ID).orElseThrow();
+            assertThat(issue.state()).as("the state the save wrote").isEqualTo("Backlog");
+            assertThat(issue.priority()).as("the priority the save wrote").isEqualTo("High");
+        }
+    }
+
+    @Test
+    void aReadByNameOlderThanTheAnswerNeverReplacesIt() {
+        // Harm: a read by name from a replica that lags lays an older form of the made issue over
+        // the answer the save itself got.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.NOT_ON_PROJECT);
+        final MemoryTracker.Entry older = new MemoryTracker.Entry(NEXT, 3, "An older title");
+        boards.executeAnswered.set(
+                results -> {
+                    boards.memory.lagNextRead(older, View.Issues.class);
+                    return results;
+                });
+
+        final GroupWritten written = save(issueUnderStory("new"));
+
+        assertThat(written.board().issue(NEXT_ID).map(Issue::title))
+                .as("the made issue as the answer gave it")
+                .contains("Make it");
     }
 
     @Test

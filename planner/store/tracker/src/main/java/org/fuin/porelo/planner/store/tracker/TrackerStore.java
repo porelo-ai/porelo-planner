@@ -359,16 +359,12 @@ public final class TrackerStore implements PlanningStore {
     private final Object wholeWait = new Object();
 
     /**
-     * What saves wrote that GitHub could not be asked for again after them; the board held keeps
-     * every other item and names these unread until the next look or save reads them by id.
+     * What saves made that GitHub could not be asked for again after them; the board held keeps
+     * every other item and names these unread, and each poll reads them by id, until a read lays
+     * them on the project: a look may never name an item the planner made itself. Changed under
+     * {@code holding}.
      */
     private volatile Touched.@Nullable Ids unread;
-
-    /**
-     * When the last save named its writes unread, from {@link OwnSaves#begin()}: a whole read whose
-     * list began later read them; one begun earlier did not. Changed under {@code holding}.
-     */
-    private long unreadFailed;
 
     /**
      * The polls in a row whose read by name of what saves left unread failed; changed by the polls,
@@ -1023,7 +1019,7 @@ public final class TrackerStore implements PlanningStore {
         try {
             final Snapshot fresh = merged(fetchWithChildren(held, asked), began);
             if (fresh != null) {
-                forgetUnread(asked, began);
+                forgetLaid(asked, fresh);
             }
             return fresh;
         } finally {
@@ -1468,7 +1464,11 @@ public final class TrackerStore implements PlanningStore {
                     new LinkedHashMap<>();
             completed
                     .commands()
-                    .forEach(each -> byId.put(each.command(), told(now, completed.issues(), each)));
+                    .forEach(
+                            each ->
+                                    byId.put(
+                                            each.command(),
+                                            told(now, completed.issues(), ran.made(), each)));
             final List<org.fuin.porelo.planner.store.CommandWritten> ordered = new ArrayList<>();
             for (final Command command : commands) {
                 final org.fuin.porelo.planner.store.CommandWritten each =
@@ -1544,7 +1544,7 @@ public final class TrackerStore implements PlanningStore {
         final Board board = ran.issues().isEmpty() ? held.board() : answered(mark, ran.issues());
         for (final org.fuin.porelo.planner.store.CommandWritten each :
                 ran.commands().stream()
-                        .map(one -> told(held.config(), ran.issues(), one))
+                        .map(one -> told(held.config(), ran.issues(), ran.made(), one))
                         .toList()) {
             switch (each) {
                 case org.fuin.porelo.planner.store.CommandWritten.Done done -> {}
@@ -1744,38 +1744,69 @@ public final class TrackerStore implements PlanningStore {
     private static org.fuin.porelo.planner.store.CommandWritten told(
             final ProjectConfig config,
             final List<org.fuin.porelo.issues.api.model.Issue> answered,
+            final Map<org.fuin.porelo.issues.api.model.IssueRef, PlanRun.Made> made,
             final org.fuin.porelo.planner.store.CommandWritten written) {
         if (written instanceof org.fuin.porelo.planner.store.CommandWritten.Done done
                 && done.created() != null) {
-            final CommandOutcome.Created made = done.created();
+            final CommandOutcome.Created created = done.created();
+            final String item = idOf(config, answered, made, created.item());
+            final List<String> issues = new ArrayList<>();
+            for (final String ref : created.issues()) {
+                final String id = idOf(config, answered, made, ref);
+                if (id == null) {
+                    issues.clear();
+                    break;
+                }
+                issues.add(id);
+            }
+            if (item == null || issues.size() != created.issues().size()) {
+                // No id the board names it by: the create stood, so it is told as made with
+                // nothing named, which the caller answers as saved without its name, never as
+                // failed and never by an id no board holds.
+                LOG.info(
+                        "A create stood and what it made could not be named as the board names"
+                                + " it");
+                return new org.fuin.porelo.planner.store.CommandWritten.Done(done.command(), null);
+            }
             return new org.fuin.porelo.planner.store.CommandWritten.Done(
-                    done.command(),
-                    new CommandOutcome.Created(
-                            idOf(config, answered, made.item()),
-                            made.issues().stream()
-                                    .map(ref -> idOf(config, answered, ref))
-                                    .toList()));
+                    done.command(), new CommandOutcome.Created(item, issues));
         }
         return written;
     }
 
-    /** The planner's id of an issue the tracker answered by its reference: repository#number. */
-    private static String idOf(
+    /**
+     * The planner's id of an issue the tracker named by its reference, repository#number, as the
+     * board names it: from the answer or a read by name, else from the scope the batch made it in
+     * and the number its reference ends in; null when neither tells it.
+     */
+    private static @Nullable String idOf(
             final ProjectConfig config,
             final List<org.fuin.porelo.issues.api.model.Issue> answered,
+            final Map<org.fuin.porelo.issues.api.model.IssueRef, PlanRun.Made> made,
             final String reference) {
         for (final org.fuin.porelo.issues.api.model.Issue issue : answered) {
             if (issue.ref().value().equals(reference) && issue.number() != null) {
-                // As the board names an issue: its repository's name alone, lowercased.
-                final String repository = TrackerBoardReader.repository(config, issue.scope());
-                return repository
-                                .substring(repository.indexOf('/') + 1)
-                                .toLowerCase(java.util.Locale.ROOT)
-                        + "#"
-                        + issue.number();
+                return boardId(config, issue.scope(), issue.number());
             }
         }
-        return reference;
+        final PlanRun.Made batch =
+                made.get(new org.fuin.porelo.issues.api.model.IssueRef(reference));
+        final int hash = reference.lastIndexOf('#');
+        if (batch != null && hash >= 0 && reference.substring(hash + 1).matches("[0-9]{1,18}")) {
+            return boardId(config, batch.scope(), Long.parseLong(reference.substring(hash + 1)));
+        }
+        return null;
+    }
+
+    /** As the board names an issue: its repository's name alone, lowercased, and its number. */
+    private static String boardId(
+            final ProjectConfig config,
+            final org.fuin.porelo.issues.api.model.ScopeRef scope,
+            final long number) {
+        final String repository = TrackerBoardReader.repository(config, scope);
+        return repository.substring(repository.indexOf('/') + 1).toLowerCase(java.util.Locale.ROOT)
+                + "#"
+                + number;
     }
 
     /**
@@ -1904,8 +1935,9 @@ public final class TrackerStore implements PlanningStore {
             try {
                 final long began = saves.begin();
                 final Reread delta = parts.reader().fetch(configNow(), before, wrote, Map.of());
-                if (merged(delta, began) != null) {
-                    clearUnread(wrote);
+                final Snapshot fresh = merged(delta, began);
+                if (fresh != null) {
+                    forgetLaid(wrote, fresh);
                 }
             } catch (final RuntimeException e) {
                 // The board and what it names unread are kept, never dropped for a failed read:
@@ -2300,9 +2332,14 @@ public final class TrackerStore implements PlanningStore {
             }
             final Snapshot fresh = overList(list, result, rounds, snapshot, listBegan);
             holdNow(fresh, wholeReadBegan);
-            if (unreadFailed < listBegan) {
-                // Every save that named its writes unread failed before the list was read.
-                unread = null;
+            final Touched.Ids pending = unread;
+            if (pending != null) {
+                // Only what the board now holds on the project is read; a list that lacks an item
+                // a save made, or carries it off the project, leaves it named.
+                unread = notLaid(pending, fresh, null);
+                if (unread == null) {
+                    unreadTries = 0;
+                }
             }
             return fresh;
         }
@@ -2758,54 +2795,67 @@ public final class TrackerStore implements PlanningStore {
                         Map.of());
     }
 
-    /** Forgets as unread what a read by id gave, keeping what saves wrote unread meanwhile. */
-    private void clearUnread(final Touched.Ids read) {
-        synchronized (holding) {
-            unreadTries = 0;
-            if (unread == read) {
-                unread = null;
-            }
-        }
-    }
-
     /**
      * Names unread the issues a save made that it could not read by name, beside what other saves
-     * named: only a whole read whose list began after this failure, or a read by id begun after it,
-     * forgets them. The mark is taken now, not when the save began, since a list begun between the
-     * two may not show what the save made.
+     * named; only a read that lays them on the board forgets them.
      *
      * @param refs the made issues' references
      */
     private void madeUnread(final Set<String> refs) {
         synchronized (holding) {
-            unreadFailed = saves.begin();
             unread = joined(unread, new Touched.Ids(refs, Set.of(), Set.of(), Set.of()));
         }
     }
 
     /**
-     * Forgets as unread the items a read by id gave, once it is held; what a save named unread
-     * after the read began stays, since that read may not show it.
+     * Forgets as unread what a read by id asked for and laid on the board, its failures in a row
+     * set back since it was answered: one the read gave off the project, or not at all, stays
+     * named, since no look may ever name it.
+     *
+     * @param read what the read asked for
+     * @param fresh the board held with the read laid on
      */
-    private void forgetUnread(final Touched.Ids read, final long began) {
+    private void forgetLaid(final Touched.Ids read, final Snapshot fresh) {
         synchronized (holding) {
+            unreadTries = 0;
             final Touched.Ids pending = unread;
-            if (pending == null || unreadFailed >= began) {
-                return;
+            if (pending != null) {
+                unread = notLaid(pending, fresh, read);
             }
-            final Set<String> issues = new LinkedHashSet<>(pending.issues());
-            issues.removeAll(read.issues());
-            final Set<String> items = new LinkedHashSet<>(pending.items());
-            items.removeAll(read.items());
-            unread =
-                    issues.isEmpty()
-                                    && items.isEmpty()
-                                    && pending.numbered().isEmpty()
-                                    && pending.databaseIds().isEmpty()
-                            ? null
-                            : new Touched.Ids(
-                                    issues, items, pending.numbered(), pending.databaseIds());
         }
+    }
+
+    /**
+     * What stays unread of the names given once a board holds some of them on the project, or null
+     * when none stays.
+     *
+     * @param pending the names unread
+     * @param board the board held now
+     * @param read what a read by id asked for, whose names alone it may forget; null for a whole
+     *     read, which may forget any
+     */
+    private static Touched.@Nullable Ids notLaid(
+            final Touched.Ids pending, final Snapshot board, final Touched.@Nullable Ids read) {
+        final Set<String> issuesOn = new java.util.HashSet<>();
+        final Set<String> itemsOn = new java.util.HashSet<>();
+        board.items()
+                .values()
+                .forEach(
+                        item -> {
+                            issuesOn.add(item.issueId());
+                            itemsOn.add(item.itemId());
+                        });
+        final Set<String> issues = new LinkedHashSet<>(pending.issues());
+        issues.removeIf(
+                id -> issuesOn.contains(id) && (read == null || read.issues().contains(id)));
+        final Set<String> items = new LinkedHashSet<>(pending.items());
+        items.removeIf(id -> itemsOn.contains(id) && (read == null || read.items().contains(id)));
+        return issues.isEmpty()
+                        && items.isEmpty()
+                        && pending.numbered().isEmpty()
+                        && pending.databaseIds().isEmpty()
+                ? null
+                : new Touched.Ids(issues, items, pending.numbered(), pending.databaseIds());
     }
 
     static Touched.Ids joined(final Touched.@Nullable Ids one, final Touched.Ids two) {
@@ -3243,6 +3293,7 @@ public final class TrackerStore implements PlanningStore {
             snapshot = null;
             readAt = null;
             unread = null;
+            unreadTries = 0;
             // GitHub is read whole next: nothing read before is laid over it.
             saves.clear();
             listedAt.clear();
