@@ -137,14 +137,16 @@ class BlockPlanningHost
     return unlocking.whenComplete(() => _unlocking = null);
   }
 
-  /// Opens the page of the machine named [provider], or this computer's for its own planner, by the window's base
-  /// function.
+  /// Opens a machine's page by the window's base function: the host's own machine where it stands for one, since a
+  /// planner of another machine is named by its service and never by that machine; otherwise the machine named
+  /// [provider], or this computer's for its own planner.
   @override
   bool openMachinePage({required String provider}) {
     final machines = window.machines.value;
-    final machine =
-        machines.where((each) => each.name == provider).firstOrNull ??
-        (provider == planner ? machines.where((each) => each.isThisComputer).firstOrNull : null);
+    final machine = machineId != null
+        ? listedMachine(window, machineId)
+        : machines.where((each) => each.name == provider).firstOrNull ??
+              (provider == planner ? machines.where((each) => each.isThisComputer).firstOrNull : null);
     if (machine == null) return false;
     window.openMachine(machine.id);
     return true;
