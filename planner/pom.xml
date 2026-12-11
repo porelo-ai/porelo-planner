@@ -19,7 +19,8 @@
         <module>app</module>
     </modules>
     <properties>
-        <!-- A library module names its one native test class here and sets planner.native.skip to false. -->
+        <!-- A library module names its native test classes here, comma-separated, and sets planner.native.skip to
+             false. -->
         <planner.native.test>NoNativeTest</planner.native.test>
         <planner.native.skip>true</planner.native.skip>
         <!-- The packages whose reflective and resource lookups the native test holds to the shipped metadata. -->

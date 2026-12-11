@@ -95,8 +95,8 @@ jobs:
                   set -euo pipefail
                   test="$(./mvnw -B -q -s settings.xml -pl "$MODULE" help:evaluate -Dexpression=planner.native.test -DforceStdout)" \
                       || { echo "::error::the native test class of $MODULE could not be read"; printf '%s\n' "$test"; exit 1; }
-                  [[ $test =~ ^[A-Z][A-Za-z0-9]*$ && $test != NoNativeTest ]] \
-                      || { echo "::error::$MODULE names no native test class: '$test'"; exit 1; }
+                  [[ $test =~ ^[A-Z][A-Za-z0-9]*(,[A-Z][A-Za-z0-9]*)*$ && $test != NoNativeTest ]] \
+                      || { echo "::error::$MODULE names no native test classes: '$test'"; exit 1; }
                   # -nsu: the dependencies just installed, never a snapshot of the same coordinates published meanwhile.
                   ./mvnw -B -nsu -s settings.xml -Pnative -pl "$MODULE" test -Dtest="$test"
 
